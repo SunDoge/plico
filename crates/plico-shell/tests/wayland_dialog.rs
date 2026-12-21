@@ -1,5 +1,5 @@
 //! Checks default dialog linkage and exercises dialogs against a private compositor and portal.
-#![cfg(all(target_os = "linux", feature = "wgpu"))]
+#![cfg(all(target_os = "linux", feature = "wgpu", feature = "dialogs"))]
 
 use plico_renderer::{FrameSource, WakeCallback, WindowOptions};
 use plico_shell::{

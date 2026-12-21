@@ -19,7 +19,8 @@ Windows 使用 DirectWrite，macOS 使用 CoreText/CoreGraphics。桌面窗口�
 | usvg / image | SVG 图标与图像资源 |
 | arboard | 系统剪贴板；终端也使用 |
 | rfd | typed effects 的原生文件/消息对话框 |
-| notify-rust | 桌面通知 |
+| notify-rust | Linux 和 Windows 桌面通知 |
+| objc2-user-notifications | macOS 系统通知、授权和点击回调 |
 | open / url | 安全解析与打开外部链接 |
 | notify | 开发模式下监听源码变化 |
 

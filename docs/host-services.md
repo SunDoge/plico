@@ -39,7 +39,14 @@ Future 任务使用 `plico_dev::tasks::Task` / `TaskService` 和调用方执行�
 
 ## 按需注册桌面服务
 
-`run_tree`、`run_source` 和 `run_windows` 默认只启动基础宿主，保留窗口管理、输入、IME、帧调度和应用生命周期。升级已有应用时，请显式选择服务。普通交互界面建议从 `interactive()` 开始，它启用辅助技术和系统偏好。文本输入需要复制、剪切或粘贴时再加 `clipboard()`。
+使用 `plico-desktop` 时，`run_tree`、`run_source` 和 `run_windows` 自动使用 `DesktopServices::full()`。默认 feature 为 `wgpu`、`clipboard` 和 `open-url`。如需系统对话框和通知，在应用的依赖声明中启用它们即可。
+
+```toml
+[dependencies]
+plico-desktop = { path = "../plico/crates/plico-desktop", features = ["dialogs", "notifications"] }
+```
+
+Cargo 会合并依赖启用的 feature。要严格限定某个事件循环可以使用的服务，从 `DesktopServices::new()` 开始显式选择，或从包含系统偏好和辅助技术的 `interactive()` 开始。以下示例只添加剪贴板和对话框。
 
 ```rust,ignore
 use plico_desktop::{DesktopServices, run_tree_with_services};
@@ -48,7 +55,7 @@ let services = DesktopServices::interactive().clipboard().dialogs();
 run_tree_with_services(app, options, services)?;
 ```
 
-自定义帧源用 `services.run_source(source, options)`，多窗口用 `services.run_windows(windows, loop_options)`。后续创建的窗口和从托盘恢复的窗口使用同一组注册。要保留升级前全部内置服务，选择 `DesktopServices::full()`。托盘等扩展仍通过 `EventLoopOptions` 注册。
+自定义帧源用 `services.run_source(source, options)`，多窗口用 `services.run_windows(windows, loop_options)`。后续创建的窗口和从托盘恢复的窗口使用同一组注册。未注册的请求由扩展处理或返回 `Unsupported`。
 
 | 注册方法 | 作用 |
 | --- | --- |
@@ -62,7 +69,7 @@ run_tree_with_services(app, options, services)?;
 | `drag_previews()` | 拖动时的图片或窗口内容预览 |
 | `display_idle()` | Linux 合成器不支持阻止息屏时的 Portal 回退 |
 
-未注册且无扩展处理的可选服务请求返回 `Unsupported`。未开启剪贴板时键盘操作不会访问系统剪贴板。注册表只保存选中实现的函数指针。运行时根据配置分支调用 `full()` 仍会链接全部实现。此机制不裁剪 Cargo 的编译依赖。
+注册仅安装函数指针。启用 `file-watch`、`single-instance`、`global-hotkeys`、`desktop-integration` 或各平台 WebView 后，应用仍须显式创建监听器、获取实例锁、绑定快捷键、配置托盘或挂载网页。`desktop-integration` 包含可操作通知，会同时启用 `notifications`。
 
 Linux 下运行 `python3 scripts/check-desktop-services.py` 可构建独立的 Release 消费端，检查各服务的入口符号并打印 strip 后体积。需要 GNU nm 和 strip。体积受工具链和依赖版本影响，检查以服务入口是否出现为准。
 
@@ -70,7 +77,7 @@ Linux 下运行 `python3 scripts/check-desktop-services.py` 可构建独立的 R
 
 Cargo feature 决定哪些实现会参与编译。启动时的服务注册决定实际使用哪些实现。默认的 `wgpu` 包含 `wgpu-core` 和 `linux-dbus`。一般桌面应用建议保留默认配置。
 
-如果部署环境只运行 Wayland，可在 `plico-desktop` 依赖上设置 `default-features = false, features = ["wayland", "linux-dbus"]`。此时剪贴板使用 Wayland 窗口的原生数据通道，不编译 X11 驱动和备用剪贴板库。仅运行 X11 时将 `wayland` 换为 `x11`，即使同时设置了 `WAYLAND_DISPLAY` 也会走 X11。两种配置都保留 Vulkan 和桌面总线服务。需要在不同桌面之间切换时保留默认配置。启用 `recording`、`gles` 或 `linux-webview` 会通过 `wgpu` 重新引入两个驱动。
+如果部署环境只运行 Wayland，可在 `plico-desktop` 依赖上设置 `default-features = false, features = ["wayland", "linux-dbus"]`。此时可用 `DesktopServices::interactive().clipboard()` 显式选择 Wayland 原生剪贴板，不编译 X11 驱动和备用剪贴板库。仅运行 X11 时将 `wayland` 换为 `x11`，需要剪贴板则添加 `clipboard`。两种配置都保留 Vulkan 和桌面总线服务。需要在不同桌面之间切换时保留默认配置。启用 `recording`、`gles` 或 `linux-webview` 会通过 `wgpu` 重新引入两个驱动。
 
 在不使用 Linux 桌面总线的专用设备上，可在 `plico-desktop` 依赖中设置 `default-features = false, features = ["wgpu-core"]`。这仍然使用 Vulkan，支持 X11 和 Wayland。Linux 上将没有 AT-SPI 无障碍桥、系统偏好订阅、通知、文件选择门户和门户防休眠。文件选择仍可尝试 GTK。`interactive()` 和 `full()` 仅注册已编译的服务。`desktop-integration` 会重新启用总线依赖。其他依赖如果启用了 `wgpu`，Cargo 也会合并这些功能。
 

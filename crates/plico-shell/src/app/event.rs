@@ -6,7 +6,11 @@ impl App {
         self.source.handle_event(event)
     }
     pub(super) fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(
+            target_os = "linux",
+            feature = "wgpu",
+            any(feature = "clipboard", feature = "wayland")
+        ))]
         if let Some(c) = &mut self.selection
             && (matches!(&event, UiEvent::Focus(false))
                 || matches!(&event,UiEvent::Pointer(p) if p.phase==PointerPhase::Down))
@@ -26,7 +30,11 @@ impl App {
             return EventResponse::default();
         }
         let mut response = self.route_event(event);
-        #[cfg(all(target_os = "linux", feature = "wgpu"))]
+        #[cfg(all(
+            target_os = "linux",
+            feature = "wgpu",
+            any(feature = "clipboard", feature = "wayland")
+        ))]
         if let Some(selection) = &mut self.selection {
             selection.retain_pastes_for(|| self.source.ime_state().map(|state| state.client_id));
         }
@@ -67,12 +75,13 @@ impl App {
         }
         response
     }
+    #[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
     pub(super) fn clipboard_input(
         &mut self,
         request: ClipboardRequest,
         response: &mut EventResponse,
     ) {
-        #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+        #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
         let _ = response;
         match request {
             ClipboardRequest::Write(text) => {
@@ -93,13 +102,14 @@ impl App {
                 if self.selection.is_some() =>
             {
                 let client = self.source.ime_state().map(|s| s.client_id);
+                #[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
                 if let Some(c) = &mut self.selection {
                     c.paste(client, request == ClipboardRequest::ReadIncludingEmpty);
                 }
             }
-            #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+            #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
             ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {}
-            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            #[cfg(feature = "clipboard")]
             ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {
                 let text = self.read_clipboard_text().unwrap_or_default();
                 if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {

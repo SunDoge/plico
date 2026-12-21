@@ -13,10 +13,12 @@ extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
 // these contracts from plico-renderer instead of a second facade.
+#[cfg(test)]
+use plico_renderer::PaintContext;
+#[cfg(all(test, any(not(target_os = "linux"), feature = "linux-dbus")))]
+use plico_renderer::SemanticStates;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
-#[cfg(test)]
-use plico_renderer::{PaintContext, SemanticStates};
 use plico_renderer::{
     SemanticAction, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
     SemanticToggleState,
@@ -43,7 +45,7 @@ pub mod effect;
 pub mod error;
 mod persisted_state;
 pub use persisted_state::PersistedStatePersistence;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
 mod file_watch;
 #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
 mod linux_preferences;
@@ -60,15 +62,18 @@ pub mod renderer;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub mod shell;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "single-instance"))]
 mod single_instance;
 #[cfg(not(target_arch = "wasm32"))]
 mod system;
 #[cfg(any(test, all(target_os = "macos", feature = "wgpu")))]
 mod titlebar_action;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "file-watch", feature = "single-instance")
+))]
 mod wake_queue;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
 pub mod watch;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(all(target_os = "macos", feature = "wgpu"))]
@@ -80,9 +85,9 @@ mod window_recording;
 mod window_renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod window_state;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
 pub use file_watch::{FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "single-instance"))]
 pub use single_instance::{
     AppActivation, SingleInstance, SingleInstanceError, SingleInstanceOutcome,
 };

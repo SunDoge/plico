@@ -17,7 +17,7 @@ pub(in crate::app) struct Desktop {
     relaunch: bool,
     #[cfg(not(target_os = "macos"))]
     pub(super) popup: Option<super::menu::Popup>,
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "dialogs"))]
     pub(super) dialogs: HashMap<Key, super::dialog::Active>,
     hud: Option<(Key, Key)>,
 }
@@ -62,7 +62,7 @@ pub(in crate::app) fn run(
         relaunch: false,
         #[cfg(not(target_os = "macos"))]
         popup: None,
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "dialogs"))]
         dialogs: HashMap::new(),
         hud: None,
     };
@@ -187,7 +187,7 @@ impl Desktop {
         crate::renderer::save_png(&img, &path.to_string_lossy()).map_err(|e| e.to_string())
     }
     pub(in crate::app) fn hide(&mut self, key: Key) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "dialogs"))]
         if self
             .services
             .native
@@ -196,7 +196,7 @@ impl Desktop {
         {
             return true;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "dialogs"))]
         if let Some(dialogs) = self.services.native.dialogs {
             (dialogs.cancel)(self, key);
         }
@@ -238,7 +238,7 @@ impl Desktop {
         app.dispatch_native_teardown(self.driver.remove(key));
         app.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::Suspended));
         app.source.set_gpu_context(None);
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", any(feature = "clipboard", feature = "wayland")))]
         if let Some(c) = &mut app.selection {
             c.cancel_paste();
         }
@@ -288,7 +288,7 @@ impl Desktop {
         true
     }
     fn close(&mut self, key: Key, extensions: &mut [Box<dyn ShellExtension>]) {
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "dialogs"))]
         if self
             .services
             .native
@@ -320,7 +320,7 @@ impl Desktop {
         if let Some(menu) = self.services.native.menu {
             (menu.dismiss_related)(self, key);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "dialogs"))]
         if let Some(dialogs) = self.services.native.dialogs {
             (dialogs.cancel)(self, key);
         }
@@ -459,7 +459,7 @@ impl Desktop {
             for app in self.hidden.values_mut() {
                 app.poll_background_work();
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "dialogs"))]
             if let Some(dialogs) = self.services.native.dialogs {
                 (dialogs.poll)(self);
             }

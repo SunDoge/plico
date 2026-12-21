@@ -76,10 +76,17 @@ impl DesktopServices {
         Self::default()
     }
 
-    /// Register every compiled-in service. Extensions still belong to EventLoopOptions.
+    /// Register the enabled desktop services. Extensions still belong to EventLoopOptions.
+    /// For an explicit allowlist, start with `new` or `interactive` instead.
     pub fn full() -> Self {
-        let services = Self::interactive().clipboard().dialogs().open_url();
-        #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+        let services = Self::interactive();
+        #[cfg(feature = "clipboard")]
+        let services = services.clipboard();
+        #[cfg(feature = "dialogs")]
+        let services = services.dialogs();
+        #[cfg(feature = "open-url")]
+        let services = services.open_url();
+        #[cfg(feature = "notifications")]
         let services = services.notifications();
         #[cfg(all(
             any(target_os = "linux", target_os = "windows", target_os = "macos"),
@@ -111,6 +118,7 @@ impl DesktopServices {
     }
 
     /// Register both effect-based transfers and keyboard copy/cut/paste.
+    #[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
     pub fn clipboard(mut self) -> Self {
         self.clipboard = Some(Clipboard {
             submit: App::clipboard_effect,
@@ -122,6 +130,7 @@ impl DesktopServices {
     }
 
     /// Install file, directory and message dialogs.
+    #[cfg(feature = "dialogs")]
     pub fn dialogs(mut self) -> Self {
         self.dialogs = Some(App::dialog_effect);
         #[cfg(all(target_os = "linux", feature = "wgpu"))]
@@ -130,13 +139,14 @@ impl DesktopServices {
     }
 
     /// Enable system notifications.
-    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    #[cfg(feature = "notifications")]
     pub fn notifications(mut self) -> Self {
         self.notifications = Some(App::notification_effect);
         self
     }
 
     /// Allow validated external URLs to open in the system handler.
+    #[cfg(feature = "open-url")]
     pub fn open_url(mut self) -> Self {
         self.open_url = Some(App::url_effect);
         self

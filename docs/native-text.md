@@ -695,8 +695,7 @@ cargo test --locked -p plico-wgpu --features window macos_paragraph -- --include
 ```
 
 Apple Silicon/Intel renderer checks and Apple Silicon Clippy pass on this Linux
-host. Full desktop cross-check is blocked in the existing mac-notification-sys
-Objective-C build without Apple's SDK/toolchain. Actual native tests, real window
+host. The shell also passes cross-checks for both Apple targets with native notifications. Actual native tests, real window
 DPI/scrolling/IME, emoji and visual quality remain unverified.
 
 #### CoreText intrinsic content widths

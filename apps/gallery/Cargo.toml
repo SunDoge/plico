@@ -15,7 +15,7 @@ plico-game = { path = "../../crates/plico-game" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 usage-rs = { workspace = true, optional = true }
 snafu.workspace = true
-plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
+plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false, features = ["clipboard", "dialogs", "notifications", "open-url"] }
 plico-renderer.workspace = true
 plico.workspace = true
 plico-example-icons.workspace = true

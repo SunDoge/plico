@@ -12,6 +12,8 @@ plico-desktop = { path = "crates/plico-desktop", default-features = false, featu
 plico-dev.workspace = true
 
 [features]
+macos-webview = ["plico-desktop/macos-webview"]
+windows-webview = ["plico-desktop/windows-webview"]
 linux-webview = ["plico-desktop/linux-webview"]
 
 [workspace]

@@ -21,7 +21,7 @@ macro_rules! dispatch_host {
 }
 
 impl ExtensionContext<'_> {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "macos-webview"))]
     pub(super) fn webview_redraw(&self, key: WindowResourceKey) -> Option<Rc<dyn Fn()>> {
         #[cfg(not(feature = "wgpu"))]
         match *self.host {}

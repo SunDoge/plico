@@ -7,31 +7,31 @@ use plico_renderer::{
 
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 use kurbo::Shape;
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 use kurbo::{Point, Rect};
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 use plico_renderer::{PaintShape, corner_shape::corner_shape, style::CornerRadii};
 
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 pub(super) fn accepts_pointer(
     placement: &EmbeddedViewPlacement,
@@ -52,9 +52,9 @@ pub(super) fn accepts_pointer(
 
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 pub(super) fn layout_point(placement: &EmbeddedViewPlacement, p: Point) -> Point {
     let [x0, y0, x1, y1] = placement.frame;
@@ -66,9 +66,9 @@ pub(super) fn layout_point(placement: &EmbeddedViewPlacement, p: Point) -> Point
 
 #[cfg(any(
     test,
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(feature = "wgpu", target_os = "windows")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 pub(super) fn view_outline(placement: &EmbeddedViewPlacement) -> PaintShape {
     let [width, height] = placement.layout_size;

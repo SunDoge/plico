@@ -1,6 +1,6 @@
 #[cfg(any(
-    target_os = "macos",
-    target_os = "windows",
+    all(target_os = "macos", feature = "macos-webview"),
+    all(target_os = "windows", feature = "windows-webview"),
     all(target_os = "linux", feature = "linux-webview")
 ))]
 mod app {
@@ -180,8 +180,8 @@ mod app {
 }
 
 #[cfg(any(
-    target_os = "macos",
-    target_os = "windows",
+    all(target_os = "macos", feature = "macos-webview"),
+    all(target_os = "windows", feature = "windows-webview"),
     all(target_os = "linux", feature = "linux-webview")
 ))]
 fn main() -> Result<(), plico_desktop::DesktopError> {
@@ -189,10 +189,12 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
 }
 
 #[cfg(not(any(
-    target_os = "macos",
-    target_os = "windows",
+    all(target_os = "macos", feature = "macos-webview"),
+    all(target_os = "windows", feature = "windows-webview"),
     all(target_os = "linux", feature = "linux-webview")
 )))]
 fn main() {
-    eprintln!("On Linux, build with --features linux-webview and run under Wayland or X11.");
+    eprintln!(
+        "Enable the platform WebView feature: macos-webview, windows-webview or linux-webview."
+    );
 }

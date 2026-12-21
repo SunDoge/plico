@@ -6,6 +6,8 @@ export function desktopPackageTests() {
   cargoTest("renderer application", "-p", "plico-render", "--all-targets", "--all-features");
 }
 
+export const desktopFeatures = ["plico-shell/file-watch", "plico-shell/single-instance", "plico-shell/dialogs", "plico-shell/notifications"];
+
 export const desktopCases: Selection[] = [
   {
     title: "retained tree identity, layout, input, and rendering",
@@ -32,7 +34,7 @@ export const desktopCases: Selection[] = [
     title: "named filesystem subscriptions, clipboard, native menus, and AccessKit tree updates",
     package: "plico-shell",
     targets: ["lib"],
-    args: ["watch::", "app::clipboard", "app::tests::services", "app::native::menu", "accessibility::tests"],
+    args: ["watch::", "single_instance::", "system::tests", "app::clipboard", "app::tests::services", "app::native::menu", "accessibility::tests"],
   },
   ...(process.platform === "linux" ? [
     {

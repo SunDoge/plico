@@ -2,7 +2,7 @@
 mod desktop;
 mod hooks;
 pub(super) use hooks::Hooks;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "dialogs"))]
 pub(super) mod dialog;
 #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
 mod idle;
@@ -18,16 +18,16 @@ pub(super) fn wayland_session() -> bool {
     cfg!(feature = "wayland") && (set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"))
 }
 pub(super) struct Services {
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "dialogs"))]
     pub(super) dialog_parent: Option<plico_window::DialogParent>,
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "dialogs"))]
     pub(super) dialogs: dialog::Queue,
     pub(super) modal_filter: Option<fn(UiEvent) -> Option<UiEvent>>,
     #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     idle: Option<idle::PortalInhibit>,
     #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     preferences: crate::linux_preferences::NativePreferences,
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "macos", all(target_os = "windows", feature = "dialogs")))]
     pub(super) dialog_parent: Option<Arc<dyn plico_wgpu::SurfaceHost>>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) redraw: Rc<std::cell::Cell<bool>>,
@@ -49,7 +49,7 @@ pub(super) struct Services {
 }
 impl Services {
     pub(super) fn attach(driver: &dyn plico_window::Driver, app: &mut App) -> Box<Self> {
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", any(feature = "clipboard", feature = "wayland")))]
         if app.services.clipboard.is_some() {
             app.selection = driver
                 .clipboard(app.window_key)
@@ -64,6 +64,7 @@ impl Services {
             observe(&mut preferences, driver.window_wake(app.window_key));
         }
         #[cfg(target_os = "linux")]
+        #[cfg(any(feature = "dialogs", feature = "linux-dbus"))]
         let dialog_parent = driver.dialog_parent(app.window_key);
         #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
         let idle = dialog_parent
@@ -72,12 +73,12 @@ impl Services {
                 app.services.native.idle.is_some() && !driver.supports_display_idle_inhibition()
             })
             .map(idle::PortalInhibit::new);
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(any(target_os = "macos", all(target_os = "windows", feature = "dialogs")))]
         let dialog_parent = driver.surface_parent(app.window_key);
         Box::new(Self {
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "dialogs"))]
             dialog_parent,
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "dialogs"))]
             dialogs: Default::default(),
             modal_filter: None,
             #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
@@ -93,7 +94,7 @@ impl Services {
                 dialog_parent.as_ref().expect("mounted AppKit surface"),
                 &app.window_options,
             ),
-            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            #[cfg(any(target_os = "macos", all(target_os = "windows", feature = "dialogs")))]
             dialog_parent,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             redraw: Rc::default(),

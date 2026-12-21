@@ -1,12 +1,12 @@
 use super::App;
-#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+#[cfg(feature = "clipboard")]
 mod system;
-#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+#[cfg(feature = "clipboard")]
 pub(super) use system::Backend;
 mod discovery;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
 pub(super) mod native;
-#[cfg(all(target_os = "linux", feature = "system-clipboard"))]
+#[cfg(all(target_os = "linux", feature = "clipboard"))]
 mod ownership;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -14,7 +14,7 @@ mod windows;
 mod windows_image;
 
 impl App {
-    #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+    #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
     pub(super) fn clipboard_unavailable() -> crate::EffectResult {
         crate::EffectResult::Error {
             code: crate::EffectErrorCode::Unsupported,
@@ -29,9 +29,9 @@ impl App {
             if let Some(c) = &self.selection {
                 return c.clear();
             }
-            #[cfg(feature = "system-clipboard")]
+            #[cfg(feature = "clipboard")]
             return ownership::clear();
-            #[cfg(not(feature = "system-clipboard"))]
+            #[cfg(not(feature = "clipboard"))]
             Self::clipboard_unavailable()
         }
         #[cfg(target_os = "windows")]
@@ -58,9 +58,9 @@ impl App {
         if let Some(c) = &self.selection {
             return Ok(c.formats());
         }
-        #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+        #[cfg(feature = "clipboard")]
         return self.system_formats();
-        #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+        #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
         Err("native clipboard is unavailable".into())
     }
 
@@ -75,9 +75,9 @@ impl App {
         if let Some(c) = &self.selection {
             return c.write(content);
         }
-        #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+        #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
         return Self::clipboard_unavailable();
-        #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+        #[cfg(feature = "clipboard")]
         match self.write_representations(content) {
             Ok(()) => crate::EffectResult::Unit,
             Err(message) => crate::EffectResult::Error {

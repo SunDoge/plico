@@ -94,8 +94,7 @@ GLib.MainLoop().run()
 PY
 dbus-run-session -- bash -euo pipefail -s -- "$outer" "$out" "$ns" "$features" <<'SESSION'
 outer=$1 out=$2 ns=$3
-features=()
-if [[ -n $4 ]]; then features=(--features "$4"); fi
+features=(--features "dialogs${4:+,$4}")
 unset DISPLAY WAYLAND_SOCKET
 export WAYLAND_DISPLAY=plico-dialog XDG_RUNTIME_DIR="$ns" XDG_CONFIG_HOME="$ns/config"
 mkdir -p "$XDG_CONFIG_HOME"
