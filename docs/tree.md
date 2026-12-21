@@ -370,7 +370,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
-  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh` test shells disabled, 4/4 tests passing)
+  - `apps/backend-settings` (routed workspace + virtual clock + animations, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
 - **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
@@ -386,7 +386,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
 
 ### Application and example migration
 
-Gallery, the Bun fixtures, the Ratatui host, the NSH native projection, and the
+Gallery, the Bun fixtures, the Ratatui host, and the
 standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
 checks application, example, and benchmark declarations. Framework crates
 still contain the v1 engine, runtime and related integration tests.

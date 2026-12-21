@@ -11,11 +11,8 @@ updates:
     commit-message:
       prefix: chore
       include: scope
-    groups:
-      # Keep major upgrades separate for compatibility review.
-      rust-minor-patch:
-        patterns: ["*"]
-        update-types: [minor, patch]
+    # Keep Cargo updates independent. Grouped workspace reparsing failed
+    # with "No Cargo.toml!" after discovery (Actions run 50222142382).
 
   - package-ecosystem: github-actions
     directory: /
