@@ -29,12 +29,7 @@ impl HeaderBar<'_> {
         } else {
             slot.absolute_right(offset * u, 0.)
         };
-        slot.justify(if windows {
-            Justify::Start
-        } else {
-            Justify::Center
-        })
-        .show(ui, |ui| {
+        slot.justify(Justify::Center).show(ui, |ui| {
             let theme = *ui.theme();
             let high_contrast = ui.display_preferences().high_contrast;
             let close = windows && action == Action::Close;
@@ -48,17 +43,23 @@ impl HeaderBar<'_> {
             } else {
                 theme.with_alpha(Color::Foreground, 0.18)
             };
-            clicked = button_base(label)
+            let button = button_base(label)
                 .keep_focus()
                 .cursor(CursorStyle::Default)
                 .track_hover()
                 .track_press()
                 .width_full()
-                .height(32. * u)
                 .padding(0.)
                 .border(0., Color::Border)
                 .radius(0.)
-                .center()
+                .center();
+            // Windows caption hit targets and hover fills span the entire header.
+            let button = if windows {
+                button.height_full()
+            } else {
+                button.height(32. * u)
+            };
+            clicked = button
                 .show_children(ui, |ui| {
                     let hovered = ui.current_hovered();
                     let down = ui.current_pressed();
@@ -78,21 +79,16 @@ impl HeaderBar<'_> {
                     } else {
                         theme.with_alpha(Color::Foreground, 0.07)
                     };
-                    let (w, h, r) = if windows {
-                        (46., 32., 0.)
+                    let face = if windows {
+                        column().size_full()
                     } else {
-                        (24., 24., 12.)
+                        column().size(24. * u, 24. * u).radius(12. * u)
                     };
-                    column()
-                        .size(w * u, h * u)
-                        .radius(r * u)
-                        .background(fill)
-                        .center()
-                        .show(ui, |ui| {
-                            canvas((action, maximized, ink, windows), paint_symbol)
-                                .size(12. * u, 12. * u)
-                                .show(ui);
-                        });
+                    face.background(fill).center().show(ui, |ui| {
+                        canvas((action, maximized, ink, windows), paint_symbol)
+                            .size(12. * u, 12. * u)
+                            .show(ui);
+                    });
                 })
                 .response
                 .clicked();
