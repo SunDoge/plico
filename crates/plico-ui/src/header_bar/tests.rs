@@ -1,8 +1,9 @@
 use super::*;
 use plico_renderer::{SemanticRole, UiEvent, WindowMetrics};
-use plico_tree::TreeTester;
+use plico_tree::{NodeId, Tree, TreeTester};
 
 struct Demo {
+    height: f32,
     bar: HeaderBar<'static>,
     commands: Vec<WindowCommand>,
 }
@@ -12,7 +13,7 @@ impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui) {
         column().size_full().show(ui, |ui| {
             if let Some(command) = self.bar.show(ui, |ui| {
-                button("Content").width_full().height(42.).show(ui);
+                button("Content").width_full().height(self.height).show(ui);
             }) {
                 self.commands.push(command);
             }
@@ -21,7 +22,12 @@ impl TreeView for Demo {
 }
 
 fn preview(layout: Layout, zoom: f32) -> TreeTester<Demo> {
+    preview_height(layout, zoom, 42.)
+}
+
+fn preview_height(layout: Layout, zoom: f32, height: f32) -> TreeTester<Demo> {
     TreeTester::new(Demo {
+        height,
         bar: HeaderBar {
             layout,
             ..header_bar().zoom(zoom)
@@ -30,30 +36,55 @@ fn preview(layout: Layout, zoom: f32) -> TreeTester<Demo> {
     })
 }
 
+fn find_node(tree: &Tree, id: NodeId, raw: u64) -> Option<NodeId> {
+    if id.raw() == raw {
+        return Some(id);
+    }
+    tree.mounted_children(id)
+        .find_map(|child| find_node(tree, child, raw))
+}
+
 #[test]
 fn caption_buttons_use_screen_edges_and_dispatch_once() {
     for zoom in [0.75, 1., 1.5] {
-        let mut ui = preview(Layout::Windows, zoom);
-        let content = ui.node(SemanticRole::Button, "Content").bounds;
-        assert!((content[2] - (800. - 138. / zoom)).abs() < 1.);
-        for (i, (label, command)) in [
-            ("Close window", WindowCommand::Close),
-            ("Maximize or restore window", WindowCommand::ToggleMaximized),
-            ("Minimize window", WindowCommand::Minimize),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let [x, y, right, bottom] = ui.node(SemanticRole::Button, label).bounds;
-            assert!(
-                (right - (800. - i as f32 * 46. / zoom)).abs() < 1.,
-                "{label} at {zoom}: {x}..{right}"
-            );
-            assert!((x - content[2]) >= -0.5);
-            assert!(y.abs() < 0.5 && ((bottom - y) * zoom - 32.).abs() < 1.);
-            ui.click_point((x + right) / 2., (y + bottom) / 2.);
-            assert_eq!(ui.view().commands.len(), i + 1);
-            assert_eq!(ui.view().commands[i], command);
+        for height in [44. / zoom, 40_f32.max(36. / zoom) + 6., 64.] {
+            let mut ui = preview_height(Layout::Windows, zoom, height);
+            let content = ui.node(SemanticRole::Button, "Content").bounds;
+            assert!((content[2] - (800. - 138. / zoom)).abs() < 1.);
+            for (i, (label, command)) in [
+                ("Close window", WindowCommand::Close),
+                ("Maximize or restore window", WindowCommand::ToggleMaximized),
+                ("Minimize window", WindowCommand::Minimize),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let [x, y, right, bottom] = ui.node(SemanticRole::Button, label).bounds;
+                assert!(
+                    (right - (800. - i as f32 * 46. / zoom)).abs() < 1.,
+                    "{label} at {zoom}: {x}..{right}"
+                );
+                assert!((x - content[2]) >= -0.5);
+                assert!((x - right + 46. / zoom).abs() < 1.);
+                assert!(
+                    y.abs() < 0.5 && (bottom - height).abs() < 1.,
+                    "{label} at {zoom}, header {height}: {y}..{bottom}"
+                );
+                // A full-height hit target alone would still allow a top-aligned glyph.
+                let tree = &ui.source.tree;
+                let button = ui.node_id(SemanticRole::Button, label);
+                let control = find_node(tree, tree.root(), button).unwrap();
+                let face = tree.mounted_children(control).next().unwrap();
+                let symbol = tree.mounted_children(face).next().unwrap();
+                let face = tree.rect_of(face).unwrap();
+                let symbol = tree.rect_of(symbol).unwrap();
+                assert!((face.height() - f64::from(height)).abs() < 1.);
+                assert!((symbol.center().y - face.center().y).abs() < 0.6);
+                assert!((symbol.height() * f64::from(zoom) - 12.).abs() < 1.);
+                ui.click_point((x + right) / 2., bottom - 2.);
+                assert_eq!(ui.view().commands.len(), i + 1);
+                assert_eq!(ui.view().commands[i], command);
+            }
         }
     }
 }
