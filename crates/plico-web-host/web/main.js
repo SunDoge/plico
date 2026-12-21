@@ -3,7 +3,7 @@ import { bindTextInput } from "./text-input.js";
 import { frameScheduler } from "./frames.js";
 import { bindCanvasInput } from "./input.js";
 
-const canvas = document.querySelector("canvas");
+let canvas = document.querySelector("canvas");
 const error = document.querySelector("#error");
 let app, editor, failed = false;
 function fail(e) {
@@ -32,15 +32,31 @@ function invoke(fn) { try { fn(); schedule(); } catch(e) { fail(e); } }
 try {
   const params = new URL(location.href).searchParams;
   const component = params.get("component");
-  const { default: init, Gallery, runtimeAsset } = await (component
-    ? import("./previews/plico_web_host.js")
-    : import("./pkg/plico_web_host.js"));
-  if (runtimeAsset) await initPreviewRuntime(init, runtimeAsset);
-  else await init();
-  window.addEventListener("plico-wake", schedule);
   const renderer = params.get("renderer") || "auto";
-  await document.fonts.ready;
-  app = await Gallery.create_wgpu(canvas, renderer, component ?? undefined);
+  const bundle = component ? "previews" : "pkg";
+  async function create(backend) {
+    const dir = backend === "webgpu" ? bundle : bundle + "-gl";
+    const { default: init, Gallery, runtimeAsset } = await import(`./${dir}/plico_web_host.js`);
+    if (runtimeAsset) await initPreviewRuntime(init, runtimeAsset);
+    else await init();
+    await document.fonts.ready;
+    return Gallery.create_wgpu(canvas, backend, component ?? undefined);
+  }
+
+  const auto = renderer === "auto";
+  const gpu = auto ? await navigator.gpu?.requestAdapter().catch(() => null)
+    : renderer === "webgpu";
+  try {
+    app = await create(auto ? (gpu ? "webgpu" : "webgl") : renderer);
+  } catch (e) {
+    if (!auto || !gpu) throw e;
+    // A canvas that acquired a WebGPU context cannot switch to WebGL2.
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    app = await create("webgl");
+  }
+  window.addEventListener("plico-wake", schedule);
   window.plico = { backend: app.renderer_name(), frames: 0,
     get state() { return this.frames ? JSON.parse(app.debug_state()) : null; },
     semantics: () => JSON.parse(app.semantics()), schedule };

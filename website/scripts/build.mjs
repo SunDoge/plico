@@ -15,7 +15,7 @@ async function run(cmd, cwd) {
 
 await run(['bash', 'crates/plico-web-host/web/build.sh'], repo);
 
-const bundles = ['pkg', 'previews'];
+const bundles = ['pkg', 'previews', 'pkg-gl', 'previews-gl'];
 const bindings = 'plico_web_host.js';
 const wasmName = 'plico_web_host_bg.wasm';
 const galleryFiles = ['index.html', 'main.js', 'preview-runtime.js', ...bundles.flatMap((dir) => [

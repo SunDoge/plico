@@ -96,7 +96,8 @@ opt-level = "s"
 # Keep the browser Gallery within static-host asset size limits.
 [profile.web-gallery]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
+lto = "thin"
 
 # CI executes correctness checks, not performance benchmarks. Avoid optimizing
 # formatter/test dependencies; normal development keeps its optimized runtime.

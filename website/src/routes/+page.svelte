@@ -1,50 +1,67 @@
 <script>
-  import { families, systemMonitor } from '../lib/catalog.js';
+  import Layers from '../lib/Layers.svelte';
+  import { components } from '../lib/catalog.js';
+  const picks = ['switch', 'slider', 'tabs', 'liquid-glass'].map(slug => components.find(item => item.slug === slug));
 </script>
 
 <svelte:head>
-  <meta name="description" content="Explore the controls, layouts and rendering features of Plico, a Rust GUI framework.">
-  <title>Plico · Rust GUI components</title>
+  <title>Plico · A Rust GUI framework</title>
+  <meta name="description" content="Build native and web interfaces in Rust with Plico. Explore the framework, try interactive components and copy working examples.">
 </svelte:head>
 
-<main class="mx-auto w-[calc(100%-2rem)] max-w-320 sm:w-[calc(100%-4rem)]">
-  <section class="grid items-center gap-10 py-14 lg:grid-cols-[0.86fr_1.12fr] lg:gap-16 lg:py-28" aria-labelledby="title">
-    <div>
-      <p class="mb-4 flex items-center gap-2 font-mono text-xs font-semibold tracking-widest text-action">
-        <span aria-hidden="true" class="size-2 rotate-45 bg-[#8272d1]"></span>RUST GUI FRAMEWORK
-      </p>
-      <h1 id="title" class="text-[clamp(3rem,5.35vw,5.35rem)] leading-none font-bold tracking-[-0.065em]">Build interfaces<br>in plain Rust.</h1>
-      <p class="mt-5 max-w-[34ch] text-lg leading-relaxed text-muted">Compose a dialog, wire a table or animate a view with the same Plico components that power the gallery.</p>
-      <div class="mt-7 flex flex-wrap gap-2.5">
-        <a class="rounded-lg bg-action px-3.5 py-2.5 text-sm font-semibold text-white hover:bg-action-hover" href="/components/">Browse components <span aria-hidden="true">↗</span></a>
-        {#if __HAS_GALLERY__}
-          <a class="rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm font-semibold hover:border-action hover:text-action" href="/gallery/" rel="external">Run the gallery <span aria-hidden="true">↗</span></a>
-          {#if systemMonitor}
-            <a class="rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm font-semibold hover:border-action hover:text-action" href="/showcase/">Try the system monitor <span aria-hidden="true">↗</span></a>
-          {/if}
-        {/if}
+<main class="overflow-hidden">
+  <section class="wrap-site grid items-center pt-14 lg:grid-cols-[.94fr_1.06fr] lg:py-9">
+    <div class="relative z-10">
+      <p class="eyebrow flex items-center gap-3"><span class="h-px w-7 bg-action"></span>Rust GUI framework</p>
+      <h1 class="mt-6 text-[clamp(2.4rem,5.9vw,5.1rem)] leading-[1.04] font-[650] tracking-[-0.07em]">Native apps.<br><span class="text-action">Written in Rust.</span></h1>
+      <p class="mt-6 max-w-[37ch] text-lg leading-relaxed tracking-tight text-muted sm:text-xl">Build desktop and web apps with Rust functions, a retained UI tree and GPU rendering.</p>
+      <div class="mt-8 flex flex-wrap gap-2 text-sm font-semibold">
+        <a class="inline-flex items-center gap-3 rounded-[10px] bg-action px-3.5 py-3 sm:px-5 sm:py-3.5 text-white shadow-md shadow-blue-600/20 hover:bg-action-hover" href="/docs/">Get started <span aria-hidden="true">→</span></a>
+        <a class="rounded-[10px] border border-line bg-white px-3.5 py-3 sm:px-5 sm:py-3.5 shadow-xs hover:border-action hover:text-action" href="/components/">Components</a>
       </div>
     </div>
-    <figure class="overflow-hidden rounded-2xl border border-line bg-white shadow-xl shadow-action/10">
-      <figcaption class="grid min-h-9 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-plate px-3 text-xs text-muted">
-        <span class="flex gap-1" aria-hidden="true"><i class="size-1.5 rounded-full bg-muted/50"></i><i class="size-1.5 rounded-full bg-muted/50"></i><i class="size-1.5 rounded-full bg-muted/50"></i></span>
-        Plico Gallery
-        <span class="hidden justify-self-end font-mono text-[10px] font-semibold tracking-wider text-action sm:block">COMPONENT KIT</span>
-      </figcaption>
-      <img src="/assets/component-kit.png" alt="Plico Gallery showing feedback controls, pagination and the scroll edge example." width="1280" height="850" fetchpriority="high" class="block h-auto w-full">
-    </figure>
+    <div class="relative mx-auto w-full max-w-145 lg:mx-0 lg:max-w-none">
+      <div class="absolute -inset-20 -z-10 bg-[radial-gradient(ellipse,#dbeaff,transparent_68%)]"></div>
+      <Layers />
+    </div>
   </section>
 
-  <section class="border-t border-line pt-8 pb-16" id="components" aria-labelledby="catalog-title">
-    <h2 id="catalog-title" class="mb-5 text-3xl font-bold tracking-tight">Components</h2>
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {#each families as family (family.slug)}
-        <a class="group relative rounded-xl border border-line bg-white p-4 hover:border-action/45 hover:bg-plate/30" href={'/components/#' + family.slug}>
-          <h3 class="pr-4 text-lg font-bold tracking-tight">{family.name}</h3>
-          <p class="mt-2 text-sm text-muted">{family.description}</p>
-          <span class="absolute top-3 right-3 text-action" aria-hidden="true">↗</span>
+  <section class="wrap-site border-t border-line py-12">
+    <div class="mb-6 flex items-baseline justify-between gap-4">
+      <h2 class="text-xl font-semibold tracking-[-0.05em] sm:text-4xl">Component library</h2>
+      <a href="/components/" class="shrink-0 text-sm font-medium text-action hover:underline">View all {components.length} →</a>
+    </div>
+    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {#each picks as item}
+        <a href={'/components/' + item.slug + '/'} class="group overflow-hidden rounded-2xl border border-line hover:border-action/50">
+          <div class="grid h-32 place-items-center bg-slate-50 sm:h-40">
+            {#if item.slug === 'switch'}
+              <div class="flex gap-3" aria-hidden="true">
+                {#each ['bg-slate-300','bg-action'] as bg,i}
+                  <div class={'flex h-7 w-12 items-center rounded-full p-1 '+bg}><div class="size-5 rounded-full bg-white shadow-sm motion-safe:transition-transform {i ? 'translate-x-5 group-hover:translate-x-0' : 'group-hover:translate-x-5'}"></div></div>
+                {/each}
+              </div>
+            {:else if item.slug === 'slider'}
+              <div class="h-1.5 w-3/5 rounded-full bg-slate-200"><div class="relative h-full w-3/5 rounded-full bg-action motion-safe:transition-all group-hover:w-4/5"><i class="absolute -top-2 -right-3 size-[22px] rounded-full border-4 border-action bg-white shadow-md"></i></div></div>
+            {:else if item.slug === 'tabs'}
+              <div class="flex rounded-xl border border-line bg-slate-100 p-1 text-[11px] font-medium text-muted shadow-xs sm:text-sm">
+                <span class="rounded-lg bg-white px-2 py-1.5 text-ink shadow-sm sm:px-4">Day</span><span class="p-1.5 sm:px-3">Week</span><span class="p-1.5 sm:px-3">Year</span>
+              </div>
+            {:else}
+              <div class="relative isolate grid size-full place-items-center overflow-hidden bg-blue-100">
+                <div class="absolute -z-10 h-24 w-56 -rotate-45 rounded-full bg-linear-to-r from-cyan-300 via-blue-500 to-indigo-400 motion-safe:transition-transform group-hover:-rotate-30"></div>
+                <div class="h-14 w-28 rounded-full border border-white/80 bg-white/30 shadow-lg inset-shadow-sm inset-shadow-white/70 backdrop-blur-md"></div>
+              </div>
+            {/if}
+          </div>
+          <div class="flex justify-between border-t border-line p-4 text-sm font-semibold group-hover:text-action">{item.name}<span aria-hidden="true">↗</span></div>
         </a>
       {/each}
     </div>
+  </section>
+  <section class="wrap-site grid gap-8 border-t border-line py-12 md:grid-cols-3">
+    {#each [['State and layout','Keep state in Rust and mount only visible rows.','/docs/tree/'],['Desktop services','Choose window controls, dialogs and notifications.','/docs/desktop/'],['Web rendering','Explore WebGPU, WebGL2 and the WASM build.','/docs/web/']] as [title, detail, href]}
+      <a {href} class="group"><h2 class="text-xl font-semibold tracking-tight group-hover:text-action">{title} →</h2><p class="mt-2 text-muted">{detail}</p></a>
+    {/each}
   </section>
 </main>

@@ -7,3 +7,9 @@
 
 /gallery/previews/runtime/*
   Cache-Control: public, max-age=31536000, immutable
+
+/gallery/pkg-gl/runtime/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/gallery/previews-gl/runtime/*
+  Cache-Control: public, max-age=31536000, immutable

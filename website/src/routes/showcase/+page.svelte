@@ -9,12 +9,15 @@
   <meta name="description" content="Inspect simulated processes and a live CPU chart in an interactive demo rendered by Plico.">
 </svelte:head>
 
-<main class="mx-auto w-[calc(100%-1.5rem)] max-w-300 pt-7 pb-14 sm:w-[calc(100%-4rem)] sm:pt-9">
+<main class="wrap-site pt-7 pb-14 sm:pt-9">
   <header class="mb-5 px-1">
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">System monitor</h1>
     <p class="mt-2 max-w-xl text-base leading-relaxed text-muted">
-      Explore live system activity with Plico.
+      Sort simulated processes and follow the CPU chart in a live Plico view.
     </p>
+    {#if __HAS_GALLERY__}
+      <a href="/gallery/" rel="external" class="mt-3 inline-block text-sm font-medium text-action hover:underline">Open the full Gallery ↗</a>
+    {/if}
   </header>
   {#if systemMonitor}
     <ComponentExample component={systemMonitor} fullSize />

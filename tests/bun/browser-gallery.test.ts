@@ -15,7 +15,7 @@ test("Gallery opens component previews and routes media and game input on the We
     async fetch(request) {
       const path = new URL(request.url).pathname;
       // Serve the production host and its generated modules, including JS snippets.
-      const modulePath = path.match(/^\/(?:pkg|previews)\/(.+)$/)?.[1];
+      const modulePath = path.match(/^\/(?:pkg|previews)(?:-gl)?\/(.+)$/)?.[1];
       const file = modulePath
         ? Bun.file(join(bindings, modulePath))
         : Bun.file(join(host, path === "/" ? "index.html" : path));

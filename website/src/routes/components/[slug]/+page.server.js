@@ -1,10 +1,7 @@
 import { error } from '@sveltejs/kit';
-import highlighter from 'highlight.js/lib/core';
-import rust from 'highlight.js/lib/languages/rust';
+import { highlight } from '../../../lib/highlight.server.js';
 import { components, families } from '../../../lib/catalog.js';
 
-highlighter.registerLanguage('rust', rust);
-const highlight = (code) => highlighter.highlight(code, { language: 'rust' }).value;
 export function entries() {
   return components.map(({ slug }) => ({ slug }));
 }

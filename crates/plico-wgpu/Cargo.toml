@@ -17,7 +17,8 @@ gles = ["wgpu/gles"]
 system-text = ["plico-text/system"]
 linux-bundled-freetype = ["system-text", "plico-text/linux-bundled-freetype"]
 vulkan-dmabuf = ["dep:wgpu-dmabuf"]
-web = ["wgpu/webgl", "dep:web-sys", "dep:wasm-bindgen", "dep:js-sys", "dep:unicode-segmentation"]
+webgl = ["web", "wgpu/webgl"]
+web = ["dep:web-sys", "dep:wasm-bindgen", "dep:js-sys", "dep:unicode-segmentation"]
 window = ["wayland-presentation", "dep:winit"]
 wayland-presentation = ["surface", "dep:ash", "dep:wayland-client", "dep:wayland-protocols"]
 recording = ["surface"]
@@ -52,7 +53,6 @@ raw-window-handle = {version="0.6",optional=true}
 plico-renderer = { workspace = true, features = ["svg-raster"] }
 kurbo.workspace = true
 peniko.workspace = true
-wgpu.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 naga.workspace = true
 snafu.workspace = true
@@ -64,8 +64,13 @@ rustc-hash = "2"
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 fearless_simd = "1.3"
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu.workspace = true
+
+[target.'cfg(not(any(target_os = "linux", target_arch = "wasm32")))'.dependencies]
 wgpu = { workspace = true, features = ["gles"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 swash = "0.2.10"
 
 [target.'cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))'.dependencies]
@@ -102,6 +107,7 @@ name = "dmabuf-probe"
 required-features = ["vulkan-dmabuf"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "webgpu", "wgsl"] }
 web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "HtmlCanvasElement", "CanvasRenderingContext2d", "TextMetrics", "ImageData"] }
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }

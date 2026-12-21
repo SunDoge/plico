@@ -12,7 +12,7 @@
   }
 </script>
 
-<div class="overflow-hidden rounded-xl border border-line bg-[#fcfbfe]">
+<div class="overflow-hidden rounded-xl border border-line bg-slate-50">
   <div class="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 text-xs text-muted">
     <span class="font-mono">{label}</span>
     <div class="flex items-center gap-2">
@@ -21,5 +21,5 @@
     </div>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll long code lines.) -->
-  <pre class="overflow-x-auto p-3.5 font-mono text-[0.8125rem] leading-6 [&_.hljs-keyword]:text-[#5637a7] [&_.hljs-string]:text-[#236a51] [&_.hljs-number]:text-[#aa4624] [&_.hljs-title]:text-[#25569b] [&_.hljs-type]:text-[#25569b] [&_.hljs-meta]:text-[#65519e]" tabindex="0" aria-label={label + ' code'}><code>{@html html}</code></pre>
+  <pre class="overflow-x-auto p-3.5 font-mono text-[0.8125rem] leading-6 [&_.hljs-keyword]:text-[#6741c0] [&_.hljs-string]:text-[#236a51] [&_.hljs-number]:text-[#aa4624] [&_.hljs-title]:text-[#25569b] [&_.hljs-type]:text-[#25569b] [&_.hljs-meta]:text-[#65519e]" tabindex="0" aria-label={label + ' code'}><code>{@html html}</code></pre>
 </div>

@@ -37,8 +37,8 @@ unicode-bidi = "0.3"
 usvg.workspace = true
 resvg = { version = "0.48.1", default-features = false, features = ["raster-images"], optional = true }
 
-# Keep dictionary-based segmentation where there is no desktop text engine.
-[target.'cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))'.dependencies]
+# Browser hosts choose the dictionary feature per bundle.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "linux", target_os = "windows", target_os = "macos")))'.dependencies]
 parley = { workspace = true, features = ["complex-scripts"] }
 
 # ESP-IDF has no mmap-based system font discovery. Native widget hosts supply
