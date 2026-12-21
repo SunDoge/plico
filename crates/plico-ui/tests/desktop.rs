@@ -200,3 +200,54 @@ fn toolbar_material_is_scoped_and_respects_accessibility() {
         assert_eq!(tree.view().0, [Toolbar, Content, Toolbar, Content]);
     }
 }
+
+struct Preferences {
+    compact: bool,
+    language: usize,
+}
+
+impl TreeView for Preferences {
+    fn theme(&self) -> Theme {
+        if self.compact {
+            plico_ui::compact_theme(true)
+        } else {
+            desktop_theme(false)
+        }
+    }
+
+    #[component]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().width_full().show(ui, |ui| {
+            plico_ui::choice_row(
+                "Language",
+                &mut self.language,
+                &[("System language", 0), ("English", 1), ("简体中文", 2)],
+            )
+            .show(ui);
+        });
+    }
+}
+
+#[test]
+fn preference_buttons_wrap_as_units_and_follow_density() {
+    for (compact, height) in [(false, 20.), (true, 16.)] {
+        let mut ui = TreeTester::new(Preferences {
+            compact,
+            language: 0,
+        });
+        ui.resize(170, 180);
+        let bounds = |ui: &TreeTester<Preferences>| {
+            ["System language", "English", "简体中文"]
+                .map(|label| ui.node_bounds(SemanticRole::Button, label))
+        };
+        let initial = bounds(&ui);
+        for [left, top, right, bottom] in initial {
+            assert!(left >= 0. && right <= 170. && right > left, "{initial:?}");
+            assert_eq!(bottom - top, height);
+        }
+        assert!(initial[2][1] > initial[0][3]);
+        ui.click_button("简体中文");
+        assert_eq!(ui.view().language, 2);
+        assert_eq!(bounds(&ui), initial);
+    }
+}

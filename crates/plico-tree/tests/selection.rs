@@ -200,3 +200,56 @@ fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
         );
     }
 }
+
+#[test]
+fn custom_switch_feedback_follows_press_and_release() {
+    use plico::Animation;
+    use plico_renderer::{Point, UiEvent};
+    use plico_tree::widgets::{StateLayer, SwitchMotion, switch_base};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Face {
+        halo: f32,
+        diameter: f32,
+        center: f32,
+        checked: bool,
+    }
+    impl TreeView for Face {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().show(ui, |ui| {
+                let response = switch_base("Custom", self.checked)
+                    .width(52.)
+                    .capsule(32.)
+                    .track_press()
+                    .show_children(ui, |ui| {
+                        let motion =
+                            SwitchMotion::sample(ui, self.checked, false, Animation::SNAPPY);
+                        self.halo = StateLayer::new(0., 0.2).opacity(ui, false, Animation::SNAPPY);
+                        self.diameter = motion.diameter(16., 24., 28.);
+                        self.center = motion.center_x(52., 32.);
+                        box_().circle(self.diameter).show(ui);
+                    });
+                if response.clicked() {
+                    self.checked = !self.checked;
+                    ui.request_rebuild();
+                }
+            });
+        }
+    }
+    let mut ui = TreeTester::new(Face::default());
+    let bounds = ui.node_bounds(SemanticRole::Switch, "Custom");
+    assert_eq!((bounds[2] - bounds[0], bounds[3] - bounds[1]), (52., 32.));
+    assert_eq!((ui.view().diameter, ui.view().center), (16., 16.));
+    let [down, up] = UiEvent::click(Point { x: 16., y: 16. });
+    ui.dispatch_event(down);
+    ui.advance(Duration::from_millis(32));
+    assert!(ui.view().halo > 0.);
+    assert!(ui.view().diameter > 16. && ui.view().diameter < 28.);
+    ui.dispatch_event(up);
+    assert!(ui.settle_for(120, Duration::from_millis(16)));
+    assert_eq!((ui.view().diameter, ui.view().center), (24., 36.));
+    assert_eq!(ui.view().halo, 0.);
+    assert_eq!(ui.node_bounds(SemanticRole::Switch, "Custom"), bounds);
+}

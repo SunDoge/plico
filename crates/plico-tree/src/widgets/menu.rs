@@ -82,10 +82,12 @@ impl<'a, A> MenuItem<'a, A> {
 #[must_use = "call .show(ui, items) to render"]
 pub struct Menu<'a> {
     popup: AnchoredPopover<'a>,
+    row_height: Option<f32>,
 }
 
 pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
     Menu {
+        row_height: None,
         popup: anchored_popover(label, open)
             .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
             .width(220.),
@@ -93,6 +95,12 @@ pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
 }
 
 impl<'a> Menu<'a> {
+    /// Minimum target height, including nested menu items.
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = Some(height.max(24.));
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         self.popup = self.popup.width(width);
         self
@@ -177,6 +185,7 @@ impl<'a> Menu<'a> {
             direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
             width: self.popup.preferred_width(),
             glass: self.popup.has_glass_motion(),
+            row_height: self.row_height,
         };
         self.popup
             .show_popup(ui, SemanticPopup::Menu, content, |ui| {
@@ -192,6 +201,7 @@ pub(super) struct MenuLayout {
     pub(super) direction: Direction,
     pub(super) width: f32,
     pub(super) glass: bool,
+    pub(super) row_height: Option<f32>,
 }
 
 #[derive(Default)]
@@ -332,6 +342,7 @@ fn show_item<A: Copy + Hash>(
         .gap(columns.space * 2.).shrink(0.).hover_background(Color::ControlHover)
         .pressed_background(Color::ControlPressed).disabled(item.disabled);
     let builder = if layout.glass { builder.height(40.).padding_y(0.).radius(18.) } else { builder };
+    let builder = if let Some(h) = layout.row_height { builder.min_height(h) } else { builder };
     let builder = if highlighted {
         builder.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
     } else {

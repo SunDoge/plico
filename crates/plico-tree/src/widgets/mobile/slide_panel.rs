@@ -45,7 +45,10 @@ impl SlidePanel {
         BoxStyle {
             width: Length::Px(self.size.width),
             height: Length::Px(self.size.height),
-            background: Some(Color::Surface),
+            background: Some(match &self.kind {
+                SlidePanelKind::Sheet(sheet) => sheet.background,
+                SlidePanelKind::Drawer(_) => Color::Surface,
+            }),
             radius: match self.kind {
                 SlidePanelKind::Drawer(_) => 0.,
                 SlidePanelKind::Sheet(_) => 16.,
@@ -92,6 +95,9 @@ impl WidgetSpec for SlidePanel {
                 (new.base_left - old.base_left).abs() > 0.5 || new.end != old.end
             }
             (SlidePanelKind::Sheet(new), SlidePanelKind::Sheet(old)) => {
+                if new.background != old.background {
+                    dirty |= DirtyFlags::PAINT;
+                }
                 (new.vh - old.vh).abs() > 0.5
             }
             _ => true,
@@ -207,6 +213,11 @@ impl SlideState {
             self.dismiss_requested = false;
         } else if !*open && self.was_open {
             self.retarget(now, closed);
+        } else if !*open && self.target != closed {
+            // A hidden panel must follow the viewport edge even before its
+            // first opening. Preserve the visible extent during dismissal.
+            self.spring.position += closed - self.target;
+            self.target = closed;
         }
         self.was_open = *open;
 

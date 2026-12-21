@@ -25,7 +25,7 @@ pub(super) const DRAG_THRESHOLD: f32 = 8.;
 struct SheetPhysics {
     slide: SlideState,
     detent_index: usize,
-    last_vh: f32,
+    last_insets: [f32; 3],
 }
 
 impl Default for SheetPhysics {
@@ -33,7 +33,7 @@ impl Default for SheetPhysics {
         Self {
             slide: SlideState::new(800.),
             detent_index: 0,
-            last_vh: 800.,
+            last_insets: [0.; 3],
         }
     }
 }
@@ -63,7 +63,13 @@ pub fn sheet(
     let [vw, vh] = ui.viewport_size();
     let safe = ui.safe_area();
     let inherited = resolve_look(ui, options.look);
-    let tops = detent_tops(options.detents, vh);
+    let mut tops = detent_tops(options.detents, vh);
+    // The bottom safe area includes the software keyboard. Keep the requested
+    // content height above it, stopping below the status bar.
+    for top in &mut tops {
+        *top = (*top - safe.bottom).max(safe.top);
+    }
+    let insets = [vh, safe.top, safe.bottom];
     let no_dismiss = options.no_dismiss;
 
     ui.local(
@@ -74,11 +80,11 @@ pub fn sheet(
                 let mut phys = phys_rc.borrow_mut();
                 if *open && !phys.slide.was_open {
                     phys.detent_index = 0;
-                } else if *open && (phys.last_vh - vh).abs() > 0.5 && !phys.slide.drag.dragging {
+                } else if *open && phys.last_insets != insets && !phys.slide.drag.dragging {
                     phys.slide.target = tops[phys.detent_index.min(tops.len() - 1)];
                     phys.slide.spring.last_time = Some(now);
                 }
-                phys.last_vh = vh;
+                phys.last_insets = insets;
                 phys.slide.sync(now, open, vh, tops[0], no_dismiss);
                 if phys.slide.step(DragSpring::STANDARD, now, reduce_motion) {
                     ui.request_animation_frame();
@@ -103,6 +109,7 @@ pub fn sheet(
                     Size::new(vw, max_height.max(vh - current_top)),
                     SlidePanelKind::Sheet(SheetPanel {
                         vh,
+                        background: options.background.unwrap_or(Color::Surface),
                         tops: tops.clone(),
                         no_dismiss,
                         physics: Rc::clone(phys_rc),
@@ -113,7 +120,12 @@ pub fn sheet(
                     with_look(ui, inherited, |ui| {
                         ui.provide(CloseModalFlag(flag_for_children), |ui| {
                             column().width_percent(100.).padding_top(12.).padding_bottom(safe.bottom.max(12.)).gap(8.)
-                                .show(ui, content);
+                                .show(ui, |ui| {
+                                if !options.no_grabber {
+                                    grabber(ui);
+                                }
+                                content(ui);
+                            });
                         });
                     });
                 });
@@ -128,6 +140,16 @@ pub fn sheet(
             }
         },
     );
+}
+
+fn grabber(ui: &mut Ui<'_>) {
+    crate::widgets::row().width_full().center().show(ui, |ui| {
+        crate::widgets::box_()
+            .width(32.)
+            .capsule(4.)
+            .background(Color::Muted)
+            .show(ui);
+    });
 }
 
 /// Platform-styled list of actions and cancellation choices.
@@ -229,6 +251,7 @@ impl PanelOrigin for SheetOrigin {
 
 pub(super) struct SheetPanel {
     pub(super) vh: f32,
+    pub(super) background: Color,
     tops: Vec<f32>,
     no_dismiss: bool,
     physics: Rc<RefCell<SheetPhysics>>,

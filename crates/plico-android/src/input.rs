@@ -87,7 +87,9 @@ impl<S: FrameSource> Host<S> {
         let pressed = event.action() == KeyAction::Down;
         let code = event.key_code();
         if code == Keycode::Back {
-            if event.action() == KeyAction::Up {
+            // OnBackInvokedDispatcher also receives hardware Back on API 33+.
+            // The native key release must not pop a second destination.
+            if !self.activity.owns_back && event.action() == KeyAction::Up {
                 self.commit_back();
             }
             return true;

@@ -93,6 +93,7 @@ fn send(token: i64, event: Event) -> bool {
 pub(super) struct Events {
     token: i64,
     rx: mpsc::Receiver<Event>,
+    pub owns_back: bool,
 }
 
 impl Events {
@@ -101,24 +102,20 @@ impl Events {
         let (tx, rx) = mpsc::channel();
         SINKS.lock().unwrap().insert(token, (tx, wake));
         // Activities without the Java bridge can still receive the native Back key.
-        let _ = JavaVM::singleton().and_then(|vm| {
-            vm.attach_current_thread(|env| {
-                let raw = app.activity_as_ptr().cast();
-                // SAFETY: AndroidApp owns this Activity reference throughout the call.
-                let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-                let result = env.call_method(
-                    activity,
-                    jni_str!("plicoInstallEvents"),
-                    jni_sig!((long)->void),
-                    &[JValue::Long(token)],
-                );
-                if result.is_err() && env.exception_check() {
-                    env.exception_clear();
-                }
-                result.map(|_| ())
-            })
+        let installed = optional_bridge(app, |env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("plicoInstallEvents"),
+                jni_sig!((long)->void),
+                &[JValue::Long(token)],
+            )?;
+            Ok(())
         });
-        Self { token, rx }
+        Self {
+            token,
+            rx,
+            owns_back: installed && AndroidApp::sdk_version() >= 33,
+        }
     }
 
     pub fn take(&self) -> Option<Event> {
@@ -147,4 +144,36 @@ pub(super) fn background(app: &AndroidApp) {
             Ok(())
         })
     });
+}
+
+pub(super) fn system_bar_icons(app: &AndroidApp, dark: bool) {
+    optional_bridge(app, |env, activity| {
+        env.call_method(
+            activity,
+            jni_str!("plicoSystemBarIcons"),
+            jni_sig!((boolean)->void),
+            &[JValue::Bool(dark)],
+        )?;
+        Ok(())
+    });
+}
+
+fn optional_bridge(
+    app: &AndroidApp,
+    call: impl FnOnce(&mut jni::Env<'_>, &JObject<'_>) -> jni::errors::Result<()>,
+) -> bool {
+    JavaVM::singleton()
+        .and_then(|vm| {
+            vm.attach_current_thread(|env| {
+                let raw = app.activity_as_ptr().cast();
+                // SAFETY: AndroidApp owns this Activity reference throughout the call.
+                let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+                let result = call(env, activity.as_ref());
+                if result.is_err() && env.exception_check() {
+                    env.exception_clear();
+                }
+                result
+            })
+        })
+        .is_ok()
 }

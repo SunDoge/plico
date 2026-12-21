@@ -6274,6 +6274,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "material-colors"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57a5bf6a9d1cf6319a36cebc589b9a681a6b1c699e162f27c020877783579cc7"
+dependencies = [
+ "ahash",
+ "indexmap",
+ "serde",
+]
+
+[[package]]
+name = "material-weather"
+version = "0.10.1"
+dependencies = [
+ "plico",
+ "plico-android",
+ "plico-material",
+ "plico-renderer",
+ "plico-tree",
+]
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8413,6 +8435,18 @@ dependencies = [
  "serde_json",
  "unicode-general-category",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "plico-material"
+version = "0.10.1"
+dependencies = [
+ "material-colors",
+ "plico",
+ "plico-desktop",
+ "plico-renderer",
+ "plico-shell",
+ "plico-tree",
 ]
 
 [[package]]

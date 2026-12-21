@@ -176,6 +176,7 @@ impl ContextMenu<'_> {
                                 direction,
                                 width: self.width,
                                 glass: false,
+                                row_height: None,
                             },
                             items,
                         );

@@ -80,3 +80,25 @@ gallery's animated fluid-dots shader.
 Run `bun run test:android` from the repository root with both Rust targets, a JDK and the Android 35 platform installed. Set `ANDROID_HOME` to the SDK directory. The suite tests
 the shared platform contracts, type-checks the app for both ABIs and checks
 the resolved dependency graphs. It also compiles the Java Activity and runs the SDK-specific permission mapping on the JVM. Set `ANDROID_SERIAL` to an unlocked x86_64 test emulator to exercise runtime permission dialogs and Activity teardown. Both the Android app and the standalone `plico-wgpu/surface` renderer build without Winit.
+
+## Material weather example
+
+With the same SDK, NDK and cargo-apk setup as the counter, run
+
+```sh
+scripts/build-android.sh material-weather
+adb install -r target/debug/apk/material-weather.apk
+adb shell am start -W -n dev.plico.weather/dev.plico.PlicoActivity
+```
+
+The sample uses offline forecasts and keeps the selected place, temperature
+unit and appearance in memory. Tap Places to change cities or Settings to
+change units. System Back returns to Today from either destination. The moon
+button switches the landscape and theme together. PlicoActivity updates
+system bar icon contrast from the opaque frame background on theme changes.
+
+Use the top-left drawer to navigate, or the bottom bar to switch destinations.
+On Today, change between hourly and five-day forecasts. Weather details opens
+a draggable sheet with a note editor. Places filters cities as you type. Its
+floating button opens a date picker. Confirming a new date shows a snackbar.
+Settings includes a reset confirmation. The note and trip date are session-local.

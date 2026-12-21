@@ -1,6 +1,6 @@
 use plico_tree::{
     prelude::*,
-    widgets::{Button, Flex},
+    widgets::{Button, Flex, segment_button, segment_track},
 };
 use std::borrow::Cow;
 
@@ -170,30 +170,25 @@ pub fn choice_row<'a, T: Copy + Eq + std::hash::Hash + 'a>(
         settings_row().show(ui, |ui| {
             TextRole::Label.text(label).show(ui);
             spacer().show(ui);
-            let size = ControlSize::Regular;
-            row()
+            let theme = *ui.theme();
+            let font = f32::from(theme.metrics.label_size);
+            segment_track(theme)
                 .wrap(true)
                 .min_width(0.)
-                .radius(size.radius())
-                .padding(2.)
-                .background(Color::Selection)
                 .show(ui, |ui| {
                     let current = *selected;
                     for &(name, value) in options {
                         let active = current == value;
-                        let face = if active { Color::Panel } else { Color::Rgba(0) };
                         let clicked = ui.keyed(value, |ui| {
-                            button_base(name)
-                                .selected(active)
-                                .height(size.height() - 4.)
-                                .radius(size.radius() - 2.)
-                                .padding_x(10.)
+                            segment_button(button_base(name), active, theme)
+                                .shrink(0.)
                                 .padding_y(0.)
-                                .background(face)
-                                .hover_background(if active { face } else { Color::ControlHover })
-                                .center()
                                 .show_children(ui, |ui| {
-                                    TextRole::Callout.text(name).semantic_hidden().show(ui);
+                                    text(name)
+                                        .font_size(font)
+                                        .line_height(font + 3.)
+                                        .semantic_hidden()
+                                        .show(ui);
                                 })
                                 .clicked()
                         });

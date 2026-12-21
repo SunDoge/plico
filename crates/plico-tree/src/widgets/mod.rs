@@ -5,9 +5,11 @@
 
 pub(crate) mod click_sequence;
 mod cloth;
+mod control_motion;
 mod editable_text;
 mod external_surface;
 mod feedback;
+pub use control_motion::{StateLayer, SwitchMotion};
 mod field_frame;
 pub use cloth::cloth_surface;
 pub use editable_text::{EditableText, EditableTextResponse, editable_text};
@@ -149,7 +151,8 @@ pub use image::{
 pub use image_flight::SharedImage;
 pub use indicator::{
     Gauge, MeterLevels, MeterOptions, ProgressOptions, gauge, meter, meter_with, progress,
-    progress_bar, progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
+    progress_bar, progress_ring, progress_ring_named, progress_ring_sized, progress_with, spinner,
+    spinner_with,
 };
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, password_input, text_area,
@@ -182,7 +185,7 @@ pub use reveal::{Reveal, reveal};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, VirtualListSnap, VirtualSnapTargets, scroll};
 pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
-pub use selection::{Selection, radio_group, segmented, tabs};
+pub use selection::{Selection, radio_group, segment_button, segment_track, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{PageControl, Slider, SliderWidget, page_control, slider};
 pub use split_button::{SplitAction, SplitButton, split_button};

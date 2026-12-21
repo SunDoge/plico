@@ -338,6 +338,19 @@ pub fn progress_ring_sized(
     fill: Color,
     track: Color,
 ) {
+    progress_ring_named(ui, "", value, size, stroke, fill, track);
+}
+
+/// Determinate ring with an accessible name.
+pub fn progress_ring_named(
+    ui: &mut Ui<'_>,
+    label: &str,
+    value: f32,
+    size: f32,
+    stroke: f32,
+    fill: Color,
+    track: Color,
+) {
     let fraction = normalized_progress(value).unwrap_or(0.);
     let style = circle_style(size);
     let stroke = if stroke.is_finite() { stroke } else { 2.5 };
@@ -350,7 +363,7 @@ pub fn progress_ring_sized(
             fill,
             track,
         },
-        name: String::new(),
+        name: label.to_owned(),
         role: SemanticRole::ProgressBar,
         range: Some([0., 1., fraction.into()]),
     });

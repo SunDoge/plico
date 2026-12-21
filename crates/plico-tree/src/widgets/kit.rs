@@ -95,8 +95,8 @@ pub fn chip(label: &str, selected: bool) -> impl Component<Response = bool> + '_
         let metrics = ui.theme().metrics;
         let height = f32::from(metrics.control_small());
         let size = f32::from(metrics.icon_small());
-        button_base(label).selected(selected).toggle_state(selected).align(Align::Center).height(height).min_width(0.)
-            .gap(6.).padding_x(f32::from(metrics.space(3))).radius(height * 0.5).corner_smoothing(0.)
+        button_base(label).selected(selected).toggle_state(selected).align(Align::Center).capsule(height).min_width(0.)
+            .gap(6.).padding_x(f32::from(metrics.space(3)))
             .background(if selected { Color::Selection } else { Color::Panel })
             .hover_background(if selected { Color::Selection } else { Color::ControlHover })
             .pressed_background(if selected { Color::Selection } else { Color::ControlPressed }).border(1.,

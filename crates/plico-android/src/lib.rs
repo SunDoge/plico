@@ -19,6 +19,7 @@ use surface::Surface;
 struct Host<S> {
     activity: activity::Events,
     system_insets: [u32; 4],
+    dark_bar_icons: Option<bool>,
     reduced_motion: bool,
     editor: ime::Editor,
     legacy_ime: bool,
@@ -216,7 +217,15 @@ impl<S: FrameSource> Host<S> {
                 scale,
             )
             .expect("build Android frame");
-        self.dirty = !renderer.present(&self.scene, self.source.base_color())?;
+        let background = self.source.base_color();
+        self.dirty = !renderer.present(&self.scene, background)?;
+        // Match Theme::is_dark without requiring the host to know the view type.
+        let [r, g, b, alpha] = background.components;
+        let dark_icons = 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.5;
+        if alpha == 1. && self.dark_bar_icons != Some(dark_icons) {
+            activity::system_bar_icons(&self.app, dark_icons);
+            self.dark_bar_icons = Some(dark_icons);
+        }
         let state = self.source.ime_state();
         let wants_keyboard = state.is_some();
         if !self.legacy_ime && self.editor.update(&self.app, state).is_err() {
@@ -321,6 +330,7 @@ pub fn run(app: AndroidApp, mut source: impl FrameSource + 'static) -> plico_wgp
     let mut host = Host {
         activity: activity::Events::install(&app, wake.clone()),
         system_insets: [0; 4],
+        dark_bar_icons: None,
         reduced_motion: false,
         editor: ime::Editor::new(wake.clone()),
         legacy_ime: false,

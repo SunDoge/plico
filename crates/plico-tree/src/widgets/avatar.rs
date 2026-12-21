@@ -49,10 +49,8 @@ impl<'a> Avatar<'a> {
             .unwrap_or_else(|| f32::from(ui.theme().metrics.font_size) * 2.25)
             .max(0.);
         let mut frame = column()
-            .size(size, size)
-            .radius(size * 0.5)
+            .circle(size)
             .clip(true)
-            .shrink(0.)
             .center()
             .image_label(self.name.as_ref());
         if let Some(key) = self.key {

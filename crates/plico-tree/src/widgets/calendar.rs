@@ -30,6 +30,7 @@ pub struct Calendar<'a> {
     browse: bool,
     focus: bool,
     reset_cursor: bool,
+    day_size: Option<f32>,
 }
 
 pub fn calendar(state: &mut CalendarState) -> Calendar<'_> {
@@ -41,6 +42,7 @@ pub fn calendar(state: &mut CalendarState) -> Calendar<'_> {
         browse: false,
         focus: false,
         reset_cursor: false,
+        day_size: None,
     }
 }
 
@@ -76,6 +78,8 @@ impl<'a> Calendar<'a> {
         today(day: CalendarDate) => today = Some(day);
         /// Keep the selected date while navigating. Enter, Space or a click confirms.
         browse(browse: bool);
+        /// Request circular day cells of this diameter. The grid remains constrained by its parent.
+        day_size(size: f32) => day_size = Some(size.max(1.));
         request_focus(request: bool) => focus = request;
     }
 
@@ -114,7 +118,10 @@ impl<'a> Calendar<'a> {
         let spacing = f32::from(ui.theme().metrics.spacing);
         let (id, action) = ui.widget(TableSpec {
             layout: column()
-                .width(month_width(ui))
+                .width(
+                    self.day_size
+                        .map_or_else(|| month_width(ui), |size| size * 7.),
+                )
                 .max_width(Length::Percent(100.))
                 .gap(spacing * 0.5)
                 .shrink(0.),
@@ -153,6 +160,7 @@ impl<'a> Calendar<'a> {
                     cursor: cursor.day,
                     week_start,
                     today: self.today,
+                    day_size: self.day_size,
                     direction,
                 },
             );

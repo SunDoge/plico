@@ -373,6 +373,16 @@ macro_rules! impl_box_style_methods {
             justify(value: $crate::Justify) => $field.justify = Some(value);
         }
 
+        /// A horizontal capsule. The width still comes from content or layout.
+        pub fn capsule(self, height: f32) -> Self {
+            self.height(height).radius(height * 0.5).corner_smoothing(0.)
+        }
+
+        /// A fixed, non-shrinking circle, including inside flex rows.
+        pub fn circle(self, diameter: f32) -> Self {
+            self.capsule(diameter).width(diameter).shrink(0.)
+        }
+
         /// Semantic helper: center both axes.
         pub fn center(mut self) -> Self {
             self.$field.align = Some($crate::Align::Center);
