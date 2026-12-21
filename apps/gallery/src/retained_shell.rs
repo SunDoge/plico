@@ -21,6 +21,8 @@ impl Shell {
         };
         if self.large {
             theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
+            theme.metrics.label_size = theme.metrics.label_size.saturating_add(2);
+            theme.metrics.control_height = theme.metrics.control_large();
         }
         theme
     }

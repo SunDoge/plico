@@ -51,7 +51,10 @@ fn animated_theme_reuses_scene_and_accepts_events_without_stale_geometry() {
         target: dark_switch
     }));
     frame(&mut source, &mut text, &mut scene);
-    assert_eq!(source.tree.theme().surface, Theme::dark().surface);
+    assert_eq!(
+        source.tree.theme().surface,
+        plico_ui::desktop_theme(true).surface
+    );
     assert!(source.has_anim());
 
     let geometry = |source: &mut TreeSource<Counting>| {
@@ -132,6 +135,9 @@ fn animated_theme_reuses_scene_and_accepts_events_without_stale_geometry() {
         target: dark_switch
     }));
     frame(&mut source, &mut text, &mut scene);
-    assert_eq!(source.tree.theme().surface, Theme::dark().surface);
+    assert_eq!(
+        source.tree.theme().surface,
+        plico_ui::desktop_theme(true).surface
+    );
     assert!(!source.has_anim());
 }
