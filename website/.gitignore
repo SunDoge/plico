@@ -1,0 +1,4 @@
+/dist/
+/.cloudflare/
+/node_modules/
+/.svelte-kit/

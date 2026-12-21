@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f7f7fc;
+  --color-ink: #211e35;
+  --color-muted: #625d76;
+  --color-line: #dedbea;
+  --color-action: #4934a2;
+  --color-action-hover: #392783;
+  --color-plate: #eae7f7;
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}

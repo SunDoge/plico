@@ -17,6 +17,9 @@ if [[ -z "$bindgen_version" ]]; then
     printf 'Could not find wasm-bindgen in Cargo.lock.\n' >&2
     exit 1
 fi
+if [[ -z ${WASM_BINDGEN:-} ]] && command -v mise >/dev/null; then
+    bindgen=$(mise which wasm-bindgen --tool "github:wasm-bindgen/wasm-bindgen@$bindgen_version" 2>/dev/null) || bindgen=wasm-bindgen
+fi
 if ! installed=$("$bindgen" --version 2>/dev/null) || [[ "$installed" != "wasm-bindgen $bindgen_version" ]]; then
     printf 'Web Gallery requires wasm-bindgen %s (found: %s).\n' "$bindgen_version" "${installed:-missing}" >&2
     printf 'Install with: cargo install wasm-bindgen-cli --version %s --locked\n' "$bindgen_version" >&2

@@ -53,6 +53,7 @@ fn counter(ui: &mut Ui<'_>, count: &mut u32) {
 ## 运行与开发
 
 浏览器也能运行交互式组件 Gallery，见 [Web Gallery 构建与预览](docs/web.md#运行-gallery)。
+使用 `anvix build //website:build` 构建[组件网站](website/README.md)。
 
 在本仓库目录运行：
 

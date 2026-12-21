@@ -1,0 +1,22 @@
+{
+  "name": "plico-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "preview": "python3 -m http.server --bind 127.0.0.1 --directory dist",
+    "build": "bun scripts/build.mjs",
+    "deploy": "bun run build && cf deploy dist"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.4.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@tailwindcss/vite": "4.3.5",
+    "highlight.js": "11.12.0",
+    "svelte": "5.59.2",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.0"
+  },
+  "packageManager": "bun@1.4.5"
+}
