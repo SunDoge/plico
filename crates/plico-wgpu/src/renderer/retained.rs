@@ -193,7 +193,6 @@ fn stable_stride(scene: &Scene, prepared: &PreparedScene) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render_fixture::render_against;
     use kurbo::Rect;
     use peniko::Color;
 
@@ -248,6 +247,7 @@ mod tests {
     #[cfg(not(feature = "recording"))]
     #[plico_test::gpu]
     fn sparse_view_matches_full_replay_and_resets_after_trim(mut renderer: Renderer) {
+        use crate::render_fixture::render_against;
         let size = [320, 160];
         let bg = [0.; 4];
         let base = boxes(|_| false);

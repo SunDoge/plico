@@ -113,9 +113,15 @@ struct Target {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     readback: Option<wgpu::Buffer>,
+    // Active top-left region. Root allocations may have spare resize capacity.
     size: [u32; 2],
-    pitch: u32,
 }
+impl Target {
+    fn extent(&self) -> [u32; 2] {
+        [self.texture.width(), self.texture.height()]
+    }
+}
+
 struct LayerRaster {
     image: std::rc::Rc<crate::image::GpuImage>,
     view: wgpu::TextureView,

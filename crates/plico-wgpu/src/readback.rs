@@ -8,6 +8,14 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
+    pub fn rgba(size: [u32; 2]) -> Self {
+        let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        Self {
+            size,
+            pitch: (size[0] * 4).div_ceil(alignment) * alignment,
+        }
+    }
+
     pub fn bytes(self) -> u64 {
         u64::from(self.pitch) * u64::from(self.size[1])
     }

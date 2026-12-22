@@ -155,10 +155,13 @@ impl Renderer {
         self.prepare_present(format)?;
         let submit_started = Instant::now();
         let view = &self.target.as_ref().unwrap().view;
-        self.blitter
-            .as_mut()
-            .unwrap()
-            .encode(&self.device, &mut encoder, view, destination);
+        self.blitter.as_mut().unwrap().encode(
+            &self.device,
+            &mut encoder,
+            view,
+            destination,
+            &self.frame.buffer,
+        );
         self.submit_present_commands(encoder, submit_started)
             .map(drop)
     }
@@ -188,15 +191,16 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         destination: &wgpu::Texture,
     ) {
-        let source = &self.target.as_ref().unwrap().texture;
+        let target = self.target.as_ref().unwrap();
+        let source = &target.texture;
         debug_assert_eq!(source.format(), destination.format());
         debug_assert!(
-            source.width() <= destination.width() && source.height() <= destination.height()
+            target.size[0] <= destination.width() && target.size[1] <= destination.height()
         );
         encoder.copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),
-            source.size(),
+            crate::texture::extent_2d(target.size),
         );
     }
 
