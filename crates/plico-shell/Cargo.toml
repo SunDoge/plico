@@ -27,28 +27,35 @@ tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter
 url = { workspace = true }
 
 [features]
-system-clipboard = ["dep:arboard", "dep:clipboard-rs", "dep:x11rb"]
-x11-clipboard = ["system-clipboard", "dep:gtk", "dep:gdkx11"]
-linux-webview = ["wayland", "x11", "dep:gtk", "dep:gdkx11", "dep:webkit2gtk"]
-default = ["wayland", "x11", "linux-dbus"]
+file-watch = ["dep:notify", "dep:cap-primitives"]
+single-instance = ["dep:interprocess", "dep:rustix", "dep:tokio"]
+dialogs = ["dep:rfd"]
+open-url = ["dep:open"]
+notifications = ["dep:notify-rust", "dep:objc2-user-notifications"]
+macos-webview = ["wgpu", "dep:objc2-web-kit"]
+clipboard = ["dep:clipboard-win", "dep:arboard", "dep:clipboard-rs", "dep:x11rb"]
+x11-clipboard = ["clipboard", "dep:gtk", "dep:gdkx11"]
+windows-webview = ["wgpu", "dep:webview2-com", "dep:windows-numerics", "windows/Win32_Graphics_DirectComposition", "windows/Win32_UI_Input_Pointer"]
+linux-webview = ["dep:x11rb", "wayland", "x11", "dep:gtk", "dep:gdkx11", "dep:webkit2gtk"]
+default = ["wayland", "x11", "linux-dbus", "clipboard", "open-url"]
 # Wayland windows own their native selection. The fallback libraries serve X11 only.
 wayland = ["wgpu", "dep:plico-window-wayland"]
-x11 = ["wgpu", "system-clipboard", "dep:plico-window-x11"]
-linux-dbus = ["dep:zbus", "dep:ashpd", "dep:accesskit", "dep:accesskit_xplat", "dep:notify-rust"]
-wgpu = ["dep:plico-window-appkit", "dep:plico-window-win32", "dep:libloading", "dep:tokio", "dep:plico-window", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:webview2-com", "dep:windows", "dep:windows-numerics"]
+x11 = ["wgpu", "dep:plico-window-x11"]
+linux-dbus = ["dep:zbus", "dep:ashpd", "dep:accesskit", "dep:accesskit_xplat"]
+wgpu = ["dep:plico-window-appkit", "dep:plico-window-win32", "dep:libloading", "dep:tokio", "dep:plico-window", "dep:plico-tree", "dep:plico-wgpu", "dep:pollster", "dep:windows"]
 recording = ["wayland", "x11", "plico-wgpu/recording"]
-desktop-integration = ["linux-dbus", "dep:tray-icon", "dep:windows"]
+desktop-integration = ["notifications", "linux-dbus", "dep:tray-icon", "dep:windows"]
 global-hotkeys = ["dep:plico-native", "plico-native/global-hotkeys"]
 profiling = ["plico-wgpu?/profiling", "plico-renderer/profiling", "dep:tracing-chrome", "dep:tracing-subscriber"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = {version="1.0",optional=true}
-interprocess = { workspace = true }
-notify = { workspace = true }
-cap-primitives = "4.0.3"
+interprocess = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
+cap-primitives = { version = "4.0.3", optional = true }
 tray-icon = { version = "=0.26.1", default-features = false, features = ["ksni"], optional = true }
-open = { workspace = true }
-rfd = { workspace = true }
+open = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
 dpi = "0.1"
 
 plico-native = { path = "../plico-native", optional = true }
@@ -57,12 +64,11 @@ plico-native = { path = "../plico-native", optional = true }
 winit.workspace = true
 
 [target.'cfg(not(any(target_os = "linux", target_arch = "wasm32")))'.dependencies]
-arboard = { workspace = true, features = ["wayland-data-control"] }
-clipboard-rs = { version = "0.3.5", default-features = false, features = ["wayland"] }
+arboard = { optional = true, workspace = true, features = ["wayland-data-control"] }
+clipboard-rs = { optional = true, version = "0.3.5", default-features = false, features = ["wayland"] }
 plico-wgpu = { path = "../plico-wgpu", optional = true, features = ["window"] }
 accesskit = "0.24.1"
 accesskit_xplat = "=0.1.1"
-notify-rust = { workspace = true }
 
 [dev-dependencies]
 parley.workspace = true
@@ -75,22 +81,29 @@ tempfile = "3"
 wgpu.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["event", "fs"] }
+rustix = { optional = true, version = "1", features = ["event", "fs"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 plico-tree.workspace = true
 
+[target.'cfg(not(any(target_os = "macos", target_arch = "wasm32")))'.dependencies]
+notify-rust = { workspace = true, optional = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-user-notifications = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent",
+    "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger",
+] }
 plico-window-appkit = { path = "../plico-window-appkit", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSCell", "NSEvent", "NSResponder", "NSView", "NSVisualEffectView", "NSUserInterfaceLayout", "NSWindow", "NSScreen", "NSColor", "NSWorkspace", "NSAccessibility", "objc2-quartz-core"] }
 
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "CAFrameRateRange", "CALayer", "CATransaction", "CAShapeLayer", "objc2-core-foundation", "objc2-core-graphics"] }
 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGPath"] }
-objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebView", "WKWebViewConfiguration", "WKNavigation", "objc2-app-kit", "objc2-core-foundation"] }
+objc2-web-kit = { optional = true, version = "0.3", default-features = false, features = ["std", "WKWebView", "WKWebViewConfiguration", "WKNavigation", "objc2-app-kit", "objc2-core-foundation"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSRunLoop", "NSObject", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSString", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSUUID", "NSUserDefaults", "NSRunLoop", "NSObject", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSString", "block2"] }
 
 [[example]]
 name = "context_menu"
@@ -117,20 +130,19 @@ x11rb = { optional = true, version = "0.13", features = ["shape", "res"] }
 futures-lite = "2"
 accesskit = { version = "0.24.1", optional = true }
 accesskit_xplat = { version = "=0.1.1", optional = true }
-notify-rust = { workspace = true, optional = true }
 zbus = { optional = true, version = "=5.19.0", features = ["blocking-api"] }
 libloading = { version = "0.8.9", optional = true }
 ashpd = { version = "0.13.13", default-features = false, features = ["tokio", "file_chooser"], optional = true }
 tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-clipboard-win = "5.4.3"
-interprocess = { workspace = true, features = ["tokio"] }
-tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+clipboard-win = { version = "5.4.3", optional = true }
+interprocess = { workspace = true, features = ["tokio"], optional = true }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"], optional = true }
 plico-window-win32 = { path = "../plico-window-win32", optional = true }
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 webview2-com = { version = "0.39.1", optional = true }
-windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_RemoteDesktop", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_RemoteDesktop", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 windows-numerics = { version = "0.3", optional = true }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]

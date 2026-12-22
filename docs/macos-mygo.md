@@ -783,8 +783,7 @@ TextContext 生成了未配置的 Parley positioned-glyph 命令，原生 CoreTe
 
 HUD 独立测试现先安装与 Shell 相同的 CoreText provider，再记录场景；保留原有
 文字高对比像素、1×/2× 位置和禁用/tiny 场景断言，不忽略测试或减少断言。
-Linux 的 3 项 HUD 回归与宿主 Clippy 通过；当前 Linux 环境的完整 Apple Shell 检查
-仍受 mac-notification-sys 所需 macOS C SDK 限制。修改后的原生 HUD 测试需由用户
+Linux 的 3 项 HUD 回归与宿主 Clippy 通过；Apple Shell 已通过两个 macOS 目标的交叉检查。修改后的原生 HUD 测试需由用户
 本机执行；不再触发云端 macOS 检查。
 
 ## 截图重建资源不代表 swapchain 已恢复

@@ -1,5 +1,9 @@
 //! Two separate clients on the private display from wayland-clipboard-smoke.sh.
-#![cfg(all(target_os = "linux", feature = "wgpu"))]
+#![cfg(all(
+    target_os = "linux",
+    feature = "wgpu",
+    any(feature = "wayland", feature = "clipboard")
+))]
 use plico_renderer::{
     ClipboardRequest, EventResponse, FrameSource, KeyPhase, UiEvent, WindowCommand, WindowOptions,
 };

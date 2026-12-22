@@ -140,7 +140,7 @@ impl App {
         let text_only = names.is_none();
         let id = request.id;
         let op = request.payload.op();
-        let tx = self.effect_completion_tx.clone();
+        let tx = self.effect_sender();
         let wake = self.wake_callback.clone();
         selection.read(names, move |content| {
             let result = if text_only {

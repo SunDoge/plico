@@ -1084,6 +1084,33 @@ fn interior_damage_filters_out_nonintersecting_ring_strips_before_upload() {
 }
 
 #[plico_test::gpu]
+fn root_resize_reuses_storage_without_exposing_padding(mut renderer: Renderer) {
+    renderer.trim_frame_target();
+    renderer.render(&[], [120, 80], [0.; 4], 0.).unwrap();
+    renderer.render(&[], [127, 90], [1.; 4], 0.).unwrap();
+    let target = renderer.target.as_ref().unwrap();
+    let view = target.view.clone();
+    let staging = target.readback.clone();
+    let bytes = renderer.target_storage_bytes();
+    assert!(bytes.0 > 127 * 90 * 4);
+    // Cross a row pitch boundary and then shrink, changing the edge color.
+    for [w, h] in [[131u32, 93u32], [125, 87], [130, 91]] {
+        let quad = Quad::new([(w - 1) as f32, (h - 1) as f32, 1., 1.], [1., 0., 0., 1.]);
+        let rgba = renderer.render(&[quad], [w, h], [0.; 4], 0.).unwrap();
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
+        let (body, edge) = rgba.split_at(rgba.len() - 4);
+        assert!(body.iter().all(|&b| b == 0));
+        assert_eq!(edge, [255, 0, 0, 255]);
+        let target = renderer.target.as_ref().unwrap();
+        assert_eq!(target.view, view);
+        assert_eq!(target.readback, staging);
+        assert_eq!(renderer.target_storage_bytes(), bytes);
+    }
+    renderer.render(&[], [32, 32], [0.; 4], 0.).unwrap();
+    assert_eq!(renderer.target_storage_bytes(), (32 * 32 * 4, 256 * 32));
+}
+
+#[plico_test::gpu]
 fn readback_trim_preserves_target_and_recreates_only_for_capture(mut renderer: Renderer) {
     assert_eq!(renderer.target_storage_bytes(), (0, 0));
     let quad = Quad::new([0., 0., 17., 19.], [1., 0., 0., 1.]);

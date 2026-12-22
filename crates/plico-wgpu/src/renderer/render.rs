@@ -12,7 +12,7 @@ impl Renderer {
             &self.queue,
             &target.texture,
             target.size,
-            target.pitch,
+            crate::readback::Layout::rgba(target.size).pitch,
             reuse,
         )
     }
@@ -84,13 +84,21 @@ impl Renderer {
     ) -> Result<Vec<u8>> {
         let (texture, layout, readback) = {
             let target = self.target.as_mut().expect("encode_frame created target");
-            let layout = crate::readback::Layout {
-                size,
-                pitch: target.pitch,
-            };
-            let readback = target
+            let layout = crate::readback::Layout::rgba(size);
+            if target
                 .readback
-                .get_or_insert_with(|| layout.allocate(&self.device, "Plico readback"));
+                .as_ref()
+                .is_none_or(|buffer| buffer.size() < layout.bytes())
+            {
+                let capacity = crate::readback::Layout::rgba(target.extent());
+                let allocation = if capacity.bytes() <= self.device.limits().max_buffer_size {
+                    capacity
+                } else {
+                    layout
+                };
+                target.readback = Some(allocation.allocate(&self.device, "Plico readback"));
+            }
+            let readback = target.readback.as_ref().unwrap();
             (target.texture.clone(), layout, readback.clone())
         };
         // Capture adds a full-frame transfer after rendering. Keep it outside

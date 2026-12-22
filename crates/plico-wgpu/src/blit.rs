@@ -21,10 +21,13 @@ impl BlitPipelines {
             bindings::layout(
                 device,
                 Some("Plico frame copy"),
-                [(
-                    wgpu::ShaderStages::FRAGMENT,
-                    bindings::sampled(wgpu::TextureViewDimension::D2, false),
-                )],
+                [
+                    (
+                        wgpu::ShaderStages::FRAGMENT,
+                        bindings::sampled(wgpu::TextureViewDimension::D2, false),
+                    ),
+                    (wgpu::ShaderStages::FRAGMENT, bindings::uniform_slot(None)),
+                ],
             )
         });
         let pipeline =
@@ -81,6 +84,7 @@ impl Blitter {
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::TextureView,
         destination: &wgpu::TextureView,
+        frame: &wgpu::Buffer,
     ) {
         let mut pass = crate::pass::color(
             encoder,
@@ -88,7 +92,7 @@ impl Blitter {
             destination,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
-        self.bind_source(device, &mut pass, source);
+        self.bind_source(device, &mut pass, source, frame);
         pass.draw(0..3, 0..1);
     }
     pub(crate) fn bind_source(
@@ -96,13 +100,17 @@ impl Blitter {
         device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
         source: &wgpu::TextureView,
+        frame: &wgpu::Buffer,
     ) {
         if self.source.as_ref().is_none_or(|(view, _)| view != source) {
             let bind = bindings::group(
                 device,
                 None,
                 &self.layout,
-                [wgpu::BindingResource::TextureView(source)],
+                [
+                    wgpu::BindingResource::TextureView(source),
+                    frame.as_entire_binding(),
+                ],
             );
             // One source only: replacing a target releases the old view/binding.
             self.source = Some((source.clone(), bind));

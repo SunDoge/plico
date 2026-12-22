@@ -3,17 +3,26 @@
 use std::any::Any;
 
 use plico_tree::prelude::Ui;
-use tyle::{Module, Read, Runtime, Tyle};
+#[cfg(feature = "compiler")]
+use tyle::Tyle;
+use tyle::{Module, Read, Runtime};
 
-use crate::{ScriptError, ScriptView, bindings::Bindings};
+use crate::{ScriptError, bindings::Bindings};
 
 pub(crate) type Props = Box<dyn Any + Send>;
 type Renderer = dyn FnMut(&mut Ui<'_>, &dyn Any) -> Option<String>;
 type Binder = fn(&Bindings, &Module, &mut Runtime<'_>, usize, &str) -> Result<(), ScriptError>;
 
+#[doc(hidden)]
+pub type Fields = &'static [(&'static str, fn() -> String)];
+
 struct Registration {
     name: String,
-    schema: String,
+    #[cfg(feature = "compiler")]
+    schema: fn(tyle::Host) -> tyle::Host,
+    #[cfg(feature = "compiler")]
+    fields: Option<Fields>,
+    #[cfg(feature = "compiler")]
     ty: String,
     bind: Binder,
     render: Box<Renderer>,
@@ -29,6 +38,16 @@ impl NativeComponents {
     pub fn register<P: for<'a> Read<'a> + Send + 'static>(
         &mut self,
         name: &str,
+        render: impl FnMut(&mut Ui<'_>, &P) -> Option<String> + 'static,
+    ) -> Result<(), ScriptError> {
+        self.register_fields(name, None, render)
+    }
+
+    #[doc(hidden)]
+    pub fn register_fields<P: for<'a> Read<'a> + Send + 'static>(
+        &mut self,
+        name: &str,
+        _fields: Option<Fields>,
         mut render: impl FnMut(&mut Ui<'_>, &P) -> Option<String> + 'static,
     ) -> Result<(), ScriptError> {
         if !name.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -41,7 +60,11 @@ impl NativeComponents {
         }
         self.0.push(Registration {
             name: name.into(),
-            schema: P::declaration(),
+            #[cfg(feature = "compiler")]
+            schema: tyle::Host::ty::<P>,
+            #[cfg(feature = "compiler")]
+            fields: _fields,
+            #[cfg(feature = "compiler")]
             ty: P::name(),
             bind: Bindings::bind_native::<P>,
             render: Box::new(move |ui, props| {
@@ -54,38 +77,66 @@ impl NativeComponents {
         Ok(())
     }
 
+    #[cfg(feature = "compiler")]
     pub fn panel<S: Tyle>(
         self,
         source: &str,
         snapshot: S,
     ) -> Result<crate::ScriptPanel<S>, ScriptError> {
-        crate::ScriptPanel::with_components(source, snapshot, self)
+        crate::ScriptPanel::from_module(self.compile_module::<S>(source)?, snapshot, self)
     }
 
+    #[cfg(feature = "compiler")]
     pub fn compile<S: Tyle + Clone + for<'a> Read<'a>>(
         self,
         source: &str,
         state: S,
-    ) -> Result<ScriptView<S>, ScriptError> {
-        ScriptView::with_components(source, state, self)
+    ) -> Result<crate::ScriptView<S>, ScriptError> {
+        crate::ScriptView::from_module(self.compile_module::<S>(source)?, state, self)
     }
 
-    pub(crate) fn declarations<S: Tyle>(&self) -> String {
-        let state = S::declaration();
-        let mut code = state.clone();
-        for (index, entry) in self.0.iter().enumerate() {
-            if entry.schema != state && !self.0[..index].iter().any(|r| r.schema == entry.schema) {
-                code.push('\n');
-                code.push_str(&entry.schema);
-            }
+    /// Compile the complete UI and native schemas on the build host.
+    #[cfg(feature = "compiler")]
+    pub fn compile_module<S: Tyle>(&self, source: &str) -> Result<Module, ScriptError> {
+        crate::compile_module(source, &self.sdk::<S>()?)
+    }
+
+    /// Tyle declarations for the snapshot and registered native controls.
+    #[cfg(feature = "compiler")]
+    pub fn sdk<S: Tyle>(&self) -> Result<String, ScriptError> {
+        let types = self
+            .0
+            .iter()
+            .fold(tyle::Host::new().ty::<S>(), |host, entry| {
+                (entry.schema)(host)
+            });
+        let mut code = types
+            .sdk()
+            .map_err(|err| ScriptError::invalid(&err.to_string()))?;
+        for entry in &self.0 {
             let name = &entry.name;
             let ty = &entry.ty;
+            let (params, props) = if let Some(fields) = entry.fields {
+                let params = fields
+                    .iter()
+                    .map(|(field, kind)| format!("{field}: {}", kind()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let values = fields
+                    .iter()
+                    .map(|(field, _)| format!("{field}: {field}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (params, format!("{ty} {{ {values} }}"))
+            } else {
+                (format!("props: {ty}"), "props".into())
+            };
             code.push_str(&format!(
                 r#"
 import fn __native_{name}(props: {ty}, key: str) -> void;
 struct Native_{name} {{ props: {ty}, identity: str }}
-fn {name}(props: {ty}) -> Native_{name} {{
-    return Native_{name} {{ props: props, identity: "" }};
+fn {name}({params}) -> Native_{name} {{
+    return Native_{name} {{ props: {props}, identity: "" }};
 }}
 impl Native_{name} {{
     fn key(self, value: str) -> Native_{name} {{
@@ -96,7 +147,7 @@ impl Native_{name} {{
 "#
             ));
         }
-        code
+        Ok(code)
     }
 
     pub(crate) fn bind(

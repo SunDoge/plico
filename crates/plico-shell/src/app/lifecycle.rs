@@ -115,7 +115,6 @@ impl App {
         services: DesktopServices,
     ) -> Self {
         let window_options = window_options.normalized();
-        let (effect_completion_tx, effect_completion_rx) = std::sync::mpsc::channel();
         Self {
             services,
             window_key: crate::initial_window_resource_key(0),
@@ -153,9 +152,13 @@ impl App {
             present_retry_pending: false,
             #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
             gpu_recovery: Default::default(),
-            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            #[cfg(feature = "clipboard")]
             clipboard: None,
-            #[cfg(all(target_os = "linux", feature = "wgpu"))]
+            #[cfg(all(
+                target_os = "linux",
+                feature = "wgpu",
+                any(feature = "clipboard", feature = "wayland")
+            ))]
             selection: None,
             pending_windows: Vec::new(),
             #[cfg(all(
@@ -166,8 +169,7 @@ impl App {
             pending_window_commands: Vec::new(),
             pending_extension_effects: Vec::new(),
             pending_modal_effects: FuturesUnordered::new(),
-            effect_completion_tx,
-            effect_completion_rx,
+            effect_completions: Default::default(),
             wake_callback: None,
             close_requested: false,
             application_exit_requested: false,

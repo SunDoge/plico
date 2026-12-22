@@ -379,7 +379,7 @@ iOS 按 MyGO `PermissionFlowPlugin.swift` 支持相机、麦克风、照片、�
 
 ## plugins/watch
 
-`plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。精确写入通知只检查命名条目，目录提示只列举直接子项，通知丢失时重新扫描。64 个目录各含 64 个文件的回归分别检查 1、65、4160 个候选条目。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)
+启用 `file-watch` 后，`plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。精确写入通知只检查命名条目，目录提示只列举直接子项，通知丢失时重新扫描。64 个目录各含 64 个文件的回归分别检查 1、65、4160 个候选条目。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)
 
 原生端可用 `watch_with_mode` 选取 `HintsOnly`、强制轮询或原生服务不受支持时的后备轮询。轻量模式只保留已登记的目录，返回覆盖变化的目录提示，系统丢失通知时返回 `.`。强制轮询使用精确快照比较，订阅关闭会直接中断等待。Linux 真实文件测试覆盖目录数量限制、权限过滤、符号链接替换、独立订阅与轮询改名。[订阅模式回归](../crates/plico-shell/src/watch/tests/modes.rs)
 

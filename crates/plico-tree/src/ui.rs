@@ -360,6 +360,45 @@ impl<'t> Ui<'t> {
         self.with_parent(id, body);
     }
 
+    /// Compute a value on first use or when the explicit dependency changes.
+    /// A hit only clones the Rc. The site releases its previous result on replacement
+    /// or unmount. Include every input in `dep` and key repeated sites in lists.
+    ///
+    /// ```
+    /// use plico_tree::prelude::*;
+    /// #[component]
+    /// fn names(ui: &mut Ui<'_>, names: &Versioned<Vec<String>>) {
+    ///     let order = ui.derived(names.revision(), || {
+    ///         let mut order: Vec<_> = (0..names.get().len()).collect();
+    ///         order.sort_by_key(|&i| &names.get()[i]);
+    ///         order
+    ///     });
+    ///     each(order.as_slice()).key(|&i| names.get()[i].as_str()).item_height(32.).show(ui, |ui, &i| {
+    ///         text(names.get()[i].as_str()).show(ui);
+    ///     });
+    /// }
+    /// ```
+    pub fn derived<D: PartialEq + 'static, T: 'static>(
+        &mut self,
+        dep: D,
+        compute: impl FnOnce() -> T,
+    ) -> std::rc::Rc<T> {
+        use std::rc::Rc;
+        self.local(
+            || None::<(D, Rc<T>)>,
+            |slot, _| {
+                if let Some((previous, result)) = slot
+                    && *previous == dep
+                {
+                    return Rc::clone(result);
+                }
+                let result = Rc::new(compute());
+                *slot = Some((dep, Rc::clone(&result)));
+                result
+            },
+        )
+    }
+
     /// State retained at this declaration site and released when it unmounts.
     /// The body declares children directly into the current layout parent.
     pub fn local<L: 'static, R>(

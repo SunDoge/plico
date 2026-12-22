@@ -158,6 +158,17 @@ device configuration, or the order of resource creation matters. Tests
 that need additional capabilities can give a precise reason, for example
 `#[plico_test::gpu("requires a working wgpu adapter and system fonts")]`.
 
+## Tyle component tests
+
+Run `bun run test:gallery:tyle` to build a standalone Rust test host and run
+the [Tyle cases](../apps/gallery-tyle-tests/tests/controls.tyl). The host
+depends directly on TreeTester and Tyle. It requires no Node addon. Each
+`#[test]` gets a fresh VM and UI fixture. Returning false or trapping fails
+the suite. The host loads every `.tyl` file in that directory at runtime, so
+new cases and parameter combinations require no Rust rebuild. Register new
+host operations with `#[tyle::export]` and the same explicit import list used
+for both type checking and VM grants.
+
 ## Bun component tests
 
 Gallery's test addon exposes `TreeSession`, backed by the renderer-independent
@@ -230,11 +241,7 @@ Both queues preserve frame order and can be read independently.
 
 Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
 the registered Gallery previews and variants. `mountGallery()` creates the
-full Gallery. For parameterized tests, export a typed Rust config with
-`#[napi(object)]` and pass it to the mount function. The
-[slider matrix](../apps/gallery-bun-tests/tests/controls.test.ts) covers 72
-combinations of initial value, step, orientation, disabled state, and length
-using one addon. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
+full Gallery. The slider and switch matrices now run in the Tyle host above. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
 time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
 
 With the GPU addon, `ui.matchGolden(path)` compares the current frame to a
@@ -298,10 +305,9 @@ bug, advance virtual time with `TreeTester::advance` and assert the relationship
 between consecutive semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-Add user-facing widget regressions to the Bun Gallery suite. The TypeScript
-tests send input and assert both the bound Rust values and the semantic state.
-When a preview cannot reproduce the scenario, add a small typed fixture under
-`apps/gallery-bun-tests/src/components` and keep the assertions in TypeScript.
+Run widget regressions through the Bun Gallery suite. Use Tyle for cases
+covered by its headless driver. The remaining TypeScript tests use the native
+addon for preview sessions, editor input, and screenshots.
 Use `crates/plico-tree/tests` for runtime contracts that inspect Rust internals.
 
 ```sh

@@ -1,16 +1,9 @@
 use plico_tree::prelude::*;
-use plico_tyle::{LiveScript, NativeComponents, desktop};
+use plico_tyle::{LiveScript, desktop};
 
-#[derive(Clone, tyle::Tyle)]
-struct Counter {
-    count: i64,
-}
-
-#[derive(tyle::Tyle)]
-struct Reset {
-    label: String,
-    enabled: bool,
-}
+#[path = "hybrid/fixture.rs"]
+mod fixture;
+use fixture::Counter;
 
 struct Window(LiveScript<Counter>);
 
@@ -37,18 +30,10 @@ impl TreeView for Window {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut components = NativeComponents::default();
-    components.register("reset", |ui, props: &Reset| {
-        button(&props.label)
-            .disabled(!props.enabled)
-            .show(ui)
-            .clicked()
-            .then(|| "reset".into())
-    })?;
     let script = LiveScript::open(
         concat!(env!("CARGO_MANIFEST_DIR"), "/examples/hybrid.tyl"),
         Counter { count: 0 },
-        components,
+        fixture::components()?,
     )?;
     desktop::run_source(
         TreeSource::new(Window(script)),

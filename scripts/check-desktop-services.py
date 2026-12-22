@@ -55,17 +55,18 @@ plico = {{ path = "{ROOT}/crates/plico" }}
 plico-tree = {{ path = "{ROOT}/crates/plico-tree" }}
 """)
     cases = {
-        "base": ("run_tree(Hello, options)", set()),
+        "base": ("DesktopServices::new()", set()),
+        "automatic": ("run_tree(Hello, options)", set(MARKERS)),
         "native_text": ("DesktopServices::new().native_text_only()", set()),
         "native_password": ("DesktopServices::new().native_text_only()", set()),
-        "svg": ("run_tree(Hello, options)", set()),
+        "svg": ("DesktopServices::new()", set()),
         "full": ("DesktopServices::full()", set(MARKERS)),
         "interactive": ("DesktopServices::interactive()", {"accessibility", "system_preferences"}),
     }
     for name in MARKERS:
         cases[name] = (f"DesktopServices::new().{name}()", {name})
     for name, (call, _) in cases.items():
-        if name not in ("base", "svg"):
+        if name != "automatic":
             call = f"run_tree_with_services(Hello, options, {call})"
         source = HELLO.replace("CALL", call)
         if name == "native_password":
@@ -81,14 +82,24 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
 
     # Cargo resolves optional dependencies before the linker can strip services.
     # Check this outside the workspace to avoid feature unification from other apps.
-    dbus = {"zbus", "ashpd", "accesskit_unix", "notify-rust"}
+    dbus = {"zbus", "ashpd", "accesskit_unix"}
     turbo = {"libjpeg-turbo-rs"}
-    x11 = {"plico-window-x11", "x11rb", "arboard", "clipboard-rs"}
+    x11 = {"plico-window-x11", "x11rb"}
+    optional = {
+        "clipboard": {"arboard", "clipboard-rs"},
+        "open-url": {"open"},
+        "dialogs": {"rfd"},
+        "notifications": {"notify-rust"},
+        "file-watch": {"notify", "cap-primitives"},
+        "single-instance": {"interprocess"},
+    }
     wayland = {"plico-window-wayland"}
     both = x11 | wayland
     isolated = ["--no-default-features", "--features"]
     for args, expected in [
         ([], dbus | both),
+        *((["--features", f"plico-desktop/{feature}"], dbus | both | deps)
+          for feature, deps in optional.items()),
         ([*isolated, "plico-desktop/wgpu-core"], both),
         ([*isolated, "plico-desktop/wayland,plico-desktop/linux-dbus"], dbus | wayland),
         ([*isolated, "plico-desktop/x11,plico-desktop/linux-dbus"], dbus | x11),
@@ -101,9 +112,20 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
         packages = {line.split()[0] for line in tree.splitlines() if line}
         if "wl-clipboard-rs" in packages:
             raise SystemExit(f"Redundant Wayland clipboard implementation for {args}")
-        found = packages & (dbus | turbo | both)
+        found = packages & (dbus | turbo | both).union(*optional.values())
         if found != expected:
             raise SystemExit(f"Unexpected optional dependencies for {args}: {found} != {expected}")
+
+    apple = subprocess.check_output(
+        ["cargo", "tree", "--target", "aarch64-apple-darwin", "-e", "normal,build",
+         "--features", "plico-desktop/desktop-integration", "--prefix", "none"],
+        cwd=project, text=True,
+    )
+    notification_stack = {line.split()[0] for line in apple.splitlines() if line} & {
+        "objc2-user-notifications", "notify-rust", "mac-notification-sys",
+    }
+    if notification_stack != {"objc2-user-notifications"}:
+        raise SystemExit(f"Unexpected macOS notification dependencies: {notification_stack}")
 
     # A desktop host supplies its own frame source. Don't serialize the Linux
     # window driver builds behind the standalone Tree convenience adapter.
@@ -128,7 +150,7 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
         print(f"{name:24} {stripped.stat().st_size / 2**20:6.2f} MiB")
         return subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
 
-    build()
+    build("--features", "plico-desktop/clipboard,plico-desktop/dialogs,plico-desktop/notifications,plico-desktop/open-url")
     failed = False
     base = TARGET / "release/audit_base"
     for name, (_, expected) in cases.items():

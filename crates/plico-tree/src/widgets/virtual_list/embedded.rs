@@ -1,6 +1,6 @@
 //! In-flow row groups use the committed scroll clip, including headers,
 //! nested columns and preceding lists. Offscreen spans need only two spacers.
-use std::{hash::Hash, ops::Range};
+use std::ops::Range;
 
 use crate::{
     Edges, NodeId, Ui,
@@ -110,14 +110,14 @@ impl EmbeddedRows {
     }
 }
 
-pub(super) fn show<K: Hash>(
+pub(super) fn show(
     ui: &mut Ui<'_>,
     count: usize,
     height: Option<f32>,
     overscan: usize,
     options: super::RowOptions<'_>,
-    key: impl Fn(usize) -> K,
-    mut render: impl FnMut(&mut Ui<'_>, usize),
+    key: &dyn Fn(usize) -> crate::Key,
+    render: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (NodeId, Range<usize>) {
     let (id, result) = column().width_full().shrink(0.).show_id(ui, |ui| {
         let id = ui.parent;
@@ -167,7 +167,7 @@ pub(super) fn show<K: Hash>(
             box_().width_full().height(top as f32).show(ui);
         }
         for index in range.clone() {
-            let row = column().key(key(index)).width_full().shrink(0.);
+            let row = column().with_key(key(index)).width_full().shrink(0.);
             let row = if let Some(h) = height {
                 row.height(h)
             } else {

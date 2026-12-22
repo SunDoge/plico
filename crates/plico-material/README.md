@@ -88,3 +88,20 @@ shape system are outside this implementation.
 Color generation, type and size values and control treatments follow
 [H2Sxxa/nsh-m3](https://github.com/H2Sxxa/nsh-m3/tree/d202c19c6f13041f32a92c01b2acca3305c5c283)
 (MIT, see LICENSE-nsh-m3). No NSH checkout or JavaScript runtime is required.
+
+## Tyle composition experiment
+
+Run `cargo run --locked --profile ci -p plico-material --example tyle` from the
+workspace root. The sample uses local state to simulate a sync operation.
+`tyle/material.tyl` defines the small app bar, filled, elevated and outlined
+cards, three text styles and determinate progress controls. The sample in
+`examples/tyle/sync.tyl` composes them and handles Sync now and Reset.
+The host supplies palette roles and registers two native progress primitives
+for drawing and accessibility. The buttons use the standard Plico builder.
+Tyle is a development dependency only.
+
+Run `bun run test:rust -p plico-material --test tyle -- --include-ignored`
+with a wgpu adapter to compare both themes against the Rust implementation.
+The capture test writes the paired PNGs under `reports/m3/` and checks
+every pixel of the initial frame. The regular tests check semantic bounds
+and the sync interaction without requiring a GPU.

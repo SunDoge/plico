@@ -1,4 +1,4 @@
-use crate::system::wayland_dialog::portal_runtime;
+use crate::system::portal_runtime;
 use futures_util::future::{Either, select};
 use plico_window::DialogParent;
 use std::{collections::HashMap, time::Duration};

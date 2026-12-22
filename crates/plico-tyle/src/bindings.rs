@@ -14,10 +14,10 @@ struct Session {
 }
 
 impl Session {
-    fn edit(
+    fn edit<R>(
         &mut self,
-        operation: impl FnOnce(&mut ContentBuilder) -> Result<(), ScriptError>,
-    ) -> Result<(), Trap> {
+        operation: impl FnOnce(&mut ContentBuilder) -> Result<R, ScriptError>,
+    ) -> Result<R, Trap> {
         let result = self
             .builder
             .as_mut()
@@ -82,6 +82,22 @@ impl Bindings {
         );
         let source = module.clone();
         let session = shared.clone();
+        runtime.grant_with_site(
+            "__plico_memo",
+            &[i64::ty(registry).map_err(ScriptError::entry)?],
+            boolean,
+            1,
+            move |heap, args, path| {
+                let revision = i64::read(Input::new(&source, heap, args[0]))?;
+                let run = session
+                    .lock()
+                    .map_err(|_| Trap::HostError)?
+                    .edit(|builder| builder.memo(path.fingerprint(), revision))?;
+                run.write(&source, heap)
+            },
+        );
+        let source = module.clone();
+        let session = shared.clone();
         runtime.grant("__plico_close", &[], unit, 1, move |heap, _| {
             session
                 .lock()
@@ -128,7 +144,7 @@ impl Bindings {
         Ok(())
     }
 
-    pub(crate) fn begin(&self) -> Result<(), ScriptError> {
+    pub(crate) fn begin(&self, cache: &crate::memo::MemoCache) -> Result<(), ScriptError> {
         let mut session = self
             .0
             .lock()
@@ -136,12 +152,17 @@ impl Bindings {
         if session.builder.is_some() {
             return Err(ScriptError::invalid("UI frame already active"));
         }
-        session.builder = Some(ContentBuilder::default());
+        let mut builder = ContentBuilder::default();
+        builder.memos.previous = cache.clone();
+        session.builder = Some(builder);
         session.error = None;
         Ok(())
     }
 
-    pub(crate) fn finish(&self) -> Result<Content, ScriptError> {
+    pub(crate) fn finish(
+        &self,
+        cache: &mut crate::memo::MemoCache,
+    ) -> Result<Content, ScriptError> {
         let mut session = self
             .0
             .lock()
@@ -153,7 +174,10 @@ impl Bindings {
         if let Some(error) = session.error.take() {
             return Err(error);
         }
-        builder.finish()
+        let next = builder.memos.next.clone();
+        let content = builder.finish()?;
+        *cache = next;
+        Ok(content)
     }
 
     pub(crate) fn failure(&self, failure: tyle::Failure) -> ScriptError {
@@ -170,11 +194,12 @@ impl Bindings {
         vm: &mut Vm<'_, '_>,
         view: &Callback<(S,), ()>,
         state: S,
+        cache: &mut crate::memo::MemoCache,
     ) -> Result<Content, ScriptError> {
-        self.begin()?;
+        self.begin(cache)?;
         module
             .with_schema_cache(|| view.call(vm, (state,), FUEL))
             .map_err(|failure| self.failure(failure))?;
-        self.finish()
+        self.finish(cache)
     }
 }

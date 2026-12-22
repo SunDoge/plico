@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use plico_tree::{Size, TreeTester};
 use plico_tyle::FrameScript;
 use std::time::Duration;

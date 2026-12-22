@@ -6,8 +6,20 @@ use crate::{
     widgets::{InputNavigation, option_rows::rank_matches, text_input},
 };
 
-use super::{SelectOption, State};
+use super::{Direction, Options, SelectOption, State};
 use crate::{Color, widgets::text};
+
+// Keep the text editor out of selects without a filter.
+pub(super) type Filter<'a, T> = (
+    &'a mut String,
+    for<'b> fn(
+        &mut Ui<'_>,
+        &mut State,
+        &'b [SelectOption<'b, T>],
+        &mut String,
+        bool,
+    ) -> SearchFrame<'b, T>,
+);
 
 pub(super) struct SearchFrame<'a, T> {
     pub(super) editor: NodeId,
@@ -31,14 +43,19 @@ pub(super) fn show<'a, T>(
     }
     let mut choice = None;
     if !input.composing {
-        state.active = navigate(state.active, input.navigation, &options);
+        let matches = Options::Filtered(&options);
+        let active = state
+            .active
+            .filter(|key| options.iter().any(|o| o.key == *key && !o.disabled));
+        state.active = match input.navigation {
+            Some(InputNavigation::Next) => matches.navigate(active, Direction::Next),
+            Some(InputNavigation::Previous) => matches.navigate(active, Direction::Previous),
+            _ => active,
+        };
         if input.submitted {
-            choice = state.active.or_else(|| {
-                options
-                    .iter()
-                    .find(|option| !option.disabled)
-                    .map(|option| option.key)
-            });
+            choice = state
+                .active
+                .or_else(|| matches.navigate(None, Direction::First));
         }
     }
     if options.is_empty() {
@@ -70,30 +87,4 @@ fn search_input(
         .rebuild_on_focus(true)
         .navigation(true)
         .show_id(ui)
-}
-
-fn navigate<T>(
-    active: Option<Key>,
-    direction: Option<InputNavigation>,
-    options: &[&SelectOption<'_, T>],
-) -> Option<Key> {
-    let position = active.and_then(|key| {
-        options
-            .iter()
-            .position(|option| option.key == key && !option.disabled)
-    });
-    match direction {
-        Some(InputNavigation::Next) => options[position.map_or(0, |index| index + 1)..]
-            .iter()
-            .find(|option| !option.disabled)
-            .map(|option| option.key)
-            .or(active),
-        Some(InputNavigation::Previous) => options[..position.unwrap_or(options.len())]
-            .iter()
-            .rev()
-            .find(|option| !option.disabled)
-            .map(|option| option.key)
-            .or(active),
-        _ => position.map(|index| options[index].key),
-    }
 }

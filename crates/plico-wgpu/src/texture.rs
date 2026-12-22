@@ -1,5 +1,20 @@
 use crate::bindings;
 
+// Keep a bounded margin during interactive growth. Shrink when excess
+// exceeds 25% or 576 px. Avoid a timer-driven allocation after every pause.
+pub(crate) fn buffer_dimension(active: u32, previous: u32, limit: u32) -> u32 {
+    if active > previous {
+        active
+            .saturating_add((active / 5).min(448))
+            .min(limit)
+            .max(active)
+    } else if previous - active <= (active / 4).min(576) {
+        previous
+    } else {
+        active
+    }
+}
+
 pub const fn extent_2d([width, height]: [u32; 2]) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,

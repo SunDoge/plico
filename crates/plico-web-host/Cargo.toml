@@ -13,9 +13,11 @@ ignored = ["wasm-bindgen-futures"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["wgpu"]
+default = ["wgpu", "webgl", "portable-dictionaries"]
+portable-dictionaries = ["plico-renderer/portable-dictionaries"]
+webgl = ["plico-wgpu?/webgl"]
 wgpu = ["dep:plico-tree", "dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
-gallery = ["component-previews"]
+gallery = ["component-previews", "portable-dictionaries"]
 component-previews = ["dep:gallery", "wgpu"]
 split = ["dep:rkyv", "dep:web-demo", "wgpu"]
 

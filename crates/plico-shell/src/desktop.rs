@@ -379,25 +379,31 @@ impl DesktopExtension {
         let events = self.events.clone();
         let title = self.options.title.clone();
         let identity = self.options.app_id.clone();
-        let spawned = std::thread::Builder::new().name("plico-notification".into()).spawn(move || {
-            struct Release(Arc<Shared>);
-            impl Drop for Release { fn drop(&mut self) { self.0.busy.store(false, Ordering::Release); } }
-            let _release = Release(shared.clone());
-            if shared.stopped.load(Ordering::Acquire) || !shared.enabled.load(Ordering::Relaxed) { return; }
-            let result = crate::system::notification_builder(&title, &request).and_then(|mut notice| {
-                notice.timeout(30_000);
-                #[cfg(target_os = "windows")] notice.app_id(&identity);
-                #[cfg(not(target_os = "windows"))] let _ = identity;
-                #[cfg(any(target_os = "linux", target_os = "windows"))] notice.action("default", &title);
-                notice.show().and_then(|handle| handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
-                    if matches!(response, notify_rust::NotificationResponse::Default)
-                        || matches!(response, notify_rust::NotificationResponse::Action(action) if action == "default") {
-                        let _ = tx.send(Command::Activated(id)); shared.wake();
+        let spawned = std::thread::Builder::new()
+            .name("plico-notification".into())
+            .spawn(move || {
+                struct Release(Arc<Shared>);
+                impl Drop for Release {
+                    fn drop(&mut self) {
+                        self.0.busy.store(false, Ordering::Release);
                     }
-                })).map_err(|error| error.to_string())
+                }
+                let _release = Release(shared.clone());
+                if shared.stopped.load(Ordering::Acquire) || !shared.enabled.load(Ordering::Relaxed)
+                {
+                    return;
+                }
+                match crate::system::observe_notification(&title, &identity, &request) {
+                    Ok(true) => {
+                        let _ = tx.send(Command::Activated(id));
+                    }
+                    Ok(false) => return,
+                    Err(_) => {
+                        let _ = events.send(DesktopEvent::NotificationFailed(id));
+                    }
+                }
+                shared.wake();
             });
-            if result.is_err() { let _ = events.send(DesktopEvent::NotificationFailed(id)); shared.wake(); }
-        });
         if spawned.is_err() {
             self.client.shared.busy.store(false, Ordering::Release);
             self.emit(DesktopEvent::NotificationFailed(id));

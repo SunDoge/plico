@@ -53,19 +53,25 @@ pub fn stat<'a>(label: &'a str, value: &'a str, note: Option<&'a str>) -> impl C
 #[must_use = "call .show(ui) to render"]
 pub struct Tag<'a> {
     label: &'a str,
-    removable: bool,
+    remove_button: Option<fn(&mut Ui<'_>, &str) -> bool>,
 }
 
 pub fn tag(label: &str) -> Tag<'_> {
     Tag {
         label,
-        removable: false,
+        remove_button: None,
     }
 }
 
 impl Tag<'_> {
+    #[rustfmt::skip]
     pub fn removable(mut self) -> Self {
-        self.removable = true;
+        self.remove_button = Some(|ui, label| {
+            let locale = ui.env::<Rc<dyn Localizer>>().cloned();
+            let remove = locale.as_deref().unwrap_or_else(|| plico::english()).remove_token(label);
+            button("").aria_label(remove).icon(&icons::X).icon_size(14.).text_color(Color::Muted).ghost()
+                .size(28., 28.).padding(4.).show(ui).clicked()
+        });
         self
     }
 
@@ -73,16 +79,11 @@ impl Tag<'_> {
     #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let radius = f32::from(ui.theme().metrics.radius);
-        row().padding_x(8.).padding_y(if self.removable { 0. } else { 3. }).gap(6.).radius(radius).align(Align::Center)
-            .background(Color::Control).border(1., Color::Border).show(ui, |ui| {
+        let padding = if self.remove_button.is_some() { 0. } else { 3. };
+        row().padding_x(8.).padding_y(padding).gap(6.).radius(radius).align(Align::Center).background(Color::Control)
+            .border(1., Color::Border).show(ui, |ui| {
                 text(self.label).font_size(12.).weight(500).show(ui);
-                if !self.removable {
-                    return false;
-                }
-                let locale = ui.env::<Rc<dyn Localizer>>().cloned();
-                let remove = locale.as_deref().unwrap_or_else(|| plico::english()).remove_token(self.label);
-                button("").aria_label(remove).icon(&icons::X).icon_size(14.).text_color(Color::Muted).ghost()
-                    .size(28., 28.).padding(4.).show(ui).clicked()
+                self.remove_button.is_some_and(|show| show(ui, self.label))
             }).inner
     }
 }

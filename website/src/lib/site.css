@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@font-face { font-family: "Inter Variable"; src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+@theme {
+  --color-paper: #fff;
+  --color-ink: #10192e;
+  --color-muted: #56647b;
+  --color-line: #e0e6ef;
+  --color-action: #225af3;
+  --color-action-hover: #1744c8;
+  --color-plate: #ecf2ff;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+}
+
+@layer components {
+  .wrap-site { @apply mx-auto w-[calc(100%-2.5rem)] max-w-300 sm:w-[calc(100%-5rem)]; }
+  .eyebrow { @apply font-mono text-xs font-medium tracking-[0.12em] text-action uppercase; }
+}

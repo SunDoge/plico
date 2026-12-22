@@ -21,6 +21,29 @@ use crate::{
     widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
 };
 
+/// Optional child icon for composite controls. Bind in the icon setter so
+/// controls without icons do not link the SVG widget or its decoders.
+#[derive(Clone, Copy)]
+pub struct BoundIcon {
+    asset: SvgAsset,
+    mount: fn(&mut Ui<'_>, &SvgAsset, f32, Color),
+}
+
+impl BoundIcon {
+    pub fn new(asset: &SvgAsset) -> Self {
+        Self {
+            asset: *asset,
+            mount: |ui, asset, size, color| {
+                icon(asset).size(size, size).color(color).show(ui);
+            },
+        }
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>, size: f32, color: Color) {
+        (self.mount)(ui, &self.asset, size, color);
+    }
+}
+
 pub struct SvgWidget {
     source: Arc<str>,
     uses_current_color: bool,

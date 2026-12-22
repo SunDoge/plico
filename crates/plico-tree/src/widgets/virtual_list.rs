@@ -5,10 +5,9 @@ mod embedded;
 pub use each::{Each, EachSource, each};
 pub(crate) use embedded::EmbeddedRows;
 
-use std::{hash::Hash, ops::Range};
+use std::ops::Range;
 
 use crate::{
-    Key,
     ui::Ui,
     widgets::{box_, column, scroll},
 };
@@ -113,14 +112,14 @@ impl RowWindow {
 }
 
 #[rustfmt::skip]
-pub(super) fn virtual_rows<K: Hash>(
+pub(super) fn virtual_rows(
     ui: &mut Ui<'_>,
     scroll: super::Scroll,
     count: usize,
     row_height: f32,
     window: RowWindow,
-    row_key: impl Fn(usize) -> K,
-    mut render_row: impl FnMut(&mut Ui<'_>, usize),
+    row_key: &dyn Fn(usize) -> crate::Key,
+    render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (crate::NodeId, Range<usize>) {
     let row_height = row_height.max(1.);
     let scroll = window.scroll(scroll, row_height);
@@ -137,7 +136,7 @@ pub(super) fn virtual_rows<K: Hash>(
         row_height,
         fill_fallback,
         |ui, first_visible, allocated_height| {
-            reconcile_virtual_snap(ui, count, &|row| Key::of(row_key(row)));
+            reconcile_virtual_snap(ui, count, row_key);
             let viewport = window.viewport(allocated_height, fill_fallback);
             let window_rows = visible_rows(viewport);
             let range = fixed_row_window(first_visible, window_rows, count, window.overscan);
@@ -147,7 +146,7 @@ pub(super) fn virtual_rows<K: Hash>(
             for index in window.indices(range.clone(), count) {
                 fixed_row_spacer(ui, index - previous, row_height);
                 previous = index + 1;
-                column().key(row_key(index)).width_full().height(row_height).show(ui, |ui| {
+                column().with_key(row_key(index)).width_full().height(row_height).show(ui, |ui| {
                     render_row(ui, index);
                 });
             }
@@ -178,13 +177,13 @@ struct RowOptions<'a> {
 }
 
 #[rustfmt::skip]
-fn variable_rows<K: Hash>(
+fn variable_rows(
     ui: &mut Ui<'_>,
     count: usize,
     mut window: RowWindow,
-    row_key: impl Fn(usize) -> K,
+    row_key: &dyn Fn(usize) -> crate::Key,
     options: RowOptions<'_>,
-    mut render_row: impl FnMut(&mut Ui<'_>, usize),
+    render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (crate::NodeId, Range<usize>) {
     let est = options.estimate;
     let target = options.reveal.filter(|&index| index < count);
@@ -202,7 +201,7 @@ fn variable_rows<K: Hash>(
         |ui, heights, offset, allocated, measured| {
             heights.seed(options.estimates);
             let viewport = window.viewport(allocated, fill).max(est);
-            reconcile_virtual_snap(ui, count, &|row| Key::of(row_key(row)));
+            reconcile_virtual_snap(ui, count, row_key);
             let requested = if let Some(row) = target {
                 let start = heights.top(row) as f32;
                 let limits = options.reveal_region.map(|[a, b]| [start + a, start + b])
@@ -227,7 +226,7 @@ fn variable_rows<K: Hash>(
                     let height = (heights.top(index) - heights.top(previous)) as f32;
                     box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
                 }
-                let (node, _) = column().key(row_key(index)).width_full().show_id(ui, |ui| {
+                let (node, _) = column().with_key(row_key(index)).width_full().show_id(ui, |ui| {
                     render_row(ui, index);
                 });
                 // A one-shot request can precede both the first viewport allocation

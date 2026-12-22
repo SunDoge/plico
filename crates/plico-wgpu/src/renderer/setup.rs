@@ -454,20 +454,34 @@ impl Renderer {
         })
     }
     pub(super) fn target(&mut self, size: [u32; 2], extra_usage: wgpu::TextureUsages) {
-        if self.target.as_ref().is_some_and(|target| {
-            target.size == size && target.texture.usage().contains(extra_usage)
-        }) {
-            return;
-        }
         let root = self.layer_depth == 0;
+        let mut extent = size;
+        if let Some(target) = &mut self.target {
+            let compatible = target.texture.usage().contains(extra_usage);
+            if compatible && target.size == size {
+                return;
+            }
+            // Layers are sampled as exact-size images. Only the root has a logical
+            // viewport, and its initial allocation stays exact until the first resize.
+            if root {
+                let old = target.extent();
+                let limit = self.device.limits().max_texture_dimension_2d;
+                extent = std::array::from_fn(|i| {
+                    crate::texture::buffer_dimension(size[i], old[i], limit)
+                });
+                if compatible && extent == old {
+                    target.size = size;
+                    return;
+                }
+            }
+        }
         if root && let Some(blitter) = &mut self.blitter {
             blitter.clear_source();
         }
-        let [width, height] = size;
         let texture = crate::texture::create_2d(
             &self.device,
             Some("Plico quad offscreen target"),
-            crate::texture::extent_2d([width, height]),
+            crate::texture::extent_2d(extent),
             1,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -476,14 +490,12 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | extra_usage,
         );
-        let pitch = (width * 4).div_ceil(256) * 256;
         let view = texture.create_view(&Default::default());
         self.target = Some(Target {
             texture,
             view,
             readback: None,
             size,
-            pitch,
         });
     }
 }

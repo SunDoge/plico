@@ -67,6 +67,7 @@ New desktop applications implement `plico_tree::TreeView` and launch with
 ## Try it
 
 Try the interactive component gallery in a browser using the [Web Gallery build and preview instructions](docs/web.md#运行-gallery).
+Build the [component website](website/README.md) with `anvix build //website:build`.
 
 From this checkout:
 

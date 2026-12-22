@@ -10,7 +10,7 @@ use plico_renderer::{
     },
 };
 
-use crate::{NodeId, Widget, selection::SelectionMenu, widgets::TextInputWidget};
+use crate::{EventResult, NodeId, Widget, selection::SelectionMenu};
 
 use super::{TreeSource, TreeView};
 
@@ -298,10 +298,9 @@ impl<V: TreeView> TreeSource<V> {
             {
                 let mut clipboard = None;
                 self.edit_accessible_widget(target.node.raw(), |widget| {
-                    let input = widget
-                        .as_any_mut()
-                        .downcast_mut::<TextInputWidget>()
-                        .unwrap();
+                    let Some(input) = widget.text_edit_client_mut() else {
+                        return EventResult::IGNORED;
+                    };
                     let mut result = input.apply_menu_command(&command);
                     clipboard = result.clipboard.take();
                     result
@@ -357,10 +356,9 @@ impl<V: TreeView> TreeSource<V> {
                 if !text.is_empty() && self.menu_target_current(target) =>
             {
                 self.edit_accessible_widget(target.node.raw(), |widget| {
-                    let input = widget
-                        .as_any_mut()
-                        .downcast_mut::<TextInputWidget>()
-                        .unwrap();
+                    let Some(input) = widget.text_edit_client_mut() else {
+                        return EventResult::IGNORED;
+                    };
                     input.paste_from_menu(text)
                 });
             }
@@ -370,7 +368,10 @@ impl<V: TreeView> TreeSource<V> {
 
     fn menu_target_current(&self, target: Target) -> bool {
         let tree = &self.tree.inner;
-        let Some(input) = tree.get_widget::<TextInputWidget>(target.node) else {
+        let Some(input) = tree
+            .mounted_widget(target.node)
+            .and_then(Widget::text_edit_client)
+        else {
             return false;
         };
         tree.in_active_modal(target.node)
@@ -479,7 +480,7 @@ impl<V: TreeView> TreeSource<V> {
     ) -> Option<EventResponse> {
         let rect = self.tree.rect_of(id)?;
         let widget = self.tree.inner.mounted_widget(id)?;
-        if !widget.interactive() || !widget.as_any().is::<TextInputWidget>() {
+        if !widget.interactive() || widget.text_edit_client().is_none() {
             return None;
         }
         let old_focus = self.tree.focused();
@@ -491,7 +492,7 @@ impl<V: TreeView> TreeSource<V> {
         }
         self.tree.inner.get_pod(id)?;
         let widget = self.tree.inner.pod_mut(id).as_widget_mut()?;
-        let input = widget.as_any_mut().downcast_mut::<TextInputWidget>()?;
+        let input = widget.text_edit_client_mut()?;
         if let Some(point) = pointer {
             input.prepare_pointer_menu(point - rect.origin());
         }

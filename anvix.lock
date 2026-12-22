@@ -3,9 +3,19 @@
     "tyle": {
       "url": "https://github.com/SunDoge/tyle.git",
       "reference": "refs/heads/main",
-      "commit": "e5de8f467aa35286ba9a364b166aacd81ba44b18"
+      "commit": "f7c00065dcbc4a16754e6ab483214571495b5af3"
     }
   },
   "format": 1,
-  "hosts": {}
+  "hosts": {
+    "x86_64-linux": {
+      "bun": {
+        "version": "1.4.5",
+        "recipe": "b02f4dbfb2d01bf0f7ab2b40448cb23f2e05ee42c92267e9c1fa76aba8f2aef0",
+        "executables": {
+          "bun": "514d52ff91f940478124a9a73a78404455dda2ff251fb10ddc7819bd2d123f94"
+        }
+      }
+    }
+  }
 }

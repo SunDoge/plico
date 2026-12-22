@@ -161,7 +161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let mut source = TreeSource::with_clock(app, plico::SystemClock::default());
         start_autoplay(&mut source, &mut TextContext::new(), viewport)?;
-        plico_desktop::DesktopServices::full().run_source(
+        plico_desktop::run_source(
             source,
             plico_desktop::WindowOptions::new()
                 .title("Plico Showcase profile")

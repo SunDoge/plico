@@ -682,6 +682,56 @@ fn each_reveals_in_the_enclosing_scroll_after_a_header() {
 }
 
 #[test]
+fn keyed_moves_only_schedule_frames_when_enabled() {
+    struct Moves {
+        names: [&'static str; 2],
+        animate: bool,
+    }
+    impl TreeView for Moves {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let rows = each(&self.names).key(|name| *name).item_height(30.);
+            let rows = if self.animate {
+                rows.animate_moves(plico::Animation::SMOOTH)
+            } else {
+                rows
+            };
+            rows.show(ui, |ui, name| {
+                text(*name).show(ui);
+            });
+        }
+    }
+    for animate in [false, true] {
+        let mut t = TreeTester::with_viewport(
+            Moves {
+                names: ["A", "B"],
+                animate,
+            },
+            Size::new(240., 180.),
+        );
+        let first = t.find("A").unwrap();
+        t.source.update(|v| v.names.swap(0, 1));
+        t.frame();
+        assert_eq!(t.frame_pending(), animate);
+        if animate {
+            t.advance(std::time::Duration::from_millis(50));
+            let dy = t.find("A").unwrap().bounds[1] - first.bounds[1];
+            assert!(dy > 0. && dy < 30., "dy={dy}");
+            for _ in 0..120 {
+                if !t.frame_pending() {
+                    break;
+                }
+                t.advance(std::time::Duration::from_millis(16));
+            }
+        }
+        let last = t.find("A").unwrap();
+        assert_eq!(first.id, last.id);
+        assert_eq!(last.bounds[1] - first.bounds[1], 30.);
+        assert!(!t.frame_pending());
+    }
+}
+
+#[test]
 fn sparse_height_hints_cover_unmounted_rows_and_yield_to_measurements() {
     struct Groups;
     impl TreeView for Groups {

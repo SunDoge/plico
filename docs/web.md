@@ -1,9 +1,16 @@
 # WASM / 浏览器宿主
 
 Plico 现在可以在 wasm32-unknown-unknown 上编译并运行 gallery。plico-web-host 使用现有
-plico-runtime::Source，默认使用 plico-wgpu，优先选择 WebGPU，无可用 adapter 时回退 WebGL2。
+plico_tree::TreeSource，默认使用 plico-wgpu，优先选择 WebGPU，无可用 adapter 时回退 WebGL2。
 组件、身份、失效分类、Taffy、SVG 与 motion 共用原生实现；普通文字由浏览器 Canvas2D
 测量和光栅化，作为缓存纹理交给同一套 wgpu 管线，没有另建 DOM widget API。
+
+## 运行时选择
+
+构建脚本分别为完整 Gallery 和组件预览生成 WebGPU 与 WebGL2 兼容包。WebGPU 包不启用
+`wgpu/webgl`。组件预览使用 `--no-default-features --features component-previews`，
+省去 Parley 的复杂文字分词词典。需要验证词边界或复杂文字换行时，使用完整 Gallery
+或在预览构建中添加 `portable-dictionaries`。这项裁剪不影响桌面宿主。
 
 ## 运行 gallery
 
@@ -34,7 +41,7 @@ cargo clippy -p plico-web-host --features gallery --target wasm32-unknown-unknow
 
 不要对原生桌面应用执行整个 workspace 的 wasm all-targets 构建。CLI、原生窗口、
 后台 std::thread 示例仍是原生目标。浏览器宿主直接使用
-`plico-runtime`，不依赖 `plico-desktop` 。
+`plico-tree`，不依赖 `plico-desktop` 。
 
 ## 应用接入
 
@@ -99,14 +106,11 @@ WebGL2 通过 uniform 获取背景纹理的 mip 上限，避免 GLSL ES 3.00 不
 在已启动上述 HTTP server、安装 Playwright 和浏览器后运行：
 
 ```sh
-npm install --prefix /tmp/plico-web-host-qa playwright
-NODE_PATH=/tmp/plico-web-host-qa/node_modules node crates/plico-web-host/web/smoke.cjs
+bun tests/bun/browser-gallery-smoke.cjs http://127.0.0.1:8080/
 ```
 
-可用 CHROMIUM_PATH 指定已有 Chromium，可用 PLICO_WEB_URL 覆盖默认 localhost:8080
-（包含 renderer 查询参数）。
-测试在 1x/2x DPI 下通过真实指针/按键执行三次计数、主题切换、2048、虚拟滚动、
-Motion 页 fallback 和 resize，检查空闲 rAF 停止及 100 次唤醒只产生一帧。
+可用 CHROMIUM_PATH 指定已有 Chromium。脚本强制 WebGL2，检查画布指针和键盘输入、
+视频播放、跳转和重新挂载。也可从仓库根目录运行 `bun run test:browser-gallery` 自动构建和启动测试服务器。
 本机 Chromium 的 WebGL2 软件渲染验证通过，不代表跨浏览器/移动设备的完整兼容证明。
 
 ## 保存 Rust UI 后在原页面查看改动

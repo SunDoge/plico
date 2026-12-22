@@ -53,6 +53,24 @@ impl<'a, T, const N: usize> EachSource for &'a [T; N] {
     }
 }
 
+// Only animate_moves binds the animation engine. Keep the dispatch on the stack.
+type DrawMovingRow = fn(&mut Ui<'_>, f32, plico::Animation, &mut dyn FnMut(&mut Ui<'_>));
+
+struct RowMotion {
+    animation: plico::Animation,
+    draw: DrawMovingRow,
+}
+
+fn draw_moving_row(
+    ui: &mut Ui<'_>,
+    target: f32,
+    animation: plico::Animation,
+    row: &mut dyn FnMut(&mut Ui<'_>),
+) {
+    let offset = ui.animate_to(target, animation) - target;
+    column().size_full().translate(0., offset).show(ui, row);
+}
+
 /// Virtual rows from a borrowed collection or a range. See [each].
 pub struct Each<'a, S, F> {
     items: S,
@@ -60,7 +78,7 @@ pub struct Each<'a, S, F> {
     window: RowWindow,
     item_height: Option<f32>,
     options: RowOptions<'a>,
-    animation: Option<plico::Animation>,
+    animation: Option<RowMotion>,
     standalone: bool,
 }
 
@@ -153,7 +171,10 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
 
     /// Animate changes of index for retained fixed-height rows.
     pub fn animate_moves(mut self, animation: plico::Animation) -> Self {
-        self.animation = Some(animation);
+        self.animation = Some(RowMotion {
+            animation,
+            draw: draw_moving_row,
+        });
         self
     }
 
@@ -209,18 +230,13 @@ impl<S: EachSource, K: Hash, F: Fn(&S, usize) -> K> Each<'_, S, F> {
         mut row: impl FnMut(&mut Ui<'_>, usize, S::Item),
     ) -> (NodeId, Range<usize>) {
         let count = self.items.count();
-        let key = |i| (self.row_key)(&self.items, i);
-        let render = |ui: &mut Ui<'_>, i: usize| {
-            let item = self.items.item(i);
-            if let (Some(height), Some(animation)) = (self.item_height, self.animation) {
-                let target = i as f32 * height;
-                let offset = ui.animate_to(target, animation) - target;
-                column()
-                    .size_full()
-                    .translate(0., offset)
-                    .show(ui, |ui| row(ui, i, item));
+        let key = &|i| crate::Key::of((self.row_key)(&self.items, i));
+        let render = &mut |ui: &mut Ui<'_>, i: usize| {
+            let mut draw = |ui: &mut Ui<'_>| row(ui, i, self.items.item(i));
+            if let (Some(height), Some(motion)) = (self.item_height, &self.animation) {
+                (motion.draw)(ui, i as f32 * height, motion.animation, &mut draw);
             } else {
-                row(ui, i, item);
+                draw(ui);
             }
         };
         let opts = self.options;

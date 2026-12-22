@@ -1,15 +1,32 @@
 use plico::{ContextMenuItem, InputEdit, TextEditMenuLabels};
 use plico_renderer::ClipboardRequest;
 
-use super::TextInputWidget;
+use super::{InputNavigation, TextInputWidget};
 use crate::EventResult;
 
-impl TextInputWidget {
-    pub(crate) fn menu_revision(&self) -> Option<u64> {
+impl crate::widget::TextEditClient for TextInputWidget {
+    fn allows_primary_selection(&self) -> bool {
+        !self.buffer.is_secret() && self.code.is_none() && !self.is_composing()
+    }
+
+    fn handles_find_shortcut(&self) -> bool {
+        self.find_navigation && !self.style.disabled
+    }
+
+    fn navigate_find(&mut self, previous: bool) -> EventResult {
+        self.pending_nav = Some(if previous {
+            InputNavigation::Previous
+        } else {
+            InputNavigation::Next
+        });
+        EventResult::REBUILD.consuming_key_text()
+    }
+
+    fn menu_revision(&self) -> Option<u64> {
         (!self.style.disabled && !self.is_composing()).then(|| self.buffer.revision())
     }
 
-    pub(crate) fn menu_items(&self) -> Vec<ContextMenuItem> {
+    fn menu_items(&self) -> Vec<ContextMenuItem> {
         self.localizer
             .as_deref()
             .map_or_else(TextEditMenuLabels::default, TextEditMenuLabels::localized)
@@ -22,7 +39,7 @@ impl TextInputWidget {
             )
     }
 
-    pub(crate) fn menu_anchor(&self) -> [f32; 2] {
+    fn menu_anchor(&self) -> [f32; 2] {
         self.buffer.caret_box().map_or(
             [
                 self.style.padding.left,
@@ -32,7 +49,7 @@ impl TextInputWidget {
         )
     }
 
-    pub(crate) fn prepare_pointer_menu(&mut self, position: kurbo::Vec2) {
+    fn prepare_pointer_menu(&mut self, position: kurbo::Vec2) {
         let hit = self
             .hit_layout
             .borrow()
@@ -51,7 +68,7 @@ impl TextInputWidget {
         }
     }
 
-    pub(crate) fn apply_menu_command(&mut self, command: &str) -> EventResult {
+    fn apply_menu_command(&mut self, command: &str) -> EventResult {
         match command {
             "undo" => self.apply_edit(InputEdit::Undo),
             "cut" => self.clipboard_selection(true),
@@ -66,7 +83,7 @@ impl TextInputWidget {
         }
     }
 
-    pub(crate) fn paste_from_menu(&mut self, text: String) -> EventResult {
+    fn paste_from_menu(&mut self, text: String) -> EventResult {
         self.apply_edit(InputEdit::Insert(text.into()))
     }
 }

@@ -21,7 +21,7 @@ commandTest("Windows MSVC workspace builds with wgpu", [
   "--exclude",
   "plico-bevy",
   "--features",
-  "backend-settings/wgpu,plico-shell/global-hotkeys,plico-audio/output",
+  "backend-settings/wgpu,plico-shell/global-hotkeys,plico-shell/single-instance,plico-audio/output",
   "--all-targets",
 ]);
 commandTest("Bevy plugin builds for Windows MSVC", [

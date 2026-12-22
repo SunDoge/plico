@@ -712,6 +712,11 @@ impl Renderer {
                 .view
                 .clone()
         };
+        let set_viewport = |pass: &mut wgpu::RenderPass<'_>| {
+            if width != view.texture().width() || height != view.texture().height() {
+                pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
+            }
+        };
         let mut flush_draws: u64 = 0;
         let mut class_draws = [0_u64; PipelineClass::COUNT];
         let encode_started = Instant::now();
@@ -764,11 +769,7 @@ impl Renderer {
                     ))],
                     ..Default::default()
                 });
-                if drawable.is_some()
-                    && (width != view.texture().width() || height != view.texture().height())
-                {
-                    pass.set_viewport(0., 0., width as f32, height as f32, 0., 1.);
-                }
+                set_viewport(&mut pass);
                 if let Some(strips) = &restore
                     && segment_start == 0
                 {
@@ -778,7 +779,7 @@ impl Renderer {
                     self.blitter
                         .as_mut()
                         .expect("prepared blitter")
-                        .bind_source(&self.device, &mut pass, src);
+                        .bind_source(&self.device, &mut pass, src, &self.frame.buffer);
                     for &[x, y, w, h] in strips.as_slice() {
                         pass.set_scissor_rect(x, y, w, h);
                         pass.draw(0..3, 0..1);
@@ -921,6 +922,7 @@ impl Renderer {
                             ))],
                             ..Default::default()
                         });
+                        set_viewport(&mut pass);
                         pass.set_vertex_buffer(
                             0,
                             streamed.as_ref().map_or_else(

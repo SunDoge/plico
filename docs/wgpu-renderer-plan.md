@@ -387,9 +387,7 @@ GPU textures and externally retained images/layouts are outside those counters.
 Native tests compile coverage for color-independent geometry, bitmap reuse,
 long-line viewport bounds, offscreen skipping, no-wrap alignment and cache trim.
 An ignored macOS GPU test checks real paragraph pixels, damage reuse and trim
-recovery. None has run on macOS in this environment. The desktop cross-check
-stops in mac-notification-sys because the Linux host lacks Apple's Objective-C
-compiler/SDK. No physical-display, macOS IME or color-emoji acceptance is claimed.
+recovery. None has run on macOS in this environment. The desktop shell now passes macOS cross-checks using UserNotifications. No physical-display, macOS IME or color-emoji acceptance is claimed.
 
 Linux regression after this bridge: all 96 wgpu tests (including GPU tests,
 excluding the five manual profiling cases) and eight portable native tests pass.

@@ -16,7 +16,7 @@ pub(super) struct Menu {
     pub dismiss_related: fn(&mut Desktop, WindowResourceKey),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "dialogs"))]
 pub(super) struct Dialogs {
     pub poll: fn(&mut Desktop),
     pub close: fn(&mut Desktop, WindowResourceKey) -> bool,
@@ -40,12 +40,12 @@ pub(in crate::app) struct Hooks {
     pub(super) menu: Option<&'static Menu>,
     pub(super) preview: Option<Preview>,
     pub(super) access: Option<AccessFactory>,
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "dialogs"))]
     pub(super) dialogs: Option<&'static Dialogs>,
     #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
     pub(super) idle: Option<fn(&mut idle::PortalInhibit, bool)>,
 }
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "dialogs"))]
 impl Hooks {
     pub(in crate::app) fn enable_dialogs(&mut self) {
         self.dialogs = Some(&Dialogs {
@@ -149,4 +149,11 @@ impl Access for crate::accessibility::AccessibilityState {
         }
         self.publish_native(metrics);
     }
+}
+
+#[cfg(all(test, target_os = "linux", feature = "dialogs"))]
+#[test]
+fn dialogs_register_native_lifecycle_hooks() {
+    assert!(DesktopServices::full().native.dialogs.is_some());
+    assert!(DesktopServices::new().native.dialogs.is_none());
 }

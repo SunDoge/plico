@@ -23,6 +23,86 @@
    - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
+6. **On-demand binding**
+   - Keep optional decoders, editors and platform integrations reachable only from the constructors or setters that opt in. See [On-demand binding](#on-demand-binding).
+
+## On-demand binding
+
+A plain `tag("Ready")` should link a label and its container. Calling
+`.removable()` also binds the localized close button and its SVG icon.
+Keep the callback and its data together. A boolean checked in a shared
+`show`, `update` or `paint` method can leave both branches reachable by the
+linker even if no caller enables the option.
+
+- For optional icon children, bind `plico_tree::widgets::BoundIcon::new(asset)`
+  in the setter and call its `show` method at the original child position.
+  For other operations, prefer a typed function pointer or an existing
+  service interface. Keep the binding local to the component.
+- Bind by capability, independently of transient state. A checkbox needs its
+  check mark even when initially unchecked. A switch never needs that mark.
+  On a retained node, update the binding and invalidate stale caches when
+  the source changes or disappears.
+- Preserve dynamic behavior such as toolbar overflow and image format detection.
+  Use Cargo features for optional dependencies or backends shared by a product.
+  Link-time pruning alone does not remove dependencies from Cargo's build graph.
+
+On Linux, run `python3 scripts/check-widget-linkage.py` with GNU `nm` available.
+It links separate release probes so enabled controls cannot mask dependencies
+of plain controls. Add a lightweight case and a positive control when introducing
+a new expensive capability. Check behavior separately with the widget tests.
+A full Gallery build intentionally links all showcased capabilities.
+
+## Explicit derived data
+
+Use `ui.derived` for expensive data such as a sorted index. Use `ui.memo` to
+skip declaring a subtree. Both are scoped to the component call site.
+
+```rust
+#[component]
+fn rows(ui: &mut Ui<'_>, names: &Versioned<Vec<String>>, descending: bool) {
+    let order = ui.derived((names.revision(), descending), || {
+        let mut order: Vec<_> = (0..names.get().len()).collect();
+        order.sort_by_key(|&i| &names.get()[i]);
+        if descending {
+            order.reverse();
+        }
+        order
+    });
+    // Names are unique in this example. Use a stable record ID in an editable list.
+    each(order.as_slice())
+        .key(|&i| names.get()[i].as_str())
+        .item_height(32.)
+        .show(ui, |ui, &i| {
+            text(names.get()[i].as_str()).show(ui);
+        });
+}
+```
+
+Call `names.update(|v| v.push(name))` to change the revision. A new source
+also has a fresh revision. Interior mutations through a shared reference
+are invisible. Updates do not schedule frames. Include every input to the
+calculation in the dependency. Comparing a revision is constant time,
+while comparing an entire collection can still be linear.
+
+The result is an `Rc<T>`. A hit shares the same value. Replacement or unmount
+drops the site's reference. Keep IDs or indices in the cache when rows contain
+sensitive data. Use `ui.keyed` for multiple instances at one call site.
+
+## List cost checks
+
+- `python3 scripts/check-widget-linkage.py` requires GNU nm and strip. It checks
+  decoder bindings, verifies that only the animated list probe pulls in the
+  animation channel among the list probes, and writes stripped sizes to
+  `reports/widget-linkage.json`. The budget for 15 additional fixed list sites
+  is 128 KiB over one site in the same build.
+- `cargo run --locked --release -p plico-tree --features plico-text/system --example allocations`
+  checks zero allocation on a warmed derived result with 10,000 entries.
+- Build `bench_each` in both revisions with the same toolchain and features.
+  Save each executable in its own directory. Run
+  `python3 scripts/compare-core-probes.py BEFORE_DIR AFTER_DIR --each`
+  for alternating runs on one CPU. Compare median and P95 times for mount,
+  resize, forward and reverse scrolling. The report measures CPU work through
+  Scene construction. GPU submission and display latency are outside the probe.
 
 ## Component identity
 
@@ -370,7 +450,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
-  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh` test shells disabled, 4/4 tests passing)
+  - `apps/backend-settings` (routed workspace + virtual clock + animations, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
 - **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
@@ -386,7 +466,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
 
 ### Application and example migration
 
-Gallery, the Bun fixtures, the Ratatui host, the NSH native projection, and the
+Gallery, the Bun fixtures, the Ratatui host, and the
 standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
 checks application, example, and benchmark declarations. Framework crates
 still contain the v1 engine, runtime and related integration tests.

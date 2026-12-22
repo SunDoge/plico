@@ -503,7 +503,7 @@ impl Renderer {
     pub fn target_storage_bytes(&self) -> (u64, u64) {
         self.target.as_ref().map_or((0, 0), |target| {
             (
-                u64::from(target.size[0]) * u64::from(target.size[1]) * 4,
+                target.extent().map(u64::from).into_iter().product::<u64>() * 4,
                 target.readback.as_ref().map_or(0, wgpu::Buffer::size),
             )
         })

@@ -22,9 +22,9 @@ pub use plico_platform::{
 };
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]
 pub use plico_shell::app::linux_webview;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "macos-webview"))]
 pub use plico_shell::app::macos_webview;
-#[cfg(all(target_os = "windows", feature = "gpu-host"))]
+#[cfg(all(target_os = "windows", feature = "windows-webview"))]
 pub use plico_shell::app::windows_webview;
 #[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
 pub use plico_shell::app::x11_clipboard::{WriteError as X11ClipboardWriteError, X11Clipboard};
@@ -45,8 +45,7 @@ pub use plico_renderer::{
     WindowOptions, WindowResizeEdges,
 };
 
-/// Launch a live tree with a system clock and no optional desktop services.
-/// Use [run_tree_with_services] for accessibility, clipboard or other integrations.
+/// Launch with all compiled desktop services. Use [run_tree_with_services] to restrict them.
 /// Non-opaque window backgrounds leave the frame clear wherever the view
 /// does not paint its own content.
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,7 +53,7 @@ pub fn run_tree<V: plico_tree::TreeView + 'static>(
     view: V,
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
-    run_tree_with_services(view, options, DesktopServices::new())
+    run_tree_with_services(view, options, DesktopServices::full())
 }
 
 /// Launch a tree with explicit host capabilities. Use DesktopServices::full()
@@ -86,17 +85,20 @@ pub mod recipe;
 /// Optional tray, native-menu and actionable-notification services.
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop-integration"))]
 pub use plico_shell::desktop;
+#[cfg(all(
+    feature = "global-hotkeys",
+    any(target_os = "linux", target_os = "windows", target_os = "macos")
+))]
+pub use plico_shell::hotkeys;
+#[cfg(all(not(target_arch = "wasm32"), feature = "single-instance"))]
+pub use plico_shell::{AppActivation, SingleInstance, SingleInstanceError, SingleInstanceOutcome};
 #[cfg(not(target_arch = "wasm32"))]
-pub use plico_shell::watch;
-#[cfg(not(target_arch = "wasm32"))]
-pub use plico_shell::{
-    AppActivation, DesktopServices, FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher,
-    PersistedStatePersistence, SingleInstance, SingleInstanceError, SingleInstanceOutcome,
-    WindowStatePersistence,
-};
+pub use plico_shell::{DesktopServices, PersistedStatePersistence, WindowStatePersistence};
 /// Native frame source launch and event-loop integrations.
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{
     EventLoopOptions, ExtensionContext, FrameSourceFactory, RunOutcome, ShellExtension,
     run_window as run_source, run_windows,
 };
+#[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
+pub use plico_shell::{FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher, watch};

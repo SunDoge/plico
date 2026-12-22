@@ -188,7 +188,7 @@ pub fn drawer_items<'a>(
                 ui,
                 item,
                 p.on_surface,
-                Some((asset, 24.)),
+                Some((plico_tree::widgets::BoundIcon::new(asset), 24.)),
                 Some((name, Type::LabelLarge)),
             );
             if response.on_click(ui, || *selected = i) {

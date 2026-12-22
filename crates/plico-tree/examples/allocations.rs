@@ -58,7 +58,26 @@ fn buffered(ui: &mut Ui<'_>, revision: usize) {
     }
 }
 
+fn derived_hits() {
+    let source = Versioned::new((0..COUNT).collect::<Vec<_>>());
+    let mut tree = Tree::new();
+    let builds = Cell::new(0);
+    let view = |ui: &mut Ui<'_>| {
+        let order = ui.derived(source.revision(), || {
+            builds.set(builds.get() + 1);
+            source.get().iter().rev().copied().collect::<Vec<_>>()
+        });
+        std::hint::black_box(order);
+    };
+    tree.declare(view);
+    let hit = declare(&mut tree, view);
+    assert_eq!(builds.get(), 1);
+    assert_reused(&hit);
+    println!("derived hit: {hit:?}");
+}
+
 fn main() {
+    derived_hits();
     let mut tree = Tree::new();
     let dark = Color::Literal(0x222222);
     let bright = Color::Literal(0x333333);

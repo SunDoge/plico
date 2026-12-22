@@ -1,11 +1,11 @@
 use super::*;
-use crate::{
-    EffectErrorCode, EffectPayload, EffectResult,
-    system::{Dialog, FileDialog},
-};
+#[cfg(feature = "dialogs")]
+use crate::system::{Dialog, FileDialog};
+use crate::{EffectErrorCode, EffectPayload, EffectResult};
 
 impl App {
     /// Run a modal effect (dialog) future to completion on the event loop.
+    #[cfg(feature = "dialogs")]
     pub(super) fn push_modal_effect<F, T>(
         &mut self,
         id: crate::EffectId,
@@ -41,6 +41,7 @@ impl App {
         }
     }
 
+    #[cfg(feature = "dialogs")]
     fn push_dialog(&mut self, id: crate::EffectId, op: crate::EffectOp, dialog: Dialog) {
         #[cfg(all(target_os = "linux", feature = "wgpu"))]
         if let Some(host) = &self.native_host
@@ -80,6 +81,7 @@ impl App {
         }
     }
 
+    #[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
     pub(super) fn clipboard_effect(
         &mut self,
         request: crate::EffectRequest,
@@ -90,7 +92,7 @@ impl App {
         }
 
         Some(match request.payload {
-            #[cfg(all(target_os = "linux", not(feature = "system-clipboard")))]
+            #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
             EffectPayload::ClipboardRead
             | EffectPayload::ClipboardReadContent
             | EffectPayload::ClipboardReadFormats { .. } => Self::clipboard_unavailable(),
@@ -102,7 +104,7 @@ impl App {
                     message,
                 },
             },
-            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            #[cfg(feature = "clipboard")]
             EffectPayload::ClipboardRead => EffectResult::ClipboardText(self.read_clipboard_text()),
             EffectPayload::ClipboardWrite { text } => {
                 self.write_clipboard_content(crate::ClipboardContent {
@@ -110,11 +112,11 @@ impl App {
                     ..Default::default()
                 })
             }
-            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            #[cfg(feature = "clipboard")]
             EffectPayload::ClipboardReadContent => {
                 EffectResult::ClipboardContent(self.read_clipboard_content(&[]))
             }
-            #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+            #[cfg(feature = "clipboard")]
             EffectPayload::ClipboardReadFormats { formats } => {
                 EffectResult::ClipboardContent(self.read_clipboard_content(&formats))
             }
@@ -123,6 +125,7 @@ impl App {
         })
     }
 
+    #[cfg(feature = "open-url")]
     pub(super) fn url_effect(&mut self, request: crate::EffectRequest) -> Option<EffectResult> {
         Some(match request.payload {
             EffectPayload::OpenUrl { url } => match allowed_external_url(&url) {
@@ -142,6 +145,7 @@ impl App {
         })
     }
 
+    #[cfg(feature = "dialogs")]
     pub(super) fn dialog_effect(&mut self, request: crate::EffectRequest) -> Option<EffectResult> {
         let id = request.id;
         let op = request.payload.op();
@@ -157,7 +161,7 @@ impl App {
         None
     }
 
-    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    #[cfg(feature = "notifications")]
     pub(super) fn notification_effect(
         &mut self,
         request: crate::EffectRequest,
@@ -174,7 +178,7 @@ impl App {
             }
             EffectPayload::NotificationShow(request) => {
                 let app_name = self.window_options.title.clone();
-                let completion_tx = self.effect_completion_tx.clone();
+                let completion_tx = self.effect_sender();
                 let wake = self.wake_callback.clone();
                 std::thread::spawn(move || {
                     let result = match crate::system::show_notification(&app_name, request) {
@@ -326,9 +330,28 @@ impl App {
         changed
     }
 
+    #[cfg(any(
+        test,
+        feature = "notifications",
+        all(
+            target_os = "linux",
+            feature = "wgpu",
+            any(feature = "clipboard", feature = "wayland")
+        )
+    ))]
+    pub(super) fn effect_sender(&self) -> Sender<crate::EffectCompletion> {
+        self.effect_completions
+            .get_or_init(std::sync::mpsc::channel)
+            .0
+            .clone()
+    }
+
     pub(super) fn poll_effect_completions(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(completion) = self.effect_completion_rx.try_recv() {
+        let Some((_, receiver)) = self.effect_completions.get() else {
+            return false;
+        };
+        while let Ok(completion) = receiver.try_recv() {
             changed = true;
             self.source.complete_effect(completion);
         }

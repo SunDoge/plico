@@ -1,7 +1,11 @@
 use std::borrow::Cow;
 
-use crate::widgets::{InputNavigation, button_base, field_frame::field_row, icon, text_input};
-use crate::{Color, Length, Ui};
+use crate::widgets::{
+    InputNavigation, button_base,
+    field_frame::{choice_chevron, field_row},
+    text_input,
+};
+use crate::{Length, Ui};
 
 use super::{Suggestions, ranked_matches, select_editor_text};
 
@@ -25,7 +29,7 @@ pub struct SuggestionField<'a> {
     width: Option<f32>,
     autofocus: bool,
     request_focus: bool,
-    restricted: bool,
+    chevron: Option<fn(&mut Ui<'_>, f32)>,
 }
 
 #[derive(Default)]
@@ -41,6 +45,16 @@ pub fn combobox<'a>(
     value: &'a mut String,
     options: &'a [&'a str],
 ) -> SuggestionField<'a> {
+    let mut field = autocomplete(label, value, options);
+    field.chevron = Some(choice_chevron);
+    field
+}
+
+pub fn autocomplete<'a>(
+    label: impl Into<Cow<'a, str>>,
+    value: &'a mut String,
+    options: &'a [&'a str],
+) -> SuggestionField<'a> {
     SuggestionField {
         label: label.into(),
         value,
@@ -49,18 +63,8 @@ pub fn combobox<'a>(
         width: None,
         autofocus: false,
         request_focus: false,
-        restricted: true,
+        chevron: None,
     }
-}
-
-pub fn autocomplete<'a>(
-    label: impl Into<Cow<'a, str>>,
-    value: &'a mut String,
-    options: &'a [&'a str],
-) -> SuggestionField<'a> {
-    let mut field = combobox(label, value, options);
-    field.restricted = false;
-    field
 }
 
 impl<'a> SuggestionField<'a> {
@@ -76,12 +80,13 @@ impl<'a> SuggestionField<'a> {
     }
 
     fn declare(self, ui: &mut Ui<'_>, state: &mut State) -> SuggestionResponse {
+        let restricted = self.chevron.is_some();
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
         let width = self
             .width
-            .unwrap_or(spacing * if self.restricted { 36. } else { 32. });
-        if !state.filtering || !self.restricted {
+            .unwrap_or(spacing * if restricted { 36. } else { 32. });
+        if !state.filtering || !restricted {
             state.draft.clone_from(self.value);
         }
         let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
@@ -95,12 +100,9 @@ impl<'a> SuggestionField<'a> {
                     .autofocus(self.autofocus)
                     .request_focus(self.request_focus)
                     .suggestions(true)
-                    .navigation(true)
-                    .embedded()
-                    .height(metrics.control_interior(1.))
-                    .width_full()
-                    .min_width(0.);
-                let editor = if self.restricted {
+                    .embedded_field(metrics)
+                    .width_full();
+                let editor = if restricted {
                     let editor = editor
                         .padding(0.)
                         .padding_y(metrics.control_inset(6.))
@@ -114,7 +116,7 @@ impl<'a> SuggestionField<'a> {
                     editor
                 };
                 let (id, input) = editor.show_id(ui);
-                let arrow = self.restricted && {
+                let arrow = self.chevron.is_some_and(|chevron| {
                     let arrow = button_base("Show options")
                         .keep_focus()
                         .width(arrow_width)
@@ -127,14 +129,9 @@ impl<'a> SuggestionField<'a> {
                         arrow.absolute_right(0., 0.)
                     };
                     arrow
-                        .show_children(ui, |ui| {
-                            icon(&plico::icons::CHEVRON_DOWN)
-                                .size(spacing * 2.5, spacing * 2.5)
-                                .color(Color::Muted)
-                                .show(ui);
-                        })
+                        .show_children(ui, |ui| chevron(ui, spacing * 2.5))
                         .clicked()
-                };
+                });
                 (id, input, arrow)
             });
         let (id, input, arrow) = response.inner;
@@ -154,13 +151,13 @@ impl<'a> SuggestionField<'a> {
         } else if input.changed && !input.composing {
             state.suggestions.open = true;
             state.filtering = true;
-            state.suggestions.active = self.restricted.then_some(0);
+            state.suggestions.active = restricted.then_some(0);
         } else if input.pressed && !state.suggestions.open {
             state.suggestions.open = true;
-            state.filtering = !self.restricted;
-            select_all |= self.restricted;
+            state.filtering = !restricted;
+            select_all |= restricted;
         }
-        if !self.restricted && input.changed {
+        if !restricted && input.changed {
             self.value.clone_from(&state.draft);
             result.changed = true;
         }
@@ -169,16 +166,16 @@ impl<'a> SuggestionField<'a> {
                 input.navigation(),
                 Some(InputNavigation::Next | InputNavigation::Previous)
             ))
-            && (self.restricted || !state.draft.trim().is_empty())
+            && (restricted || !state.draft.trim().is_empty())
             && !input.composing
         {
-            let query = if state.filtering || !self.restricted {
+            let query = if state.filtering || !restricted {
                 state.draft.as_str()
             } else {
                 ""
             };
             ranked_matches(self.options, query, |label| {
-                self.restricted || label.to_lowercase() != query.to_lowercase()
+                restricted || label.to_lowercase() != query.to_lowercase()
             })
         } else {
             Vec::new()
@@ -198,11 +195,11 @@ impl<'a> SuggestionField<'a> {
             result.chosen = Some(index);
             value.clone_into(self.value);
             state.filtering = false;
-            state.select_all = self.restricted;
+            state.select_all = restricted;
             ui.request_rebuild();
         } else {
-            result.submitted = !self.restricted && input.submitted;
-            if self.restricted
+            result.submitted = !restricted && input.submitted;
+            if restricted
                 && !state.suggestions.open
                 && !state.filtering
                 && &state.draft != self.value

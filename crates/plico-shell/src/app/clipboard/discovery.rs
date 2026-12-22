@@ -1,9 +1,9 @@
 //! MyGO clipboard Formats (internal/{darwin,linux,windows}/clipboard.go, MIT, 2b2ff53d).
-#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+#[cfg(feature = "clipboard")]
 use clipboard_rs::{Clipboard, ClipboardContext};
 use plico_renderer::transfer::{FILE_LIST, HTML, MARKDOWN, PNG, TEXT, URI_LIST, mime::text_offer};
 
-#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+#[cfg(feature = "clipboard")]
 pub(super) fn available(clipboard: &ClipboardContext) -> Result<Vec<String>, String> {
     let names = clipboard
         .available_formats()
@@ -131,7 +131,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(target_os = "linux", feature = "system-clipboard"))]
+    #[cfg(all(target_os = "linux", feature = "clipboard"))]
     #[test]
     #[ignore = "requires an isolated X server with a clipboard owner offering application/x-plico-format-probe"]
     fn live_x11_format_offer() {

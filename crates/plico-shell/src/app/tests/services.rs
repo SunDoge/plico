@@ -28,12 +28,24 @@ impl FrameSource for Probe {
 }
 
 #[test]
+fn automatic_registration_matches_compiled_services() {
+    let services = DesktopServices::full();
+    assert_eq!(services.clipboard.is_some(), cfg!(feature = "clipboard"));
+    assert_eq!(services.open_url.is_some(), cfg!(feature = "open-url"));
+    assert_eq!(
+        services.notifications.is_some(),
+        cfg!(feature = "notifications")
+    );
+    assert_eq!(services.dialogs.is_some(), cfg!(feature = "dialogs"));
+}
+
+#[test]
 fn missing_services_complete_once_and_leave_core_commands_available() {
     use EffectErrorCode::Unsupported;
     for (services, validation) in [
         (DesktopServices::new(), Unsupported),
         (DesktopServices::interactive(), Unsupported),
-        #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+        #[cfg(all(feature = "notifications", feature = "open-url"))]
         (
             DesktopServices::new().notifications().open_url().open_url(),
             EffectErrorCode::InvalidRequest,
@@ -82,8 +94,9 @@ fn missing_services_complete_once_and_leave_core_commands_available() {
 }
 
 #[test]
+#[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
 fn clipboard_registration_routes_input_and_deferred_effects_together() {
-    let mut services = DesktopServices::full();
+    let mut services = DesktopServices::new().clipboard();
     let clipboard = services.clipboard.as_mut().unwrap();
     clipboard.input = |_, req, response| {
         assert!(matches!(req, ClipboardRequest::Read));
@@ -91,7 +104,7 @@ fn clipboard_registration_routes_input_and_deferred_effects_together() {
     };
     clipboard.submit = |app, req| {
         assert!(matches!(req.payload, EffectPayload::ClipboardRead));
-        app.effect_completion_tx
+        app.effect_sender()
             .send(req.reply(EffectResult::ClipboardText(Some("ok".into()))))
             .unwrap();
         None

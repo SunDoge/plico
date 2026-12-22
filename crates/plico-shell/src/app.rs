@@ -43,6 +43,7 @@ use winit::window::{
 };
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(any(test, feature = "open-url"))]
 use plico_renderer::platform::allowed_external_url;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use raw_window_handle::RawWindowHandle;
@@ -77,6 +78,7 @@ use plico_renderer::{
 
 #[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod appkit_menu;
+#[cfg(any(feature = "clipboard", all(target_os = "linux", feature = "wayland")))]
 mod clipboard;
 mod effects;
 mod embedded_views;
@@ -93,6 +95,7 @@ mod gpu_recovery;
 ))]
 mod gtk_thread;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(feature = "dialogs")]
 pub(crate) mod wayland_message;
 #[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
 pub mod x11_clipboard;
@@ -105,7 +108,7 @@ mod input;
 mod lifecycle;
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]
 pub mod linux_webview;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "macos-webview"))]
 pub mod macos_webview;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod multi_window;
@@ -121,14 +124,14 @@ mod popup_window;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod redraw;
 #[cfg(any(
-    target_os = "macos",
+    all(target_os = "macos", feature = "macos-webview"),
     all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "wgpu")
+    all(target_os = "windows", feature = "windows-webview")
 ))]
 mod webview_host;
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod window_event;
-#[cfg(all(target_os = "windows", feature = "wgpu"))]
+#[cfg(all(target_os = "windows", feature = "windows-webview"))]
 pub mod windows_webview;
 
 pub use extensions::ShellExtension;
@@ -210,9 +213,13 @@ pub struct App {
     present_retry_pending: bool,
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     gpu_recovery: gpu_recovery::GpuRecovery,
-    #[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+    #[cfg(feature = "clipboard")]
     clipboard: Option<Box<dyn clipboard::Backend>>,
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "wgpu",
+        any(feature = "clipboard", feature = "wayland")
+    ))]
     selection: Option<clipboard::native::Client>,
     pending_windows: Vec<PendingWindowEffect>,
     #[cfg(all(
@@ -223,8 +230,10 @@ pub struct App {
     pending_window_commands: Vec<(crate::WindowResourceKey, WindowCommand)>,
     pending_extension_effects: Vec<crate::EffectRequest>,
     pending_modal_effects: FuturesUnordered<ModalEffectFuture>,
-    effect_completion_tx: Sender<crate::EffectCompletion>,
-    effect_completion_rx: Receiver<crate::EffectCompletion>,
+    effect_completions: std::cell::OnceCell<(
+        Sender<crate::EffectCompletion>,
+        Receiver<crate::EffectCompletion>,
+    )>,
     wake_callback: Option<WakeCallback>,
     close_requested: bool,
     application_exit_requested: bool,
@@ -499,7 +508,7 @@ impl EventLoopOptions {
     }
 }
 
-/// Run one frame source with the core host. Use [DesktopServices::run_source] for optional services.
+/// Run one frame source with compiled services. Use [DesktopServices::run_source] to restrict them.
 pub fn run_window(source: impl FrameSource + 'static, options: WindowOptions) -> crate::Result<()> {
     run_windows(
         vec![(Box::new(source), options)],
@@ -510,12 +519,12 @@ pub fn run_window(source: impl FrameSource + 'static, options: WindowOptions) ->
 
 /// Run independent windows on one native event loop. The factory and
 /// extensions in `options` share that loop with the initial windows.
-/// Use [DesktopServices::run_windows] to install optional services on every window.
+/// Use [DesktopServices::run_windows] to select services explicitly.
 pub fn run_windows(
     windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
     options: EventLoopOptions,
 ) -> crate::Result<RunOutcome> {
-    DesktopServices::new().run_windows(windows, options)
+    DesktopServices::full().run_windows(windows, options)
 }
 
 impl DesktopServices {

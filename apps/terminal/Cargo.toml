@@ -13,7 +13,7 @@ wgpu = ["plico-desktop/wgpu"]
 plico.workspace = true
 plico-tree.workspace = true
 plico-example-icons.workspace = true
-plico-desktop = { path = "../../crates/plico-desktop", default-features = false }
+plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["clipboard", "open-url"] }
 plico-terminal = { path = "../../crates/plico-terminal" }
 serde_json.workspace = true
 snafu.workspace = true

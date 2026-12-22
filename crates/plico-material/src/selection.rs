@@ -1,12 +1,12 @@
 use crate::{Palette, Type};
 use plico::{Animation, icons};
-use plico_tree::prelude::*;
+use plico_tree::{prelude::*, widgets::BoundIcon};
 
 #[derive(Clone, Copy)]
 enum Kind {
     Switch,
-    Checkbox,
-    Chip,
+    Checkbox(BoundIcon),
+    Chip(BoundIcon),
 }
 
 #[must_use]
@@ -18,29 +18,27 @@ pub struct Toggle<'a> {
 }
 
 pub fn checkbox<'a>(label: &'a str, value: &'a mut bool) -> Toggle<'a> {
-    Toggle {
-        label,
-        value,
-        kind: Kind::Checkbox,
-        disabled: false,
-    }
+    Toggle::new(label, value, Kind::Checkbox(BoundIcon::new(&icons::CHECK)))
 }
 
 pub fn switch<'a>(label: &'a str, value: &'a mut bool) -> Toggle<'a> {
-    Toggle {
-        kind: Kind::Switch,
-        ..checkbox(label, value)
-    }
+    Toggle::new(label, value, Kind::Switch)
 }
 
 pub fn filter_chip<'a>(label: &'a str, value: &'a mut bool) -> Toggle<'a> {
-    Toggle {
-        kind: Kind::Chip,
-        ..checkbox(label, value)
-    }
+    Toggle::new(label, value, Kind::Chip(BoundIcon::new(&icons::CHECK)))
 }
 
-impl Toggle<'_> {
+impl<'a> Toggle<'a> {
+    fn new(label: &'a str, value: &'a mut bool, kind: Kind) -> Self {
+        Self {
+            label,
+            value,
+            kind,
+            disabled: false,
+        }
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -53,7 +51,7 @@ impl Component for Toggle<'_> {
     fn show(self, ui: &mut Ui<'_>) -> bool {
         let p = Palette::of(ui);
         let on = *self.value;
-        let is_chip = matches!(self.kind, Kind::Chip);
+        let is_chip = matches!(self.kind, Kind::Chip(_));
         let mut ink = if is_chip && on {
             p.on_secondary_container
         } else {
@@ -69,8 +67,8 @@ impl Component for Toggle<'_> {
         };
         let base = match self.kind {
             Kind::Switch => switch_base(self.label, on).gap(12.),
-            Kind::Checkbox => checkbox_base(self.label, on).gap(4.),
-            Kind::Chip => checkbox_base(self.label, on).padding_x(12.).gap(8.),
+            Kind::Checkbox(_) => checkbox_base(self.label, on).gap(4.),
+            Kind::Chip(_) => checkbox_base(self.label, on).padding_x(12.).gap(8.),
         };
         let base = if is_chip {
             let chip = base.height(32.).radius(8.);
@@ -94,9 +92,9 @@ impl Component for Toggle<'_> {
             .show_children(ui, |ui| {
                 match self.kind {
                     Kind::Switch => switch_face(ui, p, on, self.disabled),
-                    Kind::Checkbox => check_face(ui, p, on, self.disabled),
-                    Kind::Chip if on => icon(&icons::CHECK).size(18., 18.).color(ink).show(ui),
-                    Kind::Chip => {}
+                    Kind::Checkbox(mark) => check_face(ui, p, on, self.disabled, mark),
+                    Kind::Chip(mark) if on => mark.show(ui, 18., ink),
+                    Kind::Chip(_) => {}
                 }
                 role.control_label(self.label, ink).show(ui);
             })
@@ -154,7 +152,7 @@ fn switch_face(ui: &mut Ui<'_>, p: Palette, on: bool, disabled: bool) {
     });
 }
 
-fn check_face(ui: &mut Ui<'_>, p: Palette, on: bool, disabled: bool) {
+fn check_face(ui: &mut Ui<'_>, p: Palette, on: bool, disabled: bool, mark: BoundIcon) {
     let ink = if disabled {
         p.theme.with_alpha(p.on_surface, 0.38)
     } else if on {
@@ -169,10 +167,7 @@ fn check_face(ui: &mut Ui<'_>, p: Palette, on: bool, disabled: bool) {
         let face = row().size(18., 18.).radius(2.).center();
         if on {
             face.background(ink).show(ui, |ui| {
-                icon(&icons::CHECK)
-                    .size(14., 14.)
-                    .color(if disabled { p.surface } else { p.on_primary })
-                    .show(ui);
+                mark.show(ui, 14., if disabled { p.surface } else { p.on_primary });
             });
         } else {
             face.border(2., ink).show(ui, |_| {});

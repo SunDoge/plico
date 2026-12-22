@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "tyle-release"
+default-run = "tyle-release"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+plico-tree = { path = "../../crates/plico-tree" }
+plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false, features = ["wgpu"] }
+plico-tyle = { path = "../../crates/plico-tyle", default-features = false, optional = true }
+tyle = { path = "../../repos/tyle/crates/tyle", default-features = false, optional = true }
+
+[features]
+default = ["desktop"]
+desktop = ["dep:plico-desktop"]
+source = ["dep:tyle", "plico-tyle/compiler"]
+vm = ["dep:tyle", "plico-tyle/bytecode"]
+pack = ["source", "plico-tyle/bytecode"]
+bench = []
+growth = []
+
+[[bin]]
+name = "growth"
+path = "src/growth.rs"
+required-features = ["growth"]

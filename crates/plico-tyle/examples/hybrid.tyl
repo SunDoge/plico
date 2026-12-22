@@ -1,12 +1,16 @@
+fn counterActions(count: i64) -> void {
+    row().gap(8.0).show() {
+        button("Subtract", "subtract").ghost().show();
+        button("Add", "add").primary().show();
+        reset("Reset", count != 0).show();
+    }
+}
+
 pub fn view(state: Counter) -> void {
     column().gap(12.0).padding(16.0).show() {
         text("Count: ${state.count}").font_size(24.0).show();
-        row().gap(8.0).show() {
-            button("Subtract", "subtract").ghost().show();
-            button("Add", "add").primary().show();
-            reset(Reset { label: "Reset", enabled: state.count != 0 }).show();
-        };
-    };
+        counterActions(state.count);
+    }
 }
 
 pub fn update(state: Counter, action: str) -> Counter {

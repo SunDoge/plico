@@ -54,7 +54,7 @@ Linux、Windows 和 macOS 桌面宿主的正常依赖树不再包含 Winit。wgp
 
 Windows 可用 `cargo run --locked -p plico-window-win32 --example win32-counter` 运行原生 Win32 示例。直接依赖 `plico-window-win32` 并调用 `run_source(TreeSource::new(view), options)` 即可使用不依赖 Winit 的单窗口路径。多窗口宿主可通过 `Win32Loop` 实现的 `Driver` 接口分别管理窗口、模态对话框和弹出窗口。
 
-Windows 应用继续使用默认的 `plico_desktop::run_source`，无需额外 feature。它与 Linux 共用多窗口宿主。剪贴板和无障碍改用 `DesktopServices::interactive().clipboard().run_source(source, options)` 显式启用，WebView2 和窗口扩展独立配置。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
+Windows 应用继续使用默认的 `plico_desktop::run_source`，无需额外 feature。它与 Linux 共用多窗口宿主。默认配置自动注册剪贴板和无障碍服务，WebView2 需启用 `windows-webview`。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
 
 在交互式 Windows 11 桌面上运行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`，再运行 `bun run test:rust -p plico-shell --test native_windows -- --ignored --test-threads=1`。GNU 工具链需将 x64 WebView2Loader.dll 放在测试程序旁或加入搜索路径。透明弹窗依赖 DirectComposition。
 
@@ -213,11 +213,11 @@ cargo test --locked --profile ci -p plico-shell --no-default-features --test win
 读取时返回可用的文本、HTML、RGBA 图像与文件列表；写入按文件列表、图像、HTML（带纯文本
 回退）、文本的顺序选择平台能承载的最丰富表示。
 
-`FileWatcher` 封装 notify 的平台后端，在通知线程中入队并通过 `WakeCallback` 唤醒事件循环；
+启用 `file-watch` 后，`FileWatcher` 封装 notify 的平台后端，在通知线程中入队并通过 `WakeCallback` 唤醒事件循环；
 应用调用 `drain` 消费创建、修改、删除、重命名事件，不轮询文件系统。
 
 `AppActivation` 从启动参数提取已声明的 URL scheme 与文件关联参数，
-`SingleInstance::acquire` 使用按用户隔离的本地套接字：首个进程持有监听并在后台接收，
+启用 `single-instance` 后，`SingleInstance::acquire` 使用按用户隔离的本地套接字：首个进程持有监听并在后台接收，
 后续进程转发自己的激活后返回 `Secondary`，由宿主决定退出。URL scheme／文件关联的
 系统注册、原生应用菜单栏和原生右键菜单执行器仍未实现。
 

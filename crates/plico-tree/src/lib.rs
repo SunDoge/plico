@@ -60,6 +60,7 @@ pub use dialogs::{DialogChoice, DialogError, NativeDialog};
 pub use key::{Key, NodeId};
 pub use persisted_state::{LocalState, StorageError};
 pub use plico::{CheckState, Snap};
+pub use plico::{Revision, Versioned};
 pub use plico_macros::component;
 pub use plico_renderer::Scene;
 pub use presentation::{LivePose, Presentation};
@@ -85,8 +86,8 @@ pub mod prelude {
     pub use crate::{
         AUTO, Align, CheckState, Color, Component, CursorStyle, DialogChoice, DialogError, Edges,
         Elevation, FrameTime, Justify, Length, LiquidGlass, LivePose, Metrics, NativeDialog,
-        Position, Response, Router, Snap, Theme, TreeSource, TreeView, Ui, component,
-        component_view, fmt, fr, px,
+        Position, Response, Revision, Router, Snap, Theme, TreeSource, TreeView, Ui, Versioned,
+        component, component_view, fmt, fr, px,
         widgets::{
             AlertButton, AlertChoice, CanvasFrame, CheckboxGroupItem, CodeResponse, CommandItem,
             CommandPalette, DateRange, DateRangeInput, DragAreaResponse, DragEnd,

@@ -100,8 +100,8 @@ impl Session {
                         results.len(),
                         row_height,
                         RowWindow::new(Some(height)),
-                        |index| items[results[index]].id.as_str(),
-                        |ui, index| {
+                        &|index| crate::Key::of(items[results[index]].id.as_str()),
+                        &mut |ui, index| {
                             let item = &items[results[index]];
                             let chosen = selected == Some(index);
                             let (row, clicked) =

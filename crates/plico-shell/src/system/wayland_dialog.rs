@@ -1,5 +1,5 @@
 use super::*;
-use crate::EffectResult;
+use crate::{DialogFilter, EffectResult};
 use ashpd::{
     WindowIdentifier,
     desktop::{
@@ -156,21 +156,6 @@ fn filters(options: &[DialogFilter]) -> impl Iterator<Item = FileFilter> {
                 }
             })
     })
-}
-
-pub(crate) fn portal_runtime() -> Result<&'static tokio::runtime::Runtime, &'static std::io::Error>
-{
-    use std::sync::OnceLock;
-    static RUNTIME: OnceLock<std::io::Result<tokio::runtime::Runtime>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .thread_name("plico-desktop-portal")
-                .enable_all()
-                .build()
-        })
-        .as_ref()
 }
 
 struct PortalTask(tokio::task::JoinHandle<Option<EffectResult>>);

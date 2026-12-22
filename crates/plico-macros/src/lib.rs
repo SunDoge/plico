@@ -1,5 +1,6 @@
 //! Procedural macros for Plico declarations and metadata.
 mod retained_component;
+mod tyle_widget;
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
@@ -21,7 +22,7 @@ fn runtime() -> Tokens {
 /// Assign a static identity to Tree component declarations.
 #[proc_macro_attribute]
 pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
-    let (function, ui) = match parse_declaration(args, input) {
+    let (function, ui) = match parse_declaration("component", args, input) {
         Ok(parsed) => parsed,
         Err(error) => return error,
     };
@@ -29,6 +30,7 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
 }
 
 fn parse_declaration(
+    attribute: &str,
     args: TokenStream,
     input: TokenStream,
 ) -> Result<(ItemFn, Ident), TokenStream> {
@@ -52,7 +54,7 @@ fn parse_declaration(
     {
         return Err(syn::Error::new_spanned(
             &function.sig,
-            "component requires a synchronous safe function",
+            format!("{attribute} requires a synchronous safe function"),
         )
         .into_compile_error()
         .into());
@@ -77,7 +79,7 @@ fn parse_declaration(
     let Some(ui) = context else {
         return Err(syn::Error::new_spanned(
             &function.sig,
-            "component requires a named &mut Ui parameter",
+            format!("{attribute} requires a named &mut Ui parameter"),
         )
         .into_compile_error()
         .into());
@@ -94,3 +96,26 @@ pub fn route(input: TokenStream) -> TokenStream {
         .into()
 }
 mod route;
+
+/// Expose a synchronous Rust UI function as an opt-in Tyle constructor.
+/// Call `function_name::register(&mut components)` to make it available.
+#[proc_macro_attribute]
+pub fn tyle_widget(args: TokenStream, input: TokenStream) -> TokenStream {
+    let mut name = None;
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("name") && name.is_none() {
+            name = Some(meta.value()?.parse::<syn::LitStr>()?);
+            Ok(())
+        } else {
+            Err(meta.error("expected name = \"constructorName\""))
+        }
+    });
+    parse_macro_input!(args with parser);
+    let (function, ui) = match parse_declaration("tyle_widget", TokenStream::new(), input) {
+        Ok(parsed) => parsed,
+        Err(error) => return error,
+    };
+    tyle_widget::expand(function, ui, name)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}

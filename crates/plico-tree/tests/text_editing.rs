@@ -307,3 +307,40 @@ fn disabling_ime_cancels_composition_without_disabling_text_or_paste() {
     tester.dispatch_event(UiEvent::ime_commit("中"));
     assert_eq!(tester.view().text, "AB全中");
 }
+
+#[test]
+fn find_commands_route_from_another_field_but_never_interrupt_composition() {
+    use plico::Modifiers;
+    #[derive(Default)]
+    struct Search {
+        message: String,
+        query: String,
+        actions: Vec<FindAction>,
+    }
+    impl TreeView for Search {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().width_full().show(ui, |ui| {
+                text_input("Message", &mut self.message).show(ui);
+                if let Some(action) = find_bar(&mut self.query, 0, 2).show(ui) {
+                    self.actions.push(action);
+                }
+            });
+        }
+    }
+    let mut tester = TreeTester::new(Search::default());
+    tester.focus_input("Message");
+    let (key, mods) = if cfg!(target_os = "macos") {
+        ("g", Modifiers::META)
+    } else {
+        ("F3", Modifiers::empty())
+    };
+    tester.dispatch_event(UiEvent::key_down(key, mods));
+    tester.dispatch_event(UiEvent::key_down(key, mods | Modifiers::SHIFT));
+    assert_eq!(
+        tester.view().actions,
+        [FindAction::Next, FindAction::Previous]
+    );
+    tester.dispatch_event(UiEvent::ime_preedit("かな", None));
+    tester.dispatch_event(UiEvent::key_down(key, mods));
+    assert_eq!(tester.view().actions.len(), 2);
+}

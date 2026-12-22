@@ -22,6 +22,7 @@ cargo run -p plico-desktop --features desktop-integration --example desktop-inte
 - 原生回调只传消息并唤醒事件循环。宿主应在 `HostView::poll_updates` 排空 `DesktopClient::try_recv`，隐藏时仍可处理消息。
 - `DesktopEvent::Session` 报告 `ScreenLocked` 或 `Suspending`，即使窗口已隐藏或托盘创建失败。macOS 使用系统通知，Windows 使用当前会话消息和电源广播，Linux 使用 GNOME／freedesktop 屏保信号及 logind。Linux 的事件来源取决于当前桌面和可用的 D-Bus 服务。
 - 普通通知 effect 和带点击回调的服务共享通知参数到平台的转换逻辑。
+- macOS 通过 UserNotifications 发送通知。使用带有 `CFBundleIdentifier` 的 `.app` 运行，直接执行裸二进制时通知请求会失败。系统使用应用图标，首次发送时申请横幅和声音权限。默认点击在提交后的 30 秒内可恢复当前进程的窗口，超时或关闭通知不会触发业务动作。已有其他通知代理时，Plico 不覆盖它，带点击回调的请求会报告失败。
 
 `DesktopClient::handle()` 可克隆给宿主异步任务。关闭驻留与通知的即时开关分别是
 `set_close_to_tray`、`set_notifications_enabled`。关闭驻留策略后，已经隐藏的窗口会恢复。

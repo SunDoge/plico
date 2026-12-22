@@ -588,6 +588,25 @@ impl<'a> PaintCx<'a> {
         }
     }
 
+    /// Draw the two-DIP keyboard ring at the requested distance from the box.
+    pub(crate) fn paint_focus_ring(
+        &self,
+        scene: &mut Scene,
+        style: &BoxStyle,
+        offset: f32,
+        color: crate::Color,
+        opacity: f32,
+    ) {
+        let gap = offset + 1.;
+        let ring = corner_shape(
+            self.rect().inflate(f64::from(gap), f64::from(gap)),
+            CornerRadii::uniform((style.radius + gap).max(0.)),
+            style.corner_smoothing,
+        );
+        let brush = resolve_color(self.theme(), color).multiply_alpha(opacity);
+        scene.stroke_shape(&Stroke::new(2.), brush, &ring);
+    }
+
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
     /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {
@@ -733,6 +752,22 @@ pub struct AccessCx<'a> {
     pub focused: bool,
 }
 
+/// Optional host editing commands. Keeping these on the client lets the linker
+/// discard field editing, hit testing and clipboard code in views without fields.
+pub trait TextEditClient: Widget {
+    /// Suppress PRIMARY export for secrets, codes and ongoing compositions.
+    fn allows_primary_selection(&self) -> bool;
+    fn handles_find_shortcut(&self) -> bool;
+    fn navigate_find(&mut self, previous: bool) -> EventResult;
+    /// Invalidate a pending menu or paste after a document or selection change.
+    fn menu_revision(&self) -> Option<u64>;
+    fn menu_items(&self) -> Vec<plico::ContextMenuItem>;
+    fn menu_anchor(&self) -> [f32; 2];
+    fn prepare_pointer_menu(&mut self, position: kurbo::Vec2);
+    fn apply_menu_command(&mut self, command: &str) -> EventResult;
+    fn paste_from_menu(&mut self, text: String) -> EventResult;
+}
+
 /// Open retained widget trait.
 ///
 /// Built-in widgets (`Flex`, `Text`, `Button`, `Switch`, `TextInput`, `Slider`,
@@ -785,6 +820,15 @@ pub trait Widget: Any {
 
     /// Keyboard focus owner to use when assistive technology focuses this widget.
     fn accessibility_focus_proxy(&self) -> Option<NodeId> {
+        None
+    }
+
+    /// Opt in to host editing commands independently of IME support.
+    fn text_edit_client(&self) -> Option<&dyn TextEditClient> {
+        None
+    }
+
+    fn text_edit_client_mut(&mut self) -> Option<&mut dyn TextEditClient> {
         None
     }
 

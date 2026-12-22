@@ -10,9 +10,21 @@ import csv
 import io
 import json
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
+
+
+def each_samples(output):
+    """Read the four phases of each mode, converting milliseconds to microseconds."""
+    for line in output.splitlines():
+        phases = re.findall(r"(\w+) mean/median/p95 [\d.]+/([\d.]+)/([\d.]+) ms", line)
+        if len(phases) != 4:
+            raise ValueError(f"unexpected bench_each output: {line}")
+        for phase, median, tail in phases:
+            for metric, value in (("median", median), ("p95", tail)):
+                yield f"{line.split()[0]}:{phase}:{metric}", 1000 * float(value)
 
 
 def main():
@@ -20,11 +32,12 @@ def main():
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--each", action="store_true", help="compare only bench_each")
     parser.add_argument("--out", type=Path, default=Path("reports/core-probes"))
     args = parser.parse_args()
     if args.rounds < 2:
         parser.error("at least two rounds are required")
-    probes = ("bench_tree", "declaration_churn", "allocations")
+    probes = ("bench_each",) if args.each else ("bench_tree", "declaration_churn", "allocations")
     directories = {"before": args.before.resolve(), "after": args.after.resolve()}
     executables = {}
     for version, directory in directories.items():
@@ -52,10 +65,17 @@ def main():
     summary = []
     unmatched = []
     for probe, field, keys in (("bench_tree", "total_p50_us", ("case", "rows")),
-                               ("declaration_churn", "p50_us", ("mode",))):
+                               ("declaration_churn", "p50_us", ("mode",)),
+                               ("bench_each", None, ())):
+        if probe not in runs:
+            continue
         cases = {}
         for version, outputs in runs[probe].items():
             for output in outputs:
+                if probe == "bench_each":
+                    for name, time in each_samples(output):
+                        cases.setdefault(name, {}).setdefault(version, []).append(time)
+                    continue
                 for row in csv.DictReader(io.StringIO(output)):
                     name = ":".join(row[key] for key in keys)
                     time = row.get(field) or row["p50_us"]

@@ -6,28 +6,39 @@ license.workspace = true
 publish = false
 
 [dependencies]
+plico.workspace = true
 plico-tree.workspace = true
+plico-macros = { path = "../plico-macros" }
 snafu.workspace = true
 notify = { workspace = true, optional = true }
-tyle = { path = "../../repos/tyle/crates/tyle" }
+tyle = { path = "../../repos/tyle/crates/tyle", default-features = false }
 
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 
 [features]
+default = ["compiler"]
+compiler = ["tyle/compiler"]
+bytecode = ["tyle/bytecode"]
 desktop = ["dep:plico-desktop"]
-watch = ["dep:notify"]
+watch = ["compiler", "dep:notify"]
 
 [[example]]
 name = "counter"
-required-features = ["desktop"]
+required-features = ["desktop", "compiler"]
 
 [[example]]
 name = "animation"
-required-features = ["desktop"]
+required-features = ["desktop", "compiler"]
 
 [[example]]
 name = "hybrid"
 required-features = ["desktop", "watch"]
 
 [dev-dependencies]
+plico-video = { path = "../plico-video", features = ["ui"] }
+plico-renderer.workspace = true
 tempfile.workspace = true
+
+[[example]]
+name = "ir_memo"
+required-features = ["compiler"]

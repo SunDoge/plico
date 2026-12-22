@@ -1,4 +1,4 @@
-#[cfg(any(not(target_os = "linux"), feature = "system-clipboard"))]
+#[cfg(feature = "clipboard")]
 mod clipboard;
 #[cfg(all(target_os = "linux", feature = "x11"))]
 mod gpu_recovery;
@@ -127,7 +127,9 @@ fn modal_effects_complete_after_waking_without_blocking_dispatch() {
 fn worker_effect_completions_are_drained_on_the_event_loop_thread() {
     let completions = Arc::new(Mutex::new(Vec::new()));
     let mut app = App::new(Box::new(EffectRecordingSource(completions.clone())));
-    app.effect_completion_tx
+    assert!(!app.poll_effect_completions());
+    assert!(app.effect_completions.get().is_none());
+    app.effect_sender()
         .send(crate::EffectCompletion {
             id: crate::EffectId(8),
             op: crate::effect::builtin::NOTIFICATION_SHOW,
