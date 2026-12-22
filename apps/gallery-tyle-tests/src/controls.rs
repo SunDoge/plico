@@ -1,12 +1,63 @@
+#[cfg(feature = "gpu-tests")]
+mod capture;
+#[cfg(feature = "gpu-tests")]
+pub use capture::*;
+mod calendar;
+mod events;
+mod mobile_back;
+mod mobile_navigation;
+mod pointer;
+mod preview;
+mod selection;
+mod semantics;
+mod shell;
+mod shortcuts;
+mod sidebar;
+mod toolbar;
+
+pub use calendar::*;
+pub use events::*;
+pub use mobile_back::*;
+pub use mobile_navigation::*;
+pub use pointer::*;
+pub use preview::*;
+pub use selection::*;
+pub use semantics::*;
+pub use shell::*;
+pub use shortcuts::*;
+pub use sidebar::*;
+pub use toolbar::*;
+
 use plico_renderer::{
-    SemanticRole, SemanticToggleState,
+    FrameSource, SemanticRole, SemanticToggleState,
     testing::{Command, TestClipboard},
 };
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::{Size, TreeTester, prelude::*};
 use std::cell::RefCell;
 
 #[derive(Debug)]
 enum Fixture {
+    MobileBack(Box<mobile_back::Screen>),
+    MobileNavigation(mobile_navigation::Navigation),
+    Calendar(calendar::Fixture),
+    Toolbar(toolbar::Fixture),
+    Sidebar(sidebar::Fixture),
+    Gallery(shell::Gallery),
+    Preview(gallery::component_preview::ComponentPreview),
+    Cursor(pointer::CursorDemo),
+    ScopedShortcuts(shortcuts::Scopes),
+    ToggleGroup(selection::Format),
+    Segments(selection::Segments),
+    TextInput {
+        value: String,
+        multiline: bool,
+    },
+    NumberField {
+        value: f64,
+    },
+    DecimalField {
+        value: String,
+    },
     Slider {
         value: f64,
         step: f64,
@@ -22,12 +73,79 @@ enum Fixture {
 
 impl TreeView for Fixture {
     fn theme(&self) -> Theme {
-        Theme::light()
+        match self {
+            Self::Gallery(gallery) => gallery.0.theme(),
+            _ => Theme::light(),
+        }
+    }
+
+    fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        match self {
+            Self::Gallery(gallery) => gallery.0.take_effect(),
+            _ => None,
+        }
+    }
+
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
+        match self {
+            Self::MobileBack(view) => view.on_unhandled_key(key, now),
+            Self::Gallery(gallery) => gallery.0.on_unhandled_key(key, now),
+            _ => false,
+        }
+    }
+
+    fn on_back_gesture(
+        &mut self,
+        event: plico::BackGesture,
+        now: std::time::Duration,
+        preferences: plico::DisplayPreferences,
+    ) -> bool {
+        match self {
+            Self::MobileBack(view) => view.on_back_gesture(event, now, preferences),
+            _ => false,
+        }
     }
 
     #[component]
     fn show(&mut self, ui: &mut Ui) {
+        if let Self::Gallery(gallery) = self {
+            return gallery.0.show(ui);
+        }
+        if let Self::Preview(preview) = self {
+            return preview.show(ui);
+        }
         column().align(Align::Start).show(ui, |ui| match self {
+            Self::Preview(_) | Self::Gallery(_) => unreachable!(),
+            Self::Sidebar(view) => view.show(ui),
+            Self::MobileBack(view) => view.show(ui),
+            Self::MobileNavigation(view) => view.show(ui),
+            Self::Calendar(view) => view.show(ui),
+            Self::Toolbar(view) => view.show(ui),
+            Self::Cursor(cursor) => cursor.show(ui),
+            Self::ScopedShortcuts(scopes) => scopes.show(ui),
+            Self::ToggleGroup(fixture) => fixture.show(ui),
+            Self::Segments(fixture) => fixture.show(ui),
+            Self::TextInput { value, multiline } => {
+                if *multiline {
+                    text_area("Notes", value).size(240., 96.).show(ui);
+                } else {
+                    text_input("Message", value).show(ui);
+                }
+            }
+            Self::NumberField { value } => {
+                number_input("Count", value, 0. ..=10., 0.5).show(ui);
+                button("Outside").show(ui);
+            }
+            Self::DecimalField { value } => {
+                decimal_input("Amount", value, "0.01")
+                    .min("0")
+                    .max("9007199254740992.03")
+                    .show(ui);
+                if button("Reset Amount").show(ui).clicked() {
+                    "55.50".clone_into(value);
+                }
+                button("Outside").show(ui);
+            }
             Self::Slider {
                 value,
                 step,
@@ -57,10 +175,14 @@ impl TreeView for Fixture {
 }
 
 thread_local! {
+    static CLIPBOARD:RefCell<TestClipboard>=RefCell::default();
     static UI: RefCell<Option<TreeTester<Fixture>>> = const { RefCell::new(None) };
 }
 
 pub fn reset() {
+    #[cfg(feature = "gpu-tests")]
+    capture::clear();
+    CLIPBOARD.set(TestClipboard::default());
     UI.set(None);
 }
 
@@ -72,6 +194,7 @@ pub fn current_fixture() -> String {
 pub fn mount_slider(initial: f64, step: f64, vertical: bool, disabled: bool, length: f64) {
     assert!((0.0..=100.).contains(&initial) && step.is_finite() && step > 0.);
     assert!((length as f32).is_finite() && length >= 1.);
+    reset();
     UI.set(Some(TreeTester::new(Fixture::Slider {
         value: initial,
         step,
@@ -83,90 +206,76 @@ pub fn mount_slider(initial: f64, step: f64, vertical: bool, disabled: bool, len
 
 #[tyle::export]
 pub fn mount_switch(initial: bool, disabled: bool) {
+    reset();
     UI.set(Some(TreeTester::new(Fixture::Switch {
         checked: initial,
         disabled,
     })));
 }
 
-#[derive(tyle::Tyle)]
-pub struct Control {
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
-    numeric: Option<f64>,
-    checked: Option<bool>,
-    disabled: bool,
-    focused: bool,
+fn mount(view: Fixture, size: Size) {
+    reset();
+    UI.set(Some(TreeTester::with_viewport(view, size)));
 }
 
-#[tyle::export]
-pub fn inspect() -> Control {
-    UI.with_borrow(|ui| {
-        let t = ui.as_ref().expect("mount before inspect");
-        let node = match t.view() {
-            Fixture::Slider { .. } => t.node(SemanticRole::Slider, "Volume"),
-            Fixture::Switch { .. } => t.node(SemanticRole::Switch, "Notifications"),
-        };
-        let [left, top, right, bottom] = node.bounds.map(f64::from);
-        Control {
-            left,
-            top,
-            right,
-            bottom,
-            numeric: node.numeric_value,
-            disabled: node.disabled,
-            checked: node.states.checked.map(|s| match s {
-                SemanticToggleState::On => true,
-                SemanticToggleState::Off => false,
-                SemanticToggleState::Mixed => panic!("unexpected mixed toggle"),
-            }),
-            focused: t.semantics().focus == Some(node.id),
-        }
-    })
-}
-
-fn dispatch(command: Command) -> Result<(), plico_renderer::testing::Error> {
+fn update(edit: impl FnOnce(&mut Fixture)) {
     UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().expect("mount before input");
-        TestClipboard::default().dispatch(
-            &mut t.source,
-            &mut t.text,
-            &command,
-            plico::Modifiers::empty(),
-        )?;
+        let t = ui.as_mut().unwrap();
+        edit(t.view_mut());
+        t.source.request_rebuild();
         t.frame();
-        Ok(())
+    });
+}
+
+#[tyle::export]
+pub fn resize(width: u32, height: u32) {
+    assert!(width > 0 && height > 0, "viewport size must be positive");
+    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().resize(width, height));
+}
+
+#[tyle::export]
+pub fn mount_text(value: String, multiline: bool) {
+    reset();
+    UI.set(Some(TreeTester::new(Fixture::TextInput {
+        value,
+        multiline,
+    })));
+}
+
+#[tyle::export]
+pub fn mount_number(value: f64) {
+    reset();
+    UI.set(Some(TreeTester::new(Fixture::NumberField { value })));
+}
+
+#[tyle::export]
+pub fn mount_decimal(value: String) {
+    reset();
+    UI.set(Some(TreeTester::new(Fixture::DecimalField { value })));
+}
+
+#[tyle::export]
+pub fn number_value() -> f64 {
+    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+        Fixture::NumberField { value } => *value,
+        _ => panic!("mount a number field first"),
     })
 }
 
 #[tyle::export]
-pub fn click_at(x: f64, y: f64) {
-    dispatch(Command::PointerMove { x, y }).unwrap();
-    dispatch(Command::PointerDown { x, y }).unwrap();
-    dispatch(Command::PointerUp { x, y }).unwrap();
+pub fn decimal_value() -> String {
+    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+        Fixture::DecimalField { value } => value.clone(),
+        _ => panic!("mount a decimal field first"),
+    })
 }
 
 #[tyle::export]
-pub fn drag(x: f64, y: f64, to_x: f64, to_y: f64) {
-    dispatch(Command::PointerMove { x, y }).unwrap();
-    dispatch(Command::PointerDown { x, y }).unwrap();
-    dispatch(Command::PointerMove { x: to_x, y: to_y }).unwrap();
-    dispatch(Command::PointerUp { x: to_x, y: to_y }).unwrap();
-}
-
-#[tyle::export]
-pub fn key(name: String) {
-    for phase in [plico::KeyPhase::Down, plico::KeyPhase::Up] {
-        dispatch(Command::KeyEvent {
-            event: plico::KeyEvent::logical(phase, &name, plico::Modifiers::empty()),
-        })
-        .unwrap();
-    }
-}
-
-#[tyle::export]
-pub fn set_value(label: String, value: f64) -> bool {
-    dispatch(Command::SetValue { label, value }).is_ok()
+pub fn button_disabled(label: String) -> bool {
+    UI.with_borrow(|ui| {
+        ui.as_ref()
+            .unwrap()
+            .node(SemanticRole::Button, &label)
+            .disabled
+    })
 }

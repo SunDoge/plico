@@ -4,7 +4,6 @@ mod accessibility;
 #[cfg(feature = "gpu-tests")]
 mod capture;
 mod clipboard;
-mod fixtures;
 mod gestures;
 mod ime;
 mod input;

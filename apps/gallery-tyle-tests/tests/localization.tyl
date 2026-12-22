@@ -1,0 +1,26 @@
+// Ignore directional isolates inserted by the localization layer.
+fn message_count() -> str {
+    for label in labels_by_role("label") {
+        if label.ends_with("条消息") {
+            return plain_label(label);
+        }
+    }
+    ""
+}
+
+#[test]
+fn nested_calendar_keeps_english_locale() -> bool {
+    mount_gallery();
+    scroll_at(112.0, 680.0, 0.0, 120.0);
+    advance(300000000);
+    click("treeitem", "Localization");
+    if !has_text("Formatted number") || !has_text("1,234,567") ||
+        !visible("table", "November 2026") { return false; }
+    click("button", "中文");
+    if !has_text("国际化") || !has_text("独立的英文作用域") ||
+        !visible("table", "November 2026") { return false; }
+    click("button", "增加一条");
+    if message_count() != "2 条消息" { return false; }
+    click("button", "Next month");
+    visible("table", "December 2026")
+}

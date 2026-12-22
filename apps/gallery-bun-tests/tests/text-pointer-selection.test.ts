@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
-import { mountTextArea } from "../generated";
 import { findCaretHit, startFilenameEdit } from "../support/editor";
 import { target } from "./fixtures";
 
 const filename = target("textbox", "Edit text");
-const notes = target("textbox", "Notes");
 
 test("double-clicking a kana selects just that character, including on a Han boundary", () => {
   const ui = startFilenameEdit("漢カタカナ");
@@ -32,20 +30,6 @@ test("double-click drag reverses by whole words around the initial punctuation r
   ui.releaseAt(...left);
   ui.typeText("文");
   expect(ui.control(filename).value).toBe("文漢カタ");
-});
-
-test("triple-clicking inside a soft-wrapped paragraph selects through the newline", () => {
-  const ui = mountTextArea("");
-  ui.focus(notes);
-  ui.key("a", ["primary"]);
-  const paragraph = "A longer first paragraph that wraps in the editor and has a newline.\n";
-  ui.typeText(paragraph + "Next paragraph");
-  ui.key("Home", ["primary"]);
-  const { left, top } = ui.control(notes).bounds;
-  for (let i = 0; i < 3; i++) ui.clickAt(left + 18, top + 26);
-  expect(ui.control(notes).textSelection).toEqual([0, paragraph.length]);
-  ui.typeText("Replaced ");
-  expect(ui.control(notes).value).toBe("Replaced Next paragraph");
 });
 
 test("Shift-click extends from the caret for both named and coordinate clicks", () => {

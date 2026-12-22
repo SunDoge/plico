@@ -1,0 +1,50 @@
+fn position(seconds: f64) -> bool {
+    let actual = control("slider", "Playback position").numeric.unwrap_or(-1.0);
+    actual - seconds < 0.005 && seconds - actual < 0.005
+}
+
+#[test]
+fn video_clock_pause_and_seek() -> bool {
+    if !mount_preview("video") { return false; }
+    let id = control("img", "Moving waves").id;
+    advance(73000000);
+    if !position(0.05) { return false; }
+    advance(27000000);
+    if !position(0.1) { return false; }
+    click("button", "Pause");
+    advance(500000000);
+    if !position(0.1) { return false; }
+    focus("slider", "Playback position");
+    key("Home");
+    key("ArrowRight");
+    if !position(0.05) { return false; }
+    click("button", "Play");
+    advance(100000000);
+    position(0.15) && control("img", "Moving waves").id == id
+}
+
+#[test]
+fn playback_end_replay_and_loop() -> bool {
+    if !mount_preview("video") { return false; }
+    click("switch", "Loop");
+    if !set_value("Playback position", 2.35) { return false; }
+    advance(50000000);
+    if !position(2.4) || !visible("button", "Play") { return false; }
+    click("button", "Play");
+    if !position(0.0) { return false; }
+    click("switch", "Loop");
+    if !set_value("Playback position", 2.35) { return false; }
+    advance(100000000);
+    position(0.05) && visible("button", "Pause")
+}
+
+fn peaks(resolution: str, count: i64) -> bool {
+    click("radio", resolution);
+    has_text("Stereo · 2 s · ${count} peak groups")
+}
+
+#[test]
+fn stereo_waveform_resolution() -> bool {
+    mount_preview("audio-waveform") && peaks("8 ms", 250) && peaks("32 ms", 63) &&
+        peaks("128 ms", 16) && peaks("8 ms", 250)
+}

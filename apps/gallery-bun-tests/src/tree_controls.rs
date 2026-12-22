@@ -3,18 +3,10 @@
 mod accessibility;
 mod alert;
 mod attachment;
-mod calendar;
 #[cfg(feature = "gpu-tests")]
 mod capture;
 mod gallery_shell;
 mod menu;
-mod mobile_back;
-mod mobile_navigation;
-mod pointer;
-mod selection;
-mod shortcuts;
-mod sidebar;
-mod toolbar;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
@@ -26,29 +18,17 @@ use plico_tree::{TreeTester, prelude::*};
 use crate::{
     accessibility::ControlState,
     ime::{ImeSelection, ImeSnapshot, preedit_event},
-    input::{KeyModifier, key_event, modifier_flags},
+    input::{KeyModifier, modifier_flags},
     session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
 
 enum Controls {
     Preview(PreviewView),
     Gallery(Box<gallery::retained_gallery::RetainedGallery>),
-    Calendar(calendar::Fixture),
-    Sidebar(sidebar::Fixture),
-    Toolbar(toolbar::Fixture),
-    MobileNavigation(mobile_navigation::Navigation),
-    MobileBack(mobile_back::Screen),
     Alert(alert::Alert),
     Checkout(accessibility::Checkout),
     Attachment(attachment::AttachmentView),
-    Segments(selection::Segments),
-    ToggleGroup(selection::Format),
-    Cursor(pointer::CursorDemo),
-    ScopedShortcuts(shortcuts::Scopes),
-    TextInput { value: String, multiline: bool },
     Filename(FilenameState),
-    NumberField { value: f64 },
-    DecimalField { value: String },
 }
 
 impl TreeView for Controls {
@@ -70,19 +50,6 @@ impl TreeView for Controls {
     fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
         match self {
             Self::Gallery(view) => view.on_unhandled_key(key, now),
-            Self::MobileBack(view) => view.on_unhandled_key(key, now),
-            _ => false,
-        }
-    }
-
-    fn on_back_gesture(
-        &mut self,
-        event: plico::BackGesture,
-        now: std::time::Duration,
-        preferences: plico::DisplayPreferences,
-    ) -> bool {
-        match self {
-            Self::MobileBack(view) => view.on_back_gesture(event, now, preferences),
             _ => false,
         }
     }
@@ -100,36 +67,6 @@ impl TreeView for Controls {
                 unreachable!()
             }
             Self::Checkout(fixture) => fixture.show(ui),
-            Self::Segments(fixture) => fixture.show(ui),
-            Self::ToggleGroup(fixture) => fixture.show(ui),
-            Self::Calendar(fixture) => fixture.show(ui),
-            Self::Sidebar(fixture) => fixture.show(ui),
-            Self::Toolbar(fixture) => fixture.show(ui),
-            Self::MobileNavigation(navigation) => navigation.show(ui),
-            Self::MobileBack(screen) => screen.show(ui),
-            Self::Cursor(cursor) => cursor.show(ui),
-            Self::ScopedShortcuts(scopes) => scopes.show(ui),
-            Self::TextInput { value, multiline } => {
-                if *multiline {
-                    text_area("Notes", value).size(240., 96.).show(ui);
-                } else {
-                    text_input("Message", value).show(ui);
-                }
-            }
-            Self::NumberField { value } => {
-                number_input("Count", value, 0. ..=10., 0.5).show(ui);
-                button("Outside").show(ui);
-            }
-            Self::DecimalField { value } => {
-                decimal_input("Amount", value, "0.01")
-                    .min("0")
-                    .max("9007199254740992.03")
-                    .show(ui);
-                if button("Reset Amount").show(ui).clicked() {
-                    "55.50".clone_into(value);
-                }
-                button("Outside").show(ui);
-            }
             Self::Filename(state) => {
                 if editable_text(&mut state.name).show(ui).changed {
                     state.changes += 1;
@@ -249,21 +186,6 @@ impl TreeSession {
     #[napi]
     pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
         ControlState::from_snapshot(&self.tester.semantics(), role.as_deref())
-    }
-
-    #[napi]
-    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
-        self.tester.set_accessibility_enabled(enabled);
-    }
-
-    #[napi]
-    pub fn take_announcements(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_announcements()
-    }
-
-    #[napi]
-    pub fn take_alerts(&mut self) -> Vec<String> {
-        self.tester.take_accessibility_alerts()
     }
 
     #[napi]
@@ -478,31 +400,6 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn number_field_value(&self) -> Result<f64> {
-        match self.tester.view() {
-            Controls::NumberField { value } => Ok(*value),
-            _ => Err(Error::from_reason(
-                "session does not contain a number field",
-            )),
-        }
-    }
-
-    #[napi]
-    pub fn decimal_field_value(&self) -> Result<String> {
-        match self.tester.view() {
-            Controls::DecimalField { value } => Ok(value.clone()),
-            _ => Err(Error::from_reason(
-                "session does not contain a decimal field",
-            )),
-        }
-    }
-
-    #[napi]
-    pub fn set_expanded(&mut self, label: String, expanded: bool) -> Result<()> {
-        self.apply(Command::SetExpanded { label, expanded })
-    }
-
-    #[napi]
     pub fn set_numeric_value(&mut self, label: String, value: f64) -> Result<()> {
         self.apply(Command::SetValue { label, value })
     }
@@ -536,58 +433,13 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn key_down(
-        &mut self,
-        key: String,
-        modifiers: Option<Vec<KeyModifier>>,
-        repeat: Option<bool>,
-        code: Option<String>,
-    ) -> Result<()> {
-        self.dispatch_input(key_event(
-            plico::KeyPhase::Down,
-            key,
-            modifiers,
-            repeat.unwrap_or(false),
-            code,
-        ))
-    }
-
-    #[napi]
-    pub fn key_up(
-        &mut self,
-        key: String,
-        modifiers: Option<Vec<KeyModifier>>,
-        code: Option<String>,
-    ) -> Result<()> {
-        self.dispatch_input(key_event(plico::KeyPhase::Up, key, modifiers, false, code))
-    }
-
-    #[napi]
-    pub fn set_window_focus(&mut self, focused: bool) {
-        self.tester.dispatch_event(UiEvent::Focus(focused));
+    pub fn pointer_cursor(&self) -> String {
+        format!("{:?}", self.tester.source.pointer_cursor())
     }
 
     #[napi]
     pub fn frame_pending(&self) -> bool {
         self.tester.frame_pending()
-    }
-
-    #[napi]
-    pub fn set_safe_area(&mut self, top: f64, right: f64, bottom: f64, left: f64) {
-        self.tester.set_safe_area(plico::Edges {
-            top: top as f32,
-            right: right as f32,
-            bottom: bottom as f32,
-            left: left as f32,
-        });
-    }
-
-    #[napi]
-    pub fn system_back(&mut self) -> bool {
-        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
-        let handled = self.tester.source.system_back();
-        self.tester.frame();
-        handled
     }
 
     #[napi]
@@ -633,15 +485,6 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn drag_by(&mut self, label: String, dx: f64, dy: f64) -> Result<()> {
-        if !dx.is_finite() || !dy.is_finite() {
-            return Err(test_error(plico_renderer::testing::Error::PointerPosition));
-        }
-        let (x, y) = self.target_center(&label)?;
-        self.drag(x, y, x + dx, y + dy)
-    }
-
-    #[napi]
     pub fn drag(&mut self, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<()> {
         if ![x, y, to_x, to_y].into_iter().all(f64::is_finite) {
             return Err(test_error(plico_renderer::testing::Error::PointerPosition));
@@ -659,32 +502,6 @@ pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
         .map(|preview| preview.tree_view(Theme::light()))
         .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
     Ok(TreeSession::from_view(Controls::Preview(view)))
-}
-
-#[napi]
-pub fn mount_decimal_field(initial: String) -> TreeSession {
-    TreeSession::from_view(Controls::DecimalField { value: initial })
-}
-
-#[napi]
-pub fn mount_number_field(initial: f64) -> TreeSession {
-    TreeSession::from_view(Controls::NumberField { value: initial })
-}
-
-#[napi]
-pub fn mount_text_input(initial: String) -> TreeSession {
-    TreeSession::from_view(Controls::TextInput {
-        value: initial,
-        multiline: false,
-    })
-}
-
-#[napi]
-pub fn mount_text_area(initial: String) -> TreeSession {
-    TreeSession::from_view(Controls::TextInput {
-        value: initial,
-        multiline: true,
-    })
 }
 
 #[derive(Clone)]

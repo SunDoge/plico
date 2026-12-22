@@ -1,0 +1,117 @@
+fn mail() -> Control { control("tree", "Mail") }
+
+fn tab_to_mail() -> str {
+    mount_mail_sidebar();
+    settle();
+    let id = mail().id;
+    key("Tab");
+    key("Tab");
+    id
+}
+
+fn stable_focus(id: str) -> bool {
+    let tree = mail();
+    tree.id == id && tree.focused
+}
+
+#[test]
+fn typeahead_cycles_matches_on_the_same_tree() -> bool {
+    let id = tab_to_mail();
+    if !stable_focus(id) { return false; }
+    for label in ["Archive", "Activity", "Archive"] {
+        key("a");
+        if mail_sidebar_state().selected != label || !stable_focus(id) ||
+            mail().active_descendant.unwrap_or("") != control("treeitem", label).id { return false; }
+    }
+    advance(2000000000);
+    key("a");
+    if mail_sidebar_state().selected != "Activity" { return false; }
+    key("r");
+    mail_sidebar_state().selected == "Archive"
+}
+
+#[test]
+fn keyboard_reveals_selection_and_skips_unavailable_rows() -> bool {
+    mount_mail_sidebar();
+    settle();
+    let initial = mail();
+    if control("treeitem", "Invoices").bottom <= initial.bottom { return false; }
+    key("Tab");
+    key("Tab");
+    key("End");
+    settle();
+    let invoices = control("treeitem", "Invoices");
+    if mail_sidebar_state().selected != "Invoices" || !stable_focus(initial.id) ||
+        invoices.bottom > initial.bottom + 1.0 || invoices.tree_level.unwrap_or(0) != 2 ||
+        control("treeitem", "Labels").tree_level.unwrap_or(0) != 1 { return false; }
+    key("ArrowUp");
+    if mail_sidebar_state().selected != "Activity" { return false; }
+    key("Home");
+    if mail_sidebar_state().selected != "Inbox" { return false; }
+    key("Tab");
+    control("button", "After").focused
+}
+
+#[test]
+fn repeated_assistive_collapse_removes_active_descendant() -> bool {
+    let id = tab_to_mail();
+    for i in 0..2 {
+        set_expanded("Mailboxes", false);
+        if mail_sidebar_state().open || !stable_focus(id) || !mail().active_descendant.is_none() { return false; }
+    }
+    key("ArrowDown");
+    if mail_sidebar_state().selected != "Invoices" { return false; }
+    set_expanded("Mailboxes", true);
+    mail_sidebar_state().open && stable_focus(id)
+}
+
+fn account() -> str {
+    control("tree", "Accounts").active_descendant.unwrap_or("")
+}
+
+#[test]
+fn badge_activates_row_and_reordering_preserves_identity() -> bool {
+    mount_sidebar_choices();
+    let original = account();
+    if original == "" { return false; }
+    let badge = control("label", "12");
+    for i in 0..2 {
+        press_at(badge.center_x, badge.center_y);
+        release_at(badge.center_x, badge.center_y);
+        settle();
+        let state = sidebar_choice_state();
+        if state.selected != "work" || state.changes != 1 { return false; }
+    }
+    let work = account();
+    if work == "" || work == original { return false; }
+    reverse_sidebar_choices();
+    settle();
+    if account() != work { return false; }
+    key("ArrowDown");
+    settle();
+    account() == original && sidebar_choice_state().changes == 2
+}
+
+fn retarget(input: str, label: str) -> bool {
+    key(input);
+    let id = control("treeitem", label).id;
+    let tree = mail();
+    if !tree.focused || tree.active_descendant.unwrap_or("") != id { return false; }
+    let mut selected: Vec<str> = [];
+    for node in controls_by_role("treeitem") {
+        if node.selected.unwrap_or(false) { selected = selected.push(node.id); }
+    }
+    advance(8333333);
+    selected.len() == 1 && selected[0] == id
+}
+
+#[test]
+fn retarget_keeps_one_active_descendant() -> bool {
+    for reduced in [false, true] {
+        mount_mail_sidebar();
+        reduced_motion(reduced);
+        focus("tree", "Mail");
+        if !retarget("End", "Invoices") || !retarget("Home", "Inbox") { return false; }
+    }
+    true
+}

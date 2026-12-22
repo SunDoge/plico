@@ -60,7 +60,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 拆分按钮和控件组。
 
 布局和键盘行为参考 MyGO `e577a4d7` 的 `ui/toolbar.go` 与 `ui/focusgroup.go`。
-[MyGO 许可证](../licenses/MyGo-MIT.txt) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/toolbar-layout.test.ts)
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [Gallery 交互测试](../apps/gallery-tyle-tests/tests/toolbar.tyl)
 
 ## Retained 折叠区与手风琴
 
@@ -82,7 +82,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 独立的 `choice(label, value, option)` 则公开按钮的选中状态。
 
 分栏和单选行为参考 MyGO `e577a4d7` 的 `ui/split.go`、`ui/toggle.go` 和 `ui/widgets.go`。
-[MyGO 许可证](../licenses/MyGo-MIT.txt) · [分栏测试](../crates/plico-tree/tests/split_pane.rs) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/retained-layout.test.ts)
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [分栏测试](../crates/plico-tree/tests/split_pane.rs) · [Gallery 交互测试](../apps/gallery-tyle-tests/tests/desktop.tyl)
 
 ## 已有实现
 
@@ -112,7 +112,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Mobile ListRow / Section | `widgets::mobile::{list_row, section}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/list.go`。支持行首尾插槽、副标题、Cupertino 分组内边距与披露箭头、Material 按压水波。两种外观各用 320 和 480 DIP 视口验证布局与激活。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-list.test.ts) |
 | Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖短甩关闭、同距离慢放回弹、取消后复位、打断打开动画、Escape、点遮罩和面板内关闭后重开。 |
 | Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 的 Mobile floating button 可切换两种外观，Mobile ink 可查看自定义表面的触点扩散和释放淡出。 |
-| Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Bun 回归](../apps/gallery-bun-tests/tests/mobile-navigation.test.ts) |
+| Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Tyle 回归](../apps/gallery-tyle-tests/tests/mobile-navigation.tyl) |
 | Gallery / Card actions | `submenu` / `menu_panel_style` | 卡片右键、Shift+F10 和 More 按钮共享置顶、缩放子菜单和删除条件；缩放支持指针悬停与方向键展开。同级命令自动对齐勾选列和图标列，子菜单单独计算。Menu → Command icons 展示四种组合。图标可单独指定颜色，高亮和禁用时跟随行文字；危险操作按主题对比度决定高亮文字颜色。Bun 右键操作按运行时的次键命中规则定位容器。 |
 | 菜单键入定位 | 普通菜单、拆分按钮、上下文菜单和子菜单 | 依据命令的辅助名称累积前缀，支持 Shift 大写、重复首字母循环和词间空格。停顿一秒后，空格恢复为执行当前命令。 |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局。Gallery 的 Document 变体复现 MyGO 的新建菜单、样式、视图和检查器；收窄后可在 More 中切换原控件，放宽后保留选择。 |
@@ -153,7 +153,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-bun-tests/tests/collection-multiselect.test.ts) |
 | Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建。字号变化时选中行移到视口顶部，到达列表末尾时保持底部对齐。关闭后恢复触发控件焦点。[交互回归](../apps/gallery-bun-tests/tests/command-palette.test.ts) |
-| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。组件浏览器提供月销售柱图、实时曲线、堆叠面积、散点、圆环、延迟和对称对数七个独立入口，与 Gallery 图表页共用实现。[图表交互回归](../apps/gallery-bun-tests/tests/chart-family.test.ts)。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
+| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。组件浏览器提供月销售柱图、实时曲线、堆叠面积、散点、圆环、延迟和对称对数七个独立入口，与 Gallery 图表页共用实现。[图表交互回归](../apps/gallery-tyle-tests/tests/charts.tyl)。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-tyle-tests/tests/charts.tyl) |
 | Diff viewer | `plico_editor::retained_diff::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。两种呈现都可用同一套 Bun 测试选择、取消或检查菜单。Linux 独立菜单窗口已验证嵌套选择和 Escape 逐层关闭。[宿主回归](../apps/gallery-bun-tests/tests/context-menu-host.test.ts) |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
@@ -335,7 +335,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   Gallery 的 `video` 预览使用 `plico_video::video(ui, &mut player).show(ui)` 显示波形短片，
   支持播放、暂停、键盘定位和循环。桌面和 Web 都使用 `Bitmap` 接收解码后的 RGBA8；
   分离式 WASM 的单条归档上限为 1 MiB，需把节点元数据和像素一起计入。
-  [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-bun-tests/gpu/video.test.ts)
+  [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-tyle-tests/gpu/media.tyl)
   `FramePlayer::from_gif(&bytes)` 按需合成索引帧，支持透明背景、恢复前态、跳转和循环。
   [GIF 回归](../crates/plico-video/tests/frame_clock/gif.rs)
   `FramePlayer::from_apng(&bytes)` 保留压缩数据，按播放位置解码和混合子帧，跳过独立封面，也支持单帧 PNG。

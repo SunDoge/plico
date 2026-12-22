@@ -1,0 +1,91 @@
+fn draft() -> str {
+    inspect().value.unwrap_or("<missing>")
+}
+
+#[test]
+fn arrows_clamp_and_blur_discards_invalid_draft() -> bool {
+    mount_number(5.0);
+    if inspect().step.unwrap_or(-1.0) != 0.5 { return false; }
+    focus("textbox", "Count");
+    key("ArrowUp");
+    if number_value() != 5.5 || draft() != "5.5" { return false; }
+    type_text("x");
+    if draft() != "5.5x" || number_value() != 5.5 { return false; }
+    focus("button", "Outside");
+    if draft() != "5.5" { return false; }
+    focus("textbox", "Count");
+    for i in 0..20 { key("ArrowDown"); }
+    number_value() == 0.0 && draft() == "0.0"
+}
+
+#[test]
+fn valid_drafts_apply_before_enter_normalizes() -> bool {
+    mount_number(0.5);
+    focus("textbox", "Count");
+    key("End");
+    type_text("7");
+    let s = inspect();
+    if number_value() != 0.6 || draft() != "0.57" || s.numeric.unwrap_or(-1.0) != 0.6 ||
+        s.minimum.unwrap_or(-1.0) != 0.0 || s.maximum.unwrap_or(-1.0) != 10.0 ||
+        s.step.unwrap_or(-1.0) != 0.5 { return false; }
+    key("Enter");
+    if draft() != "0.6" { return false; }
+    type_text("x");
+    key("Enter");
+    draft() == "0.6"
+}
+
+fn sequence(initial: f64, edits: Vec<str>) -> bool {
+    mount_number(initial);
+    let mut value = initial;
+    let mut expected = "${value:.1}";
+    for (index, edit) in edits.iter().enumerate() {
+        if edit == "up" {
+            focus("textbox", "Count");
+            key("ArrowUp");
+            if value < 10.0 { value = value + 0.5; }
+            expected = "${value:.1}";
+        } else if edit == "invalid" {
+            focus("textbox", "Count");
+            key("End");
+            type_text("x");
+            expected = expected + "x";
+        } else if edit == "decrease" {
+            if value == 0.0 {
+                if !button_disabled("Decrease Count") { return false; }
+                continue;
+            }
+            click("button", "Decrease Count");
+            value = value - 0.5;
+            expected = "${value:.1}";
+        } else {
+            click("button", "Outside");
+            expected = "${value:.1}";
+        }
+        if number_value() != value || draft() != expected ||
+            button_disabled("Decrease Count") != (value == 0.0) ||
+            button_disabled("Increase Count") != (value == 10.0) {
+            let trace = edits.join(",");
+            failure_context("initial=${initial} edits=${trace} step=${index} expected=${expected} actual=${draft()}");
+            return false;
+        }
+    }
+    true
+}
+
+#[test]
+fn number_edit_matrix() -> bool {
+    let edits = ["up", "decrease", "invalid", "blur"];
+    let mut count = 0;
+    for initial in [0.5, 9.5] {
+        for a in edits {
+            for b in edits {
+                for c in edits {
+                    if !sequence(initial, [a, b, c]) { return false; }
+                    count = count + 1;
+                }
+            }
+        }
+    }
+    count == 128
+}

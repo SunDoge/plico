@@ -22,18 +22,117 @@ macro_rules! imports {
     };
 }
 
-imports!(
+macro_rules! host_imports {
+    ($($common:ident),+ $(,)?) => {
+        #[cfg(feature="gpu-tests")]
+        imports!($($common,)+ screenshot, pixels, pixel_index, write_png, png_dimensions, golden_error);
+        #[cfg(not(feature="gpu-tests"))]
+        imports!($($common),+);
+    }
+}
+
+host_imports!(
+    mount_mobile_back,
+    mount_mobile_navigation,
+    system_back,
+    back_gesture,
+    set_safe_area,
+    unicode_scalar,
+    failure_context,
+    controls_by_role,
+    text_bounds,
+    mount_gallery,
+    is_macos,
+    valid_role,
+    semantic_click,
+    secondary_click,
+    plain_label,
+    set_window_focus,
+    physical_key_down,
+    set_accessibility,
+    take_announcements,
+    take_alerts,
+    preview_names,
+    mount_preview,
+    visible,
+    visible_labels,
+    has_text,
+    advance,
+    settle,
+    frame_pending,
+    reduced_motion,
+    scroll_at,
+    ime_preedit,
+    ime_commit,
+    click_nth,
+    semantic_click_nth,
+    semantic_click_rejected,
+    labels_by_role,
+    mount_calendar_keyboard,
+    mount_calendar_browse,
+    mount_date_field,
+    mount_calendar_card,
+    mount_calendar_cards,
+    calendar_card,
+    date_field_day,
+    calendar_browse_state,
+    control_key,
+    set_expanded,
+    mount_mail_sidebar,
+    mount_sidebar_choices,
+    mail_sidebar_state,
+    sidebar_choice_state,
+    reverse_sidebar_choices,
+    mount_toolbar_commands,
+    mount_toolbar_spacer,
+    toolbar_state,
+    mount_segments,
+    mount_toggle_group,
+    selected_segments,
+    toggle_group_state,
+    set_equal_segments,
+    disable_italic_toggle,
+    mount_scoped_shortcuts,
+    shortcut_activations,
+    remove_nested_shortcut,
+    mount_cursor_controls,
+    mount_scroll_cursor,
+    cursor_control_clicks,
+    control,
+    resize,
+    press_at,
+    release_at,
+    key_down,
+    key_up,
+    mount_text,
+    mount_number,
+    mount_decimal,
+    number_value,
+    decimal_value,
+    focus,
+    click,
+    type_text,
+    primary_key,
+    shift_key,
+    button_disabled,
+    move_pointer,
+    pointer_cursor,
     mount_slider,
     mount_switch,
     inspect,
     click_at,
     drag,
     key,
-    set_value
+    set_value,
 );
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let suite = if cfg!(feature = "gpu-tests") {
+        "gpu"
+    } else {
+        "tests"
+    };
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(suite);
     let mut paths = std::fs::read_dir(dir)?
         .map(|entry| entry.map(|file| file.path()))
         .collect::<Result<Vec<_>, _>>()?;
@@ -88,4 +187,9 @@ fn run(path: &Path, declarations: &str) -> Result<usize, Box<dyn Error>> {
         }
     }
     Ok(failures)
+}
+
+#[tyle::export]
+fn failure_context(message: String) {
+    eprintln!("{message}");
 }

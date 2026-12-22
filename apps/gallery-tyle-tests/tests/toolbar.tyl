@@ -1,0 +1,163 @@
+fn more() {
+    click("button", "More");
+    settle();
+}
+
+fn pinned() -> Control { control("menuitemcheckbox", "Keep pinned") }
+
+#[test]
+fn expanding_open_overflow_reveals_commands() -> bool {
+    mount_toolbar_commands(180, 210, false);
+    settle();
+    more();
+    if pinned().id == "" { return false; }
+    resize(620, 210);
+    settle();
+    if visible("menuitemcheckbox", "Keep pinned") || has_text("More") { return false; }
+    click("button", "Keep pinned");
+    toolbar_state().pinned
+}
+
+#[test]
+fn wrapping_avoids_overflow_menu() -> bool {
+    mount_toolbar_commands(180, 260, true);
+    settle();
+    !has_text("More") && has_text("Export format") && has_text("Keep pinned")
+}
+
+#[test]
+fn overflow_forwards_actions_and_preserves_identity() -> bool {
+    mount_toolbar_commands(620, 210, false);
+    let id = control("button", "Keep pinned").id;
+    if has_text("More") { return false; }
+    click("button", "Save");
+    resize(180, 210);
+    settle();
+    if !has_text("Save") || has_text("Keep pinned") { return false; }
+    more();
+    if pinned().checked.unwrap_or(true) || !control("menuitemcheckbox", "Locked").disabled ||
+        pinned().top >= control("menuitem", "Export format").top { return false; }
+    click("menuitemcheckbox", "Keep pinned");
+    if !toolbar_state().pinned || toolbar_state().saved != 1 { return false; }
+    more();
+    if !pinned().checked.unwrap_or(false) { return false; }
+    click("menuitem", "Export format");
+    settle();
+    if !toolbar_state().menu || control("menuitem", "Export as PDF").width <= 0.0 { return false; }
+    click("menuitem", "Export as PDF");
+    if toolbar_state().exported != 1 || toolbar_state().menu { return false; }
+    more();
+    click("menuitem", "Duplicate");
+    if toolbar_state().duplicated != 1 { return false; }
+    resize(620, 210);
+    settle();
+    let restored = control("button", "Keep pinned");
+    restored.id == id && restored.pressed.unwrap_or(false) && !has_text("More")
+}
+
+fn near(a: f64, b: f64) -> bool { a - b < 1.0 && b - a < 1.0 }
+
+#[test]
+fn spacer_preserves_edges() -> bool {
+    mount_toolbar_spacer();
+    resize(400, 200);
+    let left = control("button", "Leading");
+    let right = control("button", "Trailing");
+    if right.left <= left.right + 100.0 { return false; }
+    resize(700, 200);
+    let wide_left = control("button", "Leading");
+    let wide_right = control("button", "Trailing");
+    wide_right.left > wide_left.right + 100.0 && near(left.left, wide_left.left) &&
+        near(400.0 - right.right, 700.0 - wide_right.right)
+}
+
+#[test]
+fn document_choices_survive_overflow() -> bool {
+    if !mount_preview("toolbar--document") { return false; }
+    resize(820, 320);
+    settle();
+    click("button", "New");
+    if !has_text("New document") { return false; }
+    click("button", "More options");
+    settle();
+    click("menuitem", "New Report");
+    if !has_text("New Report") { return false; }
+    click("button", "Bold");
+    click("radio", "Grid");
+    resize(190, 320);
+    settle();
+    more();
+    if !control("menuitemcheckbox", "Bold").checked.unwrap_or(false) ||
+        !control("menuitemcheckbox", "Grid").checked.unwrap_or(false) { return false; }
+    key("End");
+    key("ArrowUp");
+    settle();
+    click("menuitemcheckbox", "Columns");
+    more();
+    key("End");
+    settle();
+    click("menuitemcheckbox", "Inspector");
+    resize(820, 320);
+    settle();
+    let columns = control("radio", "Columns");
+    let grid = control("radio", "Grid");
+    columns.checked.unwrap_or(false) && columns.selected.unwrap_or(false) &&
+        !grid.checked.unwrap_or(true) && !grid.selected.unwrap_or(true) &&
+        control("button", "Inspector").pressed.unwrap_or(false) &&
+        control("button", "Bold").pressed.unwrap_or(false)
+}
+
+#[test]
+fn split_menu_multiword_search_and_idle_space() -> bool {
+    if !mount_preview("toolbar--document") { return false; }
+    resize(820, 380);
+    click("button", "More options");
+    settle();
+    for ch in ["N", "E", "W"] { shift_key(ch); }
+    key("Space");
+    key("r");
+    if !control("menuitem", "New Report").focused { return false; }
+    key("é");
+    if !control("menuitem", "New Résumé").focused { return false; }
+    advance(1000000000);
+    key("Space");
+    has_text("New Résumé") && !control("button", "More options").expanded.unwrap_or(true)
+}
+
+#[test]
+fn overflow_cycles_initials_and_respects_modifiers() -> bool {
+    if !mount_preview("toolbar--document") { return false; }
+    resize(190, 360);
+    settle();
+    more();
+    for label in ["Italic", "Inspector"] {
+        shift_key("I");
+        if !control("menuitemcheckbox", label).focused { return false; }
+    }
+    control_key("b");
+    if !control("menuitemcheckbox", "Inspector").focused { return false; }
+    advance(1000000000);
+    shift_key("B");
+    control("menuitemcheckbox", "Bold").focused
+}
+
+fn key_to(input: str, label: str) -> bool {
+    key(input);
+    control("button", label).focused
+}
+
+#[test]
+fn toolbar_remembers_tab_stop() -> bool {
+    mount_toolbar_commands(620, 210, false);
+    if !key_to("Tab", "Save") || !key_to("ArrowRight", "Keep pinned") ||
+        !key_to("End", "Duplicate") || !key_to("Tab", "Outside") { return false; }
+    shift_key("Tab");
+    control("button", "Duplicate").focused
+}
+
+#[test]
+fn split_button_arrow_navigation() -> bool {
+    if !mount_preview("toolbar--document") { return false; }
+    resize(820, 320);
+    key_to("Tab", "New") && key_to("ArrowRight", "More options") && key_to("ArrowRight", "Open")
+}

@@ -1,0 +1,45 @@
+fn amount_is(draft: str, invalid: bool) -> bool {
+    let s = inspect();
+    s.value.unwrap_or("<missing>") == draft && s.invalid == invalid
+}
+
+#[test]
+fn invalid_decimal_survives_blur_and_steps_beyond_double_precision() -> bool {
+    mount_decimal("9007199254740992.01");
+    focus("textbox", "Amount");
+    primary_key("a");
+    type_text("1.005");
+    focus("button", "Outside");
+    if decimal_value() != "9007199254740992.01" || !amount_is("1.005", true) ||
+        inspect().description.unwrap_or("") != "Use at most 2 decimal places" { return false; }
+
+    click("button", "Increase Amount");
+    if decimal_value() != "9007199254740992.02" || !amount_is("9007199254740992.02", false) {
+        return false;
+    }
+    focus("textbox", "Amount");
+    key("ArrowUp");
+    if decimal_value() != "9007199254740992.03" || !button_disabled("Increase Amount") {
+        return false;
+    }
+    key("ArrowUp");
+    decimal_value() == "9007199254740992.03"
+}
+
+#[test]
+fn groups_normalize_on_blur_and_external_reset_clears_error() -> bool {
+    mount_decimal("");
+    focus("textbox", "Amount");
+    type_text("1,234.5");
+    if decimal_value() != "1234.50" || !amount_is("1,234.5", false) { return false; }
+    click("button", "Outside");
+    if !amount_is("1234.50", false) { return false; }
+    focus("textbox", "Amount");
+    primary_key("a");
+    type_text("-2.50");
+    if !amount_is("-2.50", true) || inspect().description.unwrap_or("") != "Enter 0.00 or more" {
+        return false;
+    }
+    click("button", "Reset Amount");
+    decimal_value() == "55.50" && amount_is("55.50", false)
+}

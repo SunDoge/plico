@@ -1,0 +1,117 @@
+fn near(x: f64, y: f64) -> bool { x - y < 0.005 && y - x < 0.005 }
+
+#[test]
+fn bottom_bar_equal_tabs_pointer_and_keyboard() -> bool {
+    for look in ["Cupertino", "Material"] {
+        if !mount_preview("mobile-bottom-bar") { return false; }
+        click("radio", look);
+        let first = control("tab", "Folders");
+        let second = control("tab", "Messages");
+        let third = control("tab", "Archive");
+        let h = if look == "Cupertino" { 49.0 } else { 80.0 };
+        let gap = first.width - third.width;
+        if !near(first.bottom - first.top, h) || !near(second.left, first.right) ||
+            !near(third.left, second.right) || gap < -1.0 || gap > 1.0 { return false; }
+        click("tab", "Messages");
+        if !visible("heading", "Messages") { return false; }
+        key("ArrowRight");
+        if !control("tab", "Archive").selected.unwrap_or(false) || !visible("heading", "Archive") { return false; }
+    }
+    true
+}
+
+#[test]
+fn top_bar_keeps_actions_when_title_expands() -> bool {
+    if !mount_preview("mobile-top-bar") { return false; }
+    click("button", "Edit");
+    let inline = control("heading", "Edit folders");
+    if inline.top >= control("button", "Done").bottom { return false; }
+    click("switch", "Large title");
+    let large = control("heading", "Edit folders");
+    if large.top < control("button", "Done").bottom ||
+        large.bottom - large.top <= inline.bottom - inline.top { return false; }
+    click("button", "Back");
+    visible("heading", "Folders")
+}
+
+#[test]
+fn safe_area_and_keyboard_restore_destination() -> bool {
+    mount_mobile_navigation();
+    click("tab", "Settings");
+    set_safe_area(31.0, 17.0, 24.0, 9.0);
+    let bar = control("tablist", "Destinations");
+    if bar.top != 31.0 || bar.left != 9.0 || bar.right != 373.0 { return false; }
+    for inset in [0.0, 34.0, 120.0] {
+        set_safe_area(0.0, 0.0, inset, 0.0);
+        if !near(control("tablist", "Destinations").bottom - control("tab", "Settings").bottom, inset) {
+            return false;
+        }
+    }
+    set_safe_area(0.0, 0.0, 121.0, 0.0);
+    if visible("tab", "Settings") { return false; }
+    set_safe_area(0.0, 0.0, 34.0, 0.0);
+    control("tab", "Settings").selected.unwrap_or(false)
+}
+
+#[test]
+fn narrow_title_centers_or_aligns_to_start() -> bool {
+    if !mount_preview("mobile-top-bar") { return false; }
+    resize(325, 440);
+    let centered = control("heading", "Folders");
+    let back = control("button", "Back");
+    let edit = control("button", "Edit");
+    let shift = (centered.left + centered.right - back.right - edit.left) / 2.0;
+    if shift <= -3.0 || shift >= 3.0 { return false; }
+    click("radio", "Material");
+    let leading = control("heading", "Folders");
+    let gap = leading.left - back.right;
+    gap >= 4.0 && gap < 8.0 && leading.right < edit.left
+}
+
+#[test]
+fn floating_button_square_target_and_single_activation() -> bool {
+    let widths: Vec<u32> = [320, 640];
+    for look in ["Cupertino", "Material"] {
+        for w in widths {
+            if !mount_preview("mobile-floating-button") { return false; }
+            resize(w, 480);
+            click("radio", look);
+            let action = control("button", "Add folder");
+            if !near(action.width, 56.0) || !near(action.bottom - action.top, 56.0) { return false; }
+            click("button", "Add folder");
+            if !has_text("Folders: 1") { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn material_ink_settles_before_release() -> bool {
+    if !mount_preview("mobile-floating-button") { return false; }
+    click("radio", "Material");
+    settle();
+    let action = control("button", "Add folder");
+    press_at(action.left + 15.0, action.top + 20.0);
+    if !frame_pending() { return false; }
+    settle();
+    if frame_pending() || !has_text("Folders: 0") { return false; }
+    release_at(action.left + 15.0, action.top + 20.0);
+    if !frame_pending() { return false; }
+    settle();
+    !frame_pending() && has_text("Folders: 1")
+}
+
+#[test]
+fn drawer_covers_client_but_insets_content() -> bool {
+    if !mount_preview("mobile-drawer") { return false; }
+    set_safe_area(31.0, 17.0, 24.0, 9.0);
+    click("button", "Open drawer");
+    settle();
+    if !near(control("dialog", "Navigation").top, 0.0) ||
+        !near(control("button", "Done").top, 31.0) { return false; }
+    set_safe_area(12.0, 0.0, 0.0, 0.0);
+    if !near(control("button", "Done").top, 12.0) { return false; }
+    click("button", "Done");
+    settle();
+    !visible("dialog", "Navigation")
+}

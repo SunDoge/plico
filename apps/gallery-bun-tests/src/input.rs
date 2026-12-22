@@ -30,18 +30,3 @@ pub(crate) fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modi
             flags | modifier.into()
         })
 }
-
-pub(crate) fn key_event(
-    phase: plico::KeyPhase,
-    key: String,
-    modifiers: Option<Vec<KeyModifier>>,
-    repeat: bool,
-    code: Option<String>,
-) -> plico_renderer::UiEvent {
-    let mut event = plico::KeyEvent::logical(phase, key, modifier_flags(modifiers));
-    if let Some(code) = code {
-        event.code = code;
-    }
-    event.repeat = repeat;
-    plico_renderer::UiEvent::Key(event)
-}

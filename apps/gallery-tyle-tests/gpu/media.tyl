@@ -1,0 +1,53 @@
+fn sample_row(x: u32, y: u32, width: u32) -> Vec<u32> {
+    let _ = screenshot(1.0);
+    pixels(x, y, width, 1)
+}
+
+fn same(a: Vec<u32>, b: Vec<u32>) -> bool {
+    if a.len() != b.len() { return false; }
+    for (index, channel) in a.iter().enumerate() {
+        if channel != b[index] { return false; }
+    }
+    true
+}
+
+#[test]
+fn ship_interpolates_between_ticks() -> bool {
+    if !mount_preview("game-view") { return false; }
+    let area = control("group", "Flight deck");
+    let x = pixel_index(area.left, true);
+    let y = pixel_index(area.bottom, false) - 13;
+    let w = pixel_index(area.width, false);
+    let start = sample_row(x, y, w);
+    key_down("d", false, false);
+    advance(16666666);
+    if !has_text("Position +3 · Shots 0") || !same(start, sample_row(x, y, w)) { return false; }
+    advance(8333333);
+    let halfway = sample_row(x, y, w);
+    if !has_text("Position +3 · Shots 0") || same(start, halfway) { return false; }
+    advance(8333333);
+    has_text("Position +6 · Shots 0") && !same(halfway, sample_row(x, y, w))
+}
+
+#[test]
+fn video_pause_and_seek_restore_exact_pixels() -> bool {
+    if !mount_preview("video") { return false; }
+    let area = control("img", "Moving waves");
+    let x = pixel_index(area.left, false) + 16;
+    let y = pixel_index(area.center_y, false);
+    let first = sample_row(x, y, 230);
+    let mut reds: Vec<u32> = [];
+    for (index, channel) in first.iter().enumerate() {
+        if index % 4 == 0 && !reds.contains(channel) {
+            reds = reds.push(channel);
+        }
+    }
+    if reds.len() <= 5 { return false; }
+    advance(100000000);
+    let moving = sample_row(x, y, 230);
+    if same(first, moving) { return false; }
+    click("button", "Pause");
+    advance(500000000);
+    if !same(moving, sample_row(x, y, 230)) { return false; }
+    set_value("Playback position", 0.0) && same(first, sample_row(x, y, 230))
+}

@@ -3759,9 +3759,12 @@ dependencies = [
 name = "gallery-tyle-tests"
 version = "0.10.2"
 dependencies = [
+ "gallery",
  "plico",
+ "plico-desktop",
  "plico-renderer",
  "plico-tree",
+ "tempfile",
  "tyle",
 ]
 

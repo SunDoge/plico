@@ -1,0 +1,177 @@
+#[test]
+fn streaming_pause_and_resume() -> bool {
+    if !mount_preview("chart-streaming") || !has_text("1 kHz per channel · 0.000 s") { return false; }
+    for i in 0..8 { advance(4000000000); }
+    if !has_text("1 kHz per channel · 32.000 s") { return false; }
+    click("button", "Pause");
+    advance(2000000000);
+    resize(480, 300);
+    if !has_text("1 kHz per channel · 32.000 s") { return false; }
+    click("button", "Resume");
+    advance(17000000);
+    has_text("1 kHz per channel · 32.017 s")
+}
+
+#[test]
+fn single_frame_crosses_a_full_streaming_window() -> bool {
+    if !mount_preview("chart-streaming") { return false; }
+    advance(32000000000);
+    has_text("1 kHz per channel · 32.000 s")
+}
+
+fn domain(label: str, rounded: bool) -> bool {
+    has_text(label) && has_text("14:00") == rounded &&
+        has_text("16:00") == rounded && has_text("15:00")
+}
+
+#[test]
+fn reversed_time_axis_rounds_both_ends() -> bool {
+    if !mount_preview("chart-time") || !domain("14:00 – 16:00 UTC", true) ||
+        control("label", "14:00").left >= control("label", "16:00").left { return false; }
+    click("button", "Use exact range");
+    if !domain("14:07 – 15:53 UTC", false) { return false; }
+    click("button", "Reverse axis");
+    if !domain("15:53 – 14:07 UTC", false) { return false; }
+    click("button", "Round range");
+    domain("16:00 – 14:00 UTC", true) && control("label", "16:00").left < control("label", "14:00").left
+}
+
+fn same_bounds(a: Control, b: Control) -> bool {
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+fn month_caption() -> str {
+    for label in labels_by_role("label") {
+        if label.starts_with("Jan: $") { return label; }
+    }
+    ""
+}
+
+fn shuffle_month() -> bool {
+    click("button", "Jan");
+    let original = month_caption();
+    let jan = control("button", "Jan");
+    let feb = control("button", "Feb");
+    if original == "" || jan.right >= feb.left || jan.bottom != feb.bottom { return false; }
+    click("button", "Shuffle");
+    let start = control("button", "Jan");
+    if start.id != jan.id || !same_bounds(start, jan) { return false; }
+    advance(100000000);
+    let changed = month_caption();
+    control("button", "Jan").top != jan.top && changed != "" && changed != original
+}
+
+#[test]
+fn monthly_sales_retains_selection() -> bool {
+    if !mount_preview("chart-sales") || !shuffle_month() { return false; }
+    click("button", "Jan");
+    has_text("Click a bar to choose its month.")
+}
+
+#[test]
+fn normalized_stacks_use_percentage_axis() -> bool {
+    if !mount_preview("chart-stacked-area") { return false; }
+    click("radio", "Shares");
+    if !has_text("100%") { return false; }
+    click("radio", "Values");
+    !has_text("100%") && has_text("150")
+}
+
+fn change_top(label: str) -> f64 { control("group", "Change ${label}").top }
+
+#[test]
+fn log_and_symlog_reposition_points() -> bool {
+    if !mount_preview("chart-latency") { return false; }
+    let before = control("group", "Read latency");
+    click("checkbox", "Logarithmic scale");
+    if control("group", "Read latency").top <= before.top { return false; }
+    click("checkbox", "Logarithmic scale");
+    if !same_bounds(before, control("group", "Read latency")) { return false; }
+    if !mount_preview("chart-symlog") { return false; }
+    let positive = change_top("+10");
+    let zero = change_top("+0");
+    let negative = change_top("-10");
+    click("radio", "c=100");
+    change_top("+10") > positive && change_top("-10") < negative && change_top("+0") == zero
+}
+
+fn count_labels(expected: str) -> i64 {
+    let mut count = 0;
+    for label in labels_by_role("label") {
+        if label == expected { count = count + 1; }
+    }
+    count
+}
+
+#[test]
+fn donut_sector_and_hole() -> bool {
+    if !mount_preview("chart-donut") { return false; }
+    let area = control("group", "Platform shares");
+    move_pointer(area.left + 162.0, area.top + 90.0);
+    settle();
+    if has_text("4.2M") || count_labels("46%") != 2 { return false; }
+    move_pointer(area.left + 90.0, area.top + 90.0);
+    settle();
+    has_text("4.2M")
+}
+
+#[test]
+fn scatter_exposes_each_measurement() -> bool {
+    if !mount_preview("chart-scatter") { return false; }
+    let mut count = 0;
+    for label in labels_by_role("tooltip") {
+        if label.ends_with("L/100 km") { count = count + 1; }
+    }
+    count == 72
+}
+
+fn live_caption() -> str {
+    for label in labels_by_role("label") {
+        if label.contains(" s ago") { return label; }
+    }
+    ""
+}
+
+#[test]
+fn live_samples_keyboard_and_pointer() -> bool {
+    if !mount_preview("chart-live") { return false; }
+    focus("group", "Live samples");
+    key("ArrowRight");
+    let first = live_caption();
+    key("ArrowRight");
+    let second = live_caption();
+    if first == "" || second == "" || first == second { return false; }
+    let area = control("group", "Live samples");
+    move_pointer(area.right - 3.0, area.center_y);
+    let caption = live_caption();
+    let mut valid = false;
+    for i in 0..101 {
+        if caption == "0 s ago · ${i}%" { valid = true; }
+    }
+    move_pointer(area.right + 12.0, area.bottom + 6.0);
+    valid && has_text("Point at the line or use the arrow keys.")
+}
+
+#[test]
+fn gallery_chart_selection_survives_navigation() -> bool {
+    mount_gallery();
+    click("treeitem", "Charts");
+    for label in ["Sales", "Live data", "Visits by source", "Weight and fuel use",
+        "Users by platform", "Latency across orders of magnitude", "Signed changes around zero"] {
+        if count_labels(label) == 0 { return false; }
+    }
+    let jan = control("button", "Jan");
+    if jan.width <= 8.0 || jan.bottom - jan.top <= 16.0 ||
+        jan.described_by.len() != 1 || !shuffle_month() { return false; }
+    let changed = month_caption();
+    click("treeitem", "Workspace");
+    click("treeitem", "Charts");
+    if month_caption() != changed { return false; }
+    focus("group", "Live samples");
+    key("End");
+    if !control("group", "Live samples").value.unwrap_or("").starts_with("0 s ago") { return false; }
+    key("Escape");
+    if !control("group", "Live samples").value.is_none() { return false; }
+    semantic_click("radio", "Shares");
+    count_labels("100%") >= 2
+}

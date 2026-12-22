@@ -161,13 +161,37 @@ that need additional capabilities can give a precise reason, for example
 ## Tyle component tests
 
 Run `bun run test:gallery:tyle` to build a standalone Rust test host and run
-the [Tyle cases](../apps/gallery-tyle-tests/tests/controls.tyl). The host
+the [Tyle cases](../apps/gallery-tyle-tests/tests/). The host
 depends directly on TreeTester and Tyle. It requires no Node addon. Each
 `#[test]` gets a fresh VM and UI fixture. Returning false or trapping fails
 the suite. The host loads every `.tyl` file in that directory at runtime, so
 new cases and parameter combinations require no Rust rebuild. Register new
 host operations with `#[tyle::export]` and the same explicit import list used
 for both type checking and VM grants.
+
+For a Rust-only invocation run `cargo run --locked --profile ci -p gallery-tyle-tests`.
+The standalone suite owns the direct slider, switch, single-line and multiline
+input, number and exact decimal fixtures, plus segmented controls, toggle groups,
+scoped shortcuts, pointer cursors, calendars, sidebars and toolbars.
+The [mobile tests](../apps/gallery-tyle-tests/tests/mobile-back.tyl) exercise
+predictive back with `back_gesture(phase, progress)` and commit via
+`system_back()`. Use `set_safe_area(top, right, bottom, left)` to change the
+system insets while a drawer or sheet is open.
+The number field matrix checks 128
+three-step edit sequences against both the displayed draft and the model.
+Use `mount_gallery()` for the full application or `mount_preview(slug)` for a
+single example. The latter returns false on an unknown slug. `preview_names()`
+lists registered slugs. Inspect semantic nodes with `control(role, label)` or
+`controls_by_role(role)`. Use `labels_by_role(role)` when only the labels
+are needed to avoid allocating full snapshots in the VM. Drive virtual time with `advance(ns)` (integer
+nanoseconds) and `settle()` (at most 120 frames). See the
+[preview tests](../apps/gallery-tyle-tests/tests/previews.tyl) for examples.
+
+Run the [GPU suite](../apps/gallery-tyle-tests/gpu/) independently with
+`cargo run --locked --profile ci -p gallery-tyle-tests --features gpu-tests`.
+This runs the GPU directory only. The root `test:gallery:gpu:quick` script
+also runs the remaining Bun GPU tests. Remove each old case after its Tyle
+replacement passes. Keep the addon only for the remaining consumers.
 
 ## Bun component tests
 
@@ -233,36 +257,31 @@ shortcuts and native edit-menu commands share the session's clipboard.
 
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
-inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
-test screen reader. Existing content is silent on attachment.
-`ui.takeAnnouncements()` drains explicit announcements, new log entries and
-changed statuses. `ui.takeAlerts()` drains new or changed assertive alerts.
+inside the active modal. For [Tyle accessibility tests](../apps/gallery-tyle-tests/tests/accessibility.tyl),
+`set_accessibility(true)` attaches the test screen reader. Existing content is
+silent on attachment. `take_announcements()` drains explicit announcements, new
+log entries and changed statuses. `take_alerts()` drains assertive alerts.
 Both queues preserve frame order and can be read independently.
 
-Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
-the registered Gallery previews and variants. `mountGallery()` creates the
-full Gallery. The slider and switch matrices now run in the Tyle host above. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
-time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
+Each mount creates a fresh Rust view and virtual clock. In the Tyle GPU suite,
+`screenshot(scale)` retains the latest premultiplied RGBA8 frame in Rust.
+`pixels(x, y, width, height)` reads a physical rectangle. For example:
 
-With the GPU addon, `ui.matchGolden(path)` compares the current frame to a
-reference PNG at the same virtual time. It compares premultiplied RGBA8 at
-physical pixel resolution. A mismatch reports the differing pixel count and
-saves the actual frame beside the reference as `*.got.png`. Update a reference
-explicitly with `ui.writeGolden(path)`. A missing reference fails the test.
-
-```ts
-const ui = mountRetainedPreview("skeleton");
-ui.resize(280, 120);
-ui.matchGolden(referencePath, { channel: 2, perMille: 1 });
+```tyle
+#[test]
+fn skeleton_matches_reference() -> bool {
+    if !mount_preview("skeleton") { return false; }
+    resize(280, 120);
+    let _ = screenshot(1.0);
+    golden_error("skeleton.png", true, 2, 1) == ""
+}
 ```
 
 Here a pixel differs when any channel differs by more than 2. At most one
-pixel per thousand may differ. Both tolerances default to zero. Use `scale`
-when comparing a high-DPI frame and keep separate references for platforms
-whose fonts render differently. Rust callers can compare an existing
-`CapturedFrame` using `match_golden`, or inspect counts with `pixel_diff`.
-The [regression tests](../apps/gallery-bun-tests/gpu/golden.test.ts) cover a
-checked-in reference, missing files, mismatches, and intentional updates.
+pixel per thousand may differ. Pass true for a checked-in GPU reference or
+false for the per-test scratch directory used by `write_png(name)`.
+A mismatch saves the actual frame beside the reference as `*.got.png`.
+See the [capture tests](../apps/gallery-tyle-tests/gpu/capture.tyl).
 
 For an animation, trigger the action and use `checkFrames` to compare consecutive
 samples. Frame zero captures the state immediately after the action. The first
@@ -305,37 +324,37 @@ bug, advance virtual time with `TreeTester::advance` and assert the relationship
 between consecutive semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-Run widget regressions through the Bun Gallery suite. Use Tyle for cases
-covered by its headless driver. The remaining TypeScript tests use the native
-addon for preview sessions, editor input, and screenshots.
-Use `crates/plico-tree/tests` for runtime contracts that inspect Rust internals.
+Write new Gallery interactions in Tyle under `apps/gallery-tyle-tests/tests`.
+The headless driver loads each script at runtime. The remaining TypeScript
+suites still need the native addon. Use `crates/plico-tree/tests` for runtime
+contracts that inspect Rust internals.
 
 ```sh
+bun run test:gallery:tyle
 bun run build:test-addon
-bun run test:gallery:quick -t 'number input'
+bun run test:gallery:quick -t 'alert dialog'
 ```
 
-Use `combinations` with Bun's `test.each` to run every value of each independent
-parameter. Name the axes in the test title so a failed combination can be
-rerun with `-t`. Mount a fresh session inside the callback. For keyboard
-navigation, `keyTo` sends one key and checks focus immediately; `expectFocus`
-checks focus after another interaction.
+Mount a fresh session for each combination and set the failure context so
+the driver can report the failing parameters.
 
-```ts
-import { test } from "bun:test";
-import { mountCalendarKeyboard } from "../generated";
-import { combinations } from "../support/cases";
-import { keyTo } from "../support/interaction";
-import { target } from "./fixtures";
-
-test.each(combinations({ day: [1, 31], rtl: [false, true] }))(
-  "calendar tab stop (day $day, RTL $rtl)",
-  ({ day, rtl }) => {
-    const ui = mountCalendarKeyboard(day, rtl);
-    keyTo(ui, "Tab", target("table", "January 2026"));
-  },
-);
+```tyle
+#[test]
+fn calendar_tab_stop() -> bool {
+    let days: Vec<u32> = [1, 31];
+    for day in days {
+        for rtl in [false, true] {
+            failure_context("day=${day}, rtl=${rtl}");
+            mount_calendar_keyboard(day, rtl);
+            key("Tab");
+            if !control("table", "January 2026").focused { return false; }
+        }
+    }
+    true
+}
 ```
+
+### Remaining Bun helpers
 
 For layout assertions, `widthOf`, `heightOf` and `centerOf` accept either a
 control snapshot or bounds from `ui.placedTextBounds(...)`. To test whether a

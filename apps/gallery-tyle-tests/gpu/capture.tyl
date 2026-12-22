@@ -1,0 +1,65 @@
+#[test]
+fn offscreen_pixels_follow_input_and_png_scale() -> bool {
+    if !mount_preview("checkbox") { return false; }
+    resize(280, 100);
+    let before = screenshot(1.0);
+    if before.width != 280 || before.height != 100 || before.byte_count != 112000 ||
+        control("checkbox", "Accept the terms").checked.unwrap_or(true) { return false; }
+    click("checkbox", "Accept the terms");
+    settle();
+    if !control("checkbox", "Accept the terms").checked.unwrap_or(false) ||
+        !screenshot(1.0).changed || screenshot(1.0).changed { return false; }
+    let scaled = screenshot(1.5);
+    if scaled.width != 420 || scaled.height != 150 || scaled.byte_count != 252000 { return false; }
+    write_png("checked.png");
+    let size = png_dimensions("checked.png");
+    size[0] == 420 && size[1] == 150
+}
+
+#[test]
+fn skeleton_matches_reference() -> bool {
+    if !mount_preview("skeleton") { return false; }
+    resize(280, 120);
+    let _ = screenshot(1.0);
+    let error = golden_error("skeleton.png", true, 2, 1);
+    if error != "" { failure_context(error); }
+    error == ""
+}
+
+fn sample() -> u32 {
+    let _ = screenshot(1.0);
+    let rgba = pixels(140, 60, 1, 1);
+    ((rgba[0] * 256 + rgba[1]) * 256 + rgba[2]) * 256 + rgba[3]
+}
+
+#[test]
+fn shimmer_stops_with_reduced_motion() -> bool {
+    if !mount_preview("skeleton") { return false; }
+    resize(280, 120);
+    let initial = sample();
+    advance(1100000000);
+    if sample() == initial { return false; }
+    reduced_motion(true);
+    let stopped = sample();
+    if stopped != initial { return false; }
+    advance(350000000);
+    sample() == stopped
+}
+
+#[test]
+fn golden_mismatch_preserves_baseline_and_writes_actual() -> bool {
+    if !mount_preview("checkbox") { return false; }
+    resize(280, 100);
+    let path = "nested/switch.png";
+    let _ = screenshot(1.0);
+    if !golden_error(path, false, 0, 0).contains("cannot load reference PNG") { return false; }
+    write_png(path);
+    click("checkbox", "Accept the terms");
+    settle();
+    let _ = screenshot(1.0);
+    if !golden_error(path, false, 0, 0).contains("pixels differ") ||
+        golden_error("nested/switch.got.png", false, 0, 0) != "" ||
+        !golden_error(path, false, 0, 0).contains("pixels differ") { return false; }
+    write_png(path);
+    golden_error(path, false, 0, 0) == ""
+}

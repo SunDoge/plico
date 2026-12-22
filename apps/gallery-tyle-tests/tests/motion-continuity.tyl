@@ -1,0 +1,125 @@
+fn same_bounds(a: Control, b: Control) -> bool {
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+fn same_node(a: Control, b: Control) -> bool {
+    a.id == b.id && same_bounds(a, b)
+}
+
+fn enabled_count(role: str, label: str) -> i64 {
+    let mut count = 0;
+    for item in controls_by_role(role) {
+        if !item.disabled && item.label.unwrap_or("") == label { count = count + 1; }
+    }
+    count
+}
+
+fn row() -> Control { control("button", "Remove item 1") }
+
+fn check_return(reduced: bool) -> bool {
+    if !mount_preview("animated-list") { return false; }
+    reduced_motion(reduced);
+    let start = row();
+    if start.disabled { return false; }
+    click("button", "Add");
+    let destination = row();
+    if destination.disabled { return false; }
+    if reduced {
+        if destination.top <= start.top { return false; }
+        advance(8333333);
+        if !same_node(row(), destination) { return false; }
+    } else if !same_node(destination, start) { return false; }
+    advance(125000000);
+    let middle = row();
+    if middle.id != start.id || middle.top <= start.top || middle.disabled { return false; }
+    click("button", "Remove item 4");
+    let handoff = row();
+    if handoff.disabled || !same_node(handoff, if reduced { start } else { middle }) { return false; }
+    let mut last = handoff.top;
+    for frame in 1..33 {
+        advance(8333333);
+        let now = row();
+        if now.disabled || now.id != start.id || now.top > last || now.top < start.top ||
+            last - now.top > 2.0 || enabled_count("button", "Remove item 4") != 0 ||
+            ((frame * 8333333 >= 250000000 || reduced) && !same_node(now, start)) {
+            failure_context("row frame ${frame}, reduced=${reduced}: ${last} -> ${now.top}");
+            return false;
+        }
+        last = now.top;
+    }
+    !visible("button", "Remove item 4")
+}
+
+#[test]
+fn keyed_row_retarget_and_landing() -> bool {
+    check_return(false) && check_return(true)
+}
+
+fn reopen(slug: str, role: str, opener: str, content: str, label: str) -> bool {
+    for reduced in [false, true] {
+        if !mount_preview(slug) { return false; }
+        reduced_motion(reduced);
+        let anchor = control(role, opener);
+        for delay in [8333333, 33333332] {
+            click(role, opener);
+            if enabled_count(content, label) != 1 { return false; }
+            advance(delay);
+            key("Escape");
+            let restored = control(role, opener);
+            if enabled_count(content, label) != 0 || !restored.focused || restored.disabled ||
+                !same_bounds(anchor, restored) { return false; }
+        }
+        settle();
+        if enabled_count(content, label) != 0 { return false; }
+    }
+    true
+}
+
+#[test]
+fn select_immediate_reopen() -> bool {
+    reopen("select", "combobox", "Release channel", "option", "Beta")
+}
+
+#[test]
+fn menu_immediate_reopen() -> bool {
+    reopen("menu", "button", "Actions", "menuitem", "Duplicate")
+}
+
+#[test]
+fn popover_immediate_reopen() -> bool {
+    reopen("popover", "button", "Quick settings", "switch", "Notifications")
+}
+
+fn verify(items: Vec<Control>, original: Vec<Control>, label: str) -> bool {
+    if items.len() != original.len() { return false; }
+    let mut selected = 0;
+    for (i, item) in items.iter().enumerate() {
+        if !same_node(item, original[i]) { return false; }
+        if item.selected.unwrap_or(false) {
+            if !item.focused || item.label.unwrap_or("") != label { return false; }
+            selected = selected + 1;
+        }
+    }
+    selected == 1
+}
+
+fn retarget(slug: str, role: str) -> bool {
+    for reduced in [false, true] {
+        if !mount_preview(slug) { return false; }
+        reduced_motion(reduced);
+        let original = controls_by_role(role);
+        for label in ["Month", "Week"] {
+            click(role, label);
+            if !verify(controls_by_role(role), original, label) { return false; }
+            advance(8333333);
+            if !verify(controls_by_role(role), original, label) { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn tabs_rapid_retarget() -> bool { retarget("tabs--period", "tab") }
+
+#[test]
+fn segmented_rapid_retarget() -> bool { retarget("segmented", "radio") }

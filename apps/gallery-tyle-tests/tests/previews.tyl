@@ -1,0 +1,101 @@
+#[test]
+fn centered_text_input() -> bool {
+    if !mount_preview("text-input") { return false; }
+    let field = control("textbox", "Project name");
+    let x = field.center_x;
+    let y = field.center_y;
+    field.width > 219.0 && field.width < 221.0 &&
+        x > 399.5 && x < 400.5 && y > 299.5 && y < 300.5 && field.bottom - field.top < 60.0
+}
+
+#[test]
+fn upload_progress_is_monotone() -> bool {
+    if !mount_preview("progress--sakuga-storm") { return false; }
+    click("button", "Play");
+    let mut previous = control("slider", "Upload completion").numeric.unwrap_or(-1.0);
+    if previous != 0.0 { return false; }
+    for i in 0..210 {
+        advance(17000000);
+        let value = control("slider", "Upload completion").numeric.unwrap_or(-1.0);
+        if value < previous || value > 1.0 {
+            failure_context("upload frame ${i}: ${previous} -> ${value}");
+            return false;
+        }
+        previous = value;
+    }
+    previous == 1.0 && visible("label", "Complete ✓")
+}
+
+fn button_at(label: str) {
+    let b = control("button", label);
+    click_at(b.center_x, b.center_y);
+}
+
+#[test]
+fn counter_ignores_disabled_button() -> bool {
+    if !mount_preview("button") { return false; }
+    if !has_text("Count: 0") { return false; }
+    button_at("Add one");
+    button_at("Add one");
+    if !has_text("Count: 2") { return false; }
+    button_at("Unavailable");
+    if !has_text("Count: 2") { return false; }
+    button_at("Reset");
+    has_text("Count: 0")
+}
+
+#[test]
+fn filtered_ime_commit_completes_code() -> bool {
+    if !mount_preview("one-time-code-input") { return false; }
+    focus("textbox", "One-time code");
+    ime_preedit("１２");
+    if has_text("Code complete") { return false; }
+    ime_commit("１２３-456");
+    if !has_text("Code complete") { return false; }
+    key("Backspace");
+    !has_text("Code complete")
+}
+
+#[test]
+fn preview_card_crosses_anchor_gap() -> bool {
+    if !mount_preview("preview-card") { return false; }
+    let anchor = control("button", "Project summary");
+    move_pointer(anchor.center_x, anchor.center_y);
+    advance(500000000);
+    if has_text("Pin project") { return false; }
+    advance(250000000);
+    settle();
+    let pin = control("button", "Pin project");
+    move_pointer(pin.center_x, pin.center_y);
+    advance(350000000);
+    click("button", "Pin project");
+    has_text("Unpin")
+}
+
+#[test]
+fn scrub_area_changes_adjacent_value() -> bool {
+    if !mount_preview("scrub-area") { return false; }
+    let label = control("label", "Drag to adjust");
+    drag(label.center_x, label.center_y, label.center_x + 20.0, label.center_y);
+    has_text("Opacity 90%")
+}
+
+fn volume() -> f64 {
+    control("slider", "Volume").numeric.unwrap_or(-1.0)
+}
+
+#[test]
+fn speed_slider_keyboard_and_drag() -> bool {
+    if !mount_preview("slider--sakuga-speed") { return false; }
+    if volume() != 30.0 { return false; }
+    key("Tab");
+    key("End");
+    if volume() != 100.0 { return false; }
+    key("ArrowLeft");
+    if volume() != 99.0 { return false; }
+    key("Home");
+    if volume() != 0.0 { return false; }
+    let slider = control("slider", "Volume");
+    drag(slider.center_x, slider.center_y, slider.center_x + 200.0, slider.center_y);
+    volume() == 100.0
+}

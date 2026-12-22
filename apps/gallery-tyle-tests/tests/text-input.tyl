@@ -1,0 +1,70 @@
+fn selection(anchor: i64, caret: i64) -> bool {
+    let state = inspect();
+    state.anchor.unwrap_or(-1) == anchor && state.caret.unwrap_or(-1) == caret
+}
+
+fn field_text() -> str {
+    inspect().value.unwrap_or("<missing>")
+}
+
+#[test]
+fn keyboard_selection_replaces_text() -> bool {
+    mount_text("", false);
+    click("textbox", "Message");
+    type_text("Sakuga");
+    key("Home");
+    type_text("Hi ");
+    if field_text() != "Hi Sakuga" { return false; }
+    primary_key("a");
+    if !selection(0, 9) { return false; }
+    type_text("Replacement");
+    field_text() == "Replacement"
+}
+
+#[test]
+fn undo_restores_grapheme_and_reversed_selection() -> bool {
+    mount_text("A👩‍💻B", false);
+    click("textbox", "Message");
+    key("End");
+    key("ArrowLeft");
+    shift_key("ArrowLeft");
+    if !selection(4, 1) { return false; }
+    type_text("汉字");
+    if field_text() != "A汉字B" { return false; }
+    primary_key("z");
+    field_text() == "A👩‍💻B" && selection(4, 1)
+}
+
+#[test]
+fn drag_selects_shaped_text() -> bool {
+    mount_text("A👩‍💻B", false);
+    let s = inspect();
+    let y = (s.top + s.bottom) / 2.0;
+    drag(s.left + 2.0, y, s.right - 2.0, y);
+    if !selection(0, 5) { return false; }
+    type_text("Replacement");
+    field_text() == "Replacement"
+}
+
+#[test]
+fn triple_click_selects_wrapped_paragraph_through_newline() -> bool {
+    mount_text("", true);
+    focus("textbox", "Notes");
+    primary_key("a");
+    let paragraph = "A longer first paragraph that wraps in the editor and has a newline.\n";
+    type_text(paragraph + "Next paragraph");
+    primary_key("Home");
+    let s = inspect();
+    for i in 0..3 { click_at(s.left + 18.0, s.top + 26.0); }
+    if !selection(0, paragraph.len()) { return false; }
+    type_text("Replaced ");
+    field_text() == "Replaced Next paragraph"
+}
+
+#[test]
+fn text_input_requests_caret_cursor() -> bool {
+    mount_text("", false);
+    let s = inspect();
+    move_pointer((s.left + s.right) / 2.0, (s.top + s.bottom) / 2.0);
+    pointer_cursor() == "Text"
+}

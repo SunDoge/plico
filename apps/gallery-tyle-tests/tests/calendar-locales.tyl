@@ -1,0 +1,45 @@
+fn localized(language: str, forward_label: str, sunday: str) -> bool {
+    if !mount_preview("calendar") { return false; }
+    click("radio", language);
+    if !has_text(sunday) { return false; }
+    click("button", forward_label);
+    if !visible("table", "2026年12月") { return false; }
+    click("radio", "English");
+    visible("table", "December 2026")
+}
+
+#[test]
+fn localized_dates_keep_selected_month() -> bool {
+    localized("日本語", "次の月", "日") && localized("繁體中文", "下個月", "週日")
+}
+
+fn day_left(label: str) -> f64 { control("button", label).left }
+fn sunday_first() -> bool { day_left("November 1, 2026") < day_left("November 2, 2026") }
+
+#[test]
+fn british_week_starts_on_monday() -> bool {
+    if !mount_preview("calendar") || !sunday_first() { return false; }
+    click("checkbox", "Use British regional settings");
+    if day_left("1 November 2026") <= day_left("2 November 2026") { return false; }
+    click("checkbox", "Use British regional settings");
+    sunday_first()
+}
+
+fn word(value: str) -> str {
+    let rtl = unicode_scalar(8207);
+    let start = unicode_scalar(8238);
+    let end = unicode_scalar(8236);
+    "${rtl}${start}${value}${end}${rtl}"
+}
+
+#[test]
+fn pseudo_locales_mirror_grid_and_accessible_names() -> bool {
+    if !mount_preview("calendar--pseudo-locales") || !sunday_first() ||
+        !visible("button", "[Ñéẋţ ɱöñţĥ one]") { return false; }
+    click("radio", "Bidirectional");
+    if day_left("November 1, 2026") <= day_left("November 2, 2026") { return false; }
+    let forward_label = word("Next");
+    let month = word("month");
+    click("button", "${forward_label} ${month}");
+    visible("table", "December 2026")
+}

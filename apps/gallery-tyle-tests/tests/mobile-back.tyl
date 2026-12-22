@@ -1,0 +1,78 @@
+fn near(x: f64, y: f64) -> bool { x - y < 0.005 && y - x < 0.005 }
+
+fn open(label: str) {
+    click("button", label);
+    settle();
+}
+
+fn offset(label: str) -> f64 { control("button", label).left }
+fn start() -> bool { back_gesture("started", 0.0) }
+
+#[test]
+fn back_dismisses_sheet_then_history_then_yields_to_system() -> bool {
+    mount_mobile_back(false, false);
+    if system_back() { return false; }
+    open("View details");
+    open("Open options");
+    if !visible("dialog", "Options") || !system_back() { return false; }
+    settle();
+    !visible("dialog", "Options") && visible("button", "Open options") &&
+        system_back() && visible("button", "View details") && !system_back()
+}
+
+#[test]
+fn confirmation_sheet_consumes_back() -> bool {
+    if !mount_preview("mobile-sheet") { return false; }
+    click("switch", "Require confirmation");
+    open("Open filters");
+    system_back() && visible("dialog", "Filters")
+}
+
+#[test]
+fn predictive_back_cancels_then_commits() -> bool {
+    mount_mobile_back(false, false);
+    if start() { return false; }
+    open("View details");
+    let detail = "Open options";
+    let origin = offset(detail);
+    let travel = 390.0 * 0.35;
+    if back_gesture("progress", 1.0) || !start() || !near(offset(detail), origin) ||
+        !back_gesture("progress", 0.5) || !near(offset(detail) - origin, travel * 0.5) ||
+        visible("button", "View details") || !back_gesture("cancelled", 0.0) ||
+        back_gesture("progress", 1.0) { return false; }
+    advance(100000000);
+    let delta = offset(detail) - origin;
+    if delta <= 0.0 || delta >= travel * 0.5 { return false; }
+    settle();
+    if !near(offset(detail), origin) { return false; }
+    open(detail);
+    if start() || !system_back() { return false; }
+    settle();
+    if !start() || !back_gesture("progress", 1.0) ||
+        !near(offset(detail) - origin, travel) || !system_back() ||
+        !near(offset("View details"), origin - 390.0 * 0.3 * 0.65) { return false; }
+    settle();
+    near(offset("View details"), origin) && !start()
+}
+
+#[test]
+fn predictive_rtl_respects_fade() -> bool {
+    for fade in [false, true] {
+        mount_mobile_back(true, fade);
+        open("View details");
+        let origin = offset("Open options");
+        let shift = if fade { 0.0 } else { 68.25 };
+        if start() == fade || back_gesture("progress", 0.5) == fade ||
+            !near(offset("Open options"), origin - shift) { return false; }
+    }
+    true
+}
+
+#[test]
+fn reduced_motion_cancels_preview_and_keeps_history() -> bool {
+    mount_mobile_back(false, false);
+    open("View details");
+    if !start() || !back_gesture("progress", 1.0) { return false; }
+    reduced_motion(true);
+    near(offset("Open options"), 0.0) && !start() && system_back() && visible("button", "View details")
+}
