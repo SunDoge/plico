@@ -13,6 +13,7 @@ tyle = { path = "../../repos/tyle/crates/tyle" }
 gallery = { path = "../gallery", default-features = false }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 tempfile = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 [features]
-gpu-tests = ["dep:plico-desktop", "dep:tempfile"]
+gpu-tests = ["dep:plico-desktop", "dep:tempfile", "dep:serde_json"]

@@ -275,8 +275,8 @@ Rust Gallery 新增 Component kit 与圆角对照页；玻璃和 opaque fallback
 应用通过 `TreeView` 声明界面，使用 `TreeSource` 接入宿主。组件、节点身份和状态入口见
 [Tree 文档](tree.md)。`Router::show` 负责导航页面的身份与保留。
 旧 Engine、`UiContext`、`plico-runtime` 和 Rune 实验已移除。2048 由 Gallery 维护。
-Gallery 的组件脚本测试使用可选的 Bun/N-API 测试包，复用 Rust 语义测试驱动，
-从 Rust 导出同步生成 TypeScript 类型。用法见 [确定性应用测试](testing.md#bun-component-tests)。
+Gallery 的交互、GPU 像素测试和录制脚本由独立的 Rust 宿主执行 Tyle，复用
+TreeTester 和虚拟时钟。用法见 [确定性应用测试](testing.md#tyle-component-tests)。
 
 声明层 scalar motion 已对照 MyGO channel 模型接入 `animate`、`animate_with`、
 `animate_to`、`spring`、`jump`、`velocity`、`settled` 和 `loop_progress`。channel 按当前

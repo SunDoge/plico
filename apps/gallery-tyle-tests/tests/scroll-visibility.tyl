@@ -1,0 +1,61 @@
+#[test]
+fn coverage_thresholds_at_both_edges() -> bool {
+    if !mount_preview("scroll--visibility") { return false; }
+    let b = control("group","Scroll viewport");
+    let expected = [1,1,2,3,4,3,2,1,4];
+    for (i,dy) in [0.0,24.0,1.0,39.0,40.0,80.0,39.0,1.0,-120.0].iter().enumerate() {
+        scroll_at(b.left + 30.0,b.top + 60.0,0.0,dy);
+        advance(0);
+        for (j,name) in ["Within 32 px","In view","Half visible","Fully visible"].iter().enumerate() {
+            let flag = if j < expected[i] { "yes" } else { "no" };
+            if !has_text("${name} · ${flag}") { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn focus_ring_revealed_in_both_directions() -> bool {
+    if !mount_preview("scroll--focus-ring") { return false; }
+    let v = control("group","Commands");
+    for i in 0..5 { key("Tab"); }
+    let rename = button_node("Rename");
+    if !rename.focused || !near_px(v.bottom - rename.bottom,5.0) { return false; }
+    for i in 0..3 { shift_key("Tab"); }
+    let open = button_node("Open");
+    if !open.focused || !near_px(open.top - v.top,5.0) { return false; }
+    focus("button","Close");
+    let close = button_node("Close");
+    close.focused && near_px(v.bottom - close.bottom,5.0)
+}
+
+#[test]
+fn scroll_axes_independent() -> bool {
+    if !mount_preview("scroll") { return false; }
+    let h = control("group","Horizontal cards");
+    let v = control("group","Vertical items");
+    let a = label_node("Card 2");
+    let b = label_node("Vertical item 2");
+    scroll_at(h.left + 35.0,h.top + 12.0,0.0,40.0);
+    if !equal_rect(a,label_node("Card 2")) { return false; }
+    scroll_at(h.left + 35.0,h.top + 12.0,53.0,0.0);
+    if !near_px(label_node("Card 2").left,a.left - 53.0) || label_node("Card 2").top != a.top ||
+        !equal_rect(label_node("Vertical item 2"),b) { return false; }
+    scroll_at(v.left + 35.0,v.top + 24.0,0.0,40.0);
+    near_px(label_node("Vertical item 2").top,b.top - 40.0) && near_px(label_node("Card 2").left,a.left - 53.0)
+}
+
+#[test]
+fn horizontal_thumb_clamps() -> bool {
+    if !mount_preview("scroll") { return false; }
+    let v = control("group","Horizontal cards");
+    let start = label_node("Card 1").left;
+    let y = v.bottom - 6.0;
+    move_pointer(v.left + 15.0,y);
+    press_at(v.left + 15.0,y);
+    move_pointer(v.right + 80.0,y);
+    if label_node("Card 8").right > v.right || label_node("Card 1").left >= start - 200.0 { return false; }
+    move_pointer(v.left - 80.0,y);
+    release_at(v.left - 80.0,y);
+    near_px(label_node("Card 1").left,start)
+}

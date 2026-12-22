@@ -1,0 +1,164 @@
+#[test]
+fn layout_grid_and_flexible_item() -> bool {
+    gallery_page("Layout");
+    let nav = label_node("The remaining space").left;
+    let lead = label_node("flex-basis");
+    let trailing = label_node("auto margin");
+    let footer = label_node("grid spans · independent row / column gaps");
+    click("button","Animate layout");
+    if !close_to(label_node("The remaining space").left - nav,60.0) || !equal_rect(lead,label_node("flex-basis")) { return false; }
+    advance(80000000);
+    let mid = label_node("flex-basis").right;
+    if mid <= lead.right || mid >= lead.right + 80.0 { return false; }
+    settle();
+    close_to(label_node("flex-basis").right - lead.right,80.0) && equal_rect(trailing,label_node("auto margin")) &&
+        equal_rect(footer,label_node("grid spans · independent row / column gaps"))
+}
+
+#[test]
+fn list_swap_then_virtual_scroll() -> bool {
+    gallery_page("Lists");
+    let a = label_node("Record 00002");
+    let b = label_node("Record 00003");
+    click("button","Swap rows 2 and 3");
+    let c = label_node("Record 00002");
+    let d = label_node("Record 00003");
+    if a.id != c.id || b.id != d.id || !equal_rect(a,c) || !equal_rect(b,d) { return false; }
+    advance(80000000);
+    let mid = label_node("Record 00002").top;
+    if mid <= a.top || mid >= b.top { return false; }
+    settle();
+    if !equal_rect(label_node("Record 00002"),b) || !equal_rect(label_node("Record 00003"),a) { return false; }
+    scroll_at(b.left + 5.0,b.top + 5.0,0.0,5000.0);
+    let mut count = 0;
+    let mut found = false;
+    for name in labels_by_role("label") {
+        if name.starts_with("Record ") { count = count + 1; }
+        if name == "Record 00002" { return false; }
+        if name == "Record 00141" { found = true; }
+    }
+    count <= 12 && found
+}
+
+fn stream_note(width: u32) -> bool {
+    mount_gallery();
+    resize(width,820);
+    scroll_at(112.0,680.0,0.0,450.0);
+    advance(300000000);
+    click("treeitem","Markdown chat");
+    let reply = control("group","Reply");
+    let mut initial = 0.0;
+    let mut previous = 0;
+    let mut changes = 0;
+    let mut wrapped = false;
+    for i in 0..130 {
+        advance(16000000);
+        let content = label_prefix("A good streaming reply");
+        if content != "" && content.len() != previous {
+            let b = text_bounds(content);
+            let title = text_bounds("Note");
+            let w = b.right - b.left;
+            if changes == 0 { initial = w; }
+            if w <= reply.width * 0.85 || w > initial + 1.0 || w < initial - 1.0 || b.top < title.bottom { return false; }
+            wrapped = wrapped || b.bottom - b.top > 1.5 * (title.bottom - title.top);
+            previous = content.len();
+            changes = changes + 1;
+        }
+    }
+    if changes <= 10 || !wrapped { return false; }
+    click("checkbox","Follow reply");
+    click("radio","At once");
+    click("button","Send remaining");
+    advance(16000000);
+    let final_text = label_prefix("A good streaming reply");
+    if !has_text("Complete") || !final_text.contains("inside one shaped text node.") { return false; }
+    let final_box = text_bounds(final_text);
+    let diff = final_box.right - final_box.left - initial;
+    diff >= -1.0 && diff <= 1.0
+}
+
+#[test]
+fn streamed_markdown_narrow() -> bool { stream_note(760) }
+
+#[test]
+fn streamed_markdown_wide() -> bool { stream_note(1120) }
+
+fn project_check(name: str) -> Control { control("checkbox",name) }
+
+#[test]
+fn project_table_sort_filter_navigation() -> bool {
+    gallery_page("Data table");
+    let mut owner_left = -1.0;
+    for cell in controls_by_role("label") {
+        if cell.label.unwrap_or("") == "Mina" { owner_left = cell.left; break; }
+    }
+    if !near_px(button_node("Owner").left,owner_left) { return false; }
+    let router = project_check("Router");
+    if router.top >= project_check("Accessibility").top { return false; }
+    click("button","Project");
+    if project_check("Accessibility").top >= project_check("Router").top || project_check("Router").id != router.id { return false; }
+    click("textbox","Filter projects");
+    type_text("Mina");
+    if !has_text("2 / 6") { return false; }
+    click("checkbox","Select visible");
+    if !project_check("Router").checked.unwrap_or(false) || !project_check("Accessibility").checked.unwrap_or(false) || !has_text("2 selected") { return false; }
+    click("button","Clear filter");
+    click("textbox","Filter projects");
+    type_text("Arun");
+    if !has_text("2 / 6") || visible("checkbox","Router") || project_check("Select visible").checked.unwrap_or(true) || !has_text("2 selected") { return false; }
+    click("treeitem","Workspace");
+    key("BrowserBack");
+    if control("textbox","Filter projects").value.unwrap_or("") != "Arun" { return false; }
+    click("button","Clear filter");
+    focus("textbox","Filter projects");
+    type_text("does not exist");
+    if !has_text("No matching projects") { return false; }
+    click("button","Clear filter");
+    if !project_check("Router").checked.unwrap_or(false) { return false; }
+    click("button","Clear selection");
+    !project_check("Router").checked.unwrap_or(true) && has_text("0 selected")
+}
+
+#[test]
+fn chinese_status_selection() -> bool {
+    gallery_page("Data table");
+    click("button","中文");
+    resize(640,740);
+    focus("textbox","筛选项目");
+    type_text("审核中");
+    if !visible("checkbox","Resource cache") || visible("checkbox","Router") { return false; }
+    semantic_click("checkbox","选择当前结果");
+    semantic_click("button","清除筛选");
+    has_text("2 项已选")
+}
+
+fn independent_selections() -> bool {
+    button_node("gallery").selected.unwrap_or(false) && button_node("Background worker").selected.unwrap_or(false)
+}
+
+#[test]
+fn tree_collapsed_selection_and_disabled_rows() -> bool {
+    gallery_page("Tree navigation");
+    if !button_node("crates").expanded.unwrap_or(false) || !button_node("target (ignored)").disabled { return false; }
+    click("button","plico-renderer");
+    if !semantic_click_rejected("button","target (ignored)") || !button_node("plico-renderer").selected.unwrap_or(false) || !has_text("plico-renderer") { return false; }
+    click("button","Collapse crates");
+    if button_node("crates").expanded.unwrap_or(true) || visible("button","plico-renderer") || !has_text("plico-renderer") { return false; }
+    click("button","Expand all");
+    if !visible("button","launcher") || !visible("button","plico-renderer") { return false; }
+    click("button","Collapse all");
+    if visible("button","crates") || !visible("button","API service") { return false; }
+    click("treeitem","Workspace");
+    click("treeitem","Tree navigation");
+    if button_node("Plico").expanded.unwrap_or(true) || !has_text("plico-renderer") { return false; }
+    click("button","Expand all");
+    click("button","Collapse apps");
+    focus("button","Expand apps");
+    key("Enter");
+    click("button","gallery");
+    click("button","Background worker");
+    if !independent_selections() { return false; }
+    click("treeitem","Layout");
+    key("BrowserBack");
+    independent_selections()
+}

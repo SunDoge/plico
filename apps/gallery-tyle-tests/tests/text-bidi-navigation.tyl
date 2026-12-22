@@ -1,0 +1,97 @@
+fn editing(content: str) {
+    let _ = mount_preview("text-input");
+    focus("textbox","Project name");
+    primary_key("a");
+    type_text(content);
+    key("Home");
+}
+
+#[test]
+fn rtl_arrows() -> bool {
+    editing("שלום");
+    key("ArrowLeft");
+    if !selection_is(control("textbox","Project name"), 1, 1) { return false; }
+    shift_key("ArrowLeft");
+    if !selection_is(control("textbox","Project name"), 1, 2) { return false; }
+    key("ArrowRight");
+    if !selection_is(control("textbox","Project name"), 1, 1) { return false; }
+    key("ArrowRight");
+    if !selection_is(control("textbox","Project name"), 0, 0) { return false; }
+    key("ArrowRight");
+    if !selection_is(control("textbox","Project name"), 0, 0) { return false; }
+    true
+}
+
+#[test]
+fn bidi_edges() -> bool {
+    editing("abc אבג def");
+    for pos in [1, 2, 3, 4, 6, 5, 4, 8] {
+        key("ArrowRight");
+        if !selection_is(control("textbox","Project name"), pos, pos) { return false; }
+    }
+    for pos in [7, 5, 6, 7, 3] {
+        key("ArrowLeft");
+        if !selection_is(control("textbox","Project name"), pos, pos) { return false; }
+    }
+    true
+}
+
+#[test]
+fn bidi_undo() -> bool {
+    editing("abc אבג def");
+    for i in 0..5 { key("ArrowRight"); }
+    for i in 0..3 { shift_key("ArrowRight"); }
+    type_text("X");
+    if control("textbox","Project name").value.unwrap_or("") != "abc Xגdef" { return false; }
+    primary_key("z");
+    if control("textbox","Project name").value.unwrap_or("") != "abc אבג def" { return false; }
+    key("Backspace");
+    if control("textbox","Project name").value.unwrap_or("") != "abc גdef" { return false; }
+    true
+}
+
+#[test]
+fn emoji_navigation() -> bool {
+    editing("é👩‍💻x");
+    shift_key("ArrowRight");
+    shift_key("ArrowRight");
+    type_text("a");
+    if control("textbox","Project name").value.unwrap_or("") != "ax" { return false; }
+    true
+}
+
+#[test]
+fn hard_breaks() -> bool {
+    if !mount_preview("text-area") { return false; }
+    focus("textbox","Notes");
+    primary_key("a");
+    type_text("A\n\nB\n");
+    primary_key("Home");
+    key("ArrowRight");
+    for i in 0..4 { shift_key("ArrowRight"); }
+    if !selection_is(control("textbox","Notes"), 1, 5) { return false; }
+    type_text("!");
+    if control("textbox","Notes").value.unwrap_or("") != "A!" { return false; }
+    true
+}
+#[test]
+fn bidi_same_offset_two_physical_edges() -> bool {
+    editing("abc אבג def");
+    let node = control("textbox","Project name");
+    let mut px = node.left;
+    let mut six = false;
+    let mut eight = false;
+    while px < node.right && !(six && eight) {
+        advance(1000000000);
+        click_at(px,node.center_y);
+        if control("textbox","Project name").anchor.unwrap_or(-1) == 4 {
+            key("ArrowRight");
+            let pos = control("textbox","Project name").anchor.unwrap_or(-1);
+            if pos != 6 && pos != 8 { return false; }
+            six = six || pos == 6;
+            eight = eight || pos == 8;
+        }
+        px = px + 0.5;
+    }
+    six && eight
+}

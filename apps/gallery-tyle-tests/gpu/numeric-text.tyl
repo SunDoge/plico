@@ -1,0 +1,123 @@
+fn delay_scene(reduced: bool, reverse: bool) -> bool {
+    if !mount_preview("numeric-text--formatted") { return false; }
+    resize(360, 190);
+    reduced_motion(reduced);
+    if reverse {
+        if !set_value("Delay", 130.0) { return false; }
+        advance(200000000);
+    }
+    let _ = screenshot(1.0);
+    save_frame(0);
+    let before = control("label", if reverse { "130 ms" } else { "120 ms" });
+    if !set_value("Delay", if reverse { 120.0 } else { 130.0 }) { return false; }
+    advance(100000000);
+    let _ = screenshot(1.0);
+    equal_rect(before, control("label", if reverse { "120 ms" } else { "130 ms" }))
+}
+
+fn ink_range(px: u32, py: u32, h: u32) -> Vec<f64> {
+    let mut first = 100000.0;
+    let mut last = -1.0;
+    let mut row = py - 10;
+    let bx = pixel_position(px - 4);
+    let by = pixel_position(py);
+    for i in 0..200 {
+        if row >= py + h + 10 { break; }
+        let mut col = px + 20;
+        for j in 0..16 {
+            if rgb_distance(pixel_position(col), pixel_position(row), bx, by) > 28.0 {
+                if last < 0.0 { first = pixel_position(row); }
+                last = pixel_position(row);
+                break;
+            }
+            col = col + 1;
+        }
+        row = row + 1;
+    }
+    [first, last]
+}
+
+fn unchanged_sides(slot_index: u32, px: u32, py: u32, h: u32) -> bool {
+    changed_pixels(slot_index, px, py - 8, 15, h + 16, 0) == 0 &&
+        changed_pixels(slot_index, px + 43, py - 8, 50, h + 16, 0) == 0
+}
+
+fn finish_delay() {
+    advance(100000000);
+    let _ = screenshot(1.0);
+}
+
+#[test]
+fn rolling_digit_baseline_and_reversal() -> bool {
+    if !delay_scene(false, false) { return false; }
+    let area = control("label", "130 ms");
+    let px = rounded(area.left);
+    let py = rounded(area.top);
+    let h = rounded(area.bottom - pixel_position(py));
+    if h > 180 || !unchanged_sides(0, px, py, h) { return false; }
+    let moving = ink_range(px, py, h);
+    let forward = pixels(px + 17, py - 8, 21, h + 16);
+    save_frame(1);
+    finish_delay();
+    if !unchanged_sides(1, px, py, h) || !delay_scene(false, true) { return false; }
+    let backward = pixels(px + 17, py - 8, 21, h + 16);
+    for (i, v) in forward.iter().enumerate() {
+        if v > backward[i] + 1 || backward[i] > v + 1 { return false; }
+    }
+    if !delay_scene(true, false) { return false; }
+    let still = ink_range(px, py, h);
+    if moving[1] < 0.0 || still[1] < 0.0 || moving[0] >= still[0] - 6.0 ||
+        moving[1] <= still[1] + 6.0 || changed_pixels(0, px + 18, py - 8, 18, h + 16, 0) == 0 { return false; }
+    save_frame(1);
+    finish_delay();
+    changed_pixels(1, px + 18, py - 8, 18, h + 16, 0) > 0
+}
+
+fn changed_channels(before: Vec<u32>, after: Vec<u32>) -> i64 {
+    let mut count = 0;
+    for (i, v) in before.iter().enumerate() {
+        if after[i] > v + 20 || v > after[i] + 20 { count = count + 1; }
+    }
+    count
+}
+
+fn tile() -> Vec<f64> {
+    let _ = screenshot(1.0);
+    let b = rgb_bounds(pack_rgb(37, 99, 235));
+    [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, b[2] - b[0] + 1.0]
+}
+
+#[test]
+fn progressive_check_stroke_and_six_pixel_lift() -> bool {
+    if !mount_preview("numeric-text") { return false; }
+    resize(420, 240);
+    let area = control("checkbox", "Task completed");
+    let px = rounded(area.left + 5.0);
+    let py = rounded(area.top + 5.0);
+    let _ = screenshot(1.0);
+    let blank = pixels(px, py, 26, 26);
+    click("checkbox", "Task completed");
+    move_pointer(0.0, 0.0);
+    advance(45000000);
+    let _ = screenshot(1.0);
+    let partial = changed_channels(blank, pixels(px, py, 26, 26));
+    advance(1500000000);
+    let _ = screenshot(1.0);
+    if partial <= 0 || partial >= changed_channels(blank, pixels(px, py, 26, 26)) { return false; }
+    click("checkbox", "Task completed");
+    move_pointer(0.0, 0.0);
+    advance(1500000000);
+    let _ = screenshot(1.0);
+    if !same(blank, pixels(px, py, 26, 26)) { return false; }
+    let rest = tile();
+    if rest[2] <= 1.0 { return false; }
+    move_pointer(rest[0], rest[1]);
+    advance(1500000000);
+    let raised = tile();
+    let lift = rest[1] - raised[1];
+    if lift <= 5.5 || lift >= 6.5 || raised[2] <= rest[2] { return false; }
+    move_pointer(0.0, 0.0);
+    advance(1500000000);
+    let end = tile();
+    end[0] == rest[0] && end[1] == rest[1] && end[2] == rest[2]
+}

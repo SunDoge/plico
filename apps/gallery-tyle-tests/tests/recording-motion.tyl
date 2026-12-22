@@ -1,0 +1,23 @@
+#[test]
+fn concurrent_motion_targets_share_one_clock() -> bool {
+    if !mount_preview("button--appearances") { return false; }
+    let a = control("button", "Standard");
+    let b = control("button", "Primary");
+    hover_node(a);
+    let mut single = false;
+    for i in 0..3 {
+        tick_frame(i, 60);
+        if motion_pending(a.id) && !motion_pending(b.id) { single = true; }
+    }
+    hover_node(b);
+    if !single || !motion_pending(a.id) || !motion_pending(b.id) { return false; }
+    let mut overlap = false;
+    for i in 3..303 {
+        tick_frame(i, 60);
+        let first = motion_pending(a.id);
+        let second = motion_pending(b.id);
+        if first && second { overlap = true; }
+        if !first && !second { return overlap; }
+    }
+    false
+}

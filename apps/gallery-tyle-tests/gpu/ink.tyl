@@ -1,0 +1,100 @@
+fn edge_ring(port: Control, name: str, lower: bool) -> bool {
+    settle();
+    let item = control("button", name);
+    let gap = if lower { port.bottom - item.bottom } else { item.top - port.top };
+    if !item.focused || gap != 5.0 { return false; }
+    let _ = screenshot(1.0);
+    for depth in [0.0, 1.0] {
+        let py = if lower { port.bottom - 1.0 - depth } else { port.top + depth };
+        if !same(pixels(pixel_index(item.center_x, false), rounded(py), 1, 1), [29, 78, 216, 255]) { return false; }
+    }
+    true
+}
+
+#[test]
+fn tab_reveals_both_scroll_focus_ring_edges() -> bool {
+    if !mount_preview("scroll--focus-ring") { return false; }
+    resize(500, 400);
+    let port = control("group", "Commands");
+    for i in 0..6 { key("Tab"); }
+    if !edge_ring(port, "Archive", true) { return false; }
+    for i in 0..4 { shift_key("Tab"); }
+    edge_ring(port, "Open", false)
+}
+
+#[test]
+fn color_picker_ramps_and_checkerboard() -> bool {
+    if !mount_preview("color-picker") { return false; }
+    let area = control("slider", "Saturation and brightness");
+    let alpha = control("slider", "Opacity");
+    let _ = screenshot(1.0);
+    let light = pixel_at(area.left + 10.0, area.top + 6.0);
+    let hue = pixel_at(area.right - 10.0, area.top + 6.0);
+    let black = pixel_at(area.right - 10.0, area.bottom - 6.0);
+    let a = pixel_at(alpha.left + 10.0, alpha.top + 4.0)[0];
+    let b = pixel_at(alpha.left + 16.0, alpha.top + 4.0)[0];
+    light[0] > 205 && light[1] > 205 && light[2] > 205 && hue[2] > hue[1] + 140 &&
+        black[0] < 30 && black[1] < 30 && black[2] < 30 && (a > b + 20 || b > a + 20)
+}
+
+fn rating() -> f64 { control("slider", "Rating").numeric.unwrap_or(-1.0) }
+
+#[test]
+fn empty_star_preview_does_not_commit() -> bool {
+    if !mount_preview("rating") { return false; }
+    let area = control("slider", "Rating");
+    let side = area.bottom - area.top;
+    let a = area.left + side / 2.0;
+    let b = area.right - side / 2.0;
+    let py = area.center_y;
+    let full = sample_rgb(a, py);
+    let empty = sample_rgb(b, py);
+    if same(full, empty) { return false; }
+    move_pointer(b, py);
+    if same(sample_rgb(b, py), empty) || rating() != 3.0 { return false; }
+    click_at(b, py);
+    if rating() != 5.0 { return false; }
+    click_at(b, py);
+    if rating() != 0.0 { return false; }
+    move_pointer(0.0, 0.0);
+    same(sample_rgb(a, py), empty)
+}
+
+fn ink_count(name: str, color: u32, icon: bool) -> f64 {
+    let area = text_bounds(name);
+    let px = pixel_index(area.left, false);
+    let py = pixel_index(area.top, false);
+    let h = pixel_index(area.bottom, true) - py;
+    let _ = screenshot(1.0);
+    if icon { return count_rgb(px - 24, py, 16, h, color, 3); }
+    count_rgb(px, py, pixel_index(area.right, true) - px, h, color, 3)
+}
+
+fn highlight(name: str) {
+    hover_node(control("menuitem", name));
+    settle();
+}
+
+#[test]
+fn menu_text_and_template_icon_states() -> bool {
+    if !mount_preview("menu--command-icons") { return false; }
+    resize(640, 540);
+    let blue = pack_rgb(29, 78, 216);
+    let red = pack_rgb(220, 38, 38);
+    let white = pack_rgb(255, 255, 255);
+    let muted = pack_rgb(104, 104, 112);
+    click("button", "Actions");
+    settle();
+    highlight("Duplicate");
+    if ink_count("Save", blue, true) <= 2.0 || ink_count("Delete", red, false) <= 2.0 ||
+        ink_count("Delete", red, true) <= 2.0 { return false; }
+    highlight("Save");
+    if ink_count("Save", white, true) <= 2.0 || ink_count("Save", blue, true) != 0.0 { return false; }
+    highlight("Delete");
+    if ink_count("Delete", white, false) <= 2.0 || ink_count("Delete", red, false) != 0.0 { return false; }
+    click("menuitemcheckbox", "Pinned");
+    click("button", "Actions");
+    settle();
+    control("menuitem", "Delete").disabled && ink_count("Delete", muted, false) > 2.0 &&
+        ink_count("Delete", muted, true) > 2.0
+}

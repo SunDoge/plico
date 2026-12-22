@@ -1,0 +1,49 @@
+fn pages() -> Control { control("group", "Pages") }
+
+#[test]
+fn swipe_one_page_then_resize() -> bool {
+    let widths: Vec<u32> = [320, 600];
+    for w in widths {
+        if !mount_preview("mobile-pager") { return false; }
+        resize(w, 420);
+        let area = pages();
+        if !has_text("Page 1 of 5") || has_text("Trash") { return false; }
+        let dx = area.width * 0.35;
+        touch("down", area.center_x + dx, area.center_y);
+        touch("move", area.center_x - dx, area.center_y);
+        touch("up", area.center_x - dx, area.center_y);
+        settle();
+        if !has_text("Page 2 of 5") { return false; }
+        click("button", "Next");
+        settle();
+        if !has_text("Page 3 of 5") { return false; }
+        resize(w + 100, 480);
+        settle();
+        if !has_text("Page 3 of 5") || control("heading", "Notes").left < pages().left { return false; }
+    }
+    true
+}
+
+#[test]
+fn pager_edge_resistance_cancel_and_flick() -> bool {
+    if !mount_preview("mobile-pager") { return false; }
+    resize(400, 420);
+    settle();
+    let px = pages().center_x;
+    let py = pages().center_y;
+    let origin = control("heading", "Inbox").left;
+    touch_path(px, py, 110.0, 0.0, thirds(), 0);
+    let travel = control("heading", "Inbox").left - origin;
+    if travel <= 0.0 || travel >= 110.0 { return false; }
+    touch("up", px + 110.0, py);
+    settle();
+    if !has_text("Page 1 of 5") { return false; }
+    touch_path(px, py, -90.0, 0.0, thirds(), 0);
+    touch("cancel", px - 90.0, py);
+    settle();
+    if !has_text("Page 1 of 5") { return false; }
+    touch_path(px, py, -65.0, 0.0, thirds(), 16000000);
+    touch("up", px - 65.0, py);
+    settle();
+    has_text("Page 2 of 5")
+}

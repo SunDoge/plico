@@ -1,0 +1,427 @@
+fn studio(scene: str) {
+    gallery_page("Interaction studio");
+    advance(300000000);
+    if scene != "" {
+        click("button",scene);
+        advance(300000000);
+    }
+}
+
+fn same_text(a: TextBounds, b: TextBounds) -> bool {
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+fn fixed_reply(original: Control) -> bool {
+    for node in controls_by_role("label") {
+        if node.id == original.id { return equal_rect(node,original); }
+    }
+    false
+}
+
+#[test]
+fn studio_task_completion() -> bool {
+    studio("");
+    click("button","Set up payments");
+    if !visible("button","Verifying payment setup") { return false; }
+    advance(800000000);
+    if !visible("button","Completed (4) ⌃") { return false; }
+    click("button","Reset");
+    if !visible("button","Completed (3) ⌃") { return false; }
+    true
+}
+
+#[test]
+fn studio_verify_code() -> bool {
+    studio("Verification");
+    click("textbox", "Verification code");
+    type_text("20a4861");
+    advance(550000000);
+    if !has_text("That code didn’t work · 3 attempts left") { return false; }
+    advance(900000000);
+    type_text("20a4816");
+    advance(1000000000);
+    if !has_text("Welcome back, Maya") || !has_text("✓  Verified") { return false; }
+    click("button","Switch account");
+    if !has_text("Check your email") { return false; }
+    true
+}
+
+#[test]
+fn studio_ring_sequence() -> bool {
+    studio("");
+    click("button","Present");
+    advance(500000000);
+    if !visible("button","Completed (3) ⌃") || !has_text("2 of 5 complete") { return false; }
+    advance(400000000);
+    if !has_text("3 of 5 complete") { return false; }
+    advance(35590000000);
+    if !visible("button","Completed (5) ⌃") || !has_text("4 of 5 complete") { return false; }
+    if visible("button","Go to dashboard  →") { return false; }
+    advance(1070000000);
+    if !has_text("5 of 5 complete") || !visible("button","Go to dashboard  →") { return false; }
+    true
+}
+
+#[test]
+fn studio_sample_copy() -> bool {
+    studio("Code sample");
+    click("radio", "Go");
+    advance(300000000);
+    if !has_text("client := pulse.New()") { return false; }
+    if has_text("import { Pulse } from '@pulse/node'") { return false; }
+    click("button","Copy");
+    advance(450000000);
+    if !visible("button","Copied") { return false; }
+    if !clipboard_text().contains("client := pulse.New()") { return false; }
+    click("radio", "Node.js");
+    advance(300000000);
+    if !has_text("import { Pulse } from '@pulse/node'") { return false; }
+    if has_text("client := pulse.New()") { return false; }
+    if !visible("button","Copy") { return false; }
+    true
+}
+
+#[test]
+fn studio_delete_file() -> bool {
+    studio("File selection");
+    click("checkbox", "Brand guidelines.pdf");
+    click("button","Delete");
+    if visible("checkbox", "Brand guidelines.pdf") { return false; }
+    click("button","Undo");
+    if !visible("checkbox", "Brand guidelines.pdf") { return false; }
+    true
+}
+
+#[test]
+fn studio_interrupt_undo() -> bool {
+    studio("File selection");
+    for name in ["Brand guidelines.pdf", "Landing page v3.fig", "Moodboard.png"] {
+        click("checkbox", name);
+    }
+    let expanded = text_bounds("Q4 budget.xlsx").top;
+    click("button","Delete");
+    if !near_tenth(text_bounds("Q4 budget.xlsx").top,expanded) { return false; }
+    advance(120000000);
+    let mid = text_bounds("Q4 budget.xlsx").top;
+    advance(640000000);
+    let folded = text_bounds("Q4 budget.xlsx").top;
+    if folded >= mid { return false; }
+    if mid >= expanded { return false; }
+    click("button","Undo");
+    if !near_tenth(text_bounds("Q4 budget.xlsx").top,folded) { return false; }
+    advance(120000000);
+    if text_bounds("Q4 budget.xlsx").top <= folded { return false; }
+    advance(640000000);
+    if !near_tenth(text_bounds("Q4 budget.xlsx").top,expanded) { return false; }
+    if !has_text("3 selected") { return false; }
+    click("button","Delete");
+    advance(80000000);
+    let interrupted = text_bounds("Q4 budget.xlsx").top;
+    click("button","Undo");
+    if !near_tenth(text_bounds("Q4 budget.xlsx").top,interrupted) { return false; }
+    advance(16000000);
+    if text_bounds("Q4 budget.xlsx").top >= interrupted { return false; }
+    advance(760000000);
+    if !near_tenth(text_bounds("Q4 budget.xlsx").top,expanded) { return false; }
+    true
+}
+
+#[test]
+fn studio_playback_sequence() -> bool {
+    studio("");
+    click("button","Play sequence");
+    advance(2700000000);
+    if !has_text("Check your email") { return false; }
+    click("button","Plan pause");
+    advance(3000000000);
+    if !has_text("Pro plan") || !visible("button","Play sequence") { return false; }
+    true
+}
+
+#[test]
+fn studio_mount_scenes() -> bool {
+    studio("");
+    for scene in [
+        "Verification", "Code sample", "File selection", "Commute", "Checkout",
+        "Media picker", "Weather", "Help center", "Plan pause", "Tab groups",
+        "Recently deleted", "Breadcrumbs", "Chat", "API keys", "Document desk",
+        "Writing suggestions", "Onboarding",
+    ] {
+        click("button",scene);
+        advance(300000000);
+    }
+    click("button","Present");
+    advance(300000000);
+    if visible("button","Present") { return false; }
+    key("Escape");
+    if !visible("button","Present") { return false; }
+    true
+}
+
+#[test]
+fn studio_commute() -> bool {
+    studio("Commute");
+    focus("radio", "Drive");
+    key("ArrowRight");
+    if !has_text("16") || !has_text("8:56 AM") { return false; }
+    key("ArrowRight");
+    if !has_text("49") || !has_text("9:29 AM") { return false; }
+    key("ArrowRight");
+    advance(250000000);
+    if !has_text("Fastest") || !has_text("15") || !has_text("8:55 AM") { return false; }
+    true
+}
+
+#[test]
+fn studio_forecast() -> bool {
+    studio("Weather");
+    let heading = text_bounds("Seoul");
+    if !has_text("Partly cloudy") { return false; }
+    focus("slider", "Forecast hour");
+    key("End");
+    if control("slider", "Forecast hour").numeric.unwrap_or(-1.0) != 24.0 { return false; }
+    if !has_text("24:00") || !has_text("Windy") { return false; }
+    if !same_text(text_bounds("Seoul"),heading) { return false; }
+    key("Home");
+    if control("slider", "Forecast hour").numeric.unwrap_or(-1.0) != 0.0 { return false; }
+    if !has_text("00:00") { return false; }
+    let track = control("slider", "Forecast hour");
+    click_at(track.left + track.width / 4.0,track.center_y);
+    if control("slider", "Forecast hour").numeric.unwrap_or(-1.0) != 6.0 { return false; }
+    if !has_text("06:00") { return false; }
+    true
+}
+
+#[test]
+fn studio_import_cover() -> bool {
+    studio("Media picker");
+    click("button","Shore");
+    if !has_text("Importing") { return false; }
+    if !control("button","Save").disabled { return false; }
+    advance(1100000000);
+    click("button","Save");
+    if !has_text("Saved") { return false; }
+    true
+}
+
+#[test]
+fn studio_preserve_manual_changes() -> bool {
+    studio("");
+    click("button","Completed (3) ⌃");
+    if has_text("Create your store") { return false; }
+    click("button","Present");
+    advance(100000000);
+    if !visible("button","Completed (2) ⌃") || !has_text("Create your store") { return false; }
+    key("Escape");
+    if !visible("button","Completed (3) ⌄") { return false; }
+    if has_text("Create your store") { return false; }
+    true
+}
+
+#[test]
+fn studio_chat_reply() -> bool {
+    studio("Chat");
+    click("textbox", "Message");
+    type_text("What should I see in Kyoto?");
+    click("button","Send");
+    let reply = label_prefix("Usually from mid to late November.");
+    if !reply.contains("early December.") { return false; }
+    let answer = label_node(reply);
+    advance(480000000);
+    if !fixed_reply(answer) { return false; }
+    click("button","Stop response");
+    if !visible("button","Send") { return false; }
+    advance(800000000);
+    if !fixed_reply(answer) { return false; }
+    if visible("button","Stop response") { return false; }
+    true
+}
+
+#[test]
+fn studio_writing_suggestions() -> bool {
+    studio("Writing suggestions");
+    if has_text("Facts removed   3") { return false; }
+    click("button","Review suggestions");
+    advance(400000000);
+    if !has_text("Facts removed   3") || !has_text("we launched in early September") { return false; }
+    click("button","Discard");
+    advance(400000000);
+    if has_text("Facts removed   3") { return false; }
+    if label_prefix("October was honestly") == "" { return false; }
+    click("button","Review suggestions");
+    advance(400000000);
+    click("button","Accept");
+    advance(400000000);
+    if has_text("Facts removed   3") { return false; }
+    if label_prefix("October set a new revenue record.") == "" { return false; }
+    true
+}
+
+#[test]
+fn studio_pause_plan() -> bool {
+    studio("Plan pause");
+    click("radio", "2 months");
+    advance(300000000);
+    if !has_text("Feb 14,") || !has_text("You won’t be charged $24") { return false; }
+    click("button","Pause 2 months");
+    if !has_text("Paused") { return false; }
+    advance(300000000);
+    click("button","Resume now");
+    if has_text("Paused") { return false; }
+    true
+}
+
+#[test]
+fn studio_breadcrumb_parent() -> bool {
+    studio("Breadcrumbs");
+    if !has_text("OLV_H26_0142.jpg") { return false; }
+    click("button","Parent folders");
+    advance(300000000);
+    click("button","Clients");
+    advance(300000000);
+    if has_text("OLV_H26_0142.jpg") { return false; }
+    if !has_text("Halden Coffee") { return false; }
+    click("button","Fieldwork");
+    if !has_text("OLV_H26_0142.jpg") { return false; }
+    true
+}
+
+#[test]
+fn studio_breadcrumb_title() -> bool {
+    studio("");
+    click("button","Present");
+    advance(26145000000);
+    let row = text_bounds("Final selects");
+    advance(100000000);
+    let moving = text_bounds("Final selects");
+    advance(220000000);
+    let path = text_bounds("Final selects");
+    if moving.left <= row.left { return false; }
+    if moving.left >= path.left { return false; }
+    if moving.top >= row.top { return false; }
+    if moving.top <= path.top { return false; }
+    if !has_text("OLV_H26_0142.jpg") { return false; }
+    true
+}
+
+#[test]
+fn studio_reveal_key() -> bool {
+    studio("API keys");
+    let resting_header = control("button","+ Create key");
+    let token = "demo_live_L7PtMP4c3D2tZE4bhwNEy0h";
+    if has_text(token) { return false; }
+    click("button","Reveal Mobile app");
+    advance(300000000);
+    if !has_text(token) { return false; }
+    if !equal_rect(control("button","+ Create key"),resting_header) { return false; }
+    click("button","Copy");
+    if !visible("button","✓ Copied") { return false; }
+    let row_before = text_bounds("Production server").top;
+    click("button","Done");
+    if has_text(token) { return false; }
+    if !near_tenth(text_bounds("Production server").top,row_before) { return false; }
+    advance(90000000);
+    let row_in_motion = text_bounds("Production server").top;
+    if row_in_motion >= row_before { return false; }
+    if has_text(token) { return false; }
+    advance(210000000);
+    if text_bounds("Production server").top >= row_in_motion { return false; }
+    if !equal_rect(control("button","+ Create key"),resting_header) { return false; }
+    true
+}
+
+#[test]
+fn studio_mask_key() -> bool {
+    studio("");
+    click("button","Present");
+    advance(31383000000);
+    let token = "demo_live_L7PtMP4c3D2tZE4bhwNEy0h";
+    let expanded_top = text_bounds("Production server").top;
+    let header = text_bounds("API keys");
+    if !has_text(token) { return false; }
+    advance(510000000);
+    if has_text(token) { return false; }
+    if !near_tenth(text_bounds("Production server").top,expanded_top) { return false; }
+    advance(400000000);
+    if text_bounds("Production server").top >= expanded_top { return false; }
+    if !same_text(text_bounds("API keys"),header) { return false; }
+    if has_text(token) { return false; }
+    true
+}
+
+#[test]
+fn studio_faq() -> bool {
+    studio("Help center");
+    focus("button","Is there a free trial?");
+    key("ArrowDown");
+    if !control("button","Can I change plans later?").focused { return false; }
+    key("Enter");
+    advance(300000000);
+    if !control("button","Can I change plans later?").expanded.unwrap_or(false) { return false; }
+    if !labels_by_role("label").join(",").contains("Compare plans" ) { return false; }
+    true
+}
+
+#[test]
+fn studio_checkout_retry() -> bool {
+    studio("Checkout");
+    let heading = text_bounds("Pay with card");
+    click("button","Subscribe");
+    if !visible("button","Processing…") { return false; }
+    advance(700000000);
+    if !has_text("Visa • 4242 was declined") { return false; }
+    click("button","Change");
+    advance(240000000);
+    if !same_text(text_bounds("Pay with card"),heading) { return false; }
+    click("button","Mastercard ending 8210");
+    advance(240000000);
+    if !has_text("Mastercard ending 8210") { return false; }
+    if has_text("Visa • 4242 was declined") { return false; }
+    if !same_text(text_bounds("Pay with card"),heading) { return false; }
+    click("button","Subscribe");
+    advance(700000000);
+    if !has_text("Payment confirmed") { return false; }
+    true
+}
+
+#[test]
+fn studio_group_tabs() -> bool {
+    studio("Tab groups");
+    click("button","Inspiration");
+    click("button","Materials");
+    if !has_text("2 tabs selected") { return false; }
+    let before = control("button","Inspiration").left;
+    click("button","Group tabs");
+    advance(80000000);
+    if !visible("button","Inspiration") || !visible("button","Materials") { return false; }
+    let in_flight = control("button","Inspiration").left;
+    advance(300000000);
+    if !visible("button","Ungroup tabs") || !visible("button","Inspiration") || !visible("button","Materials") { return false; }
+    if in_flight <= before { return false; }
+    if in_flight >= control("button","Inspiration").left { return false; }
+    click("button","Ungroup tabs");
+    advance(300000000);
+    if !visible("button","Inspiration") { return false; }
+    if !near_px(control("button","Inspiration").left,before) { return false; }
+    if !has_text("2 tabs selected") { return false; }
+    true
+}
+
+#[test]
+fn studio_document_desk() -> bool {
+    studio("Document desk");
+    click("button","Q4 budget");
+    click("button","Pitch");
+    let resting_top = control("button","Clients").top;
+    click("button","Clients");
+    if !has_text("2 files moved to Clients") { return false; }
+    if visible("button","Pitch") || visible("button","Q4 budget") { return false; }
+    if control("button","Clients").top >= resting_top { return false; }
+    advance(580000000);
+    if !near_tenth(control("button","Clients").top,resting_top) { return false; }
+    click("button","Undo");
+    if !visible("button","Pitch") || !visible("button","Q4 budget") { return false; }
+    true
+}
+
+fn near_tenth(a: f64, b: f64) -> bool { a - b < 0.05 && b - a < 0.05 }

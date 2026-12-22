@@ -1,0 +1,192 @@
+fn anchor_box() -> Control { control("button","Open") }
+fn popup_box() -> Control { control("dialog","Attached panel") }
+fn companion_box() -> Control { control("dialog","Companion") }
+fn apply_box() -> Control { control("button","Apply") }
+
+fn attachment_at(px: f64, py: f64, side: bool, rtl: bool, factor: f64) -> Control {
+    mount_attachment(AttachmentConfig {
+        width: 420, height: 320, x: px, y: py, edge: 12.0, side: side, rtl: rtl,
+        scale: factor, attached_origin: factor != 1.0, wrapping_text: "", nested: false,
+    });
+    click("button","Open");
+    popup_box()
+}
+
+fn standard_popup(nested: bool) {
+    mount_attachment(AttachmentConfig {
+        width: 420, height: 320, x: 150.0, y: 120.0, edge: 12.0, side: false, rtl: false,
+        scale: 1.0, attached_origin: false, wrapping_text: "", nested: nested,
+    });
+}
+
+fn side_popup(w: u32, h: u32, px: f64, py: f64, content: str) -> Control {
+    mount_attachment(AttachmentConfig {
+        width: w, height: h, x: px, y: py, edge: 12.0, side: true, rtl: false,
+        scale: 1.0, attached_origin: false, wrapping_text: content, nested: false,
+    });
+    click("button","Open");
+    popup_box()
+}
+
+fn attachment_ok(px: f64, py: f64, side: bool, rtl: bool, direction: str) -> bool {
+    let p = attachment_at(px,py,side,rtl,1.0);
+    let a = anchor_box();
+    if p.left < 11.99 || p.top < 11.99 || p.right > 408.01 || p.bottom > 308.01 { return false; }
+    if direction == "below" { return close_to(p.top,a.bottom + 6.0); }
+    if direction == "above" { return close_to(p.bottom,a.top - 6.0); }
+    if direction == "left" { return close_to(p.right,a.left - 6.0); }
+    close_to(p.left,a.right + 6.0)
+}
+
+#[test]
+fn attachments_flip_and_respect_insets() -> bool {
+    attachment_ok(150.0,120.0,false,false,"below") && attachment_ok(150.0,265.0,false,false,"above") &&
+        attachment_ok(150.0,120.0,true,false,"right") && attachment_ok(320.0,120.0,true,false,"left") &&
+        attachment_ok(150.0,120.0,true,true,"left") && attachment_ok(22.0,120.0,true,true,"right")
+}
+
+#[test]
+fn popup_shrinks_regrows_wraps_and_clamps() -> bool {
+    let first = side_popup(170,320,105.0,120.0,"");
+    if !close_to(first.left,12.0) || !close_to(first.right,99.0) { return false; }
+    resize(420,320);
+    if !close_to(popup_box().left,171.0) || !close_to(popup_box().width,120.0) { return false; }
+    let p = side_popup(180,300,101.0,245.0,"Review the access settings before sharing this project with other people.");
+    if p.left < 11.99 || !close_to(p.right,95.0) || p.bottom > 288.01 || p.bottom - p.top <= 100.0 || apply_box().bottom > p.bottom + 0.01 { return false; }
+    mount_attachment(AttachmentConfig {
+        width: 420, height: 320, x: 3.0, y: 120.0, edge: 24.0, side: false, rtl: false,
+        scale: 1.0, attached_origin: false, wrapping_text: "", nested: false,
+    });
+    click("button","Open");
+    close_to(popup_box().left,24.0)
+}
+
+#[test]
+fn flipped_transform_origin() -> bool {
+    let base = attachment_at(320.0,120.0,true,false,1.0);
+    let small = attachment_at(320.0,120.0,true,false,0.5);
+    close_to(base.right,small.right) && close_to(base.top,small.top) && close_to(small.width,60.0) && close_to(small.bottom - small.top,40.0)
+}
+
+#[test]
+fn attached_focus_and_dismissal() -> bool {
+    standard_popup(false);
+    if !press_to("Tab","button","Open") { return false; }
+    key("Enter");
+    if popup_box().id == "" || !press_to("Tab","button","Apply") { return false; }
+    key("Escape");
+    if visible("dialog","Attached panel") || !anchor_box().focused { return false; }
+    click("button","Open");
+    focus("button","Open");
+    if !press_to("Tab","button","Apply") || !press_to("Tab","button","Other") { return false; }
+    shift_key("Tab");
+    if !apply_box().focused { return false; }
+    shift_key("Tab");
+    if !anchor_box().focused { return false; }
+    focus("button","Apply");
+    key("Enter");
+    !visible("dialog","Attached panel") && anchor_box().focused
+}
+
+#[test]
+fn attached_preview_toggle() -> bool {
+    for slug in ["anchored-popover","anchored-popover--side"] {
+        if !mount_preview(slug) { return false; }
+        click("button","Review settings");
+        settle();
+        if !control("switch","Review reminders").checked.unwrap_or(false) { return false; }
+        click("switch","Review reminders");
+        if control("switch","Review reminders").checked.unwrap_or(true) { return false; }
+        click("button","Done");
+        settle();
+        if visible("switch","Review reminders") { return false; }
+    }
+    true
+}
+
+#[test]
+fn moving_anchor_reuses_measurements() -> bool {
+    standard_popup(false);
+    click("button","Open");
+    for dy in [10.0,110.0,140.0,-25.0] {
+        let before = attachment_layout_runs();
+        translate_attachment_anchor(0.0,dy);
+        let a = anchor_box();
+        let p = popup_box();
+        if !close_to(a.top,120.0 + dy) || attachment_layout_runs() - before > 1 { return false; }
+        if a.bottom + 86.0 <= 308.0 {
+            if !close_to(p.top,a.bottom + 6.0) { return false; }
+        } else if !close_to(p.bottom,a.top - 6.0) { return false; }
+    }
+    true
+}
+
+#[test]
+fn moving_side_reflows_like_fresh_layout() -> bool {
+    let content = "Review the access settings before sharing this project.";
+    let positions = [70.0,94.0,125.0,145.0,22.0];
+    let mut panels: Vec<Control> = [];
+    let mut actions: Vec<Control> = [];
+    for px in positions {
+        panels = panels.push(side_popup(220,320,px,120.0,content));
+        actions = actions.push(apply_box());
+    }
+    let _ = side_popup(220,320,22.0,120.0,content);
+    for (i,px) in positions.iter().enumerate() {
+        translate_attachment_anchor(px - 22.0,0.0);
+        if !equal_rect(panels[i],popup_box()) || !equal_rect(actions[i],apply_box()) { return false; }
+    }
+    true
+}
+
+#[test]
+fn unused_and_closed_anchors_do_no_layout() -> bool {
+    standard_popup(false);
+    let first = attachment_layout_runs();
+    translate_attachment_anchor(9.0,14.0);
+    translate_other_anchor(11.0);
+    if attachment_layout_runs() != first { return false; }
+    click("button","Open");
+    if !close_to(popup_box().top,anchor_box().bottom + 6.0) { return false; }
+    standard_popup(false);
+    click("button","Open");
+    let initial = popup_box();
+    for px in [8.0,12.5,0.0] {
+        let before = attachment_layout_runs();
+        translate_other_anchor(px);
+        if !close_to(control("button","Other").left,px) || !equal_rect(initial,popup_box()) || attachment_layout_runs() != before { return false; }
+    }
+    translate_attachment_anchor(0.0,20.0);
+    close_to(popup_box().top,initial.top + 20.0)
+}
+
+#[test]
+fn independent_popover_invalidation() -> bool {
+    standard_popup(false);
+    click("button","Open");
+    open_companion();
+    let a = popup_box();
+    let b = companion_box();
+    let before = attachment_layout_runs();
+    translate_attachment_anchor(0.0,12.0);
+    if !close_to(popup_box().top,a.top + 12.0) || !equal_rect(b,companion_box()) || attachment_layout_runs() != before + 1 { return false; }
+    translate_other_anchor(30.0);
+    companion_box().left > b.left && close_to(popup_box().top,a.top + 12.0) && attachment_layout_runs() == before + 2
+}
+
+#[test]
+fn nested_panel_follows_parent() -> bool {
+    standard_popup(true);
+    click("button","Open");
+    open_companion();
+    focus("button","Inside");
+    if !press_to("Tab","button","Inspect") || !press_to("Tab","button","Apply") { return false; }
+    for dy in [14.0,-10.0] {
+        let before = attachment_layout_runs();
+        translate_attachment_anchor(0.0,dy);
+        let a = control("button","Inside");
+        if !close_to(companion_box().top,a.top) || !close_to(companion_box().left,a.right + 4.0) ||
+            attachment_layout_runs() != before + 2 { return false; }
+    }
+    true
+}

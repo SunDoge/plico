@@ -1,0 +1,86 @@
+fn open_sheet(slug_name: str, trigger: str) -> bool {
+    if !mount_preview(slug_name) { return false; }
+    resize(400, 800);
+    click("button", trigger);
+    settle();
+    true
+}
+
+fn stops() -> bool { open_sheet("mobile-sheet--nested-scroll", "Choose a stop") }
+fn at(pos: f64) -> bool { close_to(control("dialog", "Stops").top, pos) }
+
+#[test]
+fn sheet_claims_vertical_button_drag_from_press_origin() -> bool {
+    if !open_sheet("mobile-sheet", "Open filters") { return false; }
+    let apply = control("button", "Apply filters");
+    let px = apply.center_x;
+    let py = apply.center_y;
+    touch("down", px, py);
+    touch("move", px, py - 7.0);
+    if !close_to(control("dialog", "Filters").top, 400.0) { return false; }
+    touch("move", px, py - 30.0);
+    if !close_to(control("dialog", "Filters").top, 370.0) { return false; }
+    touch("move", px, py - 240.0);
+    if !close_to(control("dialog", "Filters").top, 160.0) { return false; }
+    touch("up", px, py - 240.0);
+    settle();
+    if !close_to(control("dialog", "Filters").top, 64.0) { return false; }
+    touch_tap(control("button", "Apply filters"));
+    settle();
+    !visible("dialog", "Filters")
+}
+
+#[test]
+fn overflowing_list_keeps_contact_through_edge() -> bool {
+    if !stops() { return false; }
+    let item = control("button", "Stop 2");
+    let px = item.center_x;
+    let py = item.center_y;
+    touch("down", px, py);
+    touch("move", px, py - 10.0);
+    touch("move", px, py - 42.0);
+    if !close_to(control("button", "Stop 2").top, item.top - 32.0) || !at(400.0) { return false; }
+    touch("move", px, py + 45.0);
+    if !at(400.0) { return false; }
+    touch("up", px, py + 45.0);
+    settle();
+    if has_text("Selected stop 2") { return false; }
+    touch_tap(control("button", "Stop 2"));
+    has_text("Selected stop 2")
+}
+
+#[test]
+fn horizontal_shelf_yields_vertical_swipe() -> bool {
+    if !stops() { return false; }
+    let coast = control("button", "Coastal");
+    touch_path(coast.center_x, coast.center_y, -50.0, 0.0, [0.2, 0.4, 0.6, 0.8], 0);
+    advance(150000000);
+    touch("up", coast.center_x - 50.0, coast.center_y);
+    if control("button", "Coastal").left >= coast.left - 25.0 || !at(400.0) { return false; }
+    let airport = control("button", "Airport");
+    touch_path(airport.center_x, airport.center_y, 0.0, -230.0, thirds(), 0);
+    if !at(170.0) { return false; }
+    touch("up", airport.center_x, airport.center_y - 230.0);
+    settle();
+    at(64.0) && has_text("Coastal route")
+}
+
+#[test]
+fn slider_yields_vertical_drag_without_edit() -> bool {
+    if !stops() { return false; }
+    let scale = control("slider", "Map scale");
+    touch_path(scale.center_x, scale.center_y, 2.0, -230.0, quarters(), 0);
+    touch("up", scale.center_x + 2.0, scale.center_y - 230.0);
+    settle();
+    at(64.0) && control("slider", "Map scale").numeric.unwrap_or(-1.0) == scale.numeric.unwrap_or(-2.0)
+}
+
+#[test]
+fn cancelled_handoff_restores_detent_and_selection() -> bool {
+    if !stops() { return false; }
+    let airport = control("button", "Airport");
+    touch_path(airport.center_x, airport.center_y, 0.0, -220.0, quarters(), 0);
+    touch("cancel", airport.center_x, airport.center_y - 220.0);
+    settle();
+    at(400.0) && has_text("Coastal route")
+}

@@ -167,12 +167,9 @@ jobs:
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
-          # napi-rs always passes the host triple explicitly. Use the same
-          # Cargo target for the test harnesses and the native Gallery addon.
-          export CARGO_BUILD_TARGET="$(rustc --print host-tuple)"
           bun run test:native-ci
-      - name: Run typed UI tests with the same Gallery addon
-        run: bun run test:gallery:quick
+      - name: Run Gallery interaction tests
+        run: bun run test:gallery
 
   lint:
     name: Rust formatting, Clippy, and X11 checks
@@ -258,5 +255,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check Windows native behavior with Bun
         run: bun test --check ./tests/bun/windows.test.ts
-      - name: Run typed Gallery tests on Windows
+      - name: Run Tyle Gallery tests on Windows
         run: bun run test:gallery

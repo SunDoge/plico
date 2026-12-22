@@ -1,0 +1,87 @@
+#[test]
+fn rename_stem_and_tab() -> bool {
+    let name = "表紙.snapshot.png";
+    mount_editable_filename(name);
+    click("label",name);
+    if has_text("Edit text") { return false; }
+    advance(600000000);
+    click("label",name);
+    if has_text("Edit text") { return false; }
+    click("label",name);
+    let node = editing_field();
+    if !node.focused || node.bottom - node.top < 20.0 { return false; }
+    type_text("封面");
+    if filename_state().name != name { return false; }
+    key("Tab");
+    settle();
+    filename_state().name == "封面.png" && filename_state().changes == 1 &&
+        control("button","Other").focused && !has_text("Edit text")
+}
+
+#[test]
+fn rename_commits_only_changes() -> bool {
+    mount_editable_filename(".gitignore");
+    key("Tab");
+    key("Space");
+    if has_text("Edit text") { return false; }
+    key("Enter");
+    type_text("discard");
+    key("Escape");
+    settle();
+    if !control("label",".gitignore").focused || filename_state().changes != 0 { return false; }
+    key("Enter");
+    type_text("ignore");
+    key("Enter");
+    settle();
+    if !control("label","ignore").focused || filename_state().name != "ignore" || filename_state().changes != 1 { return false; }
+    key("Enter");
+    key("Enter");
+    filename_state().changes == 1
+}
+
+#[test]
+fn rename_escape_preedit_before_cancel() -> bool {
+    start_filename("Notes.md");
+    ime_preedit("计划");
+    key("Escape");
+    if !has_text("Edit text") || filename_state().changes != 0 { return false; }
+    type_text("Draft");
+    click("button","Other");
+    let result = filename_state();
+    result.name == "Draft.md" && result.changes == 1 && result.other_clicks == 1 && control("button","Other").focused
+}
+
+#[test]
+fn rename_inside_card() -> bool {
+    if !mount_preview("editable-text--card") { return false; }
+    click("label","Notes");
+    if !has_text("Card selections: 1") || !control("label","Notes").focused { return false; }
+    key("Enter");
+    type_text("Plan");
+    key("Enter");
+    settle();
+    if !control("label","Plan").focused || !has_text("Card selections: 1") { return false; }
+    advance(1000000000);
+    click("label","Plan");
+    click("label","Plan");
+    editing_field().focused && has_text("Card selections: 2")
+}
+
+#[test]
+fn passive_child_activates_card() -> bool {
+    if !mount_preview("editable-text--card") { return false; }
+    tap_node(control("label","3 files"));
+    if !control("button","Project card").focused || !has_text("Card selections: 1") { return false; }
+    key("Space");
+    semantic_click("button","Project card");
+    has_text("Card selections: 3") && press_to("Tab","label","Notes")
+}
+
+#[test]
+fn standalone_label_second_click_edits() -> bool {
+    if !mount_preview("editable-text--card") { return false; }
+    click("label","Loose note");
+    if !has_text("Standalone clicks: 1") || visible("textbox","Edit text") { return false; }
+    click("label","Loose note");
+    editing_field().focused && has_text("Standalone clicks: 1") && has_text("Card selections: 0")
+}

@@ -1,0 +1,119 @@
+#[test]
+fn network_photo_fades_skips_cache_and_restores_placeholder() -> bool {
+    if !mount_preview("net-image") { return false; }
+    let photo = control("img", "Coast photograph");
+    let px = pixel_index(photo.left, true) + 8;
+    let py = pixel_index(photo.center_y, false);
+    let placeholder = sample_row(px, py, 160);
+    click("button", "Load photo");
+    let start = sample_row(px, py, 160);
+    if same(start, placeholder) { return false; }
+    advance(90000000);
+    let middle = sample_row(px, py, 160);
+    advance(90000000);
+    let loaded = sample_row(px, py, 160);
+    if same(middle, start) || same(middle, loaded) || same(loaded, placeholder) { return false; }
+    click("button", "Clear");
+    if !same(sample_row(px, py, 160), placeholder) { return false; }
+    click("button", "Use cached photo");
+    if !same(sample_row(px, py, 160), loaded) { return false; }
+    click("button", "Clear");
+    click("checkbox", "Skip fade");
+    click("button", "Load photo");
+    same(sample_row(px, py, 160), loaded)
+}
+
+fn blues(data: Vec<u32>) -> i64 {
+    let mut count = 0;
+    for (i, red) in data.iter().enumerate() {
+        if i % 4 == 0 && data[i + 2] > red + 60 { count = count + 1; }
+    }
+    count
+}
+
+#[test]
+fn network_vector_fades_and_crops() -> bool {
+    if !mount_preview("net-image--vector") { return false; }
+    let logo = control("img", "Plico logo");
+    let px = pixel_index(logo.left, true);
+    let py = pixel_index(logo.center_y, false);
+    click("button", "Load logo");
+    let start = sample_row(px, py, 160);
+    advance(90000000);
+    let half = sample_row(px, py, 160);
+    advance(90000000);
+    let contained = sample_row(px, py, 160);
+    let narrow = blues(contained);
+    if same(start, half) || same(half, contained) || narrow <= 12 { return false; }
+    click("checkbox", "Crop to fill");
+    blues(sample_row(px, py, 160)) * 2 > narrow * 3
+}
+
+fn square(name: str, side: f64) -> bool {
+    let area = control("img", name);
+    let h = area.bottom - area.top;
+    area.width > side - 0.05 && area.width < side + 0.05 && h > side - 0.05 && h < side + 0.05
+}
+
+#[test]
+fn system_symbol_size_and_tint_at_both_scales() -> bool {
+    if !mount_preview("icons--system") || !square("folder", 28.0) ||
+        !square("archivebox", 36.0) || !square("message", 32.0) { return false; }
+    let area = control("img", "archivebox");
+    for scale_factor in [1.0, 2.0] {
+        let _ = screenshot(scale_factor);
+        let px = pixel_index(area.left * scale_factor, true);
+        let py = pixel_index(area.top * scale_factor, true);
+        let w = pixel_index(area.right * scale_factor, true) - px;
+        let h = pixel_index(area.bottom * scale_factor, true) - py;
+        if count_rgb(px, py, w, h, pack_rgb(168, 81, 33), 4) <= 12.0 * scale_factor * scale_factor { return false; }
+        let now = control("img", "archivebox");
+        if now.left != area.left || now.right != area.right || now.top != area.top || now.bottom != area.bottom {
+            return false;
+        }
+    }
+    true
+}
+
+fn replacement(slug_name: str, before: str, after: str, symbol: bool) -> bool {
+    let mut normal = 0;
+    for reduced in [false, true] {
+        if !mount_preview(slug_name) { return false; }
+        resize(300, 240);
+        reduced_motion(reduced);
+        let _ = screenshot(1.0);
+        let initial = control("img", before);
+        save_frame(0);
+        click("radio", after);
+        let names = labels_by_role("img");
+        if names.len() != 1 || names[0] != after { return false; }
+        let _ = screenshot(1.0);
+        let area = control("img", after);
+        if initial.left != area.left || initial.top != area.top || initial.right != area.right ||
+            initial.bottom != area.bottom || crop_diff(0, area, 0) != 0 { return false; }
+        advance(100000000);
+        let _ = screenshot(1.0);
+        save_frame(1);
+        if crop_diff(0, area, 0) == 0 { return false; }
+        if symbol {
+            let span = channel_extent(rounded(area.left), rounded(area.top), 64, 64, 0, 25);
+            if span < 0 || (reduced && normal >= span - 4) { return false; }
+            normal = span;
+        } else if !reduced { save_frame(2); } else if crop_diff(2, area, 0) != 0 { return false; }
+        advance(1500000000);
+        let _ = screenshot(1.0);
+        if crop_diff(0, area, 0) == 0 || crop_diff(1, area, 0) == 0 { return false; }
+        if !reduced { save_frame(3); } else if crop_diff(3, area, 0) != 0 { return false; }
+    }
+    true
+}
+
+#[test]
+fn symbol_motion_scales_while_reduced_crossfades() -> bool {
+    replacement("icons--replacement", "Sun", "Moon", true)
+}
+
+#[test]
+fn raster_crossfade_preserves_geometry() -> bool {
+    replacement("image--crossfade", "Shore", "Ridge", false)
+}

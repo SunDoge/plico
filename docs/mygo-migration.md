@@ -34,7 +34,7 @@
 
 ## ui/golden
 
-Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
+Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Tyle 的 GPU 宿主 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
 
 ## 运行时优化对照
 
@@ -412,7 +412,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## ui/netimage
 
 - 原生 `plico-netimage` 负责有界 HTTP 下载、条件请求、磁盘缓存和离线回退。已解码图片由宿主的 `ImageLoader` 在窗口间复用。最多六个工作线程，展示请求按最近入队优先处理，并跳过离屏超时任务。系统发出内存警告时，Gallery 宿主按最近使用顺序将缓存缩减到原字节数的四分之一。[HTTP 用例](../crates/plico-netimage/tests/http.rs)
-- `net_image` 接收宿主提供的图像字节和到达时间。占位图与完成图共享语义节点；默认 Cover，淡入 180 毫秒。图库动画页沿用 WebP/GIF 多帧播放，依据实际下载来源和等待时间决定是否淡入。组件预览用虚拟时钟控制到图、缓存命中和缩略图尺寸。[组件交互](../apps/gallery-bun-tests/tests/net-image.test.ts) · [GPU 回归](../apps/gallery-bun-tests/gpu/net-image.test.ts)
+- `net_image` 接收宿主提供的图像字节和到达时间。占位图与完成图共享语义节点；默认 Cover，淡入 180 毫秒。图库动画页沿用 WebP/GIF 多帧播放，依据实际下载来源和等待时间决定是否淡入。组件预览用虚拟时钟控制到图、缓存命中和缩略图尺寸。[组件交互](../apps/gallery-tyle-tests/tests/net-image.tyl) · [GPU 回归](../apps/gallery-tyle-tests/gpu/images.tyl)
 - 宿主可用 `ImageLoader::preload(&cache, urls)` 预取编码文件，与可见图片共用工作线程。Plico 在同类任务内沿用 MyGO 的最近入队优先顺序，可见图片先于仍在排队的预取任务。六个 worker 均被占用时，测试验证第一个空出的 worker 能在 HTTP 预取未响应前开始加载可见图片。预取完成后，首次展示才解码。离屏超时只影响展示请求。[预取测试](../crates/plico-netimage/tests/preload.rs)
   Plico 保留按 URL 去重的在途记录。批量预载时，失效记录按表大小增长的阈值分批清理，避免为每张图片重新遍历所有已排队图片；小队列仍及时清理。11 轮交替运行的 Release 微基准中，入队侧建立 2,048 个同时存活的 URL 记录的 p50 从 2.24 ms 降到 0.23 ms。8,192 次请求且同时只保留六个记录时，前后约为 0.52 ms。计时仅覆盖内存中的 URL 预约。[预约实现与回归](../crates/plico-netimage/src/maintenance.rs)
   大队列只在最早的失败记录达到 MyGO 同款十秒冷却时间时扫描，合并同一在途请求时直接追加回调。13 轮交替运行的 Release 微基准中，将 4,096 个不同键加入无失败队列的 p50 从 5.69 ms 降到 0.30 ms；合并 8,192 个相同键的订阅从 155 µs 降到 73 µs。计时只覆盖内存排队，未运行下载或解码。虚拟时钟回归验证超过 2,048 个条目时只清掉已到期的失败记录。[队列与回归](../crates/plico-netimage/src/loader/queue.rs)
@@ -449,7 +449,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 
 ## ui/access_live
 
-桌面 AccessKit 宿主与 Bun 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Bun API](testing.md#linux-screen-reader-announcements)
+桌面 AccessKit 宿主与 Tyle 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Bun API](testing.md#linux-screen-reader-announcements)
 
 延续 MyGO 复用播报状态的做法，Plico 也保留遍历可访问树用的 ID 索引和临时缓冲。取出 ID 时同时标记该节点已访问，重复子链接仍只会读取一次。642 节点页面含一个状态区，Release ABBA 固定逻辑 CPU，每轮处理 2,048 次状态变化，构造播报的 p50 从 26.62–27.05 µs 降到 7.14–7.17 µs。计时不含平台投递或窗口呈现。[遍历实现](../crates/plico-renderer/src/platform/accessibility/live.rs) · [基准与回归](../crates/plico-renderer/src/platform/accessibility/live/tests.rs)
 

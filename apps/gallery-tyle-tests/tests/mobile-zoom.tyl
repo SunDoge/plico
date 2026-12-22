@@ -1,0 +1,79 @@
+fn photo() -> Control { control("img", "Shore photograph") }
+fn reset_scale() -> bool { has_text("Scale 1.00 · X 0.0 · Y 0.0") }
+
+#[test]
+fn pinch_focal_point_pan_wheel_clamp_and_reset() -> bool {
+    if !mount_preview("mobile-zoom") { return false; }
+    let p = photo();
+    move_pointer(p.center_x + 40.0, p.center_y - 20.0);
+    pinch(1.0, "changed");
+    if !has_text("Scale 2.00 · X -40.0 · Y 20.0") { return false; }
+    pan(12.0, -4.0, "changed");
+    if !has_text("Scale 2.00 · X -28.0 · Y 16.0") { return false; }
+    scroll_at(p.center_x, p.center_y, 1000.0, -1000.0);
+    let clamped = "Scale 2.00 · X -140.0 · Y 90.0";
+    if !has_text(clamped) { return false; }
+    pinch(8.0, "cancelled");
+    if !has_text(clamped) { return false; }
+    click("button", "Reset view");
+    settle();
+    reset_scale()
+}
+
+fn twice(native: bool, px: f64, py: f64) {
+    if native { smart_zoom(); } else {
+        click_at(px, py);
+        advance(80000000);
+        click_at(px, py);
+    }
+}
+
+#[test]
+fn double_tap_zoom_and_reset() -> bool {
+    for native in [true, false] {
+        if !mount_preview("mobile-zoom") { return false; }
+        let p = photo();
+        let px = p.center_x + 24.0;
+        let py = p.center_y + 12.0;
+        move_pointer(px, py);
+        twice(native, px, py);
+        if !has_text("Scale 2.00 · X -24.0 · Y -12.0") { return false; }
+        advance(800000000);
+        twice(native, px, py);
+        if !reset_scale() { return false; }
+    }
+    true
+}
+
+#[test]
+fn two_finger_pinch_consumes_overlapping_native_events() -> bool {
+    let ids: Vec<u32> = [1, 3];
+    for first in ids {
+        if !mount_preview("mobile-zoom") { return false; }
+        let p = photo();
+        let px = p.center_x;
+        let py = p.center_y;
+        touch_at("down", px - 20.0, py, first, true);
+        touch_at("down", px + 20.0, py, first + 1, false);
+        touch_at("move", px + 60.0, py, first + 1, false);
+        if first == 3 { pinch(1.0, "changed"); }
+        touch_at("up", px + 60.0, py, first + 1, false);
+        touch_at("up", px - 20.0, py, first, true);
+        if first == 1 { settle(); }
+        if !has_text("Scale 2.00 · X -20.0 · Y 0.0") { return false; }
+    }
+    true
+}
+
+#[test]
+fn double_tap_accepts_new_primary_contact() -> bool {
+    if !mount_preview("mobile-zoom") { return false; }
+    let p = photo();
+    let ids: Vec<u32> = [10, 11];
+    for id in ids {
+        touch_at("down", p.center_x, p.center_y, id, true);
+        touch_at("up", p.center_x, p.center_y, id, true);
+        advance(80000000);
+    }
+    has_text("Scale 2.00 · X 0.0 · Y 0.0")
+}

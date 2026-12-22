@@ -1,0 +1,48 @@
+// The track is fixed. Measure the white thumb along its center scanline.
+fn thumb(area: Control) -> Vec<f64> {
+    let start = pixel_index(area.left, true) + 1;
+    let stop = pixel_index(area.right, false) - 1;
+    let _ = screenshot(1.0);
+    let row = pixels(start, pixel_index(area.center_y, false), stop - start, 1);
+    let mut first = 0.0;
+    let mut last = 0.0;
+    let mut diameter = 0.0;
+    let mut pos = pixel_position(start) - area.left;
+    for (i, channel) in row.iter().enumerate() {
+        if i % 4 == 0 {
+            if channel >= 250 && row[i + 1] >= 250 && row[i + 2] >= 250 {
+                if diameter == 0.0 { first = pos; }
+                last = pos;
+                diameter = diameter + 1.0;
+            }
+            pos = pos + 1.0;
+        }
+    }
+    [(first + last + 1.0) / 2.0, diameter]
+}
+
+fn size_matches(actual: f64, expected: f64) -> bool {
+    actual >= expected - 2.0 && actual <= expected + 2.0
+}
+
+#[test]
+fn thumb_travels_across_painted_track() -> bool {
+    for apple in [true, false] {
+        if !mount_preview("mobile-switch") { return false; }
+        click("radio", if apple { "Cupertino" } else { "Material" });
+        settle();
+        let area = control("switch", "Notifications");
+        let off = thumb(area);
+        if !size_matches(off[1], if apple { 27.0 } else { 16.0 }) { return false; }
+        click("switch", "Notifications");
+        advance(60000000);
+        let moving = thumb(area);
+        settle();
+        let on = thumb(area);
+        let delta = on[0] - off[0];
+        if moving[1] <= 0.0 || moving[0] <= off[0] || moving[0] >= on[0] ||
+            delta < 19.0 || delta > 21.0 ||
+            !size_matches(on[1], if apple { 27.0 } else { 24.0 }) { return false; }
+    }
+    true
+}

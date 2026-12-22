@@ -6,6 +6,7 @@ use std::path::PathBuf;
 thread_local! {
     static SESSION: RefCell<CaptureSession> = RefCell::default();
     static FRAME: RefCell<Option<CapturedFrame>> = const { RefCell::new(None) };
+    static SAVED: RefCell<[Option<CapturedFrame>; 4]> = RefCell::default();
     static SCRATCH: RefCell<Option<tempfile::TempDir>> = const { RefCell::new(None) };
 }
 
@@ -101,6 +102,10 @@ fn path(name: &str, reference: bool) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("gpu/references")
             .join(path)
+    } else if let Some(out) =
+        std::env::var_os("GALLERY_OUTPUT").filter(|_| std::env::var_os("GALLERY_RECIPE").is_some())
+    {
+        PathBuf::from(out).join(path)
     } else {
         SCRATCH.with_borrow_mut(|s| {
             s.get_or_insert_with(|| tempfile::tempdir().unwrap())
@@ -151,4 +156,184 @@ pub fn pixel_index(position: f64, round_up: bool) -> u32 {
     } else {
         position.floor() as u32
     }
+}
+
+#[tyle::export]
+pub fn pixel_position(index: u32) -> f64 {
+    f64::from(index)
+}
+
+#[tyle::export]
+pub fn capture_scale() -> f64 {
+    std::env::var("GALLERY_SCALE").map_or(1., |v| v.parse().expect("numeric capture scale"))
+}
+
+#[tyle::export]
+pub fn write_bounds(role: String) {
+    let rows: Vec<_> = controls_by_role(role).into_iter().map(|node| {
+        serde_json::json!({
+            "label": node.label,
+            "bounds": {"left": node.left, "top": node.top, "right": node.right, "bottom": node.bottom}
+        })
+    }).collect();
+    std::fs::write(
+        path("bounds.json", false),
+        serde_json::to_vec(&rows).unwrap(),
+    )
+    .unwrap();
+}
+
+// Fixed-size slots keep full-resolution comparisons out of the script heap.
+#[tyle::export]
+pub fn save_frame(slot: u32) {
+    SAVED.with_borrow_mut(|frames| frames[slot as usize] = Some(with_frame(Clone::clone)));
+}
+
+/// A threshold of zero compares RGBA exactly. Positive thresholds compare RGB only.
+#[tyle::export]
+pub fn changed_pixels(slot: u32, x: u32, y: u32, width: u32, height: u32, threshold: u32) -> u32 {
+    SAVED.with_borrow(|frames| {
+        let saved = frames[slot as usize]
+            .as_ref()
+            .expect("call save_frame first");
+        with_frame(|frame| {
+            assert_eq!(
+                (saved.width(), saved.height()),
+                (frame.width(), frame.height())
+            );
+            assert!(width > 0 && height > 0 && width <= frame.width() && height <= frame.height());
+            assert!(x <= frame.width() - width && y <= frame.height() - height);
+            let mut count = 0;
+            for row in y..y + height {
+                let start = (row as usize * frame.width() as usize + x as usize) * 4;
+                let range = start..start + width as usize * 4;
+                let a = frame.rgba()[range.clone()].as_chunks::<4>().0;
+                let b = saved.rgba()[range].as_chunks::<4>().0;
+                for (current, previous) in a.iter().zip(b) {
+                    let changed = if threshold == 0 {
+                        current != previous
+                    } else {
+                        (0..3).any(|i| u32::from(current[i].abs_diff(previous[i])) > threshold)
+                    };
+                    if changed {
+                        count += 1;
+                    }
+                }
+            }
+            count
+        })
+    })
+}
+
+#[tyle::export]
+pub fn rgb_distance(x: f64, y: f64, base_x: f64, base_y: f64) -> f64 {
+    with_frame(|frame| {
+        let pixel = |px: f64, py: f64| {
+            let px = pixel_index(px, false);
+            let py = pixel_index(py, false);
+            assert!(px < frame.width() && py < frame.height());
+            (py as usize * frame.width() as usize + px as usize) * 4
+        };
+        let a = pixel(x, y);
+        let b = pixel(base_x, base_y);
+        f64::from(
+            (0..3)
+                .map(|i| frame.rgba()[a + i].abs_diff(frame.rgba()[b + i]))
+                .max()
+                .unwrap(),
+        )
+    })
+}
+
+pub(crate) fn reset_snapshots() {
+    SAVED.set(Default::default());
+}
+
+#[tyle::export]
+pub fn polar_distance(cx: f64, cy: f64, degrees: f64, radius: f64, bx: f64, by: f64) -> f64 {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    rgb_distance(cx + sin * radius, cy - cos * radius, bx, by)
+}
+
+#[tyle::export]
+pub fn count_rgb(x: u32, y: u32, width: u32, height: u32, rgb: u32, tolerance: u32) -> f64 {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    with_frame(|frame| {
+        assert!(width <= frame.width() && height <= frame.height());
+        assert!(x <= frame.width() - width && y <= frame.height() - height);
+        let mut count = 0;
+        for row in y..y + height {
+            let start = (row as usize * frame.width() as usize + x as usize) * 4;
+            for pixel in frame.rgba()[start..start + width as usize * 4]
+                .as_chunks::<4>()
+                .0
+            {
+                if [r, g, b]
+                    .iter()
+                    .zip(pixel)
+                    .all(|(v, p)| u32::from(v.abs_diff(*p)) <= tolerance)
+                {
+                    count += 1;
+                }
+            }
+        }
+        f64::from(count)
+    })
+}
+
+#[tyle::export]
+pub fn rgb_bounds(rgb: u32) -> Vec<f64> {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    with_frame(|frame| {
+        let width = frame.width() as usize;
+        let (mut left, mut top, mut right, mut bottom) = (width, frame.height() as usize, 0, 0);
+        for (i, pixel) in frame.rgba().as_chunks::<4>().0.iter().enumerate() {
+            if pixel[..3] == [r, g, b] {
+                let (x, y) = (i % width, i / width);
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x);
+                bottom = bottom.max(y);
+            }
+        }
+        assert!(left <= right && top <= bottom, "missing color {rgb:#x}");
+        [left, top, right, bottom].map(|n| n as f64).to_vec()
+    })
+}
+
+/// Horizontal extent of pixels whose chosen channel differs from the top-left sample.
+#[tyle::export]
+pub fn channel_extent(
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    channel: u32,
+    threshold: u32,
+) -> i64 {
+    with_frame(|frame| {
+        assert!(
+            channel < 4
+                && width > 0
+                && height > 0
+                && width <= frame.width()
+                && height <= frame.height()
+        );
+        assert!(x <= frame.width() - width && y <= frame.height() - height);
+        let offset =
+            |row: u32| (row as usize * frame.width() as usize + x as usize) * 4 + channel as usize;
+        let background = frame.rgba()[offset(y)];
+        let (mut first, mut last) = (width, 0);
+        for row in y..y + height {
+            let start = offset(row);
+            for dx in 0..width {
+                if u32::from(frame.rgba()[start + dx as usize * 4].abs_diff(background)) > threshold
+                {
+                    first = first.min(dx);
+                    last = last.max(dx);
+                }
+            }
+        }
+        i64::from(last) - i64::from(first)
+    })
 }

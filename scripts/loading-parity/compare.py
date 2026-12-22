@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Compare the MyGO Tester and Gallery GPU addon at 0 and 300 ms.
+"""Compare the MyGO Tester and Gallery Tyle GPU host at 0 and 300 ms.
 
 Run with uv run --with pillow --with numpy scripts/loading-parity/compare.py --mygo <checkout>.
-Build the Gallery GPU addon first. All captures, per-indicator metrics, and difference maps
+All captures, per-indicator metrics, and difference maps
 are written under reports or the requested output directory.
 """
 
 import argparse
 import csv
 import json
+import os
 import shutil
 import subprocess
 from collections import Counter
@@ -31,7 +32,10 @@ def run_captures(mygo, directory, scale):
     shutil.copyfile(HERE / "reference.go.txt", probe)
     subprocess.run(["go", "run", probe, reference, str(scale)], cwd=mygo, check=True)
     subprocess.run(
-        ["bun", HERE / "capture.ts", capture, str(scale)], cwd=ROOT, check=True
+        ["cargo", "run", "--locked", "--profile", "ci", "-p", "gallery-tyle-tests", "--features", "gpu-tests"],
+        cwd=ROOT, check=True,
+        env={**os.environ, "GALLERY_RECIPE": str(HERE / "capture.tyl"),
+             "GALLERY_OUTPUT": str(capture.resolve()), "GALLERY_SCALE": str(scale)},
     )
 
 

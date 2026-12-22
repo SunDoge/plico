@@ -1,0 +1,61 @@
+fn at(ms: i64) -> bool { has_text("${ms} / 870 ms") }
+
+#[test]
+fn timeline_transport_controls_all_tracks() -> bool {
+    if !mount_preview("timeline") || !at(0) { return false; }
+    advance(300000000);
+    if !at(300) { return false; }
+    click("button", "Pause");
+    advance(200000000);
+    if !at(300) { return false; }
+    click("button", "Play");
+    advance(100000000);
+    if !at(400) { return false; }
+    click("button", "Reverse");
+    advance(100000000);
+    if !at(300) { return false; }
+    click("button", "Restart");
+    if !at(870) { return false; }
+    advance(900000000);
+    at(0)
+}
+
+#[test]
+fn scrubber_holds_and_resumes() -> bool {
+    if !mount_preview("timeline") { return false; }
+    let seek = control("slider", "Playback position");
+    press_at(seek.center_x, seek.center_y);
+    advance(100000000);
+    for ms in 431..440 {
+        if at(ms) {
+            advance(200000000);
+            if !at(ms) { return false; }
+            release_at(seek.center_x, seek.center_y);
+            advance(100000000);
+            return at(ms + 100);
+        }
+    }
+    false
+}
+
+fn landing() -> f64 { control("label", "A timeline").top }
+fn offset_of(name: str) -> f64 { control("label", name).top - landing() }
+fn exact(a: f64, b: f64) -> bool { a - b < 0.0005 && b - a < 0.0005 }
+
+#[test]
+fn rows_stagger_90ms_while_card_lands() -> bool {
+    if !mount_preview("timeline") { return false; }
+    advance(450000000);
+    let start = landing();
+    let plan = offset_of("Plan");
+    let build = offset_of("Build");
+    let ship = offset_of("Ship");
+    advance(90000000);
+    if !exact(start - landing(), 8.75) || offset_of("Plan") != plan - 5.25 ||
+        offset_of("Build") != build || offset_of("Ship") != ship { return false; }
+    advance(90000000);
+    if !exact(start - landing(), 10.0) || offset_of("Plan") != plan - 10.5 ||
+        offset_of("Build") != build - 5.25 || offset_of("Ship") != ship { return false; }
+    advance(90000000);
+    exact(start - landing(), 8.75) && exact(offset_of("Ship"), ship - 5.25)
+}

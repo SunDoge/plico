@@ -1,0 +1,25 @@
+fn frame_at(index: i64) {
+    tick_frame(index, 60);
+    let _ = screenshot(1.0);
+    write_png("frame-${index}.png");
+}
+
+#[test]
+fn record_buttons() -> bool {
+    if !mount_preview("button--appearances") { return false; }
+    resize(560, 250);
+    let standard = control("button", "Standard");
+    let primary = control("button", "Primary");
+    hover_node(standard);
+    for i in 0..4 { frame_at(i); }
+    hover_node(primary);
+    for i in 4..304 {
+        frame_at(i);
+        if !motion_pending(standard.id) && !motion_pending(primary.id) {
+            for extra in 1..16 { frame_at(i + extra); }
+            return true;
+        }
+    }
+    failure_context("button transitions did not settle within 5 seconds");
+    false
+}

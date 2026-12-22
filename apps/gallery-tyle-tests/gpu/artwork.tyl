@@ -1,0 +1,133 @@
+#[test]
+fn sakuga_speech_entrance_and_exit() -> bool {
+    if !mount_preview("tooltip--sakuga-speech") { return false; }
+    resize(350, 278);
+    hover_node(control("button", "Help"));
+    let tip = control("tooltip", "Helpful hint!");
+    let _ = screenshot(1.0);
+    save_frame(0);
+    advance(175000000);
+    let _ = screenshot(1.0);
+    if artwork_diff(0, tip) == 0 { return false; }
+    save_frame(1);
+    move_pointer(10.0, 10.0);
+    if visible("tooltip", "Helpful hint!") { return false; }
+    let _ = screenshot(1.0);
+    if artwork_diff(1, tip) != 0 { return false; }
+    advance(1100000000);
+    let _ = screenshot(1.0);
+    artwork_diff(0, tip) == 0
+}
+
+fn steady(area: Control, slot_index: u32) -> bool {
+    move_pointer(0.0, 0.0);
+    let _ = screenshot(1.0);
+    save_frame(slot_index);
+    hover_node(area);
+    let _ = screenshot(1.0);
+    artwork_diff(slot_index, area) == 0
+}
+
+#[test]
+fn sakuga_hover_preserves_both_checkbox_faces() -> bool {
+    if !mount_preview("checkbox--sakuga-slash") { return false; }
+    resize(350, 278);
+    let area = control("checkbox", "Remember me");
+    if !steady(area, 0) { return false; }
+    click("checkbox", "Remember me");
+    let _ = screenshot(1.0);
+    advance(100000000);
+    if !screenshot(1.0).changed { return false; }
+    advance(1100000000);
+    screenshot(1.0).changed && steady(area, 1) && artwork_diff(0, area) != 0
+}
+
+fn face(area: Control) -> Vec<u32> {
+    sample_row(pixel_index(area.center_x, false) - 8, pixel_index(area.center_y - 4.0, false), 16)
+}
+
+#[test]
+fn only_held_range_knob_changes() -> bool {
+    if !mount_preview("slider--range") { return false; }
+    let low = control("slider", "Price minimum");
+    let high = control("slider", "Price maximum");
+    let a = face(low);
+    let b = face(high);
+    press_at(high.center_x, high.center_y);
+    advance(300000000);
+    let ok = same(face(low), a) && !same(face(high), b);
+    release_at(high.center_x, high.center_y);
+    ok
+}
+
+#[test]
+fn coincident_knobs_show_press_before_endpoint_selection() -> bool {
+    if !mount_preview("slider--stepped-range") { return false; }
+    let high = control("slider", "Price maximum");
+    let px = pixel_index(high.center_x, false) - 18;
+    let py = pixel_index(high.center_y, false) - 12;
+    let _ = screenshot(1.0);
+    save_frame(0);
+    press_at(high.center_x, high.center_y);
+    advance(300000000);
+    let _ = screenshot(1.0);
+    if changed_pixels(0, px, py, 36, 25, 0) == 0 { return false; }
+    release_at(high.center_x, high.center_y);
+    advance(300000000);
+    let _ = screenshot(1.0);
+    changed_pixels(0, px, py, 36, 25, 0) == 0
+}
+
+fn meter_ink(name: str) -> Vec<u32> {
+    let area = control("meter", name);
+    sample_row(pixel_index(area.left + 5.0, true), pixel_index(area.center_y, false), 1)
+}
+
+#[test]
+fn inclusive_battery_and_disk_thresholds() -> bool {
+    if !mount_preview("meter--indicators") { return false; }
+    resize(460, 360);
+    let normal: Vec<u32> = [22, 163, 74, 255];
+    let warning: Vec<u32> = [217, 119, 6, 255];
+    let critical: Vec<u32> = [220, 38, 38, 255];
+    if !same(meter_ink("Disk"), warning) { return false; }
+    focus("spinbutton", "Battery");
+    for charge in [35.0, 30.0, 25.0, 20.0, 15.0, 10.0, 5.0] {
+        let expected = if charge > 20.0 { normal } else if charge > 10.0 { warning } else { critical };
+        if control("meter", "Battery").numeric.unwrap_or(-1.0) != charge ||
+            !same(meter_ink("Battery"), expected) { return false; }
+        key("ArrowDown");
+    }
+    same(meter_ink("Battery"), [225, 225, 230, 255])
+}
+
+fn ring(px: u32, edge: f64, inward: f64) -> bool {
+    let mut count = 0;
+    let mut previous = -10.0;
+    for depth in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
+        let py = pixel_index(edge + depth * inward + 0.5, false);
+        if same(pixels(px, py, 1, 1), [135, 169, 244, 255]) {
+            if count == 1 && previous + 1.0 != depth { return false; }
+            count = count + 1;
+            previous = depth;
+        }
+    }
+    count == 2
+}
+
+#[test]
+fn accordion_focus_ring_inside_clip() -> bool {
+    if !mount_preview("accordion") { return false; }
+    resize(500, 400);
+    key("Tab");
+    for name in ["General", "Privacy"] {
+        settle();
+        let item = control("button", name);
+        if !item.focused { return false; }
+        let _ = screenshot(1.0);
+        let px = pixel_index(item.center_x, false);
+        if !ring(px, item.top, 1.0) || !ring(px, item.bottom - 1.0, -1.0) { return false; }
+        key("ArrowDown");
+    }
+    true
+}

@@ -25,13 +25,48 @@ macro_rules! imports {
 macro_rules! host_imports {
     ($($common:ident),+ $(,)?) => {
         #[cfg(feature="gpu-tests")]
-        imports!($($common,)+ screenshot, pixels, pixel_index, write_png, png_dimensions, golden_error);
+        imports!($($common,)+ channel_extent, rgb_bounds, count_rgb, polar_distance, save_frame, changed_pixels, rgb_distance, capture_scale, write_bounds, screenshot, pixels, pixel_index, pixel_position, write_png, png_dimensions, golden_error);
         #[cfg(not(feature="gpu-tests"))]
         imports!($($common),+);
     }
 }
 
 host_imports!(
+    motion_pending,
+    integer_labels,
+    menu_labels,
+    choose_menu,
+    close_menu,
+    workspace_state,
+    large_text,
+    mount_alert,
+    alert_state,
+    mount_attachment,
+    open_companion,
+    translate_other_anchor,
+    translate_attachment_anchor,
+    attachment_layout_runs,
+    clipboard_text,
+    set_clipboard,
+    clipboard_data,
+    set_clipboard_data,
+    modified_key,
+    modified_click,
+    modified_click_at,
+    mount_checkout,
+    mount_editable_filename,
+    checkout_state,
+    filename_state,
+    update_checkout,
+    ime_snapshot,
+    preedit_selection,
+    touch_at,
+    pinch,
+    pan,
+    smart_zoom,
+    mount_peer_preview,
+    swap_preview,
+    try_click,
     mount_mobile_back,
     mount_mobile_navigation,
     system_back,
@@ -132,16 +167,33 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         "tests"
     };
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(suite);
-    let mut paths = std::fs::read_dir(dir)?
-        .map(|entry| entry.map(|file| file.path()))
-        .collect::<Result<Vec<_>, _>>()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let helpers = std::fs::read_to_string(root.join("support.tyl"))?;
+    let mut declarations = format!("{helpers}\n{}", sdk()?);
+    if cfg!(feature = "gpu-tests") {
+        declarations.push('\n');
+        declarations.push_str(&std::fs::read_to_string(root.join("gpu-support.tyl"))?);
+    }
+    let mut paths = if let Some(recipe) = std::env::var_os("GALLERY_RECIPE") {
+        if !cfg!(feature = "gpu-tests") {
+            return Err("Gallery captures require --features gpu-tests".into());
+        }
+        let out = std::env::var_os("GALLERY_OUTPUT").ok_or("set GALLERY_OUTPUT for captures")?;
+        std::fs::create_dir_all(out)?;
+        vec![std::path::PathBuf::from(recipe)]
+    } else {
+        std::fs::read_dir(root.join(suite))?
+            .map(|entry| entry.map(|file| file.path()))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     paths.retain(|path| path.extension().is_some_and(|ext| ext == "tyl"));
+    if let Some(stem) = std::env::var_os("GALLERY_MODULE") {
+        paths.retain(|path| path.file_stem() == Some(stem.as_os_str()));
+    }
     paths.sort();
     if paths.is_empty() {
         return Err("no Tyle test files discovered".into());
     }
-    let declarations = sdk()?;
     let mut failures = 0;
     for path in paths {
         failures += run(&path, &declarations)?;
@@ -155,23 +207,28 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn run(path: &Path, declarations: &str) -> Result<usize, Box<dyn Error>> {
     println!("{}", path.display());
     let source = std::fs::read_to_string(path)?;
-    let (module, names) =
-        Module::compile_with_tests(format!("{source}\n{declarations}")).map_err(|err| {
-            format!(
-                "{}:{}: {err}",
-                path.display(),
-                source.as_bytes()[..err.span.start.min(source.len())]
-                    .iter()
-                    .filter(|&&c| c == b'\n')
-                    .count()
-                    + 1
-            )
-        })?;
+    let program = format!("{source}\n{declarations}");
+    let (module, names) = Module::compile_with_tests(&program).map_err(|err| {
+        format!(
+            "{}:{}: {err} near {:?}",
+            path.display(),
+            program.as_bytes()[..err.span.start.min(program.len())]
+                .iter()
+                .filter(|&&c| c == b'\n')
+                .count()
+                + 1,
+            program
+                .get(err.span.start..err.span.end)
+                .unwrap_or_default()
+        )
+    })?;
     if names.is_empty() {
         return Err("no Tyle tests discovered".into());
     }
     let mut failures = 0;
     for name in names {
+        #[cfg(feature = "gpu-tests")]
+        reset_snapshots();
         reset();
         let mut slots =
             vec![Slot::default(); module.slots_for_depth(64).ok_or(tyle::Trap::SlotLimit)?];

@@ -1,0 +1,126 @@
+fn card() -> Control { control("group", "Fling card") }
+
+#[test]
+fn snap_resist_cancel_and_return() -> bool {
+    for preset in ["Smooth", "Snappy", "Bouncy"] {
+        if !mount_preview("draggable") { return false; }
+        click("radio", preset);
+        let initial = card();
+        let px = initial.center_x;
+        let py = initial.center_y;
+        touch_path(px, py, 54.0, 0.0, thirds(), 16000000);
+        touch("up", px + 54.0, py);
+        settle();
+        if card().left != initial.left + 200.0 { return false; }
+        let edge = card().center_x;
+        touch_path(edge, py, 70.0, 0.0, thirds(), 0);
+        let overshoot = card().center_x - edge;
+        if overshoot <= 0.0 || overshoot >= 70.0 { return false; }
+        touch("cancel", edge + 70.0, py);
+        settle();
+        if card().left != initial.left + 200.0 { return false; }
+        touch_path(edge, py, -150.0, 0.0, thirds(), 0);
+        advance(100000000);
+        touch("up", edge - 150.0, py);
+        settle();
+        if card().left != initial.left { return false; }
+    }
+    true
+}
+
+#[test]
+fn spring_presets_have_distinct_trajectories() -> bool {
+    let mut previous = 120.0;
+    for preset in ["Smooth", "Snappy", "Bouncy"] {
+        if !mount_preview("draggable") { return false; }
+        click("radio", preset);
+        let c = card();
+        touch_path(c.center_x, c.center_y, 120.0, 0.0, quarters(), 16000000);
+        advance(150000000);
+        touch("up", c.center_x + 120.0, c.center_y);
+        advance(200000000);
+        let travel = card().center_x - c.center_x;
+        if travel <= previous { return false; }
+        previous = travel;
+    }
+    true
+}
+
+#[test]
+fn mouse_drag_cursor_threshold() -> bool {
+    if !mount_preview("draggable") { return false; }
+    let c = card();
+    move_pointer(c.center_x, c.center_y);
+    if pointer_cursor() != "Grab" { return false; }
+    press_at(c.center_x, c.center_y);
+    move_pointer(c.center_x + 2.0, c.center_y);
+    if pointer_cursor() != "Grab" { return false; }
+    move_pointer(c.center_x + 12.0, c.center_y);
+    if pointer_cursor() != "Grabbing" { return false; }
+    release_at(c.center_x + 12.0, c.center_y);
+    settle();
+    pointer_cursor() == "Grab"
+}
+
+fn handle() -> Control { control("group", "Free drag handle") }
+fn position(px: f64, py: f64) -> bool {
+    let current = handle();
+    current.center_x == px && current.center_y == py
+}
+
+fn drop_at(finger: bool, px: f64, py: f64, hold: i64) {
+    let c = handle();
+    if finger {
+        touch_path(c.center_x, c.center_y, px - c.center_x, py - c.center_y, thirds(), 16000000);
+    } else {
+        pointer_path(c.center_x, c.center_y, px, py, thirds(), 16000000);
+    }
+    if hold > 0 { advance(hold); }
+    if finger { touch("up", px, py); } else { release_at(px, py); }
+    settle();
+}
+
+#[test]
+fn free_drag_chooses_whole_snap_point() -> bool {
+    for finger in [true, false] {
+        if !mount_preview("draggable--free") { return false; }
+        let c = handle();
+        drop_at(finger, c.center_x + 205.0, c.center_y + 98.0, 100000000);
+        if !position(c.center_x + 124.0, c.center_y + 108.0) { return false; }
+        drop_at(finger, c.center_x + 158.0, c.center_y + 80.0, 0);
+        if !position(c.center_x + 248.0, c.center_y) { return false; }
+    }
+    true
+}
+
+#[test]
+fn free_release_and_cancel_restore_both_offsets() -> bool {
+    if !mount_preview("draggable--free") { return false; }
+    click("checkbox", "Snap to points");
+    let c = handle();
+    let px = c.center_x + 69.0;
+    let py = c.center_y + 41.0;
+    touch_path(c.center_x, c.center_y, 69.0, 41.0, [0.5], 16000000);
+    touch("up", px, py);
+    settle();
+    if !position(px, py) { return false; }
+    touch_path(px, py, 71.0, 44.0, thirds(), 0);
+    touch("cancel", c.center_x + 140.0, c.center_y + 85.0);
+    settle();
+    position(px, py)
+}
+
+#[test]
+fn free_drag_resists_both_edges() -> bool {
+    if !mount_preview("draggable--free") { return false; }
+    click("checkbox", "Snap to points");
+    let c = handle();
+    touch_path(c.center_x, c.center_y, -60.0, -42.0, quarters(), 16000000);
+    advance(100000000);
+    let now = handle();
+    if now.center_x >= c.center_x || now.center_x <= c.center_x - 60.0 ||
+        now.center_y >= c.center_y || now.center_y <= c.center_y - 42.0 { return false; }
+    touch("up", c.center_x - 60.0, c.center_y - 42.0);
+    settle();
+    position(c.center_x, c.center_y)
+}

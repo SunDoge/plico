@@ -34,17 +34,21 @@ pub fn key_up(name: String) {
 }
 
 pub(super) fn dispatch(command: Command) -> Result<(), plico_renderer::testing::Error> {
+    dispatch_modified(command, plico::Modifiers::empty())
+}
+fn dispatch_modified(
+    command: Command,
+    flags: plico::Modifiers,
+) -> Result<(), plico_renderer::testing::Error> {
     UI.with_borrow_mut(|ui| {
         let t = ui.as_mut().expect("mount before input");
         CLIPBOARD.with_borrow_mut(|clipboard| {
-            clipboard.dispatch(
-                &mut t.source,
-                &mut t.text,
-                &command,
-                plico::Modifiers::empty(),
-            )
+            clipboard.dispatch(&mut t.source, &mut t.text, &command, flags)
         })?;
         t.frame();
+        if matches!(t.view(), Fixture::Gallery(_)) {
+            menu::drain_effects(t);
+        }
         Ok(())
     })
 }
@@ -180,4 +184,65 @@ pub fn set_safe_area(top: f64, right: f64, bottom: f64, left: f64) {
             left: left as f32,
         })
     });
+}
+
+#[tyle::export]
+pub fn try_click(role: String, label: String) -> bool {
+    dispatch(Command::PointerClick {
+        role,
+        label,
+        occurrence: None,
+    })
+    .is_ok()
+}
+
+#[tyle::export]
+pub fn motion_pending(id: String) -> bool {
+    UI.with_borrow(|ui| {
+        let tree = &ui.as_ref().unwrap().source.tree;
+        tree.target_motion_pending(id.parse().expect("numeric semantic node ID"))
+    })
+}
+
+#[tyle::export]
+pub fn modified_key(name: String, keys: Vec<String>) {
+    send_key(name, modifiers(keys));
+}
+#[tyle::export]
+pub fn modified_click(role: String, label: String, keys: Vec<String>) {
+    dispatch_modified(
+        Command::PointerClick {
+            role,
+            label,
+            occurrence: None,
+        },
+        modifiers(keys),
+    )
+    .unwrap();
+}
+#[tyle::export]
+pub fn modified_click_at(x: f64, y: f64, keys: Vec<String>) {
+    let flags = modifiers(keys);
+    for cmd in [
+        Command::PointerMove { x, y },
+        Command::PointerDown { x, y },
+        Command::PointerUp { x, y },
+    ] {
+        dispatch_modified(cmd, flags).unwrap();
+    }
+}
+fn modifiers(keys: Vec<String>) -> plico::Modifiers {
+    use plico::Modifiers;
+    let mut flags = Modifiers::empty();
+    for modifier in keys {
+        flags |= match modifier.as_str() {
+            "shift" => Modifiers::SHIFT,
+            "alt" => Modifiers::ALT,
+            "control" => Modifiers::CONTROL,
+            "meta" => Modifiers::META,
+            "primary" => Modifiers::PRIMARY,
+            _ => panic!("unknown key modifier: {modifier}"),
+        };
+    }
+    flags
 }

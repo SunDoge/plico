@@ -1,0 +1,58 @@
+fn sample_pixel(px: u32, py: u32) -> u32 {
+    let c = pixels(px, py, 1, 1);
+    ((c[0] * 256 + c[1]) * 256 + c[2]) * 256 + c[3]
+}
+
+#[test]
+fn ink_spreads_from_press_and_fades_after_release() -> bool {
+    if !mount_preview("mobile-floating-button") { return false; }
+    click("radio", "Material");
+    let area = control("button", "Add folder");
+    let py = pixel_index(area.center_y, false);
+    let px = pixel_index(area.left, true) + 8;
+    move_pointer(pixel_position(px), pixel_position(py));
+    settle();
+    let _ = screenshot(1.0);
+    let rest_a = sample_pixel(px, py);
+    let rest_b = sample_pixel(px + 34, py);
+    press_at(pixel_position(px), pixel_position(py));
+    let _ = screenshot(1.0);
+    let first = sample_pixel(px, py);
+    let far = sample_pixel(px + 34, py);
+    advance(30000000);
+    let _ = screenshot(1.0);
+    if sample_pixel(px, py) == first || sample_pixel(px + 34, py) != far { return false; }
+    advance(225000000);
+    let _ = screenshot(1.0);
+    if sample_pixel(px + 34, py) == far { return false; }
+    release_at(pixel_position(px), pixel_position(py));
+    advance(160000000);
+    let _ = screenshot(1.0);
+    sample_pixel(px, py) == rest_a && sample_pixel(px + 34, py) == rest_b
+}
+
+#[test]
+fn custom_ink_touch_anchor_clip_and_keyboard() -> bool {
+    if !mount_preview("mobile-ink") { return false; }
+    let area = control("button", "Ink surface");
+    let px = pixel_index(area.right, false) - 15;
+    let py = pixel_index(area.center_y, false);
+    let far = pixel_index(area.left + 16.0, false);
+    let outside = pixel_index(area.right + 2.0, false);
+    touch("down", pixel_position(px), pixel_position(py));
+    let _ = screenshot(1.0);
+    let first = sample_pixel(px, py);
+    let second = sample_pixel(far, py);
+    let edge = sample_pixel(outside, py);
+    advance(30000000);
+    let _ = screenshot(1.0);
+    if sample_pixel(px, py) == first || sample_pixel(far, py) != second { return false; }
+    advance(225000000);
+    let _ = screenshot(1.0);
+    if sample_pixel(outside, py) != edge { return false; }
+    touch("up", pixel_position(px), pixel_position(py));
+    if !has_text("Presses: 1") { return false; }
+    focus("button", "Ink surface");
+    key("Enter");
+    has_text("Presses: 2")
+}

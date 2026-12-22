@@ -1,0 +1,47 @@
+#[test]
+fn double_click_kana() -> bool {
+    start_filename("漢カタカナ");
+    let px = caret_x(1,3.0);
+    if px < 0.0 { return false; }
+    let py = editing_field().center_y;
+    click_at(px,py);
+    click_at(px,py);
+    if !selection_is(editing_field(),1,2) { return false; }
+    type_text("あ");
+    key("Enter");
+    filename_state().name == "漢あタカナ"
+}
+
+#[test]
+fn punctuation_drag_reverses_by_word() -> bool {
+    start_filename("one -!? 漢カタ");
+    let a = caret_x(1,3.0);
+    let b = caret_x(5,3.0);
+    let c = caret_x(9,3.0);
+    if a < 0.0 || b < 0.0 || c < 0.0 { return false; }
+    let py = editing_field().center_y;
+    click_at(b,py);
+    press_at(b,py);
+    if !selection_is(editing_field(),3,8) { return false; }
+    move_pointer(c,py);
+    if !selection_is(editing_field(),3,10) { return false; }
+    move_pointer(a,py);
+    if !selection_is(editing_field(),8,0) { return false; }
+    release_at(a,py);
+    type_text("文");
+    editing_field().value.unwrap_or("") == "文漢カタ"
+}
+
+#[test]
+fn modified_pointer_keeps_caret_anchor() -> bool {
+    start_filename("A short filename");
+    let b = editing_field();
+    click_at(b.left + 1.0,b.center_y);
+    if !selection_is(editing_field(),0,0) { return false; }
+    modified_click("textbox","Edit text",["shift"]);
+    if editing_field().anchor.unwrap_or(-1) != 0 || editing_field().caret.unwrap_or(-1) <= 0 { return false; }
+    modified_click_at(b.right - 2.0,b.center_y,["shift"]);
+    if !selection_is(editing_field(),0,16) { return false; }
+    click_at(b.left + 1.0,b.center_y);
+    selection_is(editing_field(),0,0)
+}

@@ -96,3 +96,37 @@ pub fn secondary_click(role: String, label: String) {
     })
     .unwrap();
 }
+#[derive(tyle::Tyle)]
+pub struct WorkspaceProject {
+    pub draft_autosave: bool,
+    pub saved_autosave: bool,
+    pub archived: bool,
+}
+
+#[derive(tyle::Tyle)]
+pub struct WorkspaceState {
+    pub selected: u32,
+    pub projects: Vec<WorkspaceProject>,
+}
+
+#[tyle::export]
+pub fn workspace_state() -> WorkspaceState {
+    UI.with_borrow(|ui| {
+        let Fixture::Gallery(view) = ui.as_ref().unwrap().view() else {
+            panic!("mount gallery first")
+        };
+        let workspace = &view.0.workspace;
+        WorkspaceState {
+            selected: workspace.selected as u32,
+            projects: workspace
+                .projects
+                .iter()
+                .map(|project| WorkspaceProject {
+                    draft_autosave: project.draft.autosave,
+                    saved_autosave: project.saved.autosave,
+                    archived: project.archived,
+                })
+                .collect(),
+        }
+    })
+}

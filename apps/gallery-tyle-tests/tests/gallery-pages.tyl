@@ -1,0 +1,147 @@
+#[test]
+fn workspace_project_local_preferences() -> bool {
+    mount_gallery();
+    semantic_click("checkbox","Save automatically");
+    let first = workspace_state().projects[0];
+    if !first.draft_autosave || first.saved_autosave { return false; }
+    semantic_click("button","Save changes");
+    if !workspace_state().projects[0].saved_autosave { return false; }
+    click("treeitem","Component browser");
+    if !visible("combobox","Component browser") { return false; }
+    click("treeitem","Workspace");
+    if !control("checkbox","Save automatically").checked.unwrap_or(false) || !workspace_state().projects[0].saved_autosave { return false; }
+    semantic_click("button","Docs");
+    if workspace_state().selected != 2 || workspace_state().projects[1].draft_autosave { return false; }
+    for i in 0..3 { semantic_click("button","Archive project"); }
+    for project in workspace_state().projects { if !project.archived { return false; } }
+    semantic_click("button","Restore projects");
+    let state = workspace_state();
+    for project in state.projects { if project.archived { return false; } }
+    state.projects[0].saved_autosave && state.selected == 1
+}
+
+fn choose_preview(picker: str, name: str) {
+    click("combobox",picker);
+    control_key("a");
+    type_text(name);
+    click("option",name);
+}
+
+#[test]
+fn browser_replaces_registered_previews() -> bool {
+    for chinese in [false,true] {
+        for keyboard in [false,true] {
+            mount_gallery();
+            if chinese { click("button","中文"); }
+            let tree = if chinese { "导航" } else { "Navigation" };
+            let label = if chinese { "组件浏览器" } else { "Component browser" };
+            if keyboard { focus("tree",tree); }
+            let owner = control("tree",tree).id;
+            click("treeitem",label);
+            if keyboard && (!control("tree",tree).focused || control("tree",tree).id != owner) { return false; }
+            if control("combobox",label).value.unwrap_or("") != "Loading indicators" || controls_by_role("progressbar").len() != 29 { return false; }
+            choose_preview(label,"Command palette / recent");
+            if control("combobox",label).value.unwrap_or("") != "Command palette / recent" ||
+                !visible("button","Search recent files") || controls_by_role("progressbar").len() != 0 { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn browser_searchable_select() -> bool {
+    gallery_page("Component browser");
+    choose_preview("Component browser","Select / search");
+    click("combobox","Fruit");
+    if !control("textbox","Search options").focused { return false; }
+    type_text("ple");
+    if visible("option","Pear") || !visible("option","Pineapple") { return false; }
+    key("ArrowUp");
+    key("Enter");
+    let fruit = control("combobox","Fruit");
+    fruit.focused && fruit.value.unwrap_or("") == "Pineapple" && !visible("textbox","Search options")
+}
+
+#[test]
+fn component_kit_actions_and_corners() -> bool {
+    mount_gallery();
+    resize(1280,1000);
+    click("treeitem","Component kit");
+    if !has_text("Your changes were saved.") { return false; }
+    semantic_click("button","Next page");
+    if !has_text("Page 2 of 1,000,000,000") { return false; }
+    semantic_click("button","Pinned");
+    if !button_node("Pinned").pressed.unwrap_or(false) { return false; }
+    semantic_click("button","Remove Rust");
+    if visible("button","Remove Rust") || has_text("Rust") { return false; }
+    semantic_click("button","Dismiss notification");
+    if has_text("Your changes were saved.") { return false; }
+    semantic_click("button","Clear filters");
+    if !has_text("Filters cleared") { return false; }
+    click("button","Reset examples");
+    if !has_text("Your changes were saved.") || !has_text("Page 1 of 1,000,000,000") { return false; }
+    semantic_click("tab","Corners");
+    if !has_text("Continuous corners") || !set_value("Corner smoothing",0.65) { return false; }
+    close_to(control("slider","Corner smoothing").numeric.unwrap_or(-1.0),0.65) && has_text("Smoothing: 0.65")
+}
+
+#[test]
+fn showcase_and_sakuga() -> bool {
+    mount_gallery();
+    resize(1600,1000);
+    click("treeitem","CUI showcase");
+    for label in ["Add a runner","November 2026","Reviewers","Build minutes"] {
+        if !has_text(label) { return false; }
+    }
+    semantic_click("button","Show registration token");
+    if !has_text("ck_live_A7y3QZx92M") { return false; }
+    semantic_click("button","Hide registration token");
+    if has_text("ck_live_A7y3QZx92M") { return false; }
+    click("button","14:00");
+    if !button_node("14:00").selected.unwrap_or(false) { return false; }
+    semantic_click("radio","Public");
+    if !control("radio","Public").checked.unwrap_or(false) || !set_value("Fail below",75.0) || !has_text("75%") { return false; }
+    mount_gallery();
+    resize(1600,1000);
+    click("treeitem","Sakuga VFX");
+    for name in ["Button","Switch","Slider","Checkbox","Radio","Input","Tabs","Progress","Rating","Toast","Tooltip"] {
+        let _ = text_bounds(name);
+    }
+    semantic_click("checkbox","Remember me");
+    control("checkbox","Remember me").checked.unwrap_or(false)
+}
+
+fn diff_page() -> bool {
+    mount_gallery();
+    resize(1120,740);
+    semantic_click("treeitem","Diff viewer");
+    has_text("  let timeout = config.timeout;")
+}
+
+#[test]
+fn review_diff_and_wrap() -> bool {
+    if !diff_page() || has_text("This route remains unchanged.") { return false; }
+    for label in labels_by_role("button") {
+        if label.ends_with(" unchanged lines") {
+            semantic_click("button",label);
+            break;
+        }
+    }
+    if !has_text("This route remains unchanged.") { return false; }
+    for node in controls_by_role("") {
+        if node.label.unwrap_or("") == "Old line 5" {
+            semantic_click(node.role,"Old line 5");
+            break;
+        }
+    }
+    if !has_text("Old lines 5–5") { return false; }
+    semantic_click("button","Resolve note");
+    let added = "  let response = fetch(config.url);";
+    if has_text("Review the route checks before changing the timeout.") || !has_text(added) { return false; }
+    click("button","Keep");
+    if has_text(added) || !diff_page() { return false; }
+    semantic_click("checkbox","Wrap lines");
+    if !control("checkbox","Wrap lines").checked.unwrap_or(false) { return false; }
+    semantic_click("radio","Unified");
+    control("radio","Unified").selected.unwrap_or(false) && has_text("  let timeout = config.timeout;")
+}

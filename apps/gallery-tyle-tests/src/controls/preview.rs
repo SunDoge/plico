@@ -14,7 +14,7 @@ pub fn mount_preview(slug: String) -> bool {
     let Some(preview) = ComponentPreview::from_slug(&slug) else {
         return false;
     };
-    UI.set(Some(TreeTester::new(Fixture::Preview(preview))));
+    UI.set(Some(TreeTester::new(Fixture::Preview(preview, false))));
     true
 }
 
@@ -138,4 +138,35 @@ pub fn text_bounds(label: String) -> TextBounds {
             bottom: rect.y1,
         }
     })
+}
+
+/// Keep a second tree alive to check that local appearance and state stay scoped.
+#[tyle::export]
+pub fn mount_peer_preview(slug: String) -> bool {
+    let Some(preview) = ComponentPreview::from_slug(&slug) else {
+        return false;
+    };
+    PEER.set(Some(TreeTester::new(Fixture::Preview(preview, false))));
+    true
+}
+
+#[tyle::export]
+pub fn swap_preview() {
+    CLIPBOARD.with(|a| PEER_CLIPBOARD.with(|b| a.swap(b)));
+    UI.with(|active| {
+        PEER.with(|other| {
+            assert!(active.borrow().is_some() && other.borrow().is_some());
+            active.swap(other);
+        })
+    });
+}
+
+#[tyle::export]
+pub fn large_text(enabled: bool) {
+    update(|view| {
+        let Fixture::Preview(_, large) = view else {
+            panic!("mount preview first")
+        };
+        *large = enabled;
+    });
 }

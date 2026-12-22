@@ -1,0 +1,15 @@
+#[test]
+fn rapid_counter_exposes_only_current_number() -> bool {
+    if !mount_preview("numeric-text") { return false; }
+    for i in 1..11 {
+        click("button","Increase");
+        advance(15000000);
+        if integer_labels().join(",") != "${i}" { return false; }
+    }
+    for i in 0..11 {
+        click("button","Decrease");
+        if integer_labels().join(",") != "${9 - i}" { return false; }
+    }
+    advance(2000000000);
+    integer_labels().join(",") == "-1"
+}

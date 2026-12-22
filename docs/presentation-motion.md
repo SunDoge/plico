@@ -149,9 +149,9 @@ cargo run -p gallery --example motion_probe
 
 ### 验证转场交接
 
-Gallery 的 Bun 测试使用注入时钟。`checkHandoff(sample, change, check)`
-在同一时刻读取操作前后的呈现结果，适合检查中途返回或改选时的第一帧。
-`checkFrames` 按固定间隔推进时钟，可以检查落位前一帧、精确终点和之后的静止帧。
+Gallery 的 [Tyle 测试](../apps/gallery-tyle-tests/tests/motion-continuity.tyl)使用注入时钟。
+在同一时刻读取操作前后的呈现结果，检查中途返回或改选时的第一帧。
+用 `advance(ns)` 或 `tick_frame(index, fps)` 采样落位前一帧、精确终点和之后的静止帧。
 几何检查同时读取语义树，确认离场控件即时失去操作能力；选中底色、下划线与
 退出中的浮层须用 GPU 像素采样验证。减弱动态效果使用同一组件入口单独运行。
 

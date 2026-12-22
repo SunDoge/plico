@@ -1,0 +1,80 @@
+fn height_of(node: Control) -> f64 { node.bottom - node.top }
+
+#[test]
+fn appearance_scopes_are_local_to_each_tree() -> bool {
+    let slug_name = "mobile-list--appearance";
+    if !mount_preview(slug_name) || !mount_peer_preview(slug_name) { return false; }
+    let system_h = if is_macos() { 44.0 } else { 56.0 };
+    if height_of(control("button", "Privacy")) != system_h { return false; }
+    for look in ["Cupertino", "Material", "System"] {
+        click("radio", look);
+        let h = if look == "System" { system_h } else if look == "Cupertino" { 44.0 } else { 56.0 };
+        let toggle_h = if h == 44.0 { 31.0 } else { 32.0 };
+        if height_of(control("button", "Material example")) != 56.0 ||
+            height_of(control("button", "Privacy")) != h ||
+            height_of(control("switch", "Allow notifications")) != toggle_h { return false; }
+        swap_preview();
+        if height_of(control("button", "Privacy")) != system_h { return false; }
+        swap_preview();
+        click("button", "Privacy");
+        settle();
+        if height_of(control("button", "Done")) != h { return false; }
+        click("button", "Done");
+        settle();
+    }
+    true
+}
+
+#[test]
+fn grouped_list_geometry_and_selection() -> bool {
+    let widths: Vec<u32> = [320, 480];
+    for apple in [false, true] {
+        for w in widths {
+            if !mount_preview("mobile-list") { return false; }
+            resize(w, 480);
+            click("radio", if apple { "Cupertino" } else { "Material" });
+            let first = "Downloads, On this device";
+            let row = control("button", first);
+            let plain = control("button", "Archive");
+            if !close_to(height_of(plain), if apple { 44.0 } else { 56.0 }) ||
+                !close_to(row.bottom, plain.top) || has_text("›") != apple ||
+                !has_text("Library") || !has_text("12") { return false; }
+            click("button", first);
+            if !has_text("Selected: Downloads") { return false; }
+            focus("button", "Archive");
+            key("Enter");
+            if !has_text("Selected: Archive") { return false; }
+            click("radio", if apple { "Material" } else { "Cupertino" });
+            if !close_to(control("button", first).width - row.width, if apple { 32.0 } else { -32.0 }) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[test]
+fn switch_reverses_without_replacing_node() -> bool {
+    for apple in [false, true] {
+        for keyboard in [false, true] {
+            if !mount_preview("mobile-switch") { return false; }
+            click("radio", if apple { "Cupertino" } else { "Material" });
+            let initial = control("switch", "Notifications");
+            if initial.width != (if apple { 51.0 } else { 52.0 }) ||
+                height_of(initial) != (if apple { 31.0 } else { 32.0 }) ||
+                initial.checked.unwrap_or(true) { return false; }
+            focus("switch", "Notifications");
+            for on in [true, false] {
+                if keyboard { key("Space"); } else { click("switch", "Notifications"); }
+                let now = control("switch", "Notifications");
+                if now.mixed || now.checked.unwrap_or(!on) != on ||
+                    !has_text(if on { "Changes: 1" } else { "Changes: 2" }) { return false; }
+                advance(60000000);
+                if !frame_pending() { return false; }
+            }
+            settle();
+            if frame_pending() || control("switch", "Notifications").id != initial.id { return false; }
+        }
+    }
+    true
+}

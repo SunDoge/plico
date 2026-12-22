@@ -7,19 +7,25 @@ pub struct Control {
     tree_level: Option<u32>,
     popup: Option<String>,
     children: Vec<String>,
+    controls: Vec<String>,
+    current_page: bool,
     described_by: Vec<String>,
     pressed: Option<bool>,
     pressed_mixed: bool,
     width: f64,
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
+    pub(super) left: f64,
+    pub(super) top: f64,
+    pub(super) right: f64,
+    pub(super) bottom: f64,
     numeric: Option<f64>,
     minimum: Option<f64>,
     maximum: Option<f64>,
     step: Option<f64>,
     value: Option<String>,
+    linked: bool,
+    labelled_by: Option<String>,
+    error_messages: Vec<String>,
+    search: bool,
     invalid: bool,
     description: Option<String>,
     anchor: Option<i64>,
@@ -28,7 +34,7 @@ pub struct Control {
     checked: Option<bool>,
     selected: Option<bool>,
     expanded: Option<bool>,
-    label: Option<String>,
+    pub(super) label: Option<String>,
     role: String,
     center_x: f64,
     center_y: f64,
@@ -96,6 +102,8 @@ fn describe(
         popup: node.states.popup.map(|kind| kind.as_str().to_owned()),
         tree_level: node.states.tree_level.map(|level| level as u32),
         described_by: node.described_by.iter().map(ToString::to_string).collect(),
+        controls: node.controls.iter().map(ToString::to_string).collect(),
+        current_page: node.states.current == Some(plico_renderer::SemanticCurrent::Page),
         children: node.children.iter().map(ToString::to_string).collect(),
         pressed: node.states.pressed.and_then(toggle),
         pressed_mixed: node.states.pressed == Some(SemanticToggleState::Mixed),
@@ -109,6 +117,18 @@ fn describe(
         maximum: node.max_numeric_value,
         step: node.numeric_value_step,
         value: node.value.clone(),
+        linked: node.relations.is_some(),
+        labelled_by: node
+            .relations
+            .as_ref()
+            .and_then(|r| r.labelled_by)
+            .map(|id| id.to_string()),
+        error_messages: node
+            .relations
+            .iter()
+            .flat_map(|r| r.error_messages.iter().map(u64::to_string))
+            .collect(),
+        search: node.states.search,
         invalid: node.states.invalid,
         description: node.relations.as_ref().and_then(|r| r.description.clone()),
         anchor: selection.map(|range| range[0] as i64),
@@ -156,4 +176,15 @@ pub fn unicode_scalar(code: u32) -> String {
     char::from_u32(code)
         .expect("valid Unicode scalar")
         .to_string()
+}
+
+#[tyle::export]
+pub fn integer_labels() -> Vec<String> {
+    labels_by_role("label".into())
+        .into_iter()
+        .filter(|s| {
+            let digits = s.strip_prefix('-').unwrap_or(s);
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+        })
+        .collect()
 }

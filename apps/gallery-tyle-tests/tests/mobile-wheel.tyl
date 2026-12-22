@@ -1,0 +1,45 @@
+#[test]
+fn size_wheel_commits_once_at_rest() -> bool {
+    if !mount_preview("mobile-wheel") { return false; }
+    let wheel = control("slider", "Size");
+    if wheel.bottom - wheel.top != 180.0 || !has_text("Size: XS (0)") || has_text("6XL") { return false; }
+    let px = wheel.center_x;
+    let py = wheel.center_y;
+    press_at(px, py);
+    let mut pos = py;
+    for step_no in 0..8 {
+        advance(16000000);
+        pos = pos - 10.0;
+        move_pointer(px, pos);
+    }
+    advance(200000000);
+    if !has_text("Size: XS (0)") { return false; }
+    release_at(px, pos);
+    settle();
+    has_text("Size: M (1)") && set_value("Size", 9.0) && has_text("Size: 6XL (2)") && !has_text("XS")
+}
+
+#[test]
+fn regional_hour_cycle_preserves_time() -> bool {
+    let period = "Day period";
+    if !mount_preview("mobile-wheel-time") || !visible("slider", period) ||
+        !set_value(period, 1.0) || !has_text("23:45") ||
+        !set_value("Hour", 11.0) || !has_text("12:45") ||
+        !set_value(period, 0.0) || !has_text("00:45") { return false; }
+    click("radio", "Chinese (China)");
+    !visible("slider", period) && has_text("00:45") && set_value("Hour", 22.0) &&
+        set_value("Minute", 8.0) && has_text("22:08")
+}
+
+#[test]
+fn leap_day_clamp_and_material_calendar_sync() -> bool {
+    if !mount_preview("mobile-wheel-date") || !has_text("January") ||
+        !set_value("Month", 1.0) || !has_text("2024-02-29") ||
+        !set_value("Year", 101.0) || !has_text("2025-02-28") { return false; }
+    click("radio", "Material");
+    if visible("slider", "Month") || !visible("table", "February 2025") { return false; }
+    click("button", "2025-02-14");
+    if !has_text("2025-02-14") { return false; }
+    click("radio", "Cupertino");
+    control("slider", "Day").numeric.unwrap_or(-1.0) == 13.0
+}

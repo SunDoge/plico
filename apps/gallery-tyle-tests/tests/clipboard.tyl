@@ -1,0 +1,73 @@
+fn project_value() -> str { control("textbox","Project name").value.unwrap_or("missing") }
+
+fn select_project() -> bool {
+    if !mount_preview("text-input") { return false; }
+    focus("textbox","Project name");
+    primary_key("a");
+    true
+}
+
+#[test]
+fn window_local_copy_cut_paste() -> bool {
+    if !select_project() || !mount_peer_preview("text-input") { return false; }
+    type_text("手紙 📝");
+    primary_key("a");
+    primary_key("c");
+    if clipboard_text() != "手紙 📝" { return false; }
+    primary_key("x");
+    if project_value() != "" || clipboard_text() != "手紙 📝" { return false; }
+    primary_key("v");
+    if project_value() != "手紙 📝" { return false; }
+    swap_preview();
+    if clipboard_text() != "" { return false; }
+    set_clipboard("another window");
+    swap_preview();
+    clipboard_text() == "手紙 📝"
+}
+
+fn edit_command(label: str) -> bool {
+    shift_key("F10");
+    menu_labels().join(",").contains(label) && choose_menu([label])
+}
+
+#[test]
+fn native_menu_shares_shortcut_clipboard() -> bool {
+    if !select_project() { return false; }
+    type_text("selection");
+    primary_key("a");
+    if !edit_command("Copy") || clipboard_text() != "selection" || !edit_command("Cut") || project_value() != "" { return false; }
+    set_clipboard("replacement");
+    edit_command("Paste") && project_value() == "replacement"
+}
+
+#[test]
+fn rich_clipboard_snapshot_and_replacement() -> bool {
+    if !select_project() { return false; }
+    let mut payload: Vec<u32> = [0,255];
+    set_clipboard_data(ClipboardData {
+        text: "plain", html: "<b>plain</b>", files: ["/tmp/note.txt"],
+        mime: "application/x-note", payload_bytes: payload, width: 1, height: 1, rgba: [0,1,2,255],
+    });
+    payload = [4,4];
+    if payload[0] != 4 { return false; }
+    let s = clipboard_data();
+    if s.mime != "application/x-note" || s.payload_bytes.len() != 2 || s.payload_bytes[0] != 0 || s.payload_bytes[1] != 255 ||
+        s.width != 1 || s.height != 1 || s.rgba.len() != 4 || s.rgba[0] != 0 || s.rgba[1] != 1 || s.rgba[2] != 2 ||
+        s.rgba[3] != 255 || s.files.join(",") != "/tmp/note.txt" || s.html != "<b>plain</b>" { return false; }
+    primary_key("v");
+    if project_value() != "plain" { return false; }
+    primary_key("a");
+    primary_key("c");
+    let p = clipboard_data();
+    p.text == "plain" && p.html == "" && p.files.len() == 0 && p.rgba.len() == 0 && p.mime == "" && p.payload_bytes.len() == 0
+}
+
+#[test]
+fn stale_native_paste() -> bool {
+    if !select_project() { return false; }
+    set_clipboard("replacement");
+    key("ContextMenu");
+    if !menu_labels().join(",").contains("Paste") { return false; }
+    key("Home");
+    choose_menu(["Paste"]) && project_value() == "Plico" && menu_labels().len() == 0
+}

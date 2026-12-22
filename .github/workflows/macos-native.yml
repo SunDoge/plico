@@ -58,7 +58,7 @@ jobs:
         run: |
           command -v ffprobe >/dev/null || brew install ffmpeg
           bun run test:rust -- -p plico-render --test macos_encoder -- --ignored
-      - name: Run typed Gallery tests on macOS
+      - name: Run Tyle Gallery tests on macOS
         run: bun run test:gallery
       - name: Publish native check summary
         if: always()

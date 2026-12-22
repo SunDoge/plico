@@ -1,0 +1,72 @@
+#[test]
+fn radio_arrows_follow_selection() -> bool {
+    if !mount_preview("radio--sakuga-pop") { return false; }
+    click("radio", "Medium");
+    if !control("radio", "Medium").selected.unwrap_or(false) { return false; }
+    key("ArrowDown");
+    control("radio", "Large").selected.unwrap_or(false) && !control("radio", "Medium").selected.unwrap_or(true)
+}
+
+#[test]
+fn streak_tabs_switch_visible_panel() -> bool {
+    if !mount_preview("tabs--sakuga-streak") || !control("tab", "Overview").selected.unwrap_or(false) { return false; }
+    click("tab", "Files");
+    if !control("tab", "Files").selected.unwrap_or(false) || !visible("label", "Project files") { return false; }
+    key("ArrowRight");
+    control("tab", "Notes").selected.unwrap_or(false) && visible("label", "Project notes")
+}
+
+#[test]
+fn virtual_list_mounts_new_viewport() -> bool {
+    if !mount_preview("virtual-list") || has_text("Build 20") { return false; }
+    let first = control("label", "Build 1");
+    scroll_at(first.center_x, first.center_y, 0.0, 570.0);
+    settle();
+    let diff = control("label", "Build 20").top - first.top;
+    diff > -0.5 && diff < 0.5
+}
+
+#[test]
+fn tree_disclosure_then_pointer_selection() -> bool {
+    if !mount_preview("tree") { return false; }
+    focus("treeitem", "src");
+    if !control("treeitem", "src").focused { return false; }
+    key("ArrowLeft");
+    if control("treeitem", "src").expanded.unwrap_or(true) || visible("treeitem", "widgets.rs") { return false; }
+    key("ArrowRight");
+    if !control("treeitem", "src").expanded.unwrap_or(false) { return false; }
+    click("treeitem", "widgets.rs");
+    control("treeitem", "widgets.rs").selected.unwrap_or(false)
+}
+
+fn heading_x() -> f64 { control("label", "Workspace / Gallery").left }
+
+#[test]
+fn sidebar_monotonic_round_trip_at_120hz() -> bool {
+    mount_gallery();
+    let expanded = heading_x();
+    for direction in [-1.0, 1.0] {
+        let start = heading_x();
+        click("button", "Toggle navigation");
+        let mut previous = heading_x();
+        let mut moving = 0;
+        for frame in 1..37 {
+            advance(8333333);
+            let now = heading_x();
+            let delta = direction * (now - previous);
+            if delta < -0.01 {
+                failure_context("frame ${frame}: heading moved from ${previous} to ${now}");
+                return false;
+            }
+            if delta > 0.01 { moving = moving + 1; }
+            previous = now;
+        }
+        for step_no in 0..120 {
+            if !frame_pending() { break; }
+            advance(8333333);
+        }
+        let travel = direction * (heading_x() - start);
+        if moving <= 1 || frame_pending() || travel <= 159.0 || travel >= 161.0 { return false; }
+    }
+    heading_x() == expanded
+}

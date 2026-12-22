@@ -2,8 +2,14 @@
 mod capture;
 #[cfg(feature = "gpu-tests")]
 pub use capture::*;
+mod alert;
+mod attachment;
 mod calendar;
+mod clipboard;
+mod editor;
 mod events;
+mod gestures;
+mod menu;
 mod mobile_back;
 mod mobile_navigation;
 mod pointer;
@@ -15,8 +21,14 @@ mod shortcuts;
 mod sidebar;
 mod toolbar;
 
+pub use alert::*;
+pub use attachment::*;
 pub use calendar::*;
+pub use clipboard::*;
+pub use editor::*;
 pub use events::*;
+pub use gestures::*;
+pub use menu::*;
 pub use mobile_back::*;
 pub use mobile_navigation::*;
 pub use pointer::*;
@@ -37,13 +49,17 @@ use std::cell::RefCell;
 
 #[derive(Debug)]
 enum Fixture {
+    Alert(alert::Alert),
+    Attachment(attachment::AttachmentView),
+    Checkout(Checkout),
+    Filename(FilenameState),
     MobileBack(Box<mobile_back::Screen>),
     MobileNavigation(mobile_navigation::Navigation),
     Calendar(calendar::Fixture),
     Toolbar(toolbar::Fixture),
     Sidebar(sidebar::Fixture),
     Gallery(shell::Gallery),
-    Preview(gallery::component_preview::ComponentPreview),
+    Preview(gallery::component_preview::ComponentPreview, bool),
     Cursor(pointer::CursorDemo),
     ScopedShortcuts(shortcuts::Scopes),
     ToggleGroup(selection::Format),
@@ -75,6 +91,11 @@ impl TreeView for Fixture {
     fn theme(&self) -> Theme {
         match self {
             Self::Gallery(gallery) => gallery.0.theme(),
+            Self::Preview(_, true) => {
+                let mut theme = Theme::light();
+                theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
+                theme
+            }
             _ => Theme::light(),
         }
     }
@@ -111,11 +132,28 @@ impl TreeView for Fixture {
         if let Self::Gallery(gallery) = self {
             return gallery.0.show(ui);
         }
-        if let Self::Preview(preview) = self {
+        if let Self::Alert(view) = self {
+            return view.show(ui);
+        }
+        if let Self::Attachment(view) = self {
+            return view.show(ui);
+        }
+        if let Self::Preview(preview, _) = self {
             return preview.show(ui);
         }
         column().align(Align::Start).show(ui, |ui| match self {
-            Self::Preview(_) | Self::Gallery(_) => unreachable!(),
+            Self::Alert(_) | Self::Attachment(_) | Self::Preview(..) | Self::Gallery(_) => {
+                unreachable!()
+            }
+            Self::Checkout(fixture) => fixture.show(ui),
+            Self::Filename(state) => {
+                if editable_text(&mut state.name).show(ui).changed {
+                    state.changes += 1;
+                }
+                if button("Other").show(ui).clicked() {
+                    state.other_clicks += 1;
+                }
+            }
             Self::Sidebar(view) => view.show(ui),
             Self::MobileBack(view) => view.show(ui),
             Self::MobileNavigation(view) => view.show(ui),
@@ -175,15 +213,20 @@ impl TreeView for Fixture {
 }
 
 thread_local! {
+    static PEER_CLIPBOARD:RefCell<TestClipboard>=RefCell::default();
     static CLIPBOARD:RefCell<TestClipboard>=RefCell::default();
+    static PEER: RefCell<Option<TreeTester<Fixture>>> = const { RefCell::new(None) };
     static UI: RefCell<Option<TreeTester<Fixture>>> = const { RefCell::new(None) };
 }
 
 pub fn reset() {
     #[cfg(feature = "gpu-tests")]
     capture::clear();
+    menu::MENU.set(None);
+    PEER_CLIPBOARD.set(TestClipboard::default());
     CLIPBOARD.set(TestClipboard::default());
     UI.set(None);
+    PEER.set(None);
 }
 
 pub fn current_fixture() -> String {

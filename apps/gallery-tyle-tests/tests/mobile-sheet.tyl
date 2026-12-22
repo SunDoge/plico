@@ -1,5 +1,3 @@
-fn near(x: f64, y: f64) -> bool { x - y < 0.005 && y - x < 0.005 }
-
 fn tap(label: str) {
     click("button", label);
     settle();
@@ -12,16 +10,16 @@ fn check_filters(locked: bool, dismiss: str) -> bool {
     resize(400, 800);
     if locked { click("switch", "Require confirmation"); }
     tap("Open filters");
-    if !near(panel_top(), 400.0) { return false; }
+    if !close_to(panel_top(), 400.0) { return false; }
     press_at(200.0, 410.0);
     move_pointer(200.0, 80.0);
-    if !near(panel_top(), 70.0) { return false; }
+    if !close_to(panel_top(), 70.0) { return false; }
     release_at(200.0, 80.0);
     settle();
-    if !near(panel_top(), 64.0) { return false; }
+    if !close_to(panel_top(), 64.0) { return false; }
     resize(800, 400);
     settle();
-    if !near(panel_top(), 32.0) { return false; }
+    if !close_to(panel_top(), 32.0) { return false; }
     if dismiss == "Escape" {
         key("Escape");
     } else if dismiss == "outside" {
@@ -38,7 +36,7 @@ fn check_filters(locked: bool, dismiss: str) -> bool {
         if visible("dialog", "Filters") { return false; }
     }
     tap("Open filters");
-    near(panel_top(), 200.0)
+    close_to(panel_top(), 200.0)
 }
 
 #[test]
@@ -62,7 +60,7 @@ fn action_sheet_choices_and_disabled_action() -> bool {
         let apple = look == "Cupertino";
         let share = control("button", "Share");
         if has_text("Choose an action") != apple || visible("button", "Cancel") != apple ||
-            !near(share.bottom - share.top, if apple { 57.0 } else { 52.0 }) { return false; }
+            !close_to(share.bottom - share.top, if apple { 57.0 } else { 52.0 }) { return false; }
         let disabled = control("button", "Move");
         if !disabled.disabled { return false; }
         click_at(disabled.center_x, disabled.center_y);
@@ -91,8 +89,8 @@ fn open_action_sheet_tracks_system_bars() -> bool {
         set_safe_area(20.0, 0.0, 38.0, 0.0);
         settle();
         let panel = control("dialog", "Photo");
-        if panel.bottom != 800.0 || !near(panel.top, initial - 38.0) ||
-            !near(control("button", action).top, before - 38.0) { return false; }
+        if panel.bottom != 800.0 || !close_to(panel.top, initial - 38.0) ||
+            !close_to(control("button", action).top, before - 38.0) { return false; }
         tap("Share");
         if visible("dialog", "Photo") || !has_text("Selected: Share") { return false; }
     }
