@@ -42,6 +42,11 @@ struct Registration {
 pub struct NativeComponents(Vec<Registration>);
 
 impl NativeComponents {
+    #[cfg(all(feature = "packages", feature = "bytecode"))]
+    pub(crate) fn names(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.0.iter().map(|entry| entry.name.as_str())
+    }
+
     /// Expose `name(props).show()`. The callback runs during ordinary tree
     /// declaration and can return an action for the script's update function.
     pub fn register<P: for<'a> Read<'a> + Send + 'static>(

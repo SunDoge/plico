@@ -53,6 +53,15 @@ impl NativeComponents {
     /// Compile a directory relative to the module root. Only reads local files
     /// and verified snapshots populated by an explicit `tyle fetch`.
     pub fn compile_package<S: Tyle>(&self, root: &Path, path: &str) -> Result<Module, ScriptError> {
+        self.compile_verified::<S>(root, path)
+            .map(Module::from_verified)
+    }
+
+    pub(crate) fn compile_verified<S: Tyle>(
+        &self,
+        root: &Path,
+        path: &str,
+    ) -> Result<tyle::vm::VerifiedModule, ScriptError> {
         let mut packages = Packages::open(root).map_err(|e| ScriptError::invalid(&e))?;
         let mut entry = packages.entry.clone();
         if !path.is_empty() {
@@ -72,7 +81,6 @@ impl NativeComponents {
         let mut project = Project::default();
         project
             .compile_with_prelude(&entry, &mut loader, false, UI)
-            .map(Module::from_verified)
             .map_err(|source| {
                 if let Some((file, bytes, span)) = project.locate(source.span) {
                     let line = 1 + bytes[..span.start].iter().filter(|&&b| b == b'\n').count();

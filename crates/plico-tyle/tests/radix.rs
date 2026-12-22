@@ -67,9 +67,14 @@ fn dismiss_scopes_with_escape() {
 #[cfg(feature = "bytecode")]
 #[test]
 fn packaged_settings_run_without_source() {
-    let controls = demo::primitives().unwrap();
-    let bytes = demo::module(&controls).unwrap().to_bytecode().unwrap();
-    let module = plico_tyle::load_bytecode(&bytes).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let built = plico_tyle::build_package::<demo::Settings>(
+        &root,
+        "tyle/examples/settings",
+        &["view", "update"],
+    )
+    .unwrap();
+    let (module, controls) = built.package().load().unwrap();
     let view =
         plico_tyle::ScriptView::from_module(module, demo::Settings::default(), controls).unwrap();
     let mut ui = TreeTester::with_viewport(view, Size::new(680., 720.));

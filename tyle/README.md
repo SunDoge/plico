@@ -38,7 +38,43 @@ pub fn update(state: Model, action: str) -> Model {
 }
 ```
 
-The Rust host declares `#[derive(Clone, tyle::Tyle)] struct Model { enabled: bool }`. Build with `plico-tyle` features `packages,bytecode` and the same Tyle revision as [the host](../crates/plico-tyle/Cargo.toml). Call `NativeComponents::default().compile_package::<Model>(root, "")` where `root` contains the manifest. For a nested entry pass its module-relative directory, as in [the desktop host](../crates/plico-tyle/examples/radix/demo.rs). This uses Tyle's verified Git snapshots offline. The Plico host supplies the virtual `plico` prelude, so a bare CLI invocation without the host SDK cannot type-check UI imports.
+### Compile and link only the required native controls
+
+Enable `packages,bytecode` on the **build dependency** and only `bytecode` on
+the runtime dependency with default features off. Pin Tyle to the same revision
+as [the host](../crates/plico-tyle/Cargo.toml). Share the Rust snapshot type
+between the build script and application, for example
+`#[derive(Clone, Default, tyle::Tyle)] struct Model { enabled: bool }`.
+
+In `build.rs`, compile the package relative to the directory containing
+`tyle.toml`. Pass every Rust entry point. This example includes the state
+reducer. For a host-controlled panel pass only `&["view"]`.
+
+```rust
+let root = std::path::Path::new(".");
+let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+for path in ["tyle.toml", "tyle.lock", "src/ui/settings"] {
+    println!("cargo:rerun-if-changed={path}");
+}
+let built = plico_tyle::build_package::<Model>(root, "src/ui/settings", &["view", "update"])?;
+built.write(&out, "settings")?;
+```
+
+In the application, load the bytecode and its generated registration table together.
+
+```rust
+let (module, controls) = plico_tyle::include_package!("settings").load()?;
+let view = plico_tyle::ScriptView::from_module(module, Model::default(), controls)?;
+```
+
+For a host-controlled panel use `plico_tyle::include_package!("settings").panel(snapshot)?`.
+The build host supplies the full built-in SDK. Tyle prunes the verified IR and
+inspects reachable imports, including conditional calls. The generated table
+references only selected factories. Unknown host imports fail the build.
+Basic widgets use the shared declaration protocol and need no extra factory.
+Custom host registrations can still use `NativeComponents::compile_package`
+directly. A standalone CLI without the host prelude cannot resolve UI imports.
+
 
 For release builds, serialize the module with `to_bytecode()` in the build script. Include the image in the app and load it with `plico_tyle::load_bytecode`. Use `ScriptView::from_module` for a Tyle reducer or `ScriptPanel::from_module` for a Rust-controlled snapshot. Register the same primitives at build and load time. Disable default features and enable only `bytecode` for the runtime dependency. The Cargo workspace uses the Anvix checkout via a root patch. Downstream Rust applications use the pinned Git dependencies.
 
@@ -58,6 +94,6 @@ For release builds, serialize the module with `to_bytecode()` in the build scrip
 | `radix/popover` | Anchored popover | `with_popover` |
 | `radix/indicators`, `radix/spinner` | Progress bar and spinner | `with_progress_bar`, `with_progress_ring` respectively |
 
-The compiler checks the entire imported package. Register the listed primitives for each import. A label and stable action are paired by `rx::item(caption, action)`. For text and sliders, the payload follows the caller's action prefix. Reserve distinct prefixes. **Never pass passwords, authentication tokens or decrypted vault values into the script.** Keep sensitive controls in Rust and mount the script beside them.
+For manual compilation, register the listed primitives for each import. Generated packages handle this automatically. A label and stable action are paired by `rx::item(caption, action)`. For text and sliders, the payload follows the caller's action prefix. Reserve distinct prefixes. **Never pass passwords, authentication tokens or decrypted vault values into the script.** Keep sensitive controls in Rust and mount the script beside them.
 
 Sizes and variants belong to Tyle. Rust supplies retained state, input semantics, focus traversal, text editing and overlay placement. Packages return builders so the application can attach trailing bodies at the call site. Ordinary nodes use automatic call-site identity. In loops use `keyed(id) { ... }` with a stable business ID. This library implements native Plico controls inspired by Radix Themes and Primitives. It does not embed a browser or provide React API compatibility.

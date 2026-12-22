@@ -7,9 +7,17 @@ mod content;
 mod frame;
 mod indicators;
 use content::memo;
+#[cfg(feature = "bytecode")]
+mod bundle;
 mod native;
 #[cfg(feature = "packages")]
 mod packages;
+#[cfg(feature = "bytecode")]
+pub use bundle::UiPackage;
+#[cfg(all(feature = "packages", feature = "bytecode"))]
+mod generate;
+#[cfg(all(feature = "packages", feature = "bytecode"))]
+pub use generate::{BuiltPackage, build_package};
 mod panel;
 mod primitives;
 pub use panel::{ScriptPanel, ScriptView};
