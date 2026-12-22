@@ -26,6 +26,7 @@ pub(super) struct Inbox {
     pub close: Cell<bool>,
     preferences: Cell<bool>,
     tracking: Cell<u32>,
+    maximized: Cell<bool>,
     pub changed: Cell<bool>,
     pub input: input::Input,
     min: Cell<Option<(u32, u32)>>,
@@ -113,8 +114,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 }
                 WM_SIZE | WM_MOVE | WM_DISPLAYCHANGE | WM_SHOWWINDOW => {
                     i.changed.set(true);
-                    if msg == WM_SIZE && i.tracking.get() > 0 {
-                        plico_window::nested::tick(hwnd as usize);
+                    if msg == WM_SIZE && wp != SIZE_MINIMIZED as usize {
+                        // Maximize/restore don't enter the interactive sizing loop.
+                        // Fit and present before DWM exposes the new client area.
+                        let maximized = wp == SIZE_MAXIMIZED as usize;
+                        if i.maximized.replace(maximized) != maximized || i.tracking.get() > 0 {
+                            plico_window::nested::tick(hwnd as usize);
+                        }
                     }
                 }
                 WM_SETFOCUS | WM_KILLFOCUS => {
@@ -415,6 +421,7 @@ impl Window {
                 thread: GetCurrentThreadId(),
             });
             let inbox = Rc::new(Inbox::default());
+            inbox.maximized.set(IsZoomed(hwnd) != 0);
             inbox.min.set(options.min_inner_size);
             inbox.max.set(options.max_inner_size);
             inbox

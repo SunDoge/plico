@@ -122,6 +122,13 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
         self
     }
 
+    /// Override the estimate for sparse mixed-height rows such as group headers.
+    /// Actual measurements win. Change `generation` when the estimates change.
+    pub fn item_height_hints(mut self, hints: &'a [(usize, f32)]) -> Self {
+        self.options.estimates = hints;
+        self
+    }
+
     plico::builder_setters! {
         /// Use an independent scroll viewport of this height in logical pixels.
         height(height: f32) => window.height = Some(height);

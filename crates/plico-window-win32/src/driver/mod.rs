@@ -179,6 +179,33 @@ impl Driver for Win32Loop {
             w.command(c);
         }
     }
+    fn command_with_hosts(
+        &mut self,
+        k: Key,
+        cmd: WindowCommand,
+        hosts: &mut dyn plico_window::nested::Hosts,
+    ) -> Result<(), Whatever> {
+        let Some(hwnd) = self.windows.get(&k).map(Window::hwnd) else {
+            return Ok(());
+        };
+        let maximize = match cmd {
+            WindowCommand::SetMaximized(value) => value,
+            // SAFETY: the window belongs to this thread.
+            WindowCommand::ToggleMaximized => unsafe { IsZoomed(hwnd) == 0 },
+            other => {
+                self.command(k, other);
+                return Ok(());
+            }
+        };
+        // ShowWindow sends WM_SIZE synchronously. Only capture the HWND so the
+        // nested tick can borrow the driver without aliasing a Window borrow.
+        plico_window::nested::pump(self, hosts, || {
+            // SAFETY: the pump defers closure until this call returns.
+            unsafe { ShowWindow(hwnd, if maximize { SW_MAXIMIZE } else { SW_RESTORE }) };
+            Ok(false)
+        })?;
+        Ok(())
+    }
     fn timeout(&self, k: Key, source: &dyn FrameSource) -> Option<Duration> {
         let w = self.windows.get(&k)?;
         if w.inbox.pending() || !w.events.is_empty() {
