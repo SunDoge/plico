@@ -193,3 +193,40 @@ fn wheel_targets_the_visible_nested_port_after_a_long_flow_scrolls() {
     expected[1 + 21] = 25.;
     assert_eq!(ui.scroll_offsets(Vertical), expected);
 }
+
+#[test]
+fn changing_content_height_does_not_reverse_a_thumb_drag() {
+    let mut ui = TreeTester::with_viewport(Demo { count: 20 }, Size::new(400., 300.));
+    ui.dispatch_event(wheel(Point { x: 20., y: 20. }, [0., 240.]));
+    let thumb = crate::painted_thumb(&ui.scene, Vertical)
+        .unwrap()
+        .0
+        .center();
+    let drag = |phase, dy| {
+        UiEvent::mouse_drag(
+            phase,
+            Point {
+                x: thumb.x,
+                y: thumb.y + dy,
+            },
+            Modifiers::empty(),
+        )
+    };
+    assert!(ui.dispatch_event(drag(PointerPhase::Down, 0.)).handled);
+    ui.dispatch_event(drag(PointerPhase::Move, -5.));
+    let before = ui.scroll_offsets(Vertical)[0];
+    assert!(before < 240.);
+    ui.source.update(|view| view.count += 2);
+    ui.frame();
+    ui.dispatch_event(drag(PointerPhase::Move, -6.));
+    let after = ui.scroll_offsets(Vertical)[0];
+    assert!(
+        after < before && after > before - 10.,
+        "{before} -> {after}"
+    );
+    ui.source.update(|view| view.count -= 2);
+    ui.frame();
+    ui.dispatch_event(drag(PointerPhase::Move, -6.));
+    assert_eq!(ui.scroll_offsets(Vertical)[0], after);
+    ui.dispatch_event(drag(PointerPhase::Up, -6.));
+}

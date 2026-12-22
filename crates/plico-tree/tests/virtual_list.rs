@@ -680,3 +680,29 @@ fn each_reveals_in_the_enclosing_scroll_after_a_header() {
     );
     assert_eq!(t.find("Entry 500").unwrap().bounds[1], 150.);
 }
+
+#[test]
+fn sparse_height_hints_cover_unmounted_rows_and_yield_to_measurements() {
+    struct Groups;
+    impl TreeView for Groups {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            each(0..100)
+                .height(180.)
+                .estimated_item_height(30.)
+                .item_height_hints(&[(0, 40.), (80, 50.)])
+                .show(ui, |ui, i| {
+                    box_()
+                        .height(if i == 0 || i == 80 { 50. } else { 30. })
+                        .show(ui);
+                });
+        }
+    }
+    let mut t = TreeTester::with_viewport(Groups, Size::new(240., 180.));
+    for _ in 0..2 {
+        let (_, _, range) = t.scroll_viewports(plico_tree::widgets::ScrollAxis::Vertical)[0];
+        assert_eq!(range, 3000. + 40. - 180.);
+        t.source.update(|_| {});
+        t.frame();
+    }
+}

@@ -199,6 +199,18 @@ impl VariableHeights {
         first + (rows - 1)
     }
 
+    /// Seed exceptional rows without overwriting actual layout measurements.
+    pub fn seed(&mut self, estimates: &[(usize, f32)]) {
+        for &(index, height) in estimates {
+            if let Ok(at) = self.block(index / HEIGHT_BLOCK)
+                && self.blocks[at].measured(index % HEIGHT_BLOCK).is_some()
+            {
+                continue;
+            }
+            self.set(index, height);
+        }
+    }
+
     /// Record the height after layout and report whether it changed.
     pub fn set(&mut self, index: usize, height: f32) -> bool {
         if index >= self.count || !height.is_finite() || height <= 0. {
