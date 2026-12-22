@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2](https://github.com/SunDoge/plico/compare/v0.10.1...v0.10.2) - 2026-12-21
+
+### Added
+
+- *(desktop)* register host services explicitly and split optional Linux dependencies
+- *(ui)* add platform-aware desktop header bars and drag regions
+- *(material)* add Material 3 controls and Android weather demo
+- *(ui)* refine desktop controls and use native macOS context menus
+- *(ui)* add the desktop design system and adaptive controls
+
+### Fixed
+
+- *(renderer)* share exact capsule coverage across GPU and glass shaders
+- *(shell)* handle double clicks on custom Linux title bars
+- *(window)* preserve native shadows, constrain windows to work areas and handle opaque X11 popups
+- *(win32)* keep frameless maximize in the work area and handle title bar double-clicks
+- *(wgpu)* gate cached view inspection on window tests
+
+### Other
+
+- *(text)* decouple layout contracts from native shaping backends
+- *(wayland)* decouple the driver from Tree and remove redundant clipboard dependencies
+- *(ui)* share control actions, scrolling layouts and mobile gestures
+- update Cargo.toml dependencies
+
 ## [0.10.1](https://github.com/SunDoge/plico/compare/v0.10.0...v0.10.1) - 2026-12-20
 
 ### Added

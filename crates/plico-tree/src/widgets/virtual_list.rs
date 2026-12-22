@@ -161,6 +161,7 @@ pub(super) fn virtual_rows(
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct RowOptions<'a> {
     estimate: f32,
+    estimates: &'a [(usize, f32)],
     /// A row to bring into the viewport on this declaration. Takes priority over `scroll_by`.
     reveal: Option<usize>,
     /// If present, reveal this interval from the top of the revealed row after layout.
@@ -198,6 +199,7 @@ fn variable_rows(
         options.generation,
         fill,
         |ui, heights, offset, allocated, measured| {
+            heights.seed(options.estimates);
             let viewport = window.viewport(allocated, fill).max(est);
             reconcile_virtual_snap(ui, count, row_key);
             let requested = if let Some(row) = target {

@@ -6,10 +6,12 @@ use plico_renderer::{
 use super::{ScrollAxis, ScrollWidget};
 use crate::widget::{EventCx, EventResult};
 
+#[derive(Clone, Copy)]
 pub(super) struct ScrollbarDrag {
     axis: ScrollAxis,
     pointer: f64,
-    fraction: f64,
+    offset: f64,
+    range: f32,
 }
 
 pub(super) struct TouchDrag {
@@ -224,7 +226,8 @@ impl ScrollWidget {
                             self.drag = Some(ScrollbarDrag {
                                 axis,
                                 pointer: along,
-                                fraction: f64::from(position.offset / position.range()),
+                                offset: f64::from(position.offset),
+                                range: position.range(),
                             });
                             EventResult::HANDLED
                         } else {
@@ -259,7 +262,7 @@ impl ScrollWidget {
                         self.observe_touch_down(event);
                         EventResult::HANDLED
                     }
-                    PointerPhase::Move if let Some(drag) = &self.drag => {
+                    PointerPhase::Move if let Some(mut drag) = self.drag => {
                         let axis = drag.axis;
                         let Some(bar) = self
                             .scrollbar(axis, cx.rect())
@@ -270,11 +273,19 @@ impl ScrollWidget {
                         let (_, along) = axis.orient(point.x, point.y);
                         let change =
                             self.axis_delta(axis, ((along - drag.pointer) / bar.travel) as f32);
-                        let fraction = drag.fraction + f64::from(change);
-                        let range = self.position(axis).unwrap().range();
+                        let position = self.position(axis).unwrap();
+                        // Measuring virtual rows can change the range mid-drag. Apply the
+                        // new scale only to new motion, never to distance already travelled.
+                        if drag.range != position.range() {
+                            drag.range = position.range();
+                            drag.offset = f64::from(position.offset);
+                        }
+                        drag.offset += f64::from(change) * f64::from(drag.range);
+                        drag.pointer = along;
+                        self.drag = Some(drag);
                         EventResult {
                             handled: true,
-                            ..self.scroll_axis_to(axis, (fraction * f64::from(range)) as f32)
+                            ..self.scroll_axis_to(axis, drag.offset as f32)
                         }
                     }
                     PointerPhase::Move

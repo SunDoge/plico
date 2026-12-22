@@ -148,6 +148,7 @@ pub(super) fn show(
         rows.count = count;
         if let Some(heights) = &mut rows.heights {
             heights.resize(count);
+            heights.seed(options.estimates);
         }
         let range = if let Some(view) = visible(ui.tree, id) {
             let start = rows.row_at(view.start).saturating_sub(overscan).min(count);
