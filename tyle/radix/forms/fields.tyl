@@ -1,0 +1,28 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+import "local/tyle/radix/tokens";
+
+pub fn field_group() -> ui::LayoutBuilder {
+    return rx::card().padding(14.0).gap(12.0);
+}
+pub fn field() -> ui::LayoutBuilder {
+    return ui::row().width_full().align(.Center).gap(12.0);
+}
+pub fn field_label(caption: str, help: str) -> void {
+    ui::column().grow(1.0).gap(2.0).show() {
+        rx::label(caption).show();
+        if !help.is_empty() { rx::description(help).show(); }
+    }
+}
+pub fn checkbox(caption: str, checked: bool, action: str) -> ui::ToggleBuilder {
+    return ui::checkbox(caption, checked, action).font_size(tokens::font_size(.Medium));
+}
+pub fn switch(caption: str, checked: bool, action: str) -> ui::ToggleBuilder {
+    return ui::switch(caption, checked, action).font_size(tokens::font_size(.Medium));
+}
+pub fn switch_field(caption: str, help: str, checked: bool, action: str) -> void {
+    ui::column().width_full().gap(4.0).show() {
+        switch(caption, checked, action).show();
+        if !help.is_empty() { rx::description(help).show(); }
+    }
+}

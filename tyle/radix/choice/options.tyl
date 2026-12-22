@@ -1,0 +1,9 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+
+pub fn select(caption: str, items: Vec<rx::OptionItem>, selected: u32) -> void {
+    ui::select(.{ label: caption, labels: rx::captions(items), actions: rx::commands(items), selected: selected }).show();
+}
+pub fn radio_group(caption: str, items: Vec<rx::OptionItem>, selected: u32) -> void {
+    ui::radio_group(.{ label: caption, labels: rx::captions(items), actions: rx::commands(items), selected: selected }).show();
+}

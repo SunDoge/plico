@@ -209,7 +209,8 @@ impl<'t> Modal<'t> {
         self
     }
 
-    pub(super) fn alert(mut self) -> Self {
+    /// Expose an alert dialog and require an explicit decision instead of a backdrop click.
+    pub fn alert(mut self) -> Self {
         self.alert = true;
         self.dismiss_on_backdrop = false;
         self

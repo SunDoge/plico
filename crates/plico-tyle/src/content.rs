@@ -79,6 +79,12 @@ pub(crate) enum UiProperty {
     },
     LineHeight(f32),
     Ellipsis(bool),
+    HoverBackground(UiColor),
+    PressedBackground(UiColor),
+    Expanded(bool),
+    Tooltip(String),
+    ToggleState(bool),
+    AriaLabel(String),
 }
 
 // Only expose the native variants supported by the script API. Declaration order
@@ -102,7 +108,7 @@ macro_rules! ui_enum {
 
 ui_enum!(UiColor => Color {
     Foreground, Surface, Accent, Muted, Panel, Control, Selection, Border,
-    Success, Warning, Danger, Info, Rgba(value: u32),
+    Success, Warning, Danger, Info, Rgba(value: u32), ControlHover, ControlPressed, AccentHover, AccentPressed,
 });
 ui_enum!(UiAlign => Align { Start, Center, End, Stretch, Baseline });
 ui_enum!(UiJustify => Justify {
@@ -221,6 +227,7 @@ impl ContentBuilder {
 
     pub(crate) fn native(
         &mut self,
+        container: bool,
         site: u64,
         index: usize,
         key: &str,
@@ -235,7 +242,7 @@ impl ContentBuilder {
         } else {
             key.hash(&mut hash);
         }
-        self.push(hash.finish(), Declaration::Native(index, slot), false)
+        self.push(hash.finish(), Declaration::Native(index, slot), container)
     }
 
     fn parent(&self) -> Option<Parent> {
@@ -320,12 +327,14 @@ impl UiBuilder {
         let toggle = matches!(self.kind, UiKind::Checkbox { .. } | UiKind::Switch { .. });
         for property in &self.properties {
             let valid = match property {
-                UiProperty::Gap(value)
-                | UiProperty::Padding(value)
-                | UiProperty::Radius(value)
-                | UiProperty::Shrink(value)
+                UiProperty::Gap(value) | UiProperty::Padding(value) | UiProperty::Shrink(value) => {
+                    layout && value.is_finite() && *value >= 0.
+                }
+                UiProperty::Radius(value)
                 | UiProperty::Border { width: value, .. }
-                | UiProperty::PaddingX(value) => layout && value.is_finite() && *value >= 0.,
+                | UiProperty::PaddingX(value) => {
+                    (layout || button) && value.is_finite() && *value >= 0.
+                }
                 UiProperty::Grow(value) => (layout || text) && value.is_finite() && *value >= 0.,
                 UiProperty::LineHeight(value) => text && value.is_finite() && *value > 0.,
                 UiProperty::Ellipsis(_) => text,
@@ -351,8 +360,15 @@ impl UiBuilder {
                     (text || button || toggle) && value.is_finite() && *value > 0.
                 }
                 UiProperty::Weight(value) => (text || button) && (1..=1000).contains(value),
-                UiProperty::Background(_) | UiProperty::Align(_) | UiProperty::Justify(_) => layout,
-                UiProperty::Foreground(_) => text,
+                UiProperty::Background(_) => layout || button,
+                UiProperty::Align(_) | UiProperty::Justify(_) => layout,
+                UiProperty::Foreground(_) => text || button,
+                UiProperty::HoverBackground(_)
+                | UiProperty::PressedBackground(_)
+                | UiProperty::Expanded(_)
+                | UiProperty::Tooltip(_)
+                | UiProperty::ToggleState(_)
+                | UiProperty::AriaLabel(_) => button,
                 UiProperty::Primary | UiProperty::Ghost => button,
                 UiProperty::Disabled(_) => button || toggle,
             };
@@ -434,9 +450,17 @@ impl Content {
             let node = &tree.nodes[index];
             let declaration = match &node.declaration {
                 Declaration::Native(index, props) => {
-                    actions.extend(ui.__with_component_site(node.key, |ui| {
-                        native.show(*index, ui, self.props[*props].as_ref())
-                    }));
+                    let props = self.props[*props].as_ref();
+                    let action = ui.__with_component_site(node.key, |ui| {
+                        if let Some(render) = native.container(*index) {
+                            render(ui, props, &mut |ui| {
+                                self.show_children(ui, tree, &node.children, native, actions)
+                            })
+                        } else {
+                            native.show(*index, ui, props)
+                        }
+                    });
+                    actions.extend(action);
                     continue;
                 }
                 Declaration::Builtin(declaration) => declaration,
@@ -534,6 +558,23 @@ impl Content {
                             UiProperty::Weight(value) => control.weight(*value),
                             UiProperty::WidthFull => control.width_full(),
                             UiProperty::HeightFull => control.height_full(),
+                            UiProperty::PaddingX(value) => control.padding_x(*value),
+                            UiProperty::Radius(value) => control.radius(*value),
+                            UiProperty::Foreground(value) => control.text_color((*value).into()),
+                            UiProperty::Background(value) => control.background((*value).into()),
+                            UiProperty::HoverBackground(value) => {
+                                control.hover_background((*value).into())
+                            }
+                            UiProperty::PressedBackground(value) => {
+                                control.pressed_background((*value).into())
+                            }
+                            UiProperty::Border { width, color } => {
+                                control.border(*width, (*color).into())
+                            }
+                            UiProperty::Expanded(value) => control.aria_expanded(*value),
+                            UiProperty::Tooltip(value) => control.tooltip(value.as_str()),
+                            UiProperty::AriaLabel(value) => control.aria_label(value.as_str()),
+                            UiProperty::ToggleState(value) => control.toggle_state(*value),
                             UiProperty::Primary => control.primary(),
                             UiProperty::Ghost => control.ghost(),
                             UiProperty::Disabled(value) => control.disabled(*value),

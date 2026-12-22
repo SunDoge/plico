@@ -1,0 +1,17 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+
+pub fn tabs(caption: str, items: Vec<rx::OptionItem>, selected: u32) -> void {
+    ui::tabs(.{ label: caption, labels: rx::captions(items), actions: rx::commands(items), selected: selected }).show();
+}
+pub fn segmented_control(caption: str, items: Vec<rx::OptionItem>, selected: u32) -> void {
+    ui::segmented(.{ label: caption, labels: rx::captions(items), actions: rx::commands(items), selected: selected }).show();
+}
+pub fn accordion(caption: str, detail: str, expanded: bool, action: str) -> void {
+    rx::stack().show() {
+        rx::disclosure(caption, expanded, action).show();
+        if expanded {
+            rx::inset().show() { rx::text(detail, .Medium).show(); }
+        }
+    }
+}

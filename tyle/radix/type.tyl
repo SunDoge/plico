@@ -1,0 +1,19 @@
+import "plico" as ui;
+import "local/tyle/radix/tokens";
+
+pub fn text(content: str, size: tokens::Size) -> ui::TextBuilder {
+    return ui::text(content).font_size(tokens::font_size(size)).line_height(tokens::line_height(size));
+}
+pub fn heading(content: str) -> ui::TextBuilder {
+    return ui::text(content).font_size(24.0).line_height(30.0).weight(700);
+}
+pub fn title(content: str) -> ui::TextBuilder { return text(content, .Large).weight(600); }
+pub fn label(content: str) -> ui::TextBuilder { return text(content, .Medium).weight(500); }
+pub fn description(content: str) -> ui::TextBuilder { return text(content, .Small).color(.Muted); }
+pub fn separator() -> void { ui::divider().show(); }
+pub fn section_header(name: str, detail: str) -> void {
+    ui::column().gap(4.0).grow(1.0).show() {
+        title(name).show();
+        if !detail.is_empty() { description(detail).show(); }
+    }
+}

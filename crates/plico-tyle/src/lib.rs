@@ -8,7 +8,10 @@ mod frame;
 mod indicators;
 use content::memo;
 mod native;
+#[cfg(feature = "packages")]
+mod packages;
 mod panel;
+mod primitives;
 pub use panel::{ScriptPanel, ScriptView};
 #[cfg(feature = "watch")]
 mod watch;
@@ -73,7 +76,9 @@ fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
         UiProperty::declaration(),
         UiBuilder::declaration(),
         extra.into(),
-        include_str!("ui.tyl").into(),
+        // Project visibility is implicit in the single-file grammar.
+        include_str!("ui.tyl").replace("pub ", ""),
+        include_str!("scopes.tyl").into(),
         source.into(),
     ]
     .join("\n");

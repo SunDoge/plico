@@ -1,0 +1,15 @@
+import "plico" as ui;
+
+pub fn dialog(title: str, open: bool, dismiss: str) -> ui::Native_modal {
+    return ui::modal(ui::ModalOptions {
+        title: title, open: open, dismiss: dismiss,
+        width: 440.0, radius: 12.0, padding: 20.0, alert: false,
+    });
+}
+
+pub fn alert_dialog(title: str, open: bool, dismiss: str) -> ui::Native_modal {
+    return ui::modal(ui::ModalOptions {
+        title: title, open: open, dismiss: dismiss,
+        width: 400.0, radius: 12.0, padding: 20.0, alert: true,
+    });
+}

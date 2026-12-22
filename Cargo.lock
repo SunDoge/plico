@@ -8048,6 +8048,7 @@ dependencies = [
  "snafu",
  "tempfile",
  "tyle",
+ "tyle-build",
 ]
 
 [[package]]
@@ -10711,6 +10712,17 @@ dependencies = [
  "tyle-compiler",
  "tyle-macros",
  "tyle-vm",
+]
+
+[[package]]
+name = "tyle-build"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml 1.1.8+spec-1.1.0",
+ "tyle-compiler",
 ]
 
 [[package]]

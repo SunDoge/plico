@@ -1,0 +1,7 @@
+import "plico" as ui;
+
+pub fn popover(label: str, open: bool, toggle: str) -> ui::Native_anchored_popover {
+    return ui::anchored_popover(ui::AnchorOptions {
+        label: label, open: open, toggle: toggle, width: 280.0,
+    });
+}

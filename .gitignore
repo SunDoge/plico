@@ -22,3 +22,6 @@ crates/plico/assets/lucide/icons/
 # Anvix local build state
 /.anvix/
 /repos/tyle/
+
+# Verified Tyle Git source snapshots
+.tyle-cache/

@@ -277,3 +277,9 @@ TreeTester frame. Compilation, label checks, GPU work and display waits
 are excluded. Both labels are checked against a Rust reference each
 frame. Compare the P95 as well as the median, since cache misses still
 pay for the full calculation.
+
+## Git packages and native containers
+
+Enable `packages` for locked, multi-file Tyle projects. See the [Radix package and settings example](../../tyle/README.md) for imports, Git pins, offline compilation and bytecode-only deployments.
+
+`NativeComponents::register_container` adds a scoped native host. The Rust callback receives typed props and a retained child renderer. Invoke it at most once in the desired UI scope, or skip it when the panel is closed. Child actions are collected before the host's dismissal action. The callback runs outside the VM, so a native popup can manage focus, clipping and positioning while Tyle supplies the entire body.

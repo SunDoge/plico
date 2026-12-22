@@ -918,7 +918,8 @@ impl<'t> Button<'t> {
             .popup(plico_renderer::SemanticPopup::Menu, open)
     }
 
-    pub(super) fn toggle_state(mut self, pressed: bool) -> Self {
+    /// Expose the pressed state of a toggle to assistive technology.
+    pub fn toggle_state(mut self, pressed: bool) -> Self {
         self.semantics.pressed = Some(pressed);
         self
     }
