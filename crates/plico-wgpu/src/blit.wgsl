@@ -2,7 +2,7 @@
 var source: texture_2d<f32>;
 // The backing texture can be larger than the active frame during resize.
 @group(0) @binding(1)
-var<uniform> active_size: vec2f;
+var<uniform> size_time_scale: vec4f;
 struct VertexOutput {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
@@ -17,7 +17,7 @@ fn vs(@builtin(vertex_index) index: u32) -> VertexOutput {
 }
 @fragment
 fn fs(input: VertexOutput) -> @location(0) vec4f {
-    let dimensions = vec2i(active_size);
+    let dimensions = vec2i(size_time_scale.xy);
     let pixel = clamp(vec2i(input.uv * vec2f(dimensions)), vec2i(0), dimensions - vec2i(1));
     let encoded = textureLoad(source, pixel, 0);
     if TARGET_SRGB {

@@ -28,7 +28,7 @@ url = { workspace = true }
 
 [features]
 file-watch = ["dep:notify", "dep:cap-primitives"]
-single-instance = ["dep:interprocess", "dep:rustix"]
+single-instance = ["dep:interprocess", "dep:rustix", "dep:tokio"]
 dialogs = ["dep:rfd"]
 open-url = ["dep:open"]
 notifications = ["dep:notify-rust", "dep:objc2-user-notifications"]
@@ -138,7 +138,7 @@ tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time"], 
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = { version = "5.4.3", optional = true }
 interprocess = { workspace = true, features = ["tokio"], optional = true }
-tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"], optional = true }
 plico-window-win32 = { path = "../plico-window-win32", optional = true }
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 webview2-com = { version = "0.39.1", optional = true }
