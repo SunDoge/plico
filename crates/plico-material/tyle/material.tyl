@@ -1,0 +1,43 @@
+// The host supplies resolved Material roles in 0xRRGGBBAA format.
+enum CardStyle { Filled, Elevated, Outlined }
+
+#[trailing]
+fn card(roles: Roles, style: CardStyle, #[noescape] body: fn() -> void) -> void {
+    let base = column().width_full().shrink(0.0).padding(16.0).gap(12.0).radius(12.0);
+    let panel = match style {
+        .Filled => base.background(.Rgba(roles.highest)),
+        .Elevated => base.background(.Rgba(roles.low)).shadow(.Rgba(255), 0.0, 1.0, 3.0, 0.2),
+        .Outlined => base.background(.Surface).border(1.0, .Rgba(roles.outline)),
+    };
+    panel.show() { body(); }
+}
+
+fn title_large(content: str) -> TextBuilder {
+    return text(content).font_size(22.0).line_height(28.0).weight(400).color(.Foreground);
+}
+
+fn title_medium(content: str) -> TextBuilder {
+    return text(content).font_size(16.0).line_height(24.0).weight(500).color(.Foreground);
+}
+
+fn body_medium(content: str) -> TextBuilder {
+    return text(content).font_size(14.0).line_height(20.0).weight(400).color(.Muted);
+}
+
+#[trailing]
+fn app_bar(title: str, leading: fn() -> void, #[noescape] trailing: fn() -> void) -> void {
+    row().width_full().height(64.0).shrink(0.0).padding_x(12.0).gap(8.0)
+        .align(.Center).background(.Surface).show() {
+        leading();
+        title_large(title).grow(1.0).ellipsis(true).show();
+        trailing();
+    }
+}
+
+fn linear_progress(roles: Roles, label: str, fraction: f32) -> void {
+    progress_bar(label, fraction, roles.primary, roles.track).show();
+}
+
+fn circular_progress(roles: Roles, label: str, fraction: f32) -> void {
+    progress_ring(label, fraction, 40.0, 4.0, roles.primary, roles.track).show();
+}

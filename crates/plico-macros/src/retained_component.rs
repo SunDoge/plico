@@ -168,6 +168,7 @@ fn is_ui_hook(method: &str) -> bool {
         method,
         "scope"
             | "memo"
+            | "derived"
             | "local"
             | "local_async"
             | "widget"

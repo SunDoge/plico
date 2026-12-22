@@ -86,25 +86,7 @@ impl State {
             SelectInput::Commit => self.set_open(true, committed),
             SelectInput::Move(_) if !self.open => self.set_open(true, committed),
             SelectInput::Move(direction) => {
-                let index = self
-                    .active
-                    .and_then(|key| options.iter().position(|option| option.key == key));
-                let enabled = |option: &&SelectOption<'_, T>| !option.disabled;
-                let choice = match direction {
-                    Direction::First => options.iter().find(enabled),
-                    Direction::Last => options.iter().rev().find(enabled),
-                    Direction::Next => options
-                        .iter()
-                        .skip(index.map_or(0, |index| index + 1))
-                        .find(enabled),
-                    Direction::Previous => options[..index.unwrap_or(options.len())]
-                        .iter()
-                        .rev()
-                        .find(enabled),
-                };
-                if let Some(option) = choice {
-                    self.active = Some(option.key);
-                }
+                self.active = Options::All(options).navigate(self.active, direction);
                 self.prefix.clear();
             }
             SelectInput::Type(ch, now) => {
@@ -141,7 +123,7 @@ pub struct Select<'a, T> {
     checkmarks: bool,
     disabled: bool,
     motion: Motion,
-    search: Option<&'a mut String>,
+    search: Option<search::Filter<'a, T>>,
     key: Option<Key>,
 }
 
@@ -176,7 +158,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         checkmarks(enabled: bool);
         disabled(disabled: bool);
         /// Add an editable filter to the popup. The caller owns the committed query.
-        searchable(query: &'a mut String) => search = Some(query);
+        searchable(query: &'a mut String) => search = Some((query, search::show));
         motion(motion: Motion);
         key(key: impl Hash) => key = Some(Key::of(key));
     }
@@ -259,10 +241,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             |ui| {
                 text(value).grow(1.).ellipsis(true).show(ui);
                 let size = if self.checkmarks { 16. } else { space * 2.5 };
-                icon(&plico::icons::CHEVRON_DOWN)
-                    .size(size, size)
-                    .color(Color::Muted)
-                    .show(ui);
+                super::field_frame::choice_chevron(ui, size);
             },
         );
         let mut chosen = None;
@@ -332,7 +311,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
                 let search = self
                     .search
                     .take()
-                    .map(|query| search::show(ui, state, self.options, query, focus_search));
+                    .map(|(query, show)| show(ui, state, self.options, query, focus_search));
                 search_editor = search.as_ref().map(|result| result.editor);
                 let entries = search
                     .as_ref()
@@ -390,6 +369,19 @@ enum Options<'a, T> {
 }
 
 impl<T> Options<'_, T> {
+    fn navigate(&self, active: Option<Key>, direction: Direction) -> Option<Key> {
+        let mut indices = 0..self.len();
+        let position = active.and_then(|key| indices.clone().position(|i| self.get(i).key == key));
+        let enabled = |&i: &usize| !self.get(i).disabled;
+        let next = match direction {
+            Direction::First => indices.find(enabled),
+            Direction::Last => indices.rev().find(enabled),
+            Direction::Next => (position.map_or(0, |i| i + 1)..self.len()).find(enabled),
+            Direction::Previous => (0..position.unwrap_or(self.len())).rev().find(enabled),
+        };
+        next.map(|i| self.get(i).key).or(active)
+    }
+
     fn len(&self) -> usize {
         match self {
             Self::All(items) => items.len(),

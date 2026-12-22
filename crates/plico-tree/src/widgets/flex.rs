@@ -2,8 +2,7 @@
 
 use std::hash::Hash;
 
-use kurbo::Stroke;
-use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
+use plico_renderer::{Scene, SemanticRole};
 use taffy::prelude::*;
 
 use crate::{
@@ -209,13 +208,7 @@ impl Widget for FlexWidget {
             underline.paint(cx, scene);
         }
         if cx.focus_visible() && self.focusable() {
-            let outline = corner_shape(
-                cx.rect().inflate(1., 1.),
-                CornerRadii::uniform(style.radius + 1.),
-                style.corner_smoothing,
-            );
-            let color = crate::style::resolve_color(cx.theme(), Color::Focus);
-            scene.stroke_shape(&Stroke::new(2.), color, &outline);
+            cx.paint_focus_ring(scene, &style, 0., Color::Focus, 1.);
         }
     }
 

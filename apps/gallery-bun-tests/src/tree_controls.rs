@@ -30,21 +30,6 @@ use crate::{
     session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
 
-#[napi(object)]
-pub struct SliderConfig {
-    pub initial: f64,
-    pub step: f64,
-    pub vertical: bool,
-    pub disabled: bool,
-    pub length: f64,
-}
-
-#[napi(object)]
-pub struct SwitchConfig {
-    pub initial: bool,
-    pub disabled: bool,
-}
-
 enum Controls {
     Preview(PreviewView),
     Gallery(Box<gallery::retained_gallery::RetainedGallery>),
@@ -60,8 +45,6 @@ enum Controls {
     ToggleGroup(selection::Format),
     Cursor(pointer::CursorDemo),
     ScopedShortcuts(shortcuts::Scopes),
-    Slider { config: SliderConfig, value: f64 },
-    Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
     Filename(FilenameState),
     NumberField { value: f64 },
@@ -126,25 +109,6 @@ impl TreeView for Controls {
             Self::MobileBack(screen) => screen.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::ScopedShortcuts(scopes) => scopes.show(ui),
-            Self::Slider { config, value } => {
-                let length = config.length as f32;
-                let (width, height) = if config.vertical {
-                    (24., length)
-                } else {
-                    (length, 24.)
-                };
-                slider("Volume", value, 0.0..=100.0)
-                    .step(config.step)
-                    .vertical(config.vertical)
-                    .disabled(config.disabled)
-                    .size(width, height)
-                    .show(ui);
-            }
-            Self::Switch { checked, disabled } => {
-                switch("Notifications", checked)
-                    .disabled(*disabled)
-                    .show(ui);
-            }
             Self::TextInput { value, multiline } => {
                 if *multiline {
                     text_area("Notes", value).size(240., 96.).show(ui);
@@ -695,32 +659,6 @@ pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
         .map(|preview| preview.tree_view(Theme::light()))
         .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
     Ok(TreeSession::from_view(Controls::Preview(view)))
-}
-
-#[napi]
-pub fn mount_slider(config: SliderConfig) -> Result<TreeSession> {
-    if !(0.0..=100.0).contains(&config.initial)
-        || !config.step.is_finite()
-        || config.step <= 0.
-        || !(config.length as f32).is_finite()
-        || config.length < 1.
-    {
-        return Err(Error::from_reason(
-            "slider requires an initial value in [0, 100], a positive finite step, and a finite length of at least one pixel",
-        ));
-    }
-    Ok(TreeSession::from_view(Controls::Slider {
-        value: config.initial,
-        config,
-    }))
-}
-
-#[napi]
-pub fn mount_switch(config: SwitchConfig) -> TreeSession {
-    TreeSession::from_view(Controls::Switch {
-        checked: config.initial,
-        disabled: config.disabled,
-    })
 }
 
 #[napi]

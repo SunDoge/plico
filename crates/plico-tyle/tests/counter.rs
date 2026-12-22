@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use plico_tree::{Size, TreeTester};
 use plico_tyle::ScriptView;
 
@@ -194,4 +196,184 @@ fn event_batch_declares_only_the_final_state() {
     assert_eq!(view.state().count, 2);
     let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
     assert!(tester.has_text("Count: 2"));
+}
+
+#[test]
+fn host_reduction_commits_only_the_final_valid_snapshot() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            if state.count == 1 {
+                for i in 0..2 { text("Duplicate").show(); }
+            }
+            text("Count: ${state.count}").show();
+        }
+        pub fn update(state: Counter, action: str) -> Counter {
+            return Counter { count: state.count + 1 };
+        }
+    "#;
+    let mut view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    assert_eq!(
+        view.dispatch_batch_with([], |_| unreachable!()).unwrap(),
+        None::<()>
+    );
+    let effect = view
+        .dispatch_batch_with(["inc".into()], |state| {
+            assert_eq!(state.count, 1);
+            state.count = 2;
+            "load"
+        })
+        .unwrap();
+    assert_eq!(effect, Some("load"));
+    assert!(
+        view.dispatch_batch_with(["inc".into(), "inc".into()], |state| {
+            assert_eq!(state.count, 4);
+            state.count = 1;
+            "discard"
+        })
+        .is_err()
+    );
+    assert_eq!(view.state().count, 2);
+    let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    assert!(tester.has_text("Count: 2"));
+}
+
+#[test]
+fn memo_replays_keyed_children_and_invalidates_on_revision_or_removal() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            column().show() {
+                if state.count != 3 {
+                    memo(state.count / 2) {
+                        for i in 0..2 {
+                            keyed("${i}") { button("Row ${i} at ${state.count}", "inc").show(); };
+                        }
+                    };
+                }
+                text("Outside ${state.count}").show();
+                button("Next", "inc").show();
+            };
+        }
+        pub fn update(state: Counter, action: str) -> Counter {
+            return Counter { count: state.count + 1 };
+        }
+    "#;
+    let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    let mut t = TreeTester::with_viewport(view, Size::new(400., 400.));
+    let first = button_id(&t, "Row 0 at 0");
+    t.click("Row 1 at 0");
+    assert!(t.has_text("Outside 1"));
+    assert_eq!(first, button_id(&t, "Row 0 at 0"));
+    t.click("Row 0 at 0");
+    assert_eq!(first, button_id(&t, "Row 0 at 2"));
+    t.click("Next");
+    assert!(t.has_text("Outside 3"));
+    t.click("Next");
+    assert!(t.has_text("Outside 4"));
+    button_id(&t, "Row 1 at 4");
+}
+
+#[test]
+fn failed_declaration_and_reload_do_not_leak_cached_content() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            memo(0) { text("Item ${state.count}").show(); };
+            if state.count == 1 {
+                for i in 0..2 { text("Duplicate").show(); }
+            }
+        }
+        pub fn update(state: Counter, action: str) -> Counter { return state; }
+    "#;
+    let mut view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    assert!(view.set_state(Counter { count: 1 }).is_err());
+    view.set_state(Counter { count: 2 }).unwrap();
+    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    assert!(t.has_text("Item 0"));
+    t.source
+        .update(|view| view.reload(&source.replace("Item", "New")).unwrap());
+    t.frame();
+    assert!(t.has_text("New 2"));
+}
+
+#[test]
+fn removed_memo_is_not_reused_when_the_same_revision_returns() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            if state.count != 1 {
+                memo(0) { text("Item ${state.count}").show(); };
+            }
+            button("Next", "inc").show();
+        }
+        pub fn update(state: Counter, action: str) -> Counter {
+            return Counter { count: state.count + 1 };
+        }
+    "#;
+    let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    t.click("Next");
+    assert!(!t.has_text("Item 0"));
+    t.click("Next");
+    assert!(t.has_text("Item 2"));
+}
+
+#[test]
+fn memo_replaces_the_action_on_a_reused_button() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            memo(state.count) {
+                button("Choose", "select-${state.count}").show();
+            };
+        }
+        pub fn update(state: Counter, action: str) -> Counter {
+            if action == "select-0" { return Counter { count: 1 }; }
+            return Counter { count: 2 };
+        }
+    "#;
+    let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    t.click("Choose");
+    assert_eq!(t.view().state().count, 1);
+    t.click("Choose");
+    assert_eq!(t.view().state().count, 2);
+}
+
+#[test]
+fn cached_list_mounts_only_the_scroll_window_and_dispatches_visible_actions() {
+    use plico_renderer::{GesturePhase, Modifiers, Point, UiEvent, WheelDeltaMode, WheelEvent};
+
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            memo(0) {
+                each(30.0, 180.0) {
+                    for i in 0..500 {
+                        keyed("${i}") { button("Row ${i}", "inc").height(24.0).show(); };
+                    }
+                };
+            };
+            text("Clicks ${state.count}").show();
+        }
+        pub fn update(state: Counter, action: str) -> Counter {
+            return Counter { count: state.count + 1 };
+        }
+    "#;
+    let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    let mut t = TreeTester::with_viewport(view, Size::new(300., 240.));
+    assert!(t.find("Row 0").is_some());
+    assert!(t.find("Row 52").is_none());
+    assert!(t.semantics().nodes.len() < 32);
+    t.send_event(UiEvent::Wheel(WheelEvent {
+        position: Point { x: 20., y: 20. },
+        delta_x: 0.,
+        delta_y: 1500.,
+        delta_mode: WheelDeltaMode::Pixel,
+        phase: GesturePhase::Changed,
+        modifiers: Modifiers::empty(),
+    }));
+    t.frame();
+    assert!(t.find("Row 0").is_none());
+    let id = button_id(&t, "Row 52");
+    t.click("Row 52");
+    assert!(t.has_text("Clicks 1"));
+    assert_eq!(button_id(&t, "Row 52"), id);
+    assert!(t.semantics().nodes.len() < 32);
+    assert!(ScriptView::compile(&source.replace("30.0", "0.0"), Counter { count: 0 }).is_err());
 }

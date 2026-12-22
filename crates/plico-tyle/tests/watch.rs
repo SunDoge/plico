@@ -1,23 +1,16 @@
 #![cfg(feature = "watch")]
 
-use plico_tree::{TreeTester, prelude::*};
-use plico_tyle::{LiveScript, NativeComponents};
+use plico_tree::{TreeTester, TreeView};
+use plico_tyle::LiveScript;
 use std::{
     fs,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
-#[derive(Clone, tyle::Tyle)]
-struct Counter {
-    count: i64,
-}
-
-#[derive(tyle::Tyle)]
-struct Reset {
-    label: String,
-    enabled: bool,
-}
+#[path = "../examples/hybrid/fixture.rs"]
+mod fixture;
+use fixture::Counter;
 
 #[test]
 fn file_save_wakes_host_and_failed_edits_leave_native_actions_live() {
@@ -25,16 +18,7 @@ fn file_save_wakes_host_and_failed_edits_leave_native_actions_live() {
     let path = dir.path().join("counter.tyl");
     let source = include_str!("../examples/hybrid.tyl");
     fs::write(&path, source).unwrap();
-    let mut components = NativeComponents::default();
-    components
-        .register("reset", |ui, props: &Reset| {
-            button(&props.label)
-                .disabled(!props.enabled)
-                .show(ui)
-                .clicked()
-                .then(|| "reset".into())
-        })
-        .unwrap();
+    let components = fixture::components().unwrap();
     let view = LiveScript::open(&path, Counter { count: 0 }, components).unwrap();
     let mut tester = TreeTester::new(view);
     tester.click("Add");

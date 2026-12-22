@@ -1,0 +1,38 @@
+fn no_leading() -> void {}
+
+pub fn view(state: SyncPage) -> void {
+    let colors = state.roles;
+    column().size_full().background(.Surface).show() {
+        app_bar("Cloud library", no_leading) {
+            button("Reset", "reset").ghost().show();
+        }
+        column().width_full().padding(16.0).gap(16.0).show() {
+            card(colors, .Filled) {
+                row().align(.Center).gap(16.0).show() {
+                    circular_progress(colors, "Storage", 0.72);
+                    column().show() {
+                        title_medium("72 GB of 100 GB").show();
+                        body_medium("Personal storage").show();
+                    }
+                }
+            }
+            card(colors, .Elevated) {
+                title_medium("Camera uploads").show();
+                linear_progress(colors, "Upload", if state.done { 1.0 } else { 0.6 });
+                row().align(.Center).width_full().justify(.SpaceBetween).show() {
+                    body_medium(if state.done { "All photos synced" } else { "18 of 30 photos" }).show();
+                    button("Sync now", "sync").primary().disabled(state.done).show();
+                }
+            }
+            card(colors, .Outlined) {
+                title_medium("Offline access").show();
+                body_medium("Starred files stay available on this device.").show();
+            }
+        }
+    }
+}
+
+pub fn update(state: SyncPage, action: str) -> SyncPage {
+    if action != "sync" && action != "reset" { return state; }
+    return SyncPage { roles: state.roles, done: action == "sync" };
+}

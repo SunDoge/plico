@@ -18,9 +18,10 @@ use tyle::{
     vm::{Frame, Slot, Step, Type},
 };
 
-use crate::{FUEL, MAX_DEPTH, ScriptError, bindings::Bindings, compile_module, content::Content};
+use crate::{FUEL, MAX_DEPTH, ScriptError, bindings::Bindings, content::Content};
 
 const FRAME_INSTRUCTIONS: u64 = 40_000;
+#[cfg(feature = "compiler")]
 const FRAME_PRELUDE: &str = r#"
 import fn frame_time() -> f64;
 fn raf() -> void { yield true; }
@@ -46,8 +47,17 @@ pub struct FrameScript {
 }
 
 impl FrameScript {
+    #[cfg(feature = "compiler")]
     pub fn compile(source: &str) -> Result<Self, ScriptError> {
-        let module = compile_module(source, FRAME_PRELUDE)?;
+        Self::from_module(Self::compile_module(source)?)
+    }
+
+    #[cfg(feature = "compiler")]
+    pub fn compile_module(source: &str) -> Result<Module, ScriptError> {
+        crate::compile_module(source, FRAME_PRELUDE)
+    }
+
+    pub fn from_module(module: Module) -> Result<Self, ScriptError> {
         module
             .function::<(), ()>("animate")
             .map_err(ScriptError::entry)?;
@@ -132,6 +142,7 @@ async fn run_frames(module: Module, mailbox: Rc<RefCell<Mailbox>>) -> Result<(),
         &crate::NativeComponents::default(),
     )?;
     let mut task = vm.task("animate", &[], FUEL);
+    let mut cache = crate::memo::MemoCache::default();
     let mut building = false;
     loop {
         let now = poll_fn(|_| {
@@ -144,7 +155,7 @@ async fn run_frames(module: Module, mailbox: Rc<RefCell<Mailbox>>) -> Result<(),
         .await;
         if !building {
             timestamp.store(now.as_secs_f64().to_bits(), Ordering::Relaxed);
-            bindings.begin()?;
+            bindings.begin(&cache)?;
             building = true;
         }
         let step = module
@@ -153,12 +164,12 @@ async fn run_frames(module: Module, mailbox: Rc<RefCell<Mailbox>>) -> Result<(),
             .map_err(|failure| bindings.failure(failure))?;
         match step {
             Step::Yielded(Some(Value::Bool(true))) => {
-                mailbox.borrow_mut().content = Some(bindings.finish()?);
+                mailbox.borrow_mut().content = Some(bindings.finish(&mut cache)?);
                 task.reset_fuel_at_yield(FUEL).map_err(ScriptError::entry)?;
                 building = false;
             }
             Step::Returned(_) => {
-                let content = bindings.finish()?;
+                let content = bindings.finish(&mut cache)?;
                 if !content.is_empty() {
                     mailbox.borrow_mut().content = Some(content);
                 }

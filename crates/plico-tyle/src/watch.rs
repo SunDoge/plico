@@ -131,6 +131,10 @@ impl<S: Tyle + Clone + for<'a> Read<'a>> LiveScript<S> {
 }
 
 impl<S: Tyle + Clone + for<'a> Read<'a>> TreeView for LiveScript<S> {
+    fn theme(&self) -> Theme {
+        self.script.theme()
+    }
+
     fn set_wake_callback(&mut self, wake: Wake) {
         *self.signal.wake.lock().unwrap() = Some(wake.clone());
         if self.signal.dirty.load(Ordering::Acquire) {

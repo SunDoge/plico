@@ -52,6 +52,58 @@ of plain controls. Add a lightweight case and a positive control when introducin
 a new expensive capability. Check behavior separately with the widget tests.
 A full Gallery build intentionally links all showcased capabilities.
 
+## Explicit derived data
+
+Use `ui.derived` for expensive data such as a sorted index. Use `ui.memo` to
+skip declaring a subtree. Both are scoped to the component call site.
+
+```rust
+#[component]
+fn rows(ui: &mut Ui<'_>, names: &Versioned<Vec<String>>, descending: bool) {
+    let order = ui.derived((names.revision(), descending), || {
+        let mut order: Vec<_> = (0..names.get().len()).collect();
+        order.sort_by_key(|&i| &names.get()[i]);
+        if descending {
+            order.reverse();
+        }
+        order
+    });
+    // Names are unique in this example. Use a stable record ID in an editable list.
+    each(order.as_slice())
+        .key(|&i| names.get()[i].as_str())
+        .item_height(32.)
+        .show(ui, |ui, &i| {
+            text(names.get()[i].as_str()).show(ui);
+        });
+}
+```
+
+Call `names.update(|v| v.push(name))` to change the revision. A new source
+also has a fresh revision. Interior mutations through a shared reference
+are invisible. Updates do not schedule frames. Include every input to the
+calculation in the dependency. Comparing a revision is constant time,
+while comparing an entire collection can still be linear.
+
+The result is an `Rc<T>`. A hit shares the same value. Replacement or unmount
+drops the site's reference. Keep IDs or indices in the cache when rows contain
+sensitive data. Use `ui.keyed` for multiple instances at one call site.
+
+## List cost checks
+
+- `python3 scripts/check-widget-linkage.py` requires GNU nm and strip. It checks
+  decoder bindings, verifies that only the animated list probe pulls in the
+  animation channel among the list probes, and writes stripped sizes to
+  `reports/widget-linkage.json`. The budget for 15 additional fixed list sites
+  is 128 KiB over one site in the same build.
+- `cargo run --locked --release -p plico-tree --features plico-text/system --example allocations`
+  checks zero allocation on a warmed derived result with 10,000 entries.
+- Build `bench_each` in both revisions with the same toolchain and features.
+  Save each executable in its own directory. Run
+  `python3 scripts/compare-core-probes.py BEFORE_DIR AFTER_DIR --each`
+  for alternating runs on one CPU. Compare median and P95 times for mount,
+  resize, forward and reverse scrolling. The report measures CPU work through
+  Scene construction. GPU submission and display latency are outside the probe.
+
 ## Component identity
 
 Import `#[component]` from `plico_tree`. Its expansion lives in

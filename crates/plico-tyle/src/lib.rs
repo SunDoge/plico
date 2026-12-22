@@ -1,7 +1,12 @@
 //! Typed Tyle UI declarations rendered by the ordinary retained Plico tree.
+// Resolve the same absolute path in #[tyle_widget] here and in downstream crates.
+extern crate self as plico_tyle;
+
 mod bindings;
 mod content;
 mod frame;
+mod indicators;
+use content::memo;
 mod native;
 mod panel;
 pub use panel::{ScriptPanel, ScriptView};
@@ -9,24 +14,33 @@ pub use panel::{ScriptPanel, ScriptView};
 mod watch;
 pub use frame::FrameScript;
 pub use native::NativeComponents;
+pub use plico_macros::tyle_widget;
 #[cfg(feature = "watch")]
 pub use watch::{LiveScript, ReloadError};
 
 use bindings::Bindings;
-use content::{Content, UiAlign, UiBuilder, UiColor, UiJustify, UiKind, UiProperty};
+use content::Content;
+#[cfg(feature = "compiler")]
+use content::{UiAlign, UiBuilder, UiColor, UiJustify, UiKind, UiProperty};
 #[cfg(feature = "desktop")]
 pub use plico_desktop as desktop;
 
 use snafu::Snafu;
-use tyle::{Module, Tyle};
+use tyle::Module;
+#[cfg(feature = "compiler")]
+use tyle::Tyle;
 const MAX_DEPTH: usize = 64;
 const MAX_NODES: usize = 4096;
 const FUEL: u64 = 1_000_000;
 
 #[derive(Debug, Snafu)]
 pub enum ScriptError {
+    #[cfg(feature = "compiler")]
     #[snafu(display("Tyle compilation failed: {source}"))]
     Compile { source: tyle::Diagnostic },
+    #[cfg(feature = "bytecode")]
+    #[snafu(transparent)]
+    Bytecode { source: tyle::vm::ImageError },
     #[snafu(display("Tyle entry point failed: {source}"))]
     Entry { source: tyle::Trap },
     #[snafu(display("Tyle execution failed: {source}"))]
@@ -49,6 +63,7 @@ impl ScriptError {
     }
 }
 
+#[cfg(feature = "compiler")]
 fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
     let source = [
         UiColor::declaration(),
@@ -63,4 +78,11 @@ fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
     ]
     .join("\n");
     Module::compile(source).map_err(|source| ScriptError::Compile { source })
+}
+
+#[cfg(feature = "bytecode")]
+pub fn load_bytecode(bytes: &[u8]) -> Result<Module, ScriptError> {
+    Ok(Module::from_verified(
+        tyle::vm::VerifiedModule::from_bytecode(bytes)?,
+    ))
 }

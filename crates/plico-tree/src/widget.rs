@@ -588,6 +588,25 @@ impl<'a> PaintCx<'a> {
         }
     }
 
+    /// Draw the two-DIP keyboard ring at the requested distance from the box.
+    pub(crate) fn paint_focus_ring(
+        &self,
+        scene: &mut Scene,
+        style: &BoxStyle,
+        offset: f32,
+        color: crate::Color,
+        opacity: f32,
+    ) {
+        let gap = offset + 1.;
+        let ring = corner_shape(
+            self.rect().inflate(f64::from(gap), f64::from(gap)),
+            CornerRadii::uniform((style.radius + gap).max(0.)),
+            style.corner_smoothing,
+        );
+        let brush = resolve_color(self.theme(), color).multiply_alpha(opacity);
+        scene.stroke_shape(&Stroke::new(2.), brush, &ring);
+    }
+
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
     /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {

@@ -17,6 +17,15 @@ CASES = {
         m3::button("Save").show(ui);
         m3::switch("Active", &mut true).show(ui);
     """,
+    "fixed": 'each(0..1000).item_height(32.).show(ui, |ui, _| { text("Row").show(ui); });',
+    "animated": """
+        each(0..1000).item_height(32.).animate_moves(plico::Animation::SMOOTH)
+            .show(ui, |ui, _| { text("Row").show(ui); });
+    """,
+    "many": "\n".join(
+        f'each(0..1000).item_height(32.).height({100+i}.).show(ui, |ui, _| {{ text("Row {i}").show(ui); }});'
+        for i in range(16)
+    ),
     "remove": 'tag("Label").removable().show(ui);',
     "check": 'm3::checkbox("Active", &mut true).show(ui);',
     "photo": 'avatar("Robin Chen").image(&plico::ImageAsset::new(b"")).show(ui);',
@@ -51,11 +60,13 @@ def main():
         flags += ["-L", f"dependency={directory}"]
     for name, path in libs.items():
         flags += ["--extern", f"{name}={path}"]
+    results = {}
     with tempfile.TemporaryDirectory() as directory:
         for name, body in CASES.items():
             binary = Path(directory) / name
             source = f"""
                 use plico_tree::prelude::*;
+                #[allow(unused_imports)]
                 use plico_material as m3;
                 fn main() {{
                     let mut tree = plico_tree::Tree::new();
@@ -70,9 +81,23 @@ def main():
             symbols = subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
             svg = "usvg::parser::filter::collect_children" in symbols
             raster = "image_webp::vp8::Vp8Decoder" in symbols
-            print(f"{name}: svg={svg} webp={raster}")
-            if svg != (name in ("remove", "check")) or (not svg and raster != (name == "photo")):
+            animation = "::animate_channel" in symbols
+            subprocess.run(["strip", binary], check=True)
+            results[name] = dict(svg=svg, webp=raster, animation=animation,
+                                 stripped_bytes=binary.stat().st_size)
+            print(name, results[name])
+            if svg != (name in ("remove", "check")) or raster != (name == "photo"):
                 raise SystemExit(f"Unexpected decoder linkage in {name}")
+            if name in ("fixed", "many", "animated") and animation != (name == "animated"):
+                raise SystemExit(f"Unexpected animation linkage in {name}")
+
+    # Measure within one build so compiler, standard library and linker costs cancel.
+    growth = results["many"]["stripped_bytes"] - results["fixed"]["stripped_bytes"]
+    report = ROOT / "reports" / "widget-linkage.json"
+    report.parent.mkdir(exist_ok=True)
+    report.write_text(json.dumps(results, indent=2) + "\n")
+    if growth > 128 * 1024:
+        raise SystemExit(f"15 extra each sites added {growth} bytes (budget 128 KiB)")
 
 
 if __name__ == "__main__":

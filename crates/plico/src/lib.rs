@@ -76,6 +76,8 @@ pub use timeline::{
     TimelineOffset, TimelineOptions, TimelinePass, TimelinePlayhead, Tween, after_previous,
     at_label, at_time, with_previous,
 };
+mod versioned;
+pub use versioned::{Revision, Versioned};
 mod virtual_list;
 #[doc(hidden)]
 pub use virtual_list::VariableHeights;

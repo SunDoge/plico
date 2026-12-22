@@ -4,11 +4,11 @@
 use std::borrow::Cow;
 use std::hash::Hash;
 
-use kurbo::{Affine, Rect, Stroke};
+use kurbo::{Affine, Rect};
 use plico::SvgAsset;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
-    corner_shape::corner_shape, style::CornerRadii, text::brush_for_color,
+    text::brush_for_color,
 };
 
 use super::control_label::{ControlLabel, Fit};
@@ -405,16 +405,13 @@ impl Widget for ButtonWidget {
                 motion.focus_opacity(cx, ring_visible, style.disabled)
             });
         if ring_opacity > 0. {
-            let focus_brush =
-                resolve_color(cx.theme(), self.focus_ring_color).multiply_alpha(ring_opacity);
-            let gap = self.focus_ring_offset + 1.;
-            let ring_rect = cx.rect().inflate(f64::from(gap), f64::from(gap));
-            let ring = corner_shape(
-                ring_rect,
-                CornerRadii::uniform((style.radius + gap).max(0.)),
-                style.corner_smoothing,
+            cx.paint_focus_ring(
+                scene,
+                &style,
+                self.focus_ring_offset,
+                self.focus_ring_color,
+                ring_opacity,
             );
-            scene.stroke_shape(&Stroke::new(2.), focus_brush, &ring);
         }
 
         if self.variant == ButtonVariant::CustomBase {

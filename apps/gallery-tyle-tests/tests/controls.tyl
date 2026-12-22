@@ -1,0 +1,86 @@
+fn slider_value() -> f64 {
+    inspect().numeric.unwrap_or(-1.0)
+}
+
+fn check_slider(initial: f64, step: f64, vertical: bool, disabled: bool, length: f64) -> bool {
+    mount_slider(initial, step, vertical, disabled, length);
+    let s = inspect();
+    if slider_value() != initial || s.disabled != disabled { return false; }
+    let width = s.right - s.left;
+    let height = s.bottom - s.top;
+    if vertical {
+        if height != length { return false; }
+        click_at(s.left + width / 2.0, s.top + 1.0);
+    } else {
+        if width != length { return false; }
+        click_at(s.right - 1.0, s.top + height / 2.0);
+    }
+    if disabled {
+        key("Tab");
+        key("End");
+        return !inspect().focused && slider_value() == initial;
+    }
+    if !inspect().focused || slider_value() != 100.0 { return false; }
+    let decrease = if vertical { "ArrowDown" } else { "ArrowLeft" };
+    key(decrease);
+    if slider_value() != 100.0 - step { return false; }
+    key("Home");
+    key(decrease);
+    slider_value() == 0.0
+}
+
+#[test]
+fn slider_matrix() -> bool {
+    let mut cases = 0;
+    for initial in [0.0, 50.0, 100.0] {
+        for step in [1.0, 5.0, 12.5] {
+            for vertical in [false, true] {
+                for disabled in [false, true] {
+                    for length in [120.0, 280.0] {
+                        if !check_slider(initial, step, vertical, disabled, length) { return false; }
+                        cases = cases + 1;
+                    }
+                }
+            }
+        }
+    }
+    cases == 72
+}
+
+#[test]
+fn vertical_slider_captures_outside_both_ends() -> bool {
+    mount_slider(50, 5, true, false, 160);
+    let s = inspect();
+    let x = (s.left + s.right) / 2.0;
+    let center = (s.top + s.bottom) / 2.0;
+    drag(x, center, x, s.top - 20.0);
+    if slider_value() != 100.0 { return false; }
+    drag(x, center, x, s.bottom + 20.0);
+    slider_value() == 0.0
+}
+
+#[test]
+fn slider_accessibility_respects_step_and_disabled() -> bool {
+    mount_slider(24, 6, true, false, 160);
+    if !set_value("Volume", 83) || slider_value() != 84.0 { return false; }
+    if !set_value("Volume", 100) || slider_value() != 100.0 { return false; }
+    mount_slider(24, 6, true, true, 160);
+    !set_value("Volume", 83) && slider_value() == 24.0
+}
+
+#[test]
+fn switch_matrix() -> bool {
+    let mut cases = 0;
+    for initial in [false, true] {
+        for disabled in [false, true] {
+            mount_switch(initial, disabled);
+            let s = inspect();
+            if s.checked.unwrap_or(!initial) != initial || s.disabled != disabled { return false; }
+            click_at((s.left + s.right) / 2.0, (s.top + s.bottom) / 2.0);
+            let expected = if disabled { initial } else { !initial };
+            if inspect().checked.unwrap_or(!expected) != expected { return false; }
+            cases = cases + 1;
+        }
+    }
+    cases == 4
+}

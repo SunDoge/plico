@@ -14,6 +14,13 @@ pub(super) fn field_row(metrics: Metrics) -> Flex {
         .border(1., Color::Border)
 }
 
+pub(super) fn choice_chevron(ui: &mut Ui<'_>, size: f32) {
+    super::icon(&plico::icons::CHEVRON_DOWN)
+        .size(size, size)
+        .color(Color::Muted)
+        .show(ui);
+}
+
 pub(super) fn choice_trigger(label: &str, metrics: Metrics) -> Button<'_> {
     let spacing = f32::from(metrics.spacing);
     button_base(label)

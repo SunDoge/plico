@@ -223,3 +223,71 @@ fn memo_hits_preserve_state_but_unmounts_disable_async_wakes() {
     test.frame();
     assert_eq!(drops.load(Ordering::Relaxed), 2);
 }
+
+#[test]
+fn derived_invalidates_on_edit_replacement_and_unmount() {
+    use std::rc::Rc;
+    #[component]
+    fn ordered(ui: &mut Ui<'_>, source: &Versioned<Vec<u32>>, reverse: bool) -> Rc<Vec<u32>> {
+        ui.derived((source.revision(), reverse), || {
+            let mut numbers = source.get().clone();
+            numbers.sort_unstable();
+            if reverse {
+                numbers.reverse();
+            }
+            numbers
+        })
+    }
+
+    let mut tree = Tree::new();
+    let mut source = Versioned::new(vec![3, 1]);
+    let mut frame = |source: &Versioned<Vec<u32>>, reverse| {
+        let mut out = None;
+        tree.declare(|ui| out = Some(ordered(ui, source, reverse)));
+        out.unwrap()
+    };
+    let first = frame(&source, false);
+    assert!(Rc::ptr_eq(&first, &frame(&source, false)));
+    assert_eq!(
+        source.update(|v| {
+            v.push(2);
+            v.len()
+        }),
+        3
+    );
+    assert_eq!(*frame(&source, false), [1, 2, 3]);
+    assert_eq!(*frame(&source, true), [3, 2, 1]);
+    let other = Versioned::new(vec![4]);
+    let result = frame(&other, true);
+    assert_eq!(*result, [4]);
+    let weak = Rc::downgrade(&result);
+    drop(result);
+    assert!(weak.upgrade().is_some());
+    tree.declare(|_| {});
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn derived_sites_keep_identity_across_conditionals_and_keyed_reordering() {
+    #[component]
+    fn show(ui: &mut Ui<'_>, first: bool, ids: [u32; 2]) {
+        if first {
+            let value = ui.derived((), || 99);
+            assert_eq!(*value, 99);
+        }
+        let value = ui.derived((), || 42);
+        assert_eq!(*value, 42);
+        for id in ids {
+            ui.keyed(id, |ui| {
+                let value = ui.derived((), || id);
+                assert_eq!(*value, id);
+            });
+        }
+    }
+    let mut tree = Tree::new();
+    for first in [true, false, true] {
+        let ids = if first { [1, 2] } else { [2, 1] };
+        let stats = tree.declare(|ui| show(ui, first, ids));
+        assert_eq!(stats.duplicate_keys, 0);
+    }
+}

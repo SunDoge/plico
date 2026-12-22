@@ -1,3 +1,5 @@
+#![cfg(feature = "compiler")]
+
 use plico_tree::{Size, TreeTester, prelude::*};
 use plico_tyle::{NativeComponents, ScriptView};
 
@@ -208,4 +210,130 @@ fn multiple_native_actions_commit_once_in_declaration_order() {
     tester.frame();
     assert!(tester.view().error().is_none());
     assert!(tester.has_text("Total 3"));
+}
+
+#[test]
+fn native_props_refresh_between_cached_siblings() {
+    let source = r#"
+        pub fn view(state: Model) -> void {
+            column().show() {
+                memo(0) { text("Before ${state.count}").show(); };
+                memo(0) {
+                    badge(Badge { label: "Add", value: state.count }).show();
+                };
+                memo(0) { text("After ${state.count}").show(); };
+            };
+        }
+        pub fn update(state: Model, action: str) -> Model {
+            return Model { count: state.count + 1 };
+        }
+    "#;
+    let view = components().compile(source, Model { count: 0 }).unwrap();
+    let mut tester = TreeTester::new(Panel(view));
+    tester.click("Add");
+    assert!(tester.has_text("Before 0"));
+    assert!(tester.has_text("Rust 1 / 1"));
+    assert!(tester.has_text("After 0"));
+}
+
+#[plico_tyle::tyle_widget(name = "taskButton")]
+fn task_button(ui: &mut Ui, label: &str, enabled: bool) -> Option<String> {
+    button(label)
+        .disabled(!enabled)
+        .show(ui)
+        .clicked()
+        .then(|| "clicked".into())
+}
+
+#[plico_tyle::tyle_widget]
+fn headline(ui: &mut Ui) {
+    text("Title").show(ui);
+}
+
+#[test]
+fn generated_constructor_is_typed_opt_in_and_composable_in_tyle() {
+    let mut components = NativeComponents::default();
+    task_button::register(&mut components).unwrap();
+    assert!(task_button::register(&mut components).is_err());
+    headline::register(&mut components).unwrap();
+    let sdk = components.sdk::<Model>().unwrap();
+    assert!(sdk.contains("fn taskButton(label: str, enabled: bool)"));
+    assert!(
+        !NativeComponents::default()
+            .sdk::<Model>()
+            .unwrap()
+            .contains("taskButton")
+    );
+    let source = r#"
+        fn actions(enabled: bool) -> void {
+            headline().show();
+            row().show() {
+                taskButton("More", enabled).show();
+                taskButton("Reset", false).show();
+            };
+        }
+        pub fn view(state: Model) -> void { actions(state.count > 0); }
+        pub fn update(state: Model, event: str) -> Model {
+            return Model { count: state.count + 1 };
+        }
+    "#;
+    assert!(
+        components
+            .compile_module::<Model>(&source.replace("enabled).show", "42).show"))
+            .is_err()
+    );
+    let view = components.compile(source, Model { count: 1 }).unwrap();
+    let mut tester = TreeTester::new(Panel(view));
+    assert!(tester.has_text("Title"));
+    tester.click("More");
+    assert_eq!(tester.view().0.state().count, 2);
+    assert!(tester.view().0.error().is_none());
+}
+
+#[test]
+fn progress_bindings_are_independent_and_reject_duplicate_registration() {
+    let sdk = |components: &NativeComponents| components.sdk::<Model>().unwrap();
+    let empty = sdk(&NativeComponents::default());
+    assert!(!empty.contains("fn progress_bar("));
+    assert!(!empty.contains("fn progress_ring("));
+    let bar = NativeComponents::default().with_progress_bar().unwrap();
+    assert!(sdk(&bar).contains("fn progress_bar("));
+    assert!(!sdk(&bar).contains("fn progress_ring("));
+    assert!(bar.with_progress_bar().is_err());
+    let ring = NativeComponents::default().with_progress_ring().unwrap();
+    assert!(sdk(&ring).contains("fn progress_ring("));
+    assert!(!sdk(&ring).contains("fn progress_bar("));
+    assert!(ring.with_progress_ring().is_err());
+}
+
+#[cfg(feature = "bytecode")]
+#[test]
+fn progress_bindings_round_trip_through_bytecode() {
+    use plico_renderer::SemanticRole::ProgressBar;
+    let source = r#"
+        pub fn view(state: Model) -> void {
+            column().show() {
+                progress_bar("Files", 0.25, 255, 255).show();
+                progress_ring("Quota", 0.75, 40.0, 4.0, 255, 255).show();
+            }
+        }
+        pub fn update(state: Model, action: str) -> Model { return state; }
+    "#;
+    let bindings = || {
+        NativeComponents::default()
+            .with_progress_bar()
+            .unwrap()
+            .with_progress_ring()
+            .unwrap()
+    };
+    let module = bindings().compile_module::<Model>(source).unwrap();
+    let module = plico_tyle::load_bytecode(&module.to_bytecode().unwrap()).unwrap();
+    let view = ScriptView::from_module(module, Model { count: 0 }, bindings()).unwrap();
+    let tester = TreeTester::new(view);
+    assert_ne!(
+        tester.node_id(ProgressBar, "Files"),
+        tester.node_id(ProgressBar, "Quota")
+    );
+    let [x, y, r, b] = tester.node_bounds(ProgressBar, "Quota");
+    assert_eq!((r - x, b - y), (40., 40.));
 }

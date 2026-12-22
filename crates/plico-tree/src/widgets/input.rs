@@ -507,8 +507,13 @@ impl<'t> TextInput<'t> {
     }
 
     /// Use the framing of a parent control.
-    pub(super) fn embedded(self) -> Self {
-        self.borderless().background(crate::Color::rgba(0, 0, 0, 0))
+    /// The outer field owns the chrome and handles navigation commands.
+    pub(super) fn embedded_field(self, metrics: plico::Metrics) -> Self {
+        self.borderless()
+            .background(crate::Color::rgba(0, 0, 0, 0))
+            .navigation(true)
+            .min_width(0.)
+            .height(metrics.control_interior(1.))
     }
 
     pub fn padding_zero(mut self) -> Self {

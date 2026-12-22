@@ -1,6 +1,7 @@
 // Typed builder values mirror the Rust UI API; only show declares a node.
 import fn __plico_declare(node: UiBuilder, container: bool) -> void;
 import fn __plico_keyed(key: str) -> void;
+import fn __plico_memo(revision: i64) -> bool;
 import fn __plico_close() -> void;
 
 struct LayoutBuilder { spec: UiBuilder }
@@ -25,10 +26,25 @@ fn switch(label: str, checked: bool, action: str) -> ToggleBuilder {
 }
 
 #[trailing]
+fn each(item_height: f32, height: f32, #[noescape] rows: fn() -> void) -> void {
+    __plico_declare(builder(UiKind::Each { item_height: item_height, height: height }), true);
+    rows();
+    __plico_close();
+}
+
+#[trailing]
 fn keyed(key: str, #[noescape] children: fn() -> void) -> void {
     __plico_keyed(key);
     children();
     __plico_close();
+}
+
+#[trailing]
+fn memo(revision: i64, #[noescape] children: fn() -> void) -> void {
+    if __plico_memo(revision) {
+        children();
+        __plico_close();
+    }
 }
 
 impl LayoutBuilder {
@@ -50,6 +66,18 @@ impl LayoutBuilder {
     fn background(self, value: UiColor) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Background(value)) }; }
     fn align(self, value: UiAlign) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Align(value)) }; }
     fn justify(self, value: UiJustify) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Justify(value)) }; }
+    fn shadow(self, color: UiColor, x: f32, y: f32, blur: f32, opacity: f32) -> LayoutBuilder {
+        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Shadow { color: color, x: x, y: y, blur: blur, opacity: opacity }) };
+    }
+    fn border(self, width: f32, color: UiColor) -> LayoutBuilder {
+        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Border { width: width, color: color }) };
+    }
+    fn padding_x(self, value: f32) -> LayoutBuilder {
+        return LayoutBuilder { spec: with_property(self.spec, UiProperty::PaddingX(value)) };
+    }
+    fn shrink(self, value: f32) -> LayoutBuilder {
+        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Shrink(value)) };
+    }
 }
 
 impl TextBuilder {
@@ -57,6 +85,15 @@ impl TextBuilder {
     fn font_size(self, value: f32) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::FontSize(value)) }; }
     fn weight(self, value: u16) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::Weight(value)) }; }
     fn color(self, value: UiColor) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::Foreground(value)) }; }
+    fn ellipsis(self, value: bool) -> TextBuilder {
+        return TextBuilder { spec: with_property(self.spec, UiProperty::Ellipsis(value)) };
+    }
+    fn grow(self, value: f32) -> TextBuilder {
+        return TextBuilder { spec: with_property(self.spec, UiProperty::Grow(value)) };
+    }
+    fn line_height(self, value: f32) -> TextBuilder {
+        return TextBuilder { spec: with_property(self.spec, UiProperty::LineHeight(value)) };
+    }
 }
 
 impl ButtonBuilder {

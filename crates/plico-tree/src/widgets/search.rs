@@ -60,12 +60,9 @@ impl<'a> SearchField<'a> {
                     .request_focus(self.request_focus)
                     .width(0.)
                     .grow(1.)
-                    .min_width(0.)
                     .padding_zero()
-                    .height(metrics.control_interior(1.))
-                    .embedded()
+                    .embedded_field(metrics)
                     .search(true)
-                    .navigation(true)
                     .show_id(ui);
                 if !self.query.is_empty() {
                     let label = ui.tr("search-clear", "Clear search").into_owned();

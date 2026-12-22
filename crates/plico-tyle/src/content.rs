@@ -1,3 +1,4 @@
+pub(crate) mod memo;
 use std::{
     collections::HashSet,
     hash::{DefaultHasher, Hash, Hasher},
@@ -13,6 +14,10 @@ pub(crate) enum UiKind {
     Column,
     Row,
     Scroll,
+    Each {
+        item_height: f32,
+        height: f32,
+    },
     Spacer,
     Divider,
     Checkbox {
@@ -59,6 +64,21 @@ pub(crate) enum UiProperty {
     Primary,
     Ghost,
     Disabled(bool),
+    Shrink(f32),
+    PaddingX(f32),
+    Border {
+        width: f32,
+        color: UiColor,
+    },
+    Shadow {
+        color: UiColor,
+        x: f32,
+        y: f32,
+        blur: f32,
+        opacity: f32,
+    },
+    LineHeight(f32),
+    Ellipsis(bool),
 }
 
 // Only expose the native variants supported by the script API. Declaration order
@@ -96,8 +116,9 @@ pub(crate) struct UiBuilder {
 }
 
 enum Declaration {
+    Shared(std::sync::Arc<Fragment>, usize),
     Builtin(UiBuilder),
-    Native(usize, crate::native::Props),
+    Native(usize, usize),
 }
 
 struct Node {
@@ -108,18 +129,50 @@ struct Node {
 
 #[derive(Default)]
 pub(crate) struct Content {
+    tree: Fragment,
+    props: Vec<crate::native::Props>,
+}
+
+#[derive(Default)]
+struct Fragment {
     nodes: Vec<Node>,
     roots: Vec<usize>,
 }
 
+// Physical indices can be reused when a memo is frozen. Duplicate checks
+// use the monotonically increasing declaration number instead.
+type Parent = (usize, usize);
+
+impl Fragment {
+    fn children_mut(&mut self, parent: Option<Parent>) -> &mut Vec<usize> {
+        match parent {
+            Some((index, _)) => &mut self.nodes[index].children,
+            None => &mut self.roots,
+        }
+    }
+
+    fn append(&mut self, parent: Option<Parent>, key: u64, declaration: Declaration) -> usize {
+        let index = self.nodes.len();
+        self.nodes.push(Node {
+            key,
+            declaration,
+            children: Vec::new(),
+        });
+        self.children_mut(parent).push(index);
+        index
+    }
+}
+
 enum Scope {
-    Parent(usize),
+    Parent(Parent),
     Key(u64),
 }
 
 #[derive(Default)]
 pub(crate) struct ContentBuilder {
+    pub memos: crate::memo::Memos,
     content: Content,
+    count: usize,
     scopes: Vec<Scope>,
     keys: HashSet<(Option<usize>, u64)>,
 }
@@ -136,19 +189,34 @@ impl ContentBuilder {
         hasher.finish()
     }
 
+    fn memo_identity(&self, site: u64) -> u64 {
+        let mut hash = DefaultHasher::new();
+        self.identity(site).hash(&mut hash);
+        for scope in &self.scopes {
+            if let Scope::Parent(index) = scope {
+                self.content.tree.nodes[index.0].key.hash(&mut hash);
+            }
+        }
+        hash.finish()
+    }
+
     pub(crate) fn declare(
         &mut self,
         site: u64,
         declaration: UiBuilder,
         container: bool,
     ) -> Result<(), ScriptError> {
-        if container && !declaration.kind.is_layout() {
+        if container
+            && !declaration.kind.is_layout()
+            && !matches!(declaration.kind, UiKind::Each { .. })
+        {
             return Err(ScriptError::invalid(
                 "a leaf widget cannot contain children",
             ));
         }
         declaration.validate()?;
-        self.push(site, Declaration::Builtin(declaration), container)
+        let declaration = Declaration::Builtin(declaration);
+        self.push(site, declaration, container)
     }
 
     pub(crate) fn native(
@@ -158,6 +226,8 @@ impl ContentBuilder {
         key: &str,
         props: crate::native::Props,
     ) -> Result<(), ScriptError> {
+        let slot = self.content.props.len();
+        self.content.props.push(props);
         let mut hash = DefaultHasher::new();
         index.hash(&mut hash);
         if key.is_empty() {
@@ -165,7 +235,23 @@ impl ContentBuilder {
         } else {
             key.hash(&mut hash);
         }
-        self.push(hash.finish(), Declaration::Native(index, props), false)
+        self.push(hash.finish(), Declaration::Native(index, slot), false)
+    }
+
+    fn parent(&self) -> Option<Parent> {
+        self.scopes.iter().rev().find_map(|scope| match scope {
+            Scope::Parent(index) => Some(*index),
+            Scope::Key(_) => None,
+        })
+    }
+
+    fn register(&mut self, parent: Option<Parent>, key: u64) -> Result<(), ScriptError> {
+        if !self.keys.insert((parent.map(|p| p.1), key)) {
+            return Err(ScriptError::invalid(
+                "duplicate component identity; use keyed() for dynamic lists",
+            ));
+        }
+        Ok(())
     }
 
     fn push(
@@ -174,45 +260,30 @@ impl ContentBuilder {
         declaration: Declaration,
         container: bool,
     ) -> Result<(), ScriptError> {
-        if self.content.nodes.len() >= MAX_NODES || self.scopes.len() >= MAX_DEPTH {
+        if self.count >= MAX_NODES || self.scopes.len() >= MAX_DEPTH {
             return Err(ScriptError::invalid("UI declaration limit exceeded"));
         }
 
-        let parent = self.scopes.iter().rev().find_map(|scope| match scope {
-            Scope::Parent(index) => Some(*index),
-            Scope::Key(_) => None,
-        });
+        let parent = self.parent();
         let key = self.identity(site);
-        if !self.keys.insert((parent, key)) {
-            return Err(ScriptError::invalid(
-                "duplicate component identity; use keyed() for dynamic lists",
-            ));
-        }
-        let index = self.content.nodes.len();
-        self.content.nodes.push(Node {
-            key,
-            declaration,
-            children: Vec::new(),
-        });
-        if let Some(parent) = parent {
-            self.content.nodes[parent].children.push(index);
-        } else {
-            self.content.roots.push(index);
-        }
+        self.register(parent, key)?;
+        self.count += 1;
+        let index = self.content.tree.append(parent, key, declaration);
         if container {
-            self.scopes.push(Scope::Parent(index));
+            self.scopes.push(Scope::Parent((index, self.count)));
         }
         Ok(())
     }
 
     pub(crate) fn keyed(&mut self, site: u64, key: &str) -> Result<(), ScriptError> {
-        if self.scopes.len() >= MAX_DEPTH {
-            return Err(ScriptError::invalid("UI scope limit exceeded"));
-        }
         let mut hasher = DefaultHasher::new();
         self.identity(site).hash(&mut hasher);
         key.hash(&mut hasher);
-        self.scopes.push(Scope::Key(hasher.finish()));
+        let key = hasher.finish();
+        if self.scopes.len() >= MAX_DEPTH {
+            return Err(ScriptError::invalid("UI scope limit exceeded"));
+        }
+        self.scopes.push(Scope::Key(key));
         Ok(())
     }
 
@@ -220,7 +291,7 @@ impl ContentBuilder {
         self.scopes
             .pop()
             .ok_or_else(|| ScriptError::invalid("unbalanced UI scope"))?;
-        Ok(())
+        self.finish_memo()
     }
 
     pub(crate) fn finish(self) -> Result<Content, ScriptError> {
@@ -233,6 +304,16 @@ impl ContentBuilder {
 
 impl UiBuilder {
     fn validate(&self) -> Result<(), ScriptError> {
+        if let UiKind::Each {
+            item_height,
+            height,
+        } = self.kind
+            && !(item_height.is_finite() && item_height > 0. && height.is_finite() && height > 0.)
+        {
+            return Err(ScriptError::invalid(
+                "list dimensions must be finite and positive",
+            ));
+        }
         let layout = self.kind.is_layout();
         let button = matches!(self.kind, UiKind::Button { .. });
         let text = matches!(self.kind, UiKind::Text { .. });
@@ -242,7 +323,26 @@ impl UiBuilder {
                 UiProperty::Gap(value)
                 | UiProperty::Padding(value)
                 | UiProperty::Radius(value)
-                | UiProperty::Grow(value) => layout && value.is_finite() && *value >= 0.,
+                | UiProperty::Shrink(value)
+                | UiProperty::Border { width: value, .. }
+                | UiProperty::PaddingX(value) => layout && value.is_finite() && *value >= 0.,
+                UiProperty::Grow(value) => (layout || text) && value.is_finite() && *value >= 0.,
+                UiProperty::LineHeight(value) => text && value.is_finite() && *value > 0.,
+                UiProperty::Ellipsis(_) => text,
+                UiProperty::Shadow {
+                    x,
+                    y,
+                    blur,
+                    opacity,
+                    ..
+                } => {
+                    layout
+                        && x.is_finite()
+                        && y.is_finite()
+                        && blur.is_finite()
+                        && *blur >= 0.
+                        && (0.0..=1.0).contains(opacity)
+                }
                 UiProperty::Width(value) | UiProperty::Height(value) => {
                     (layout || button) && value.is_finite() && *value >= 0.
                 }
@@ -269,6 +369,26 @@ macro_rules! apply_layout {
         let mut layout = $builder;
         for property in $properties {
             layout = match property {
+                UiProperty::PaddingX(value) => layout.padding_x(*value),
+                UiProperty::Shrink(value) => layout.shrink(*value),
+                UiProperty::Border { width, color } => layout.border(*width, (*color).into()),
+                UiProperty::Shadow {
+                    color,
+                    x,
+                    y,
+                    blur,
+                    opacity,
+                } => layout.elevation(Elevation {
+                    contact: Some(plico::BoxShadow {
+                        color: (*color).into(),
+                        offset_x: *x,
+                        offset_y: *y,
+                        blur: *blur,
+                        spread: 0.,
+                        opacity: *opacity,
+                    }),
+                    ambient: None,
+                }),
                 UiProperty::Gap(value) => layout.gap(*value),
                 UiProperty::Padding(value) => layout.padding(*value),
                 UiProperty::Width(value) => layout.width(*value),
@@ -289,7 +409,7 @@ macro_rules! apply_layout {
 
 impl Content {
     pub(crate) fn is_empty(&self) -> bool {
-        self.roots.is_empty()
+        self.tree.roots.is_empty()
     }
 
     pub(crate) fn show(
@@ -298,27 +418,32 @@ impl Content {
         native: &mut crate::NativeComponents,
         actions: &mut Vec<String>,
     ) {
-        self.show_children(ui, &self.roots, native, actions);
+        self.show_children(ui, &self.tree, &self.tree.roots, native, actions);
     }
 
     #[rustfmt::skip]
     fn show_children(
         &self,
         ui: &mut Ui<'_>,
+        tree: &Fragment,
         indices: &[usize],
         native: &mut crate::NativeComponents,
         actions: &mut Vec<String>,
     ) {
         for &index in indices {
-            let node = &self.nodes[index];
+            let node = &tree.nodes[index];
             let declaration = match &node.declaration {
                 Declaration::Native(index, props) => {
                     actions.extend(ui.__with_component_site(node.key, |ui| {
-                        native.show(*index, ui, props.as_ref())
+                        native.show(*index, ui, self.props[*props].as_ref())
                     }));
                     continue;
                 }
                 Declaration::Builtin(declaration) => declaration,
+                Declaration::Shared(fragment, root) => {
+                    self.show_children(ui, fragment, std::slice::from_ref(root), native, actions);
+                    continue;
+                }
             };
             let properties = &declaration.properties;
             match &declaration.kind {
@@ -327,13 +452,24 @@ impl Content {
                         .key(node.key);
                     layout = apply_layout!(layout, properties);
                     layout.show(ui, |ui| {
-                        self.show_children(ui, &node.children, native, actions)
+                        self.show_children(ui, tree, &node.children, native, actions)
+                    });
+                }
+                UiKind::Each {
+                    item_height,
+                    height,
+                } => {
+                    ui.__with_component_site(node.key, |ui| {
+                        each(&node.children).key(|&index| tree.nodes[index].key).item_height(*item_height)
+                            .height(*height).show(ui, |ui, index| {
+                            self.show_children(ui, tree, std::slice::from_ref(index), native, actions);
+                        });
                     });
                 }
                 UiKind::Scroll => {
                     let scroll = apply_layout!(scroll().key(node.key), properties);
                     scroll.show(ui, |ui| {
-                        self.show_children(ui, &node.children, native, actions)
+                        self.show_children(ui, tree, &node.children, native, actions)
                     });
                 }
                 UiKind::Spacer => {
@@ -375,6 +511,9 @@ impl Content {
                     for property in properties {
                         label = match property {
                             UiProperty::FontSize(value) => label.font_size(*value),
+                            UiProperty::Grow(value) => label.grow(*value),
+                            UiProperty::LineHeight(value) => label.line_height(*value),
+                            UiProperty::Ellipsis(value) => label.ellipsis(*value),
                             UiProperty::Weight(value) => label.weight(*value),
                             UiProperty::Foreground(value) => label.color((*value).into()),
                             _ => unreachable!("validated text property"),
