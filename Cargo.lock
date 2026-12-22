@@ -8049,6 +8049,7 @@ dependencies = [
  "tempfile",
  "tyle",
  "tyle-build",
+ "tyle-compiler",
 ]
 
 [[package]]
@@ -10730,6 +10731,7 @@ name = "tyle-compiler"
 version = "0.3.0"
 dependencies = [
  "bumpalo",
+ "serde",
  "serde_json",
  "snafu",
  "tyle-ir",

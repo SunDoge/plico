@@ -33,6 +33,7 @@ license = "Apache-2.0"
 [patch."https://github.com/SunDoge/tyle.git"]
 tyle = { path = "repos/tyle/crates/tyle" }
 tyle-build = { path = "repos/tyle/crates/build" }
+tyle-compiler = { path = "repos/tyle/crates/compiler" }
 
 [workspace.dependencies]
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }

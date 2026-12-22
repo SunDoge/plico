@@ -1,10 +1,8 @@
-//! This integration binary owns its working directory. Tyle's explicit fetch
-//! command operates in the current directory, unlike its read-only loader.
 #![cfg(all(feature = "packages", unix))]
 
 use plico_tree::TreeTester;
 use plico_tyle::{NativeComponents, ScriptView};
-use std::{env, fs, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 #[derive(Clone, tyle::Tyle)]
 struct Model {
@@ -95,11 +93,7 @@ pub fn update(model: Model, action: str) -> Model {
     let controls = NativeComponents::default();
     let compile = || controls.compile_package::<Model>(&app, "");
     assert!(compile().is_err());
-    let cwd = env::current_dir().unwrap();
-    env::set_current_dir(&app).unwrap();
-    let fetch = tyle_build::package::manage(&["fetch".into()]);
-    env::set_current_dir(cwd).unwrap();
-    fetch.unwrap();
+    tyle_build::package::fetch(&app).unwrap();
     assert!(
         fs::read_to_string(app.join("tyle.lock"))
             .unwrap()

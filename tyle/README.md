@@ -20,7 +20,7 @@ name = "github.com/example/app"
 radix = { git = "https://github.com/SunDoge/plico.git", rev = "<40-hex-Plico-commit>", package = "tyle/radix" }
 ```
 
-Run `tyle fetch` in that directory, commit `tyle.toml` and `tyle.lock`, and ignore `.tyle-cache/`. Run the same fetch in a new CI checkout. Use a tag instead of a revision only when a published tag includes the package. For an unpublished local commit, a direct dependency can use an absolute `file:///...` Git URL. A working tree change alone is invisible to Git consumers.
+Run `tyle fetch` in that directory, commit `tyle.toml` and `tyle.lock`, and let Tyle manage its shared module cache (override with an absolute `TYLE_MODULE_CACHE` path). Run the same fetch in a new CI checkout. Use a tag instead of a revision only when a published tag includes the package. For an unpublished local commit, a direct dependency can use an absolute `file:///...` Git URL. A working tree change alone is invisible to Git consumers.
 
 ```tyle
 import "radix" as rx;

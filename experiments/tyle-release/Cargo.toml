@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 
+[patch."https://github.com/SunDoge/tyle.git"]
+tyle = { path = "../../repos/tyle/crates/tyle" }
+
 [package]
 name = "tyle-release"
 default-run = "tyle-release"

@@ -97,3 +97,29 @@ fn menu_and_select_use_native_popups_and_keyboard_navigation() {
     assert_eq!(ui.view().state().page, 1);
     assert!(ui.view().error().is_none());
 }
+
+#[cfg(feature = "bytecode")]
+#[test]
+fn inspect_distinguishes_available_controls_from_radix_calls() {
+    let controls = demo::primitives().unwrap();
+    let bytes = demo::module(&controls).unwrap().to_bytecode().unwrap();
+    let module = tyle::vm::VerifiedModule::from_bytecode(&bytes).unwrap();
+    let report = tyle_compiler::inspect::analyze(&module, &["view", "update"]).unwrap();
+    let imports = report.host_functions;
+    assert!(imports.reachable.contains("__native_range_input"));
+    assert!(imports.reachable.contains("__native_plain_input"));
+    assert!(imports.declared.is_superset(&imports.reachable));
+    let update = tyle_compiler::inspect::analyze(&module, &["update"]).unwrap();
+    assert!(
+        update
+            .host_functions
+            .declared
+            .contains("__native_range_input")
+    );
+    assert!(
+        !update
+            .host_functions
+            .reachable
+            .contains("__native_range_input")
+    );
+}

@@ -11,8 +11,8 @@ plico-tree.workspace = true
 plico-macros = { path = "../plico-macros" }
 snafu.workspace = true
 notify = { workspace = true, optional = true }
-tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "6c0e9ca9c0eca16e2f2ee19e529238354f203bc8", default-features = false }
-tyle-build = { git = "https://github.com/SunDoge/tyle.git", rev = "6c0e9ca9c0eca16e2f2ee19e529238354f203bc8", default-features = false, optional = true }
+tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false }
+tyle-build = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false, optional = true }
 
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 
@@ -37,6 +37,7 @@ name = "hybrid"
 required-features = ["desktop", "watch"]
 
 [dev-dependencies]
+tyle-compiler = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163" }
 plico-video = { path = "../plico-video", features = ["ui"] }
 plico-renderer.workspace = true
 tempfile.workspace = true
