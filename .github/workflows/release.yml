@@ -44,7 +44,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           git checkout -B main
       - uses: ./.github/actions/tyle-source
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
           toolchain: stable
       - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5
@@ -97,7 +97,7 @@ jobs:
           test -f repos/tyle/crates/tyle/Cargo.toml
           test -z "$(git status --porcelain -- repos/)"
       - if: steps.head.outputs.current == 'true'
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
           toolchain: stable
       - if: steps.head.outputs.current == 'true'
