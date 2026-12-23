@@ -358,6 +358,7 @@ pub(crate) struct TreeInner {
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) shortcut_capture: Option<Box<crate::widgets::shortcut_recorder::Capture>>,
     pub(crate) hover_groups: rustc_hash::FxHashSet<NodeId>,
+    pub(crate) pointer_groups: rustc_hash::FxHashSet<NodeId>,
     pub(crate) preview_anchors: rustc_hash::FxHashSet<NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
     menu_search: Option<(NodeId, PrefixSearch)>,
@@ -473,6 +474,7 @@ impl TreeInner {
             modal_openers: HashMap::new(),
             shortcut_capture: None,
             hover_groups: Default::default(),
+            pointer_groups: Default::default(),
             preview_anchors: Default::default(),
             popup_controls: HashMap::new(),
             menu_search: None,
@@ -695,6 +697,7 @@ impl TreeInner {
                 self.shortcut_capture = None;
             }
             self.hover_groups.remove(&id);
+            self.pointer_groups.remove(&id);
             self.preview_anchors.remove(&id);
             self.tooltips.remove(id);
             self.scoped_shortcuts.remove(&id);
@@ -2863,6 +2866,11 @@ impl Tree {
                 let mut result = match ev.phase {
                     PointerPhase::Move => {
                         let mut result = self.inner.set_hovered(hit);
+                        if !self.inner.pointer_groups.is_empty() && !result.request_rebuild {
+                            result.request_rebuild =
+                                std::iter::successors(hit, |&id| self.inner.pod(id).parent)
+                                    .any(|id| self.inner.pointer_groups.contains(&id));
+                        }
                         if let Some(target) = self.inner.pressed.or(hit) {
                             let r = self.inner.gesture_move(target, ev);
                             result.merge(r);

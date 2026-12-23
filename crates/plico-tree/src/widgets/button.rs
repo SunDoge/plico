@@ -246,6 +246,10 @@ impl Widget for ButtonWidget {
         self.is_select_option() || self.semantics.track_menu_hover || self.semantics.track_hover
     }
 
+    fn rebuild_on_focus(&self) -> bool {
+        self.semantics.track_focus
+    }
+
     fn focusable(&self) -> bool {
         !self.style.disabled && !self.is_select_option() && !self.semantics.keep_focus
     }
@@ -705,6 +709,7 @@ struct ButtonSemantics {
     accordion_header: bool,
     track_menu_hover: bool,
     track_hover: bool,
+    track_focus: bool,
     track_press: bool,
     track_horizontal_drag: bool,
     secondary_clicks: bool,
@@ -787,6 +792,8 @@ impl<'t> Button<'t> {
     plico::builder_setters! {
         /// Request a declaration when the pointer enters or leaves this button.
         track_hover() => semantics.track_hover = true;
+        /// Request a declaration when this button gains or loses focus.
+        track_focus() => semantics.track_focus = true;
         /// Request declaration on pointer press and release for custom content feedback.
         track_press() => semantics.track_press = true;
     }

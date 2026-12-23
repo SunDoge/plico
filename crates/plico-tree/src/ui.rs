@@ -51,6 +51,8 @@ impl<'t> Ui<'t> {
         parent: NodeId,
     ) -> Self {
         tree.visibility.begin(parent);
+        tree.hover_groups.remove(&parent);
+        tree.pointer_groups.remove(&parent);
         tree.scoped_shortcuts.remove(&parent);
         tree.accessibility.remove(parent);
         let fast_path = !std::mem::take(&mut tree.pod_mut(parent).duplicate_children);
@@ -467,6 +469,7 @@ impl<'t> Ui<'t> {
         let mounted = self.reconcile_spec(key, spec);
         if !self.tree.hover_groups.is_empty() {
             self.tree.hover_groups.remove(&mounted.0);
+            self.tree.pointer_groups.remove(&mounted.0);
         }
         if !self.tree.preview_anchors.is_empty() {
             self.tree.preview_anchors.remove(&mounted.0);
@@ -594,6 +597,17 @@ impl<'t> Ui<'t> {
         self.tree
             .hovered
             .is_some_and(|hit| self.tree.contains_node(self.parent, hit))
+    }
+
+    /// Observe pointer movement over this container or a descendant, in window
+    /// coordinates. Use hover_within when only enter/leave matters.
+    pub fn pointer_within(&mut self) -> Option<kurbo::Point> {
+        self.tree.pointer_groups.insert(self.parent);
+        if self.hover_within() {
+            self.pointer_position()
+        } else {
+            None
+        }
     }
 
     #[inline]
