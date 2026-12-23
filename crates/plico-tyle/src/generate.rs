@@ -25,7 +25,43 @@ const PRIMITIVES: &[(&str, Install)] = catalog![
     with_text_input,
     with_progress_bar,
     with_progress_ring,
+    with_icon,
+    with_svg,
+    with_image,
+    with_bitmap,
+    with_net_image,
+    with_shader,
+    with_shader_options,
+    with_scroll_edge,
+    with_canvas,
+    with_shortcuts,
+    with_environment,
+    with_drag_area,
+    with_drag_drop_scope,
+    with_drag_source,
+    with_drop_target,
+    with_backdrop_blur,
+    with_host_slot,
 ];
+
+fn builtin_components() -> Result<NativeComponents, ScriptError> {
+    let mut sdk = NativeComponents::default();
+    for (index, &(_, install)) in PRIMITIVES.iter().enumerate() {
+        sdk = install(sdk)?;
+        if sdk.names().len() != index + 1 {
+            return Err(ScriptError::invalid(
+                "each factory must install exactly one primitive",
+            ));
+        }
+    }
+    Ok(sdk)
+}
+
+/// Complete single-file prelude for editors and SDK validation. Build tools only.
+/// Applications still select reachable controls through `build_package`.
+pub fn builtin_sdk<S: Tyle>() -> Result<String, ScriptError> {
+    Ok(crate::ui_source("", &builtin_components()?.sdk::<S>()?))
+}
 
 /// Compile with the built-in SDK, keeping all branches reachable from the
 /// supplied host entry points. Include every callback invoked by Rust.
@@ -37,15 +73,7 @@ pub fn build_package<S: Tyle>(
     if entries.is_empty() {
         return Err(ScriptError::invalid("specify at least one UI entry"));
     }
-    let mut sdk = NativeComponents::default();
-    for (index, &(_, install)) in PRIMITIVES.iter().enumerate() {
-        sdk = install(sdk)?;
-        if sdk.names().len() != index + 1 {
-            return Err(ScriptError::invalid(
-                "each factory must install exactly one primitive",
-            ));
-        }
-    }
+    let sdk = builtin_components()?;
     let ir = sdk.compile_verified::<S>(root, path)?.into_verified_ir();
     let ir = inspect::prune(ir, entries).map_err(|source| ScriptError::Compile { source })?;
     let report =

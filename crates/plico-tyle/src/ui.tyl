@@ -1,14 +1,11 @@
 // Typed builder values mirror the Rust UI API; only show declares a node.
 import fn __plico_declare(node: UiBuilder, container: bool) -> void;
-pub struct LayoutBuilder { spec: UiBuilder }
-pub struct TextBuilder { spec: UiBuilder }
-pub struct ButtonBuilder { spec: UiBuilder }
-pub struct BoxBuilder { spec: UiBuilder }
-pub struct ToggleBuilder { spec: UiBuilder }
 
 pub fn column() -> LayoutBuilder { return LayoutBuilder { spec: builder(UiKind::Column) }; }
 pub fn row() -> LayoutBuilder { return LayoutBuilder { spec: builder(UiKind::Row) }; }
-pub fn scroll() -> LayoutBuilder { return LayoutBuilder { spec: builder(UiKind::Scroll) }; }
+pub fn grid() -> GridBuilder { return GridBuilder { spec: builder(UiKind::Grid) }; }
+pub fn box_() -> BoxBuilder { return BoxBuilder { spec: builder(UiKind::Box) }; }
+pub fn scroll() -> ScrollBuilder { return ScrollBuilder { spec: builder(UiKind::Scroll) }; }
 pub fn text(content: str) -> TextBuilder { return TextBuilder { spec: builder(UiKind::Text { content: content }) }; }
 pub fn button(label: str, action: str) -> ButtonBuilder { return ButtonBuilder { spec: builder(UiKind::Button { label: label, action: action }) }; }
 
@@ -19,105 +16,6 @@ pub fn checkbox(label: str, checked: bool, action: str) -> ToggleBuilder {
 }
 pub fn switch(label: str, checked: bool, action: str) -> ToggleBuilder {
     return ToggleBuilder { spec: builder(UiKind::Switch { label: label, checked: checked, action: action }) };
-}
-
-impl LayoutBuilder {
-    pub fn begin(self) -> void { __plico_declare(self.spec, true); }
-    pub fn gap(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Gap(value)) }; }
-    pub fn padding(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Padding(value)) }; }
-    pub fn width(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Width(value)) }; }
-    pub fn height(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Height(value)) }; }
-    pub fn width_full(self) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::WidthFull) }; }
-    pub fn height_full(self) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::HeightFull) }; }
-    pub fn size_full(self) -> LayoutBuilder { return self.width_full().height_full(); }
-    pub fn radius(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Radius(value)) }; }
-    pub fn grow(self, value: f32) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Grow(value)) }; }
-    pub fn background(self, value: UiColor) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Background(value)) }; }
-    pub fn align(self, value: UiAlign) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Align(value)) }; }
-    pub fn justify(self, value: UiJustify) -> LayoutBuilder { return LayoutBuilder { spec: with_property(self.spec, UiProperty::Justify(value)) }; }
-    pub fn shadow(self, color: UiColor, x: f32, y: f32, blur: f32, opacity: f32) -> LayoutBuilder {
-        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Shadow { color: color, x: x, y: y, blur: blur, opacity: opacity }) };
-    }
-    pub fn border(self, width: f32, color: UiColor) -> LayoutBuilder {
-        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Border { width: width, color: color }) };
-    }
-    pub fn padding_x(self, value: f32) -> LayoutBuilder {
-        return LayoutBuilder { spec: with_property(self.spec, UiProperty::PaddingX(value)) };
-    }
-    pub fn shrink(self, value: f32) -> LayoutBuilder {
-        return LayoutBuilder { spec: with_property(self.spec, UiProperty::Shrink(value)) };
-    }
-}
-
-impl TextBuilder {
-    pub fn show(self) -> void { __plico_declare(self.spec, false); }
-    pub fn font_size(self, value: f32) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::FontSize(value)) }; }
-    pub fn weight(self, value: u16) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::Weight(value)) }; }
-    pub fn color(self, value: UiColor) -> TextBuilder { return TextBuilder { spec: with_property(self.spec, UiProperty::Foreground(value)) }; }
-    pub fn ellipsis(self, value: bool) -> TextBuilder {
-        return TextBuilder { spec: with_property(self.spec, UiProperty::Ellipsis(value)) };
-    }
-    pub fn grow(self, value: f32) -> TextBuilder {
-        return TextBuilder { spec: with_property(self.spec, UiProperty::Grow(value)) };
-    }
-    pub fn line_height(self, value: f32) -> TextBuilder {
-        return TextBuilder { spec: with_property(self.spec, UiProperty::LineHeight(value)) };
-    }
-}
-
-impl ButtonBuilder {
-    pub fn show(self) -> void { __plico_declare(self.spec, false); }
-    pub fn width(self, value: f32) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Width(value)) }; }
-    pub fn height(self, value: f32) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Height(value)) }; }
-    pub fn width_full(self) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::WidthFull) }; }
-    pub fn font_size(self, value: f32) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::FontSize(value)) }; }
-    pub fn weight(self, value: u16) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Weight(value)) }; }
-    pub fn radius(self, value: f32) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Radius(value)) };
-    }
-    pub fn padding_x(self, value: f32) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::PaddingX(value)) };
-    }
-    pub fn color(self, value: UiColor) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Foreground(value)) };
-    }
-    pub fn background(self, value: UiColor) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Background(value)) };
-    }
-    pub fn hover_background(self, value: UiColor) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::HoverBackground(value)) };
-    }
-    pub fn pressed_background(self, value: UiColor) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::PressedBackground(value)) };
-    }
-    pub fn expanded(self, value: bool) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Expanded(value)) };
-    }
-    pub fn aria_label(self, value: str) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::AriaLabel(value)) };
-    }
-    pub fn toggle_state(self, value: bool) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::ToggleState(value)) };
-    }
-    pub fn tooltip(self, value: str) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Tooltip(value)) };
-    }
-    pub fn border(self, width: f32, color: UiColor) -> ButtonBuilder {
-        return ButtonBuilder { spec: with_property(self.spec, UiProperty::Border { width: width, color: color }) };
-    }
-    pub fn primary(self) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Primary) }; }
-    pub fn ghost(self) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Ghost) }; }
-    pub fn disabled(self, value: bool) -> ButtonBuilder { return ButtonBuilder { spec: with_property(self.spec, UiProperty::Disabled(value)) }; }
-}
-
-impl BoxBuilder {
-    pub fn show(self) -> void { __plico_declare(self.spec, false); }
-}
-
-impl ToggleBuilder {
-    pub fn show(self) -> void { __plico_declare(self.spec, false); }
-    pub fn disabled(self, value: bool) -> ToggleBuilder { return ToggleBuilder { spec: with_property(self.spec, UiProperty::Disabled(value)) }; }
-    pub fn font_size(self, value: f32) -> ToggleBuilder { return ToggleBuilder { spec: with_property(self.spec, UiProperty::FontSize(value)) }; }
 }
 
 fn builder(kind: UiKind) -> UiBuilder { return UiBuilder { kind: kind, properties: Vec<UiProperty>() }; }

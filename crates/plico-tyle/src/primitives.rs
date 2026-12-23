@@ -135,15 +135,6 @@ impl NativeComponents {
         })?;
         Ok(self)
     }
-    pub fn with_slider(mut self) -> Result<Self, ScriptError> {
-        range_input::register(&mut self)?;
-        Ok(self)
-    }
-    /// Exposes plain text to the script. Keep secrets in host-owned buffers.
-    pub fn with_text_input(mut self) -> Result<Self, ScriptError> {
-        plain_input::register(&mut self)?;
-        Ok(self)
-    }
 }
 
 #[derive(tyle::Tyle)]
@@ -155,7 +146,7 @@ struct MenuOptions {
     row_height: f32,
 }
 
-#[crate::tyle_widget]
+#[crate::tyle_widget(factory = with_slider)]
 fn range_input(
     ui: &mut Ui,
     label: &str,
@@ -176,24 +167,4 @@ fn range_input(
         .width_full()
         .show(ui);
     (current != initial).then(|| format!("{prefix}{current}"))
-}
-
-#[crate::tyle_widget]
-fn plain_input(
-    ui: &mut Ui,
-    label: &str,
-    value: &str,
-    placeholder: &str,
-    prefix: &str,
-    height: f32,
-    multiline: bool,
-) -> Option<String> {
-    let mut current = value.to_owned();
-    let result = text_input(label, &mut current)
-        .multiline(multiline)
-        .placeholder(placeholder)
-        .width_full()
-        .height(height)
-        .show(ui);
-    result.changed().then(|| format!("{prefix}{current}"))
 }

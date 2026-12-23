@@ -6,10 +6,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
+bumpalo = { version = "3.20.4", optional = true }
 tyle-compiler = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", optional = true }
 plico.workspace = true
 plico-tree.workspace = true
-plico-macros = { path = "../plico-macros" }
+plico-macros = { path = "../plico-macros", features = ["tyle-properties"] }
 snafu.workspace = true
 notify = { workspace = true, optional = true }
 tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false }
@@ -20,7 +21,7 @@ plico-desktop = { path = "../plico-desktop", default-features = false, features 
 [features]
 default = ["compiler"]
 compiler = ["tyle/compiler"]
-packages = ["compiler", "dep:tyle-build", "dep:tyle-compiler"]
+packages = ["compiler", "dep:bumpalo", "dep:tyle-build", "dep:tyle-compiler"]
 bytecode = ["tyle/bytecode"]
 desktop = ["dep:plico-desktop"]
 watch = ["compiler", "dep:notify"]
@@ -49,3 +50,7 @@ required-features = ["compiler"]
 [[example]]
 name = "radix"
 required-features = ["desktop", "packages"]
+
+[[example]]
+name = "ui_sdk"
+required-features = ["packages", "bytecode"]

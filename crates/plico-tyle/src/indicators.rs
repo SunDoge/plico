@@ -1,25 +1,9 @@
 //! Individually linked native progress primitives for script-defined controls.
 use plico_tree::{prelude::*, widgets};
 
-use crate::{NativeComponents, ScriptError, tyle_widget};
+use crate::tyle_widget;
 
-impl NativeComponents {
-    /// Expose `progress_bar(label, fraction, fill, track).show()` to this view.
-    /// A negative fraction selects indeterminate mode. Colors are 0xRRGGBBAA.
-    pub fn with_progress_bar(mut self) -> Result<Self, ScriptError> {
-        progress_bar::register(&mut self)?;
-        Ok(self)
-    }
-
-    /// Expose `progress_ring(label, fraction, size, stroke, fill, track).show()`.
-    /// Size and stroke are logical pixels. Colors are 0xRRGGBBAA.
-    pub fn with_progress_ring(mut self) -> Result<Self, ScriptError> {
-        progress_ring::register(&mut self)?;
-        Ok(self)
-    }
-}
-
-#[tyle_widget]
+#[tyle_widget(factory = with_progress_bar)]
 fn progress_bar(ui: &mut Ui, label: &str, fraction: f32, fill: u32, track: u32) {
     widgets::progress_bar(
         ui,
@@ -33,7 +17,7 @@ fn progress_bar(ui: &mut Ui, label: &str, fraction: f32, fill: u32, track: u32) 
     );
 }
 
-#[tyle_widget]
+#[tyle_widget(factory = with_progress_ring)]
 fn progress_ring(
     ui: &mut Ui,
     label: &str,

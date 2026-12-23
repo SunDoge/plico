@@ -32,3 +32,30 @@ impl LayoutBuilder {
         __plico_close();
     }
 }
+
+impl GridBuilder {
+    #[trailing]
+    fn show(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}
+
+impl ScrollBuilder {
+    #[trailing]
+    fn show(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}
+
+impl ButtonBuilder {
+    #[trailing]
+    fn show_children(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}

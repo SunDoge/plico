@@ -377,3 +377,39 @@ fn cached_list_mounts_only_the_scroll_window_and_dispatches_visible_actions() {
     assert!(t.semantics().nodes.len() < 32);
     assert!(ScriptView::compile(&source.replace("30.0", "0.0"), Counter { count: 0 }).is_err());
 }
+
+#[test]
+fn generated_builders_preserve_aliases_named_fields_and_chaining() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            column().size_full().padding_x(8.0)
+                .shadow(UiColor::Muted, 1.0, 1.0, 4.0, 0.5).show() {
+                text("Label").color(UiColor::Foreground).ellipsis(true).show();
+                button("Apply", "apply").primary().border(1.0, UiColor::Accent)
+                    .tooltip("Apply changes").disabled(false).show();
+                checkbox("Enabled", true, "toggle").font_size(13.0).show();
+                divider().show();
+            }
+        }
+        pub fn update(state: Counter, action: str) -> Counter { return state; }
+    "#;
+    let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
+    let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    assert!(tester.has_text("Label"));
+    assert!(tester.has_text("Apply"));
+}
+
+#[test]
+fn raw_properties_cannot_bypass_generated_builder_restrictions() {
+    let source = r#"
+        pub fn view(state: Counter) -> void {
+            let spec = with_property(builder(UiKind::Text { content: "Text" }), UiProperty::Gap(8.0));
+            __plico_declare(spec, false);
+        }
+        pub fn update(state: Counter, action: str) -> Counter { return state; }
+    "#;
+    assert!(matches!(
+        ScriptView::compile(source, Counter { count: 0 }),
+        Err(plico_tyle::ScriptError::Invalid { .. })
+    ));
+}

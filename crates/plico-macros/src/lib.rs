@@ -102,12 +102,16 @@ mod route;
 #[proc_macro_attribute]
 pub fn tyle_widget(args: TokenStream, input: TokenStream) -> TokenStream {
     let mut name = None;
+    let mut factory = None;
     let parser = syn::meta::parser(|meta| {
         if meta.path.is_ident("name") && name.is_none() {
             name = Some(meta.value()?.parse::<syn::LitStr>()?);
             Ok(())
+        } else if meta.path.is_ident("factory") && factory.is_none() {
+            factory = Some(meta.value()?.parse::<Ident>()?);
+            Ok(())
         } else {
-            Err(meta.error("expected name = \"constructorName\""))
+            Err(meta.error("expected name or factory"))
         }
     });
     parse_macro_input!(args with parser);
@@ -115,7 +119,20 @@ pub fn tyle_widget(args: TokenStream, input: TokenStream) -> TokenStream {
         Ok(parsed) => parsed,
         Err(error) => return error,
     };
-    tyle_widget::expand(function, ui, name)
+    tyle_widget::expand(function, ui, name, factory)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[cfg(feature = "tyle-properties")]
+mod tyle_properties;
+
+/// Internal derive for Plico's script property enum.
+#[cfg(feature = "tyle-properties")]
+#[doc(hidden)]
+#[proc_macro_derive(TyleProperties, attributes(builder, native_builder, apply))]
+pub fn tyle_properties(input: TokenStream) -> TokenStream {
+    tyle_properties::expand(parse_macro_input!(input as syn::DeriveInput))
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

@@ -13,7 +13,9 @@ pub(crate) type Props = Box<dyn Any + Send>;
 type Leaf = dyn FnMut(&mut Ui<'_>, &dyn Any) -> Option<String>;
 pub(crate) type Container =
     dyn Fn(&mut Ui<'_>, &dyn Any, &mut dyn FnMut(&mut Ui<'_>)) -> Option<String>;
+type StyledRenderer = fn(&mut Ui<'_>, &crate::content::UiBuilder, &mut Vec<String>);
 enum Renderer {
+    Styled(StyledRenderer, #[cfg(feature = "compiler")] &'static str),
     Leaf(Box<Leaf>),
     Container(Rc<Container>),
 }
@@ -39,12 +41,23 @@ struct Registration {
 
 /// The native widgets available to one script. Registrations survive reloads.
 #[derive(Default)]
-pub struct NativeComponents(Vec<Registration>);
+pub struct NativeComponents {
+    registrations: Vec<Registration>,
+    #[cfg(feature = "packages")]
+    public_types: std::collections::BTreeMap<String, String>,
+}
 
 impl NativeComponents {
     #[cfg(all(feature = "packages", feature = "bytecode"))]
     pub(crate) fn names(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.0.iter().map(|entry| entry.name.as_str())
+        self.registrations.iter().map(|entry| entry.name.as_str())
+    }
+
+    /// Publish a nested property type in the Plico package prelude.
+    /// Single-file hosts discover these types through Tyle::dependencies.
+    pub fn expose_type<T: tyle::Tyle>(&mut self) {
+        #[cfg(feature = "packages")]
+        self.public_types.insert(T::name(), T::public_declaration());
     }
 
     /// Expose `name(props).show()`. The callback runs during ordinary tree
@@ -96,6 +109,23 @@ impl NativeComponents {
         )
     }
 
+    pub(crate) fn register_styled(
+        &mut self,
+        name: &str,
+        render: StyledRenderer,
+        #[cfg(feature = "compiler")] constructor: &'static str,
+    ) -> Result<(), ScriptError> {
+        self.insert::<crate::content::UiBuilder>(
+            name,
+            None,
+            Renderer::Styled(
+                render,
+                #[cfg(feature = "compiler")]
+                constructor,
+            ),
+        )
+    }
+
     fn insert<P: for<'a> Read<'a> + Send + 'static>(
         &mut self,
         name: &str,
@@ -104,13 +134,13 @@ impl NativeComponents {
     ) -> Result<(), ScriptError> {
         if !name.starts_with(|c: char| c.is_ascii_alphabetic())
             || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            || self.0.iter().any(|entry| entry.name == name)
+            || self.registrations.iter().any(|entry| entry.name == name)
         {
             return Err(ScriptError::invalid(
                 "invalid or duplicate native component name",
             ));
         }
-        self.0.push(Registration {
+        self.registrations.push(Registration {
             name: name.into(),
             #[cfg(feature = "compiler")]
             schema: tyle::Host::ty::<P>,
@@ -154,8 +184,9 @@ impl NativeComponents {
     #[cfg(feature = "compiler")]
     pub fn sdk<S: Tyle>(&self) -> Result<String, ScriptError> {
         let types = self
-            .0
+            .registrations
             .iter()
+            .filter(|r| !matches!(r.render, Renderer::Styled(..)))
             .fold(tyle::Host::new().ty::<S>(), |host, entry| {
                 (entry.schema)(host)
             });
@@ -171,8 +202,14 @@ impl NativeComponents {
     #[cfg(feature = "packages")]
     pub(crate) fn package_sdk(&self, api: &mut String, entry: &mut String) {
         let mut seen = std::collections::HashSet::new();
-        for registration in &self.0 {
-            if seen.insert(&registration.ty) {
+        for (name, decl) in &self.public_types {
+            seen.insert(name);
+            api.push_str(decl);
+            api.push('\n');
+        }
+        for registration in &self.registrations {
+            if !matches!(registration.render, Renderer::Styled(..)) && seen.insert(&registration.ty)
+            {
                 api.push_str(&(registration.public)());
                 api.push('\n');
             }
@@ -182,7 +219,11 @@ impl NativeComponents {
 
     #[cfg(feature = "compiler")]
     fn constructors(&self, code: &mut String, scopes: &mut String, vis: &str) {
-        for entry in &self.0 {
+        for entry in &self.registrations {
+            if let Renderer::Styled(_, constructor) = entry.render {
+                code.push_str(&constructor.replace("pub ", vis));
+                continue;
+            }
             let name = &entry.name;
             let ty = &entry.ty;
             let (params, props) = if let Some(fields) = entry.fields {
@@ -240,7 +281,7 @@ impl Native_{name} {{
         module: &Module,
         runtime: &mut Runtime<'_>,
     ) -> Result<(), ScriptError> {
-        for (index, entry) in self.0.iter().enumerate() {
+        for (index, entry) in self.registrations.iter().enumerate() {
             (entry.bind)(
                 bindings,
                 module,
@@ -254,9 +295,9 @@ impl Native_{name} {{
     }
 
     pub(crate) fn container(&self, index: usize) -> Option<Rc<Container>> {
-        match &self.0[index].render {
+        match &self.registrations[index].render {
             Renderer::Container(render) => Some(render.clone()),
-            Renderer::Leaf(_) => None,
+            Renderer::Leaf(_) | Renderer::Styled(..) => None,
         }
     }
 
@@ -265,10 +306,19 @@ impl Native_{name} {{
         index: usize,
         ui: &mut Ui<'_>,
         props: &dyn Any,
+        actions: &mut Vec<String>,
     ) -> Option<String> {
-        let Renderer::Leaf(render) = &mut self.0[index].render else {
-            unreachable!()
-        };
-        render(ui, props)
+        match &mut self.registrations[index].render {
+            Renderer::Styled(render, ..) => {
+                render(
+                    ui,
+                    props.downcast_ref().expect("registered builder props"),
+                    actions,
+                );
+                None
+            }
+            Renderer::Leaf(render) => render(ui, props),
+            Renderer::Container(_) => unreachable!(),
+        }
     }
 }
