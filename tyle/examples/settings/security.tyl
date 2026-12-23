@@ -1,0 +1,30 @@
+import "local/tyle/radix/content" as content;
+import "local/tyle/radix" as rx;
+
+pub fn security(state: Settings) -> void {
+    rx::card().show() {
+        rx::card_header("Session security", "Active", .Success);
+        content::data_list().show() {
+            content::data_item("Device").show() { rx::label("This computer").show(); }
+            content::data_item("Session ID").show() { content::code("desktop-7c42"); }
+            content::data_item("Lock shortcut").show() {
+                content::kbd("Ctrl");
+                content::kbd("L");
+            }
+        }
+        rx::separator();
+        content::toggle_card("Lock when idle", "Require a password after five minutes.",
+            state.idle_lock, "idle_lock", false);
+        content::toggle_card("Lock on sleep", "Managed by your organization.",
+            true, "managed", true);
+        content::collapsible("Session details", state.details, "details").show() {
+            content::blockquote("Locking this device keeps other sessions signed in.");
+            if state.checked_session {
+                rx::badge("Session verified", .Success);
+            } else {
+                content::skeleton(120.0, .Medium);
+                content::shortcut_button("Verify session", "Enter", "verify");
+            }
+        }
+    }
+}

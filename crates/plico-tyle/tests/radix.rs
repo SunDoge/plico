@@ -82,6 +82,9 @@ fn packaged_settings_run_without_source() {
     ui.click("Close");
     ui.click_toggle("Automatic backups");
     assert!(ui.view().state().sync);
+    ui.click("Security");
+    ui.click("Session details");
+    assert!(ui.has_text("Verify session"));
 }
 
 #[test]
@@ -112,8 +115,16 @@ fn inspect_distinguishes_available_controls_from_radix_calls() {
     let report = tyle_compiler::inspect::analyze(&module, &["view", "update"]).unwrap();
     let imports = report.host_functions;
     assert!(imports.reachable.contains("__native_range_input"));
-    assert!(imports.reachable.contains("__native_plain_input"));
+    assert!(imports.reachable.contains("__native_text_input"));
     assert!(imports.declared.is_superset(&imports.reachable));
+    let security = tyle_compiler::inspect::analyze(&module, &["security"]).unwrap();
+    assert!(
+        security
+            .host_functions
+            .reachable
+            .iter()
+            .all(|name| !name.starts_with("__native_"))
+    );
     let update = tyle_compiler::inspect::analyze(&module, &["update"]).unwrap();
     assert!(
         update
@@ -127,4 +138,84 @@ fn inspect_distinguishes_available_controls_from_radix_calls() {
             .reachable
             .contains("__native_range_input")
     );
+}
+
+#[test]
+fn security_controls() {
+    let mut ui = page();
+    ui.click("Security");
+    assert!(ui.has_text("desktop-7c42"));
+    assert!(ui.has_text("Ctrl"));
+    assert!(!ui.has_text("Verify session"));
+    ui.click("Lock when idle");
+    assert!(ui.view().state().idle_lock);
+    assert_eq!(
+        ui.find("Lock when idle").unwrap().states.pressed,
+        Some(plico_renderer::SemanticToggleState::On)
+    );
+    assert!(ui.find("Lock on sleep").unwrap().disabled);
+    assert_eq!(
+        ui.find("Session details").unwrap().states.expanded,
+        Some(false)
+    );
+    ui.click("Session details");
+    assert!(ui.has_text("Verify session"));
+    assert_eq!(
+        ui.find("Session details").unwrap().states.expanded,
+        Some(true)
+    );
+    ui.click("Verify session");
+    assert!(ui.has_text("Session verified"));
+    ui.click("Session details");
+    assert!(!ui.has_text("Session verified"));
+    assert!(ui.view().error().is_none());
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn capture_security() {
+    use plico_desktop::{CaptureOptions, CaptureSession};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reports/radix");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ui = page();
+    ui.set_reduced_motion(true);
+    ui.click("Security");
+    ui.click("Lock when idle");
+    ui.click("Session details");
+    for width in [620, 380] {
+        ui.resize(width, 760);
+        CaptureSession::default()
+            .render(&mut ui.source, CaptureOptions::new(width, 760))
+            .unwrap()
+            .write_png(dir.join(format!("security-{width}.png")))
+            .unwrap();
+    }
+}
+
+#[test]
+fn security_keyboard_and_narrow_layout() {
+    use plico_renderer::{KeyEvent, KeyPhase, UiEvent};
+    let mut ui = page();
+    ui.resize(380, 760);
+    ui.click("Security");
+    let device = ui.text_bounds("This computer").unwrap();
+    let session = ui.text_bounds("desktop-7c42").unwrap();
+    assert!(device.y1 <= session.y0 && session.x1 <= 380.);
+    ui.press_key("Tab");
+    ui.press_key("Space");
+    assert!(!ui.view().state().idle_lock);
+    ui.dispatch_event(UiEvent::Key(KeyEvent::logical(
+        KeyPhase::Up,
+        "Space",
+        plico::Modifiers::empty(),
+    )));
+    assert!(ui.view().state().idle_lock);
+    ui.press_key("Tab");
+    ui.press_key("Enter");
+    assert!(ui.view().state().details);
+    ui.press_key("Tab");
+    ui.press_key("Enter");
+    assert!(ui.view().state().checked_session);
+    assert!(ui.view().error().is_none());
 }

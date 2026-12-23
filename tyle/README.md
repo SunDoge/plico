@@ -3,9 +3,16 @@
 The [settings example](examples/settings/main.tyl) is a Tyle view and reducer with synthetic state. It does not persist preferences. Run it from the Plico workspace after setting up the Anvix Tyle checkout.
 
 ```sh
-cargo run --locked -p plico-tyle --example radix --features desktop,packages
+cargo run --locked -p plico-tyle --example radix --features desktop,packages,watch
 bun run test:rust -p plico-tyle --features watch,packages,bytecode
 ```
+
+With `watch`, edit a page in `tyle/examples/settings` or a component under
+`tyle/radix` and save. For example, toggle Automatic backups and change
+the heading in `main.tyl`. The window keeps the current settings. A failed
+edit prints a diagnostic and leaves the previous UI interactive. The terminal
+reports the reload duration, including compilation and validation. It excludes
+layout, GPU work and display latency. Omit `watch` for a one-time load.
 
 ## Consume the package from Git
 
@@ -84,6 +91,7 @@ For release builds, serialize the module with `to_bytecode()` in the build scrip
 | --- | --- | --- |
 | `radix/tokens` | Four control sizes, insets, radii and type scale | Pure Tyle, usable independently |
 | `radix` | Typography, button variants, icon button, toggle, link, toolbar, tooltip, sidebar, navigation item, card, inset, stack, avatar initials, badge, callout, separator, scroll area, disclosure | Base UI |
+| `radix/content` | Data list with labelled items, code, keyboard key, blockquote, static skeleton, collapsible, toggle card, shortcut button | Base UI |
 | `radix/forms` | Field group, label, checkbox, switch, switch field | Base UI |
 | `radix/input` | Plain text field and area | `with_text_input` |
 | `radix/choice` | Select and radio group | `with_select`, `with_radio_group` |
@@ -97,3 +105,24 @@ For release builds, serialize the module with `to_bytecode()` in the build scrip
 For manual compilation, register the listed primitives for each import. Generated packages handle this automatically. A label and stable action are paired by `rx::item(caption, action)`. For text and sliders, the payload follows the caller's action prefix. Reserve distinct prefixes. **Never pass passwords, authentication tokens or decrypted vault values into the script.** Keep sensitive controls in Rust and mount the script beside them.
 
 Sizes and variants belong to Tyle. Rust supplies retained state, input semantics, focus traversal, text editing and overlay placement. Packages return builders so the application can attach trailing bodies at the call site. Ordinary nodes use automatic call-site identity. In loops use `keyed(id) { ... }` with a stable business ID. This library implements native Plico controls inspired by Radix Themes and Primitives. It does not embed a browser or provide React API compatibility.
+
+
+## Composing content
+
+See the [Security tab](examples/settings/security.tyl) for a complete example.
+The parent owns the expanded and pressed states. A collapsed body is not mounted.
+The keyboard key and shortcut button display a hint. The host still owns shortcut
+registration. The example uses the focused button's built-in Enter action.
+
+```tyle
+import "radix/content" as content;
+
+pub fn view(state: Model) -> void {
+    content::collapsible("Details", state.open, "toggle").show() {
+        content::data_list().show() {
+            content::data_item("Revision").show() { content::code(state.revision); }
+            content::data_item("Save").show() { content::kbd("Ctrl"); content::kbd("S"); }
+        }
+    }
+}
+```

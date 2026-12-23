@@ -69,10 +69,12 @@ pub fn view(state: Settings) -> void {
                 rx::item("", ""), rx::item("Reset settings", "confirm"),
             ]);
         }
-        nav::tabs("Settings pages", [rx::item("Profile", "account"), rx::item("Privacy", "privacy")], state.page);
+        nav::tabs("Settings pages", [rx::item("Profile", "account"), rx::item("Privacy", "privacy"), rx::item("Security", "security")], state.page);
         rx::scroll_area().show() {
             rx::stack().gap(16.0).show() {
-                if state.page == 0 { account(state); } else { privacy(state); }
+                if state.page == 0 { account(state); }
+                else if state.page == 1 { privacy(state); }
+                else { security(state); }
             }
         }
         rx::actions().show() {
@@ -98,8 +100,12 @@ pub fn view(state: Settings) -> void {
 pub fn update(state: Settings, action: str) -> Settings {
     if action == "account" { return .{ page: 0, ..state }; }
     if action == "privacy" { return .{ page: 1, ..state }; }
+    if action == "security" { return .{ page: 2, ..state }; }
+    if action == "idle_lock" { return .{ idle_lock: !state.idle_lock, ..state }; }
+    if action == "details" { return .{ details: !state.details, ..state }; }
+    if action == "verify" { return .{ checked_session: true, ..state }; }
     if action == "info" { return .{ info: !state.info, ..state }; }
-    if action == "daily" { return .{ mode: 0, ..state }; }
+    if action == "daily" { return .{ idle_lock: false, mode: 0, ..state }; }
     if action == "weekly" { return .{ mode: 1, ..state }; }
     if action == "private" { return .{ audience: 0, ..state }; }
     if action == "team" { return .{ audience: 1, ..state }; }
@@ -113,7 +119,7 @@ pub fn update(state: Settings, action: str) -> Settings {
     if action == "confirm" { return .{ confirm: true, ..state }; }
     if action == "cancel" { return .{ confirm: false, ..state }; }
     if action == "reset" {
-        return .{ mode: 0, audience: 0, retention: 0, name: "", level: 0.0, sync: false, alerts: false, confirm: false, expanded: false, ..state };
+        return .{ idle_lock: false, mode: 0, audience: 0, retention: 0, name: "", level: 0.0, sync: false, alerts: false, confirm: false, expanded: false, ..state };
     }
     if action == "level:0" { return .{ level: 0.0, ..state }; }
     if action == "level:1" { return .{ level: 1.0, ..state }; }

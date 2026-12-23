@@ -27,7 +27,7 @@ pub fn actions() -> ui::LayoutBuilder {
 pub fn sidebar(width: f32) -> ui::LayoutBuilder {
     return ui::column().width(width).shrink(0.0).height_full().background(.Panel).padding(12.0).gap(4.0);
 }
-pub fn scroll_area() -> ui::LayoutBuilder { return ui::scroll().width_full().grow(1.0); }
+pub fn scroll_area() -> ui::ScrollBuilder { return ui::scroll().width_full().grow(1.0); }
 
 pub fn badge(content: str, tone: Tone) -> void {
     ui::row().height(22.0).padding_x(8.0).radius(6.0).align(.Center).background(tint(tone)).show() {
