@@ -292,3 +292,28 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
     assert!(ports[1].2 > 0.);
     assert_eq!(ports[1].1, ports[1].2);
 }
+
+#[test]
+fn modal_scrollport_reserves_the_focus_ring_inside_existing_padding() {
+    let view = TestView(|ui| {
+        modal("Search", true)
+            .width(320.)
+            .padding(16.)
+            .motion(Motion::None)
+            .show(ui, |ui| {
+                text_input("Query", &mut String::new())
+                    .width_full()
+                    .autofocus(true)
+                    .show(ui);
+            });
+    });
+    let ui = TreeTester::with_viewport(view, Size::new(480., 300.));
+    let [left, top, right, bottom] = ui
+        .node_bounds(SemanticRole::TextInput, "Query")
+        .map(f64::from);
+    let (clip, _, range) = ui.scroll_viewports(ScrollAxis::Vertical)[0];
+    assert_eq!(range, 0.);
+    assert_eq!(right - left, 288.);
+    assert!(clip.x0 <= left - 2. && clip.x1 >= right + 2., "{clip:?}");
+    assert!(clip.y0 <= top - 2. && clip.y1 >= bottom + 2., "{clip:?}");
+}

@@ -94,6 +94,7 @@ struct PopupWidget {
     material: Option<LiquidGlass>,
     material_face: Option<Box<PanelGlass>>,
     flipped: bool,
+    pivot: [f32; 2],
 }
 
 struct PopupListOwner(Option<NodeId>);
@@ -232,6 +233,7 @@ impl Widget for PopupWidget {
         cx.place_child(child, Point::ZERO);
         self.origin = Point::new(inline.start, block.start);
         self.flipped = block.flipped;
+        self.pivot = [inline.origin, block.origin];
         cx.tree.set_child_origin(cx.node_id, self.origin);
         let scale = self.geometry.scale;
         let [dx, dy] = if self.geometry.attached_origin {
@@ -277,26 +279,48 @@ impl Widget for PopupWidget {
             // Include panel elevation in the group fade.
             scene.push_clipped_layer(opacity, &cx.rect().inset(36.));
         }
-        if let Some(material) = self.material {
-            let radius = panel_radius(
-                cx.theme().metrics,
-                self.role,
-                self.geometry.stretch_glass,
-                self.place.points == [AttachmentPoint::Center; 2],
-            );
-            paint_panel(
-                self.material_face.as_deref(),
-                BoxStyle {
-                    radius,
-                    material: Some(material),
-                    elevation: Some(Elevation::FLOATING),
-                    ..BoxStyle::default()
-                },
-                cx,
-                scene,
-            );
+        let rect = cx.rect();
+        let [x, y] = self.pivot.map(f64::from);
+        let origin = kurbo::Point::new(rect.x0 + x * rect.width(), rect.y0 + y * rect.height());
+        let [a, b] = self.place.points.map(|p| p.fractions(self.place.direction));
+        let mut slide = kurbo::Vec2::ZERO;
+        let distance = f64::from(cx.theme().metrics.popup_slide);
+        if distance.is_finite() {
+            if a[1] != b[1] {
+                slide.y = (2. * y - 1.) * distance;
+            } else if a[0] != b[0] {
+                slide.x = (2. * x - 1.) * distance;
+            }
         }
-        cx.paint_children(scene);
+        super::overlay_presence::paint_transformed(
+            cx,
+            scene,
+            opacity,
+            origin,
+            slide,
+            |cx, scene| {
+                if let Some(material) = self.material {
+                    let radius = panel_radius(
+                        cx.theme().metrics,
+                        self.role,
+                        self.geometry.stretch_glass,
+                        self.place.points == [AttachmentPoint::Center; 2],
+                    );
+                    paint_panel(
+                        self.material_face.as_deref(),
+                        BoxStyle {
+                            radius,
+                            material: Some(material),
+                            elevation: Some(Elevation::FLOATING),
+                            ..BoxStyle::default()
+                        },
+                        cx,
+                        scene,
+                    );
+                }
+                cx.paint_children(scene);
+            },
+        );
         if opacity < 1. {
             scene.pop_layer();
         }
@@ -365,6 +389,7 @@ impl WidgetSpec for PopupSpec<'_> {
                     && self.material.is_some_and(|glass| glass.enabled))
                 .then(|| Box::new(PanelGlass::new())),
                 flipped: false,
+                pivot: [0.5; 2],
             },
             OverlayStatus::mounted(self.open, self.open && !self.preview),
         )

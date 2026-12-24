@@ -103,3 +103,50 @@ MyGO references include `ui/tabs.go`, `ui/menu.go`, `ui/table.go`,
 Use the matching Gallery previews for compact and regular panes. These are
 Plico-rendered controls. Apple's guidelines inform their behavior and role,
 while the concrete sizes and thresholds are Plico defaults.
+
+## Nova
+
+Use `plico_ui::nova::theme(dark)` in `TreeView::theme` for a compact neutral
+palette. The preset keeps native type shaping and uses 32 logical pixels for
+ordinary controls, 14 for body text and 16 for icons. Existing desktop themes
+keep their own metrics.
+
+```rust
+use plico_tree::prelude::*;
+use plico_ui::nova;
+
+#[component]
+fn preferences(ui: &mut Ui, name: &mut String, enabled: &mut bool) -> bool {
+    nova::card().show(ui, |ui| {
+        nova::field(text_input("Name", name)).show(ui);
+        nova::switch("Enabled", enabled).show(ui);
+        nova::button("Save").primary().show(ui).clicked()
+    }).inner
+}
+```
+
+Use `nova::sidebar_item` with a `SelectionState` for focused and inactive
+selections. `nova::dialog` uses Tree's native modal focus handling.
+Mount `nova::toast_region(next, close_label, close_icon).show(ui)` once at the
+window root after page content. Supply a new `Some(Toast)` only for a new
+event. A subsequent message replaces the previous one and replays entry.
+Pass `None` on ordinary frames.
+
+The visual reference is [shadcn/ui Nova](https://github.com/shadcn-ui/ui/blob/b37b8de86/apps/v4/registry/styles/style-nova.css).
+The toast uses Plico's ToastHost and desktop slide transitions.
+
+### Motion
+
+Install `nova::theme(dark)` on the view. Buttons move down one logical pixel
+on press without moving the hit target. Fields fade their border and three-pixel
+focus ring over 150 ms. Switches use a 150 ms thumb and color transition.
+Anchored panels and standard text tooltips enter from the resolved anchor
+side, including after a viewport flip.
+
+Keep a single `nova::dialog(title, open).show(ui, ...)` call site mounted
+on both open and closed frames. Tree keeps the outgoing contents inert while
+the panel fades and scales between 95% and 100% over 100 ms. Reversing
+direction continues from the current frame. Conditionally removing the
+whole declaration drops its identity and skips exit. With reduced motion
+enabled these controls apply the final state immediately, including focus
+feedback.

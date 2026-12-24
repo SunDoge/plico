@@ -41,6 +41,12 @@ pub struct Metrics {
     /// Shared header, outline and minimum data-row pitch, in logical points.
     pub collection_row_height: u16,
     pub interaction_ms: u16,
+    /// Uniform scale of a hidden panel. One preserves the default slide.
+    pub overlay_start_scale: f32,
+    /// Distance in logical pixels a popup travels from its anchor.
+    pub popup_slide: f32,
+    /// Duration of field border and ring transitions, zero for instant focus.
+    pub field_focus_ms: u16,
     /// Hover delay in milliseconds. Zero uses 600 ms, negative shows immediately.
     pub tooltip_delay_ms: i32,
     /// Keyboard focus ring width in logical pixels. Nonpositive values use two pixels.
@@ -68,6 +74,9 @@ impl Metrics {
         control_height: 36,
         collection_row_height: 28,
         interaction_ms: 140,
+        overlay_start_scale: 1.,
+        popup_slide: 0.,
+        field_focus_ms: 0,
         tooltip_delay_ms: 0,
         focus_ring_width: 2.,
         focus_ring_offset: 1.,

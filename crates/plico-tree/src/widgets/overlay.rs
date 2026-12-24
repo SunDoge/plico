@@ -241,6 +241,20 @@ impl<'t> Modal<'t> {
         }
         let opener = ui.tree.focused;
         let (open, alert, gap) = (self.open, self.alert, self.style.gap);
+        // The scrollport clips outer focus rings. Move just the ring's share
+        // of the panel inset inside its clip, keeping child bounds unchanged.
+        let ring = if alert {
+            0.
+        } else {
+            ui.theme().metrics.resolved_focus_ring_width().ceil()
+        };
+        let p = &mut self.style.padding;
+        let x = ring.min(p.left).min(p.right).max(0.);
+        let y = ring.min(p.top).min(p.bottom).max(0.);
+        p.left -= x;
+        p.right -= x;
+        p.top -= y;
+        p.bottom -= y;
         let (id, status) = ui.widget(self);
         if status.closed {
             ui.tree.close_overlay(id, None);
@@ -264,6 +278,8 @@ impl<'t> Modal<'t> {
             } else {
                 scroll()
                     .fit_content()
+                    .padding_x(x)
+                    .padding_y(y)
                     .width_full()
                     .gap(gap)
                     .show(ui, children)

@@ -47,6 +47,10 @@ struct Tip {
 #[derive(Default)]
 pub(crate) struct Tooltips {
     tips: HashMap<NodeId, Tip>,
+    // Visual exit may outlive semantic visibility, never the registered anchor.
+    transition: Option<(NodeId, plico::ValueChannel)>,
+    pub(crate) animating: bool,
+    opacity: f32,
     inline_anchors: HashSet<NodeId>,
     inline: Option<(InlineTip, Tip)>,
     inline_focus: Option<(InlineTip, Tip)>,
@@ -205,6 +209,10 @@ impl Tooltips {
             self.inline_focus = None;
         }
         self.tips.remove(&anchor);
+        if self.transition.is_some_and(|(id, _)| id == anchor) {
+            self.transition = None;
+            self.animating = false;
+        }
         if self.hover == Some(anchor) {
             self.hover = None;
             self.deadline = None;
@@ -233,6 +241,42 @@ impl Tooltips {
 
     pub(crate) fn shown(&self) -> Option<NodeId> {
         self.shown
+    }
+
+    pub(crate) fn paint_anchor(
+        &mut self,
+        now: Duration,
+        theme: &Theme,
+        reduced: bool,
+    ) -> Option<NodeId> {
+        self.animating = false;
+        self.opacity = 1.;
+        let shown = self.shown();
+        let id = shown.or_else(|| self.transition.map(|(id, _)| id))?;
+        let metrics = theme.metrics;
+        if reduced
+            || !(metrics.overlay_start_scale > 0. && metrics.overlay_start_scale < 1.)
+            || !self.tips.get(&id).is_some_and(|tip| tip.custom.is_none())
+        {
+            self.transition = None;
+            return shown;
+        }
+        if self.transition.is_none_or(|(old, _)| old != id) {
+            self.transition = Some((id, plico::ValueChannel::new(0., now)));
+        }
+        let (_, channel) = self.transition.as_mut()?;
+        let duration = Duration::from_millis(metrics.interaction_ms.into());
+        (self.opacity, self.animating) = channel.sample(
+            now,
+            f32::from(shown.is_some()),
+            plico::Animation::tween(duration, plico::Easing::EaseOut),
+            false,
+        );
+        if !self.animating && shown.is_none() {
+            self.transition = None;
+            return None;
+        }
+        Some(id)
     }
 
     pub(crate) fn custom_placement(&self, anchor: NodeId) -> Option<TooltipPlacement> {
@@ -375,7 +419,7 @@ impl Tooltips {
             self.shown = shown;
         }
         self.deadline = deadline;
-        changed
+        changed || self.animating
     }
 
     pub(crate) fn describe(&self, anchor: NodeId, node: &mut SemanticNode) -> Option<SemanticNode> {
@@ -411,7 +455,11 @@ impl Tooltips {
         theme: &Theme,
         transform: Affine,
     ) {
-        let Some(tip) = self.shown.and_then(|id| self.tip(id)) else {
+        let Some(tip) = self
+            .shown
+            .or_else(|| self.transition.map(|(id, _)| id))
+            .and_then(|id| self.tip(id))
+        else {
             return;
         };
         if let Some((anchor, key, _)) = self.inline_preview_request()
@@ -451,7 +499,26 @@ impl Tooltips {
         let h = (f64::from(layout.height().ceil()) + 2. * pad_y).min(max_h - 2. * unit);
         let rect = text_rect(kurbo::Size::new(w, h), anchor, viewport, unit);
         let (x, y) = (rect.x0, rect.y0);
-        self.bounds = Some(rect);
+        self.bounds = self.shown.map(|_| rect);
+        if self.opacity <= 0. {
+            return;
+        }
+        let transform = if self.opacity < 1. {
+            scene.push_opacity_layer(self.opacity);
+            let remaining = f64::from(1. - self.opacity);
+            let scale = 1. - f64::from(1. - theme.metrics.overlay_start_scale) * remaining;
+            let distance = f64::from(theme.metrics.popup_slide);
+            let dy = if rect.center().y < anchor.center().y {
+                distance
+            } else {
+                -distance
+            };
+            transform
+                * Affine::translate((0., dy * remaining))
+                * Affine::scale_about(scale, rect.center())
+        } else {
+            transform
+        };
         let radius = 1.25 * unit;
         let shape = corner_shape(rect, CornerRadii::uniform(radius as f32), 1.);
         scene.draw_box_shadow(
@@ -469,6 +536,9 @@ impl Tooltips {
             transform * Affine::translate((x + pad_x, y + pad_y)),
         );
         scene.pop_layer();
+        if self.opacity < 1. {
+            scene.pop_layer();
+        }
     }
 }
 

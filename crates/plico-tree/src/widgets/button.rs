@@ -375,10 +375,15 @@ impl Widget for ButtonWidget {
             ButtonVariant::CustomBase => {}
         }
 
+        let rest = cx.rect;
         if let Some(motion) = &self.face_motion
             && style.material.is_none()
         {
             motion.apply(cx, &mut style);
+            if self.semantics.press_feedback && self.semantics.popup.is_none() {
+                let offset = motion.press_offset(cx, style.disabled);
+                cx.rect = rest + kurbo::Vec2::new(0., offset);
+            }
         }
         let dimmed = style.disabled && self.variant != ButtonVariant::CustomBase;
         if dimmed {
@@ -420,10 +425,10 @@ impl Widget for ButtonWidget {
 
         if self.variant == ButtonVariant::CustomBase {
             cx.paint_box_children(scene, &style);
-            return;
+        } else {
+            self.paint_label(cx, scene);
         }
-
-        self.paint_label(cx, scene);
+        cx.rect = rest;
         if dimmed {
             scene.pop_layer();
         }
@@ -711,6 +716,7 @@ struct ButtonSemantics {
     track_hover: bool,
     track_focus: bool,
     track_press: bool,
+    press_feedback: bool,
     track_horizontal_drag: bool,
     secondary_clicks: bool,
     role: Option<plico_renderer::SemanticRole>,
@@ -796,6 +802,9 @@ impl<'t> Button<'t> {
         track_focus() => semantics.track_focus = true;
         /// Request declaration on pointer press and release for custom content feedback.
         track_press() => semantics.track_press = true;
+        /// Animate the face and lower it one logical pixel while pressed.
+        /// Popup triggers keep the anchored face still. Hit targets never move.
+        press_feedback() => semantics.press_feedback = true;
     }
 
     pub(super) fn track_horizontal_drag(mut self) -> Self {
@@ -1118,7 +1127,8 @@ impl WidgetSpec for Button<'_> {
                     .then(Box::default),
                 popup_morphing: false,
                 horizontal_drag: self.semantics.track_horizontal_drag.then(Box::default),
-                face_motion: (self.variant != ButtonVariant::CustomBase)
+                face_motion: (self.variant != ButtonVariant::CustomBase
+                    || self.semantics.press_feedback)
                     .then(|| Box::new(FaceMotion::default())),
             },
             Response::idle(enabled),
@@ -1197,14 +1207,14 @@ impl WidgetSpec for Button<'_> {
             widget.style = self.style;
             dirty |= DirtyFlags::PAINT;
         }
+        let animate = self.variant != ButtonVariant::CustomBase || self.semantics.press_feedback;
+        if animate != widget.face_motion.is_some() {
+            widget.face_motion = animate.then(Box::default);
+        }
         if widget.variant != self.variant
             || widget.font_size != font_size
             || widget.weight != self.weight
         {
-            if widget.variant != self.variant {
-                widget.face_motion = (self.variant != ButtonVariant::CustomBase)
-                    .then(|| Box::new(FaceMotion::default()));
-            }
             widget.variant = self.variant;
             widget.font_size = font_size;
             widget.weight = self.weight;

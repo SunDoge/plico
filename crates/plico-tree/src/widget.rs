@@ -378,6 +378,36 @@ pub struct PaintCx<'a> {
     pub(crate) focus_visible: bool,
 }
 
+/// Retarget a binary visual state without declaring or laying out the widget.
+#[derive(Default)]
+pub(crate) struct InteractionProgress(std::cell::Cell<Option<plico::Animated>>);
+
+impl InteractionProgress {
+    pub(crate) fn sample(&self, cx: &mut PaintCx<'_>, on: bool, ms: u16) -> f32 {
+        if !on && self.0.get().is_none() {
+            return 0.;
+        }
+        let mut value = self.0.get().unwrap_or_else(|| plico::Animated::new(0.));
+        let now = cx.now();
+        if ms == 0 || !cx.tree.window_focused || cx.display_preferences().reduce_motion {
+            value.snap(f64::from(on));
+        } else {
+            value.retarget(
+                now,
+                f64::from(on),
+                std::time::Duration::from_millis(ms.into()),
+                plico::Easing::EaseOut,
+            );
+        }
+        let moving = value.active(now);
+        if moving {
+            cx.repaint_next_frame();
+        }
+        self.0.set((moving || on).then_some(value));
+        value.value(now) as f32
+    }
+}
+
 impl<'a> PaintCx<'a> {
     #[inline]
     pub fn theme(&self) -> &Theme {

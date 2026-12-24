@@ -10,7 +10,8 @@ use crate::{
 #[derive(Default)]
 pub(super) struct FaceMotion {
     face: Cell<Option<Flight>>,
-    focus: Cell<Option<Animated>>,
+    focus: crate::widget::InteractionProgress,
+    press: crate::widget::InteractionProgress,
 }
 
 #[derive(Clone, Copy)]
@@ -31,21 +32,24 @@ impl Flight {
 }
 
 impl FaceMotion {
-    pub(super) fn focus_opacity(&self, cx: &mut PaintCx<'_>, visible: bool, disabled: bool) -> f32 {
-        let mut opacity = self.focus.get().unwrap_or_else(|| Animated::new(0.));
-        let target = if visible { 1. } else { 0. };
-        let now = cx.now();
-        if disabled || !cx.tree.window_focused || cx.display_preferences().reduce_motion {
-            opacity.snap(target);
+    pub(super) fn press_offset(&self, cx: &mut PaintCx<'_>, disabled: bool) -> f64 {
+        let enabled =
+            !disabled && cx.tree.window_focused && !cx.display_preferences().reduce_motion;
+        let ms = if enabled {
+            cx.theme().metrics.interaction_ms
         } else {
-            let duration = Duration::from_millis(u64::from(cx.theme().metrics.interaction_ms));
-            opacity.retarget(now, target, duration, Easing::EaseOut);
-        }
-        if opacity.active(now) {
-            cx.repaint_next_frame();
-        }
-        self.focus.set(Some(opacity));
-        opacity.value(now) as f32
+            0
+        };
+        f64::from(self.press.sample(cx, enabled && cx.pressed(), ms))
+    }
+
+    pub(super) fn focus_opacity(&self, cx: &mut PaintCx<'_>, visible: bool, disabled: bool) -> f32 {
+        let ms = if disabled {
+            0
+        } else {
+            cx.theme().metrics.interaction_ms
+        };
+        self.focus.sample(cx, visible, ms)
     }
 
     pub(super) fn apply(&self, cx: &mut PaintCx<'_>, style: &mut BoxStyle) {
