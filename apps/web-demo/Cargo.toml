@@ -16,9 +16,13 @@ schema-reset = []
 
 [dependencies]
 plico = { workspace = true, features = ["archive"] }
-plico-dev = { workspace = true, features = ["archive"] }
 rkyv.workspace = true
+rmp-serde.workspace = true
 serde = { workspace = true, features = ["derive"] }
+snafu.workspace = true
+
+[dev-dependencies]
+serde_bytes = "0.11"
 serde_json.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -105,6 +105,7 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
     turbo = {"libjpeg-turbo-rs"}
     x11 = {"plico-window-x11", "x11rb"}
     optional = {
+        "app-host": {"plico-app-host"},
         "clipboard": {"arboard", "clipboard-rs"},
         "open-url": {"open"},
         "dialogs": {"rfd"},
@@ -119,6 +120,7 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
         ([], dbus | both),
         *((["--features", f"plico-desktop/{feature}"], dbus | both | deps)
           for feature, deps in optional.items()),
+        ([*isolated, "plico-desktop/app-host"], {"plico-app-host"}),
         ([*isolated, "plico-desktop/wgpu-core"], both),
         ([*isolated, "plico-desktop/wayland,plico-desktop/linux-dbus"], dbus | wayland),
         ([*isolated, "plico-desktop/x11,plico-desktop/linux-dbus"], dbus | x11),

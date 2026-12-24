@@ -1,5 +1,5 @@
 //! Background worker for the services demo.
-use plico_dev::services::{HostService, Wake};
+use plico_app_host::{HostService, WakeCallback};
 use services_demo::{TaskCommand, TaskSnapshot, TaskStatus};
 use std::{
     sync::{
@@ -22,7 +22,7 @@ pub struct TaskService {
     jobs: Option<SyncSender<u64>>,
     updates: Receiver<Update>,
     cancel: Arc<AtomicBool>,
-    wake: Arc<Mutex<Option<Wake>>>,
+    wake: Arc<Mutex<Option<WakeCallback>>>,
     worker: Option<JoinHandle<()>>,
 }
 impl TaskService {
@@ -30,7 +30,7 @@ impl TaskService {
         let (job_tx, job_rx) = mpsc::sync_channel(1);
         let (updates_tx, updates) = mpsc::sync_channel(128);
         let cancel = Arc::new(AtomicBool::new(false));
-        let wake: Arc<Mutex<Option<Wake>>> = Arc::default();
+        let wake: Arc<Mutex<Option<WakeCallback>>> = Arc::default();
         let worker_cancel = cancel.clone();
         let worker_wake = wake.clone();
         let worker = thread::spawn(move || {
@@ -129,7 +129,7 @@ impl HostService for TaskService {
         }
         changed
     }
-    fn set_wake_callback(&mut self, wake: Wake) {
+    fn set_wake_callback(&mut self, wake: WakeCallback) {
         *self.wake.lock().unwrap() = Some(wake);
     }
 }

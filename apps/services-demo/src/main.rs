@@ -1,7 +1,7 @@
 mod service;
 fn main() -> Result<(), plico_desktop::DesktopError> {
     plico_desktop::run_tree_with_services(
-        plico_desktop::TreeServiceView::new(
+        plico_app_host::TreeServiceView::new(
             services_demo::Application::default(),
             service::TaskService::new(),
         ),

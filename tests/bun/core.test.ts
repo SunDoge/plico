@@ -30,8 +30,6 @@ cargoTest(
   "-p",
   "plico-audio",
   "-p",
-  "plico-dev",
-  "-p",
   "plico-cli",
   "-p",
   "plico-i18n",

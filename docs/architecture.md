@@ -10,7 +10,7 @@
 
 ### 预算与排查
 
-- 在 Linux 宿主上分别运行四次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。初始基线与上限分别为 Linux 的 `plico-ui` 164 / 172，`plico-desktop` 的 Linux 353 / 370、Windows MSVC 260 / 273、macOS arm64 243 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
+- 在 Linux 宿主上分别运行四次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。当前基线与上限分别为 Linux 的 `plico-ui` 164 / 172，`plico-desktop` 的 Linux 351 / 370、Windows MSVC 258 / 273、macOS arm64 241 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
 - 依赖变化查 `reports/ui-dependencies.json` 和相同目标下的 `cargo tree -p 包名 --target 目标 -e normal,build -i 依赖名`。用 `cargo build --locked --timings` 配合具体包和构建配置定位耗时。不要把热缓存命中当作冷编译改善。
 - Linux x86-64 的普通控件、容器、分段选择、Nova、纯文字侧栏分组、树叶节点、数据表和固定行高列表探针各限制在 3 MiB，增加 15 个列表调用点最多增长 128 KiB。探针分别链接，覆盖声明和完整 CPU 帧。用 GNU nm 检查 SVG、WebP、列表动画、WGSL 解析、玻璃绘制、行内链接和状态编解码符号，显式启用的对照用例也必须检出。结果写入 `reports/widget-linkage.json`。
 - 桌面宿主在类型擦除前选择可选能力。默认的 `TreeSource::new` 和 `with_clock` 支持持久化扩展。没有扩展的 `run_tree` 和 `run_tree_with_services` 使用临时帧源，保留树内命名状态，省去保存和恢复快照的入口。自定义帧源默认支持截图，多窗口入口也会保留截图处理。
@@ -130,8 +130,9 @@ spring 和错误恢复均只依赖稳定查询面。进度控件按 `ProgressBar
 依赖边也按这一分层收紧：应用不再直接依赖只经 desktop 使用的 runtime，runtime 不保留未使用的
 `slotmap`，renderer 不保留空的 WASM 依赖。目标平台过程宏隐式使用的 `windows-core` 与
 `wasm-bindgen-futures` 明确登记为 machete 例外；交叉 target 编译守卫它们不能误删。
-依赖检查同时禁止 core、motion、dev、renderer、runtime、app-host、具体 renderer 与 shell 向上层
-反向依赖；dev-dependencies 可用于下层契约集成测试，不改变生产构建图。
+依赖检查禁止核心类型、文字、渲染器、应用服务和窗口宿主反向依赖上层。
+`plico-app-host` 不直接依赖 MessagePack 编解码器。用于验证跨层契约的测试依赖放在
+`dev-dependencies`，不改变生产构建图。
 交互返回值沿用 MyGO Element 的查询语义：`clicked()`、`changed()`、`submitted()`、`focused()` 等
 读取不可变帧快照，事件 flags 不作为可构造的 public fields；`inner` 等结构型 payload 仍可直接取得。
 
@@ -146,7 +147,8 @@ TreeView / TreeServiceApp → Ui + owned builders
 ```
 
 桌面应用通过 `plico_desktop::run_tree(view, options)` 启动。`TreeView` 提供声明、
-主题与宿主事件钩子。`TreeServiceView` 持有类型化服务，在声明稳定后将命令投递给服务，
+主题与宿主事件钩子。需要类型化服务时直接使用 `plico_app_host::TreeServiceView`，
+或开启 `plico-desktop` 的 `app-host` feature。`TreeServiceView` 在声明稳定后投递命令，
 可使用普通 Rust 值作为快照和消息。
 
 `TreeSource` 提供共用的 `FrameSource` 契约。`plico-renderer` 定义场景和文字接口，
@@ -192,6 +194,6 @@ renderer/shell 及所需 Rust 依赖已复制到本仓库，目前位于 crates/
 
 ## 当前开发模块边界
 
-`gallery` 是普通静态 Rust 应用，依赖核心、plico-dev 和需要的功能 crate；它不导出 app cdylib。`plico dev` 监听并重新编译同一个 executable，成功后重启，失败时保留旧进程。Tree、Taffy、字体和 GPU 资源随进程重建；需要跨重启保留的数据走应用自己的持久化。
+`gallery` 是普通静态 Rust 应用，组件状态的 MessagePack 往返验证只在测试中运行。`plico dev` 监听并重新编译同一个 executable，成功后重启，失败时保留旧进程。Tree、Taffy、字体和 GPU 资源随进程重建。需要跨重启保留的数据走应用自己的持久化。
 
 Tree 的节点 arena 采用带世代的不透明句柄。Tree 使用共享 renderer 契约；窗口和 Bevy 宿主独立维护。JSON/TypeScript recipe 只描述应用定义的 preview 配置、交互和断言，不作为 Rust ABI 或任意 App 状态迁移协议。WASM host/UI 值协议是独立能力，不表示桌面动态加载仍存在。

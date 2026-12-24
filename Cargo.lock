@@ -3238,7 +3238,6 @@ version = "0.10.2"
 dependencies = [
  "plico",
  "plico-desktop",
- "plico-dev",
  "plico-tree",
 ]
 
@@ -3694,7 +3693,6 @@ dependencies = [
  "plico",
  "plico-audio",
  "plico-desktop",
- "plico-dev",
  "plico-editor",
  "plico-example-icons",
  "plico-game",
@@ -3712,6 +3710,7 @@ dependencies = [
  "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",
+ "rmp-serde",
  "serde",
  "serde_json",
  "snafu",
@@ -7331,9 +7330,10 @@ name = "plico-app-host"
 version = "0.10.2"
 dependencies = [
  "plico",
- "plico-dev",
  "plico-renderer",
  "plico-tree",
+ "rkyv",
+ "serde",
  "serde_json",
 ]
 
@@ -7417,19 +7417,6 @@ dependencies = [
  "tracing-subscriber",
  "usage-rs",
  "wgpu 31.0.1",
-]
-
-[[package]]
-name = "plico-dev"
-version = "0.10.2"
-dependencies = [
- "plico",
- "rkyv",
- "rmp-serde",
- "serde",
- "serde_bytes",
- "serde_json",
- "snafu",
 ]
 
 [[package]]
@@ -9286,10 +9273,8 @@ dependencies = [
 name = "services-demo"
 version = "0.10.2"
 dependencies = [
- "plico",
  "plico-app-host",
  "plico-desktop",
- "plico-dev",
  "plico-example-icons",
  "plico-renderer",
  "plico-shell",
@@ -10107,7 +10092,6 @@ dependencies = [
 name = "terminal"
 version = "0.10.2"
 dependencies = [
- "plico",
  "plico-desktop",
  "plico-example-icons",
  "plico-terminal",
@@ -11439,11 +11423,13 @@ name = "web-demo"
 version = "0.10.2"
 dependencies = [
  "plico",
- "plico-dev",
  "plico-wasm",
  "rkyv",
+ "rmp-serde",
  "serde",
+ "serde_bytes",
  "serde_json",
+ "snafu",
 ]
 
 [[package]]

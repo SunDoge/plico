@@ -17,7 +17,7 @@ BUDGETS = {
 OPTIONAL = {
     "notify", "notify-rust", "libjpeg-turbo-rs", "webview2-com", "webkit2gtk",
     "objc2-web-kit", "objc2-user-notifications", "plico-video", "gstreamer",
-    "plico-tyle", "tyle", "tyle-compiler", "winit",
+    "plico-app-host", "plico-tyle", "tyle", "tyle-compiler", "winit",
 }
 HOST = {"plico-shell", "plico-desktop", "plico-wgpu", "wgpu"}
 

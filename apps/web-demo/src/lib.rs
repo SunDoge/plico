@@ -16,7 +16,7 @@ struct Counter {
     required: bool,
 }
 
-pub fn render(input: Input) -> plico_dev::Result<Reply> {
+pub fn render(input: Input) -> protocol::Result<Reply> {
     let (mut counter, reset) = if input.state.is_empty() {
         (Counter::default(), None)
     } else {
@@ -88,8 +88,8 @@ pub fn render(input: Input) -> plico_dev::Result<Reply> {
     Ok(Reply {
         abi: ABI,
         revision: 0,
-        state: plico_dev::StateSnapshot::encode(&counter)
-            .map_err(|source| plico_dev::Error::Checkpoint { source })?,
+        state: protocol::StateSnapshot::encode(&counter)
+            .map_err(|source| protocol::Error::Checkpoint { source })?,
         update: Update::Full(nodes),
         reset,
         key_handled,

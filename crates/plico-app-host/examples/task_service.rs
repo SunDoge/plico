@@ -1,7 +1,6 @@
 //! Headless end-to-end UI/task bridge. Replace the mock queue with an executor.
-use plico_app_host::{TreeServiceApp, TreeServiceView};
-use plico_dev::{
-    services::Services,
+use plico_app_host::{
+    Services, TreeServiceApp, TreeServiceView,
     tasks::{TaskCommand, TaskFuture, TaskService, TaskStatus},
 };
 use plico_renderer::FrameSource;

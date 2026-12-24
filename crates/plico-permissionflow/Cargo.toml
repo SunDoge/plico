@@ -6,6 +6,11 @@ publish = false
 license.workspace = true
 description = "Native permission checks and cancellable system settings guides"
 
+[package.metadata.cargo-machete]
+# AppKit returns CALayer. Its setCornerRadius and setBackgroundColor methods
+# need the Core Foundation and Core Graphics features enabled below.
+ignored = ["objc2-quartz-core"]
+
 [dependencies]
 snafu.workspace = true
 

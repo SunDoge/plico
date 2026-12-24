@@ -1,6 +1,8 @@
 //! Desktop window host for Plico Tree, with native launchers, capture and
 //! recording, and desktop services through plico-shell.
-pub use plico_app_host::{TreeServiceApp, TreeServiceView, tasks};
+/// Typed application services and task helpers, enabled by the `app-host` feature.
+#[cfg(feature = "app-host")]
+pub use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView, tasks};
 pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_renderer::zoom::{ZoomController, ZoomSource};

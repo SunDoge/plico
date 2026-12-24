@@ -25,7 +25,6 @@ plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
 plico-markdown = { path = "../../crates/plico-markdown" }
 plico-node-editor.workspace = true
-plico-dev.workspace = true
 plico-tree.workspace = true
 plico-ui.workspace = true
 plico-wgpu = { path = "../../crates/plico-wgpu", optional = true }
@@ -67,6 +66,7 @@ name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
+rmp-serde.workspace = true
 plico-test = { path = "../../tests/plico-test" }
 kurbo.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

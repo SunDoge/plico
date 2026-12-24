@@ -1,6 +1,6 @@
 //! UI + value protocol only. The worker is compiled into main.rs, never this module.
 pub mod icons;
-use plico_app_host::TreeServiceApp;
+use plico_app_host::{Services, TreeServiceApp};
 use plico_tree::{fmt, prelude::*};
 use serde::{Deserialize, Serialize};
 
@@ -40,11 +40,7 @@ impl TreeServiceApp for Application {
     type Snapshot = TaskSnapshot;
     type Command = TaskCommand;
 
-    fn show(
-        &mut self,
-        ui: &mut Ui<'_>,
-        services: &mut plico_dev::services::Services<TaskSnapshot, TaskCommand>,
-    ) {
+    fn show(&mut self, ui: &mut Ui<'_>, services: &mut Services<TaskSnapshot, TaskCommand>) {
         workspace(ui, services, &mut self.counter, &mut self.details);
     }
 }
@@ -53,7 +49,7 @@ impl TreeServiceApp for Application {
 #[plico_tree::component]
 fn workspace(
     ui: &mut Ui<'_>,
-    services: &mut plico_dev::services::Services<TaskSnapshot, TaskCommand>,
+    services: &mut Services<TaskSnapshot, TaskCommand>,
     counter: &mut u64,
     details: &mut bool,
 ) {

@@ -152,7 +152,7 @@ impl TreeView for Reader {
     }
 
     #[cfg(feature = "reader-service")]
-    fn set_wake_callback(&mut self, wake: plico_dev::services::Wake) {
+    fn set_wake_callback(&mut self, wake: plico_app_host::WakeCallback) {
         self.worker.set_wake_callback(wake.clone());
         #[cfg(feature = "wasm-host")]
         {

@@ -1,6 +1,5 @@
 #![cfg(feature = "desktop")]
-use plico_desktop::{TreeServiceApp, TreeServiceView};
-use plico_dev::services::HostService;
+use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
 use plico_tree::{TreeSource, prelude::*};
 use services_demo::{Application, TaskCommand, TaskSnapshot, TaskStatus};
@@ -125,7 +124,7 @@ struct ProjectionApp {
 impl TreeServiceApp for ProjectionApp {
     type Snapshot = u64;
     type Command = ();
-    fn show(&mut self, ui: &mut Ui<'_>, services: &mut plico_dev::services::Services<u64, ()>) {
+    fn show(&mut self, ui: &mut Ui<'_>, services: &mut Services<u64, ()>) {
         self.observed = *services.snapshot();
         column().padding(16.).gap(8.).show(ui, |ui| {
             text("Projection").show(ui);

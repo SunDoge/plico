@@ -15,7 +15,7 @@ packages = subprocess.check_output(
      "--prefix", "none", "--format", "{p}"],
     cwd=ROOT, text=True,
 )
-host_packages = {"gallery", "plico-desktop", "plico-shell", "plico-wgpu", "wgpu", "winit"}
+host_packages = {"gallery", "plico-app-host", "plico-desktop", "plico-shell", "plico-wgpu", "wgpu", "winit"}
 resolved = {line.split()[0] for line in packages.splitlines() if line.strip()}
 if "plico-text" in resolved:
     violations.append("Tree must use plico-text-core so native shaping can compile in parallel")
@@ -26,7 +26,7 @@ for name in sorted(host_packages & resolved):
 for file, trait_name in (
     ("crates/plico-tree/src/source.rs", "TreeView"),
     ("crates/plico-app-host/src/lib.rs", "TreeServiceApp"),
-    ("crates/plico-dev/src/services.rs", "HostService"),
+    ("crates/plico-app-host/src/services.rs", "HostService"),
 ):
     trait = re.search(
         rf"^pub trait {trait_name}\s*(?P<bounds>[^{{]*)\{{(?P<body>.*?)^\}}",

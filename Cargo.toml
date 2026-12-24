@@ -9,7 +9,6 @@ publish = false
 plico.workspace = true
 plico-tree.workspace = true
 plico-desktop = { path = "crates/plico-desktop", default-features = false, features = ["wgpu"] }
-plico-dev.workspace = true
 
 [features]
 macos-webview = ["plico-desktop/macos-webview"]
@@ -75,7 +74,6 @@ plico-shell = { path = "crates/plico-shell", default-features = false }
 cargo_metadata = "0.23"
 notify = "8.2"
 plico-app-host = { path = "crates/plico-app-host" }
-plico-dev = { path = "crates/plico-dev" }
 tempfile = "3"
 usage-rs = "7.0.0"
 

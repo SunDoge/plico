@@ -1,6 +1,5 @@
 use plico::AppLifecycleEvent;
-use plico_app_host::{TreeServiceApp, TreeServiceView};
-use plico_dev::services::{HostService, Services};
+use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
 use plico_renderer::UiEvent;
 use plico_tree::{Size, TreeTester, prelude::*};
 

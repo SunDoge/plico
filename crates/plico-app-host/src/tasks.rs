@@ -1,6 +1,6 @@
 //! Host-owned one-shot tasks. Spawn the returned future on your existing executor;
 //! call `poll` after a host wake, then expose a value-only service snapshot to UI.
-use crate::services::Wake;
+use crate::{HostService, WakeCallback};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -28,7 +28,7 @@ struct Mailbox<T, E> {
 }
 struct Sender<T, E> {
     mailbox: Arc<Mutex<Mailbox<T, E>>>,
-    wake: Arc<Mutex<Wake>>,
+    wake: Arc<Mutex<WakeCallback>>,
 }
 impl<T, E> Sender<T, E> {
     fn send(&self, result: Completion<T, E>) {
@@ -58,10 +58,10 @@ impl<T, E> Drop for Sender<T, E> {
 pub struct Task<T, E> {
     status: TaskStatus<T, E>,
     mailbox: Option<Arc<Mutex<Mailbox<T, E>>>>,
-    wake: Arc<Mutex<Wake>>,
+    wake: Arc<Mutex<WakeCallback>>,
 }
 impl<T, E> Task<T, E> {
-    pub fn new(wake: Wake) -> Self {
+    pub fn new(wake: WakeCallback) -> Self {
         Self {
             status: TaskStatus::Idle,
             mailbox: None,
@@ -69,7 +69,7 @@ impl<T, E> Task<T, E> {
         }
     }
     /// Forward HostService::set_wake_callback here, including for pending tasks.
-    pub fn set_wake_callback(&mut self, wake: Wake) {
+    pub fn set_wake_callback(&mut self, wake: WakeCallback) {
         *self.wake.lock().expect("task wake poisoned") = wake;
     }
     pub fn status(&self) -> &TaskStatus<T, E> {
@@ -200,11 +200,11 @@ impl<I: 'static, T: Send + 'static, E: Send + 'static> TaskService<I, T, E> {
         }
         changed
     }
-    pub fn set_wake_callback(&mut self, wake: Wake) {
+    pub fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.task.set_wake_callback(wake);
     }
 }
-impl<I, T, E> crate::services::HostService for TaskService<I, T, E>
+impl<I, T, E> HostService for TaskService<I, T, E>
 where
     I: 'static,
     T: Clone + Send + 'static,
@@ -224,7 +224,7 @@ where
     fn poll(&mut self) -> bool {
         self.poll()
     }
-    fn set_wake_callback(&mut self, wake: Wake) {
+    fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.set_wake_callback(wake);
     }
 }

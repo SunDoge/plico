@@ -1,8 +1,22 @@
 //! Split-WASM UI contract. The host owns layout, input routing and painting.
+mod snapshot;
+
 use plico::KeyEvent;
-use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
+pub use snapshot::StateSnapshot;
 use std::collections::HashSet;
+
+#[derive(Debug, snafu::Snafu)]
+pub enum Error {
+    #[snafu(display("invalid application tree: {message}"))]
+    Tree { message: String },
+    #[snafu(display("application checkpoint encoding failed: {source}"))]
+    Checkpoint { source: rmp_serde::encode::Error },
+    #[snafu(display("unsupported application protocol {actual}"))]
+    Protocol { actual: u32 },
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
 
 pub const ABI: u32 = 18;
 pub const CAPACITY: usize = 1 << 20;
@@ -90,9 +104,9 @@ pub struct Reply {
 
 impl Reply {
     /// Validate before committing any state, including when replacing a module.
-    pub fn resolve(self, base: Option<u64>, previous: &[Node]) -> plico_dev::Result<Frame> {
+    pub fn resolve(self, base: Option<u64>, previous: &[Node]) -> Result<Frame> {
         if self.abi != ABI {
-            return Err(plico_dev::Error::Protocol { actual: self.abi });
+            return Err(Error::Protocol { actual: self.abi });
         }
         let nodes = match self.update {
             Update::Full(nodes) => {
@@ -145,7 +159,7 @@ pub struct Frame {
     pub reset: Option<String>,
 }
 
-fn validate(nodes: &[Node]) -> plico_dev::Result<()> {
+fn validate(nodes: &[Node]) -> Result<()> {
     let mut seen = HashSet::with_capacity(nodes.len());
     for (index, node) in nodes.iter().enumerate() {
         if node.id == 0 || !seen.insert(node.id) || node.depth > 48 {
@@ -164,8 +178,8 @@ fn validate(nodes: &[Node]) -> plico_dev::Result<()> {
     Ok(())
 }
 
-fn invalid(message: &str) -> plico_dev::Error {
-    plico_dev::Error::Tree {
+fn invalid(message: &str) -> Error {
+    Error::Tree {
         message: message.into(),
     }
 }

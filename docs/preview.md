@@ -68,7 +68,7 @@ frame.write_png(output)?;
 
 目前正式支持 JSON；尚未引入 RON。离屏预览使用 wgpu 渲染布局、文字和 WGSL 效果。真实窗口继续用于验证输入、剪贴板、IME、系统窗口行为与 GPU 显示。
 
-浏览器的 host/UI 拆分路径继续使用现有值协议与检查点。`plico-dev` 当前仍承载 App、服务、Task 和 WASM 值协议，包名暂不随本次迁移更改。
+浏览器的 host/UI 拆分路径继续使用现有值协议与检查点。`web_demo::protocol::StateSnapshot` 在 `apps/web-demo/src/protocol/snapshot.rs` 中实现 MessagePack 编解码。类型化服务和任务由 [`plico-app-host`](host-services.md) 提供。
 
 ## 程序化录制
 
