@@ -3238,7 +3238,6 @@ version = "0.10.2"
 dependencies = [
  "plico",
  "plico-desktop",
- "plico-dev",
  "plico-tree",
 ]
 
@@ -3694,7 +3693,6 @@ dependencies = [
  "plico",
  "plico-audio",
  "plico-desktop",
- "plico-dev",
  "plico-editor",
  "plico-example-icons",
  "plico-game",
@@ -3712,6 +3710,7 @@ dependencies = [
  "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",
+ "rmp-serde",
  "serde",
  "serde_json",
  "snafu",
@@ -7331,9 +7330,10 @@ name = "plico-app-host"
 version = "0.10.2"
 dependencies = [
  "plico",
- "plico-dev",
  "plico-renderer",
  "plico-tree",
+ "rkyv",
+ "serde",
  "serde_json",
 ]
 
@@ -7417,19 +7417,6 @@ dependencies = [
  "tracing-subscriber",
  "usage-rs",
  "wgpu 31.0.1",
-]
-
-[[package]]
-name = "plico-dev"
-version = "0.10.2"
-dependencies = [
- "plico",
- "rkyv",
- "rmp-serde",
- "serde",
- "serde_bytes",
- "serde_json",
- "snafu",
 ]
 
 [[package]]
@@ -9286,10 +9273,8 @@ dependencies = [
 name = "services-demo"
 version = "0.10.2"
 dependencies = [
- "plico",
  "plico-app-host",
  "plico-desktop",
- "plico-dev",
  "plico-example-icons",
  "plico-renderer",
  "plico-shell",
@@ -10107,7 +10092,6 @@ dependencies = [
 name = "terminal"
 version = "0.10.2"
 dependencies = [
- "plico",
  "plico-desktop",
  "plico-example-icons",
  "plico-terminal",
@@ -10601,6 +10585,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 [[package]]
 name = "tyle"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "snafu",
  "tyle-compiler",
@@ -10611,6 +10596,7 @@ dependencies = [
 [[package]]
 name = "tyle-build"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "serde",
  "serde_json",
@@ -10622,6 +10608,7 @@ dependencies = [
 [[package]]
 name = "tyle-compiler"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "bumpalo",
  "serde",
@@ -10634,6 +10621,7 @@ dependencies = [
 [[package]]
 name = "tyle-ir"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "arrayvec",
  "postcard",
@@ -10644,6 +10632,7 @@ dependencies = [
 [[package]]
 name = "tyle-macros"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -10654,6 +10643,7 @@ dependencies = [
 [[package]]
 name = "tyle-vm"
 version = "0.3.0"
+source = "git+https://github.com/SunDoge/tyle.git?rev=74f334c1653fd1d778337cfb7a6b444ac6f7c163#74f334c1653fd1d778337cfb7a6b444ac6f7c163"
 dependencies = [
  "arrayvec",
  "snafu",
@@ -11433,11 +11423,13 @@ name = "web-demo"
 version = "0.10.2"
 dependencies = [
  "plico",
- "plico-dev",
  "plico-wasm",
  "rkyv",
+ "rmp-serde",
  "serde",
+ "serde_bytes",
  "serde_json",
+ "snafu",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! Typed host services and their application-facing snapshots and commands.
+use crate::WakeCallback;
 use std::sync::Arc;
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// Implemented in the executable. `send` should enqueue work, never block for IO.
 pub trait HostService {
@@ -35,7 +35,7 @@ pub trait HostService {
     fn poll(&mut self) -> bool {
         false
     }
-    fn set_wake_callback(&mut self, _wake: Wake) {}
+    fn set_wake_callback(&mut self, _wake: WakeCallback) {}
 }
 /// Borrow for one declaration. The snapshot is read-only; commands are an outbox.
 /// Neither snapshot nor outbox is part of the application's serialized UI state.

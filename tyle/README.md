@@ -1,6 +1,6 @@
 # Radix-style components for Plico
 
-The [settings example](examples/settings/main.tyl) is a Tyle view and reducer with synthetic state. It does not persist preferences. Run it from the Plico workspace after setting up the Anvix Tyle checkout.
+The [settings example](examples/settings/main.tyl) is a Tyle view and reducer with synthetic state. It does not persist preferences. Run it from the Plico workspace. Cargo fetches the pinned Tyle revision from GitHub.
 
 ```sh
 cargo run --locked -p plico-tyle --example radix --features desktop,packages,watch

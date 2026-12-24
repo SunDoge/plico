@@ -56,7 +56,7 @@ git_release_name = "Plico v{{ version }}"
 changelog_update = true
 changelog_path = "CHANGELOG.md"
 changelog_include = [
-    "plico-dev",
+    "plico-app-host",
     "plico-editor",
     "plico-lvgl",
     "plico-macros",
@@ -79,7 +79,7 @@ changelog_include = [
 # baseline analysis only once the shared tag contains their manifests.
 
 [[package]]
-name = "plico-dev"
+name = "plico-app-host"
 release = true
 git_only = true
 

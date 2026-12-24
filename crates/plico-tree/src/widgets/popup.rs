@@ -6,7 +6,7 @@ use plico::{AttachmentPoint, Direction, Motion, popup_attachment::place_axis};
 use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
 use crate::{
-    LiquidGlass, NodeId, Ui,
+    NodeId, Ui,
     style::{BoxStyle, Color, Elevation},
     widget::{
         AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     overlay_presence::{OverlayStatus, Presence},
-    panel_glass::{PanelGlass, paint_panel},
+    panel_glass::{BoundGlass, GlassProgram, PanelGlass, paint_panel},
 };
 
 mod anchored;
@@ -44,12 +44,35 @@ pub(super) enum PlacementTarget {
     Pointer(kurbo::Point),
 }
 
+/// The stretch effect includes a separate paint path for the moving trigger
+/// and rows. Plain menus and fixed glass panels never bind that path.
+pub(super) struct StretchGlass {
+    create: fn(BoundGlass, bool, Duration, bool) -> GlassPopup,
+    paint: fn(&GlassPopup, &mut PaintCx<'_>, &mut Scene, kurbo::Rect, GlassPaint),
+}
+
+impl StretchGlass {
+    pub(super) fn bind() -> &'static Self {
+        static EFFECT: StretchGlass = StretchGlass {
+            create: GlassPopup::new,
+            paint: GlassPopup::paint,
+        };
+        &EFFECT
+    }
+}
+
+impl PartialEq for StretchGlass {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct PanelGeometry {
     height: Option<f32>,
     scale: f32,
     attached_origin: bool,
-    stretch_glass: bool,
+    stretch_glass: Option<&'static StretchGlass>,
     fit_width: bool,
 }
 
@@ -59,9 +82,9 @@ impl PanelGeometry {
         self
     }
 
-    pub(super) fn stretch_glass(enabled: bool) -> Self {
+    pub(super) fn stretch_glass(stretch_glass: Option<&'static StretchGlass>) -> Self {
         Self {
-            stretch_glass: enabled,
+            stretch_glass,
             ..Self::default()
         }
     }
@@ -73,7 +96,7 @@ impl Default for PanelGeometry {
             height: None,
             scale: 1.,
             attached_origin: false,
-            stretch_glass: false,
+            stretch_glass: None,
             fit_width: false,
         }
     }
@@ -91,12 +114,41 @@ struct PopupWidget {
     dismiss_on_tab: bool,
     presence: Presence,
     glass: Option<Box<GlassPopup>>,
-    material: Option<LiquidGlass>,
+    material: Option<BoundGlass>,
     material_face: Option<Box<PanelGlass>>,
     flipped: bool,
+    pivot: [f32; 2],
 }
 
 struct PopupListOwner(Option<NodeId>);
+
+impl PopupWidget {
+    fn hidden_trigger(&self) -> Option<NodeId> {
+        (self.overlay_present() && self.glass.as_deref().is_some_and(GlassPopup::centered))
+            .then_some(self.place.anchor)
+    }
+}
+
+impl crate::tree::TreeInner {
+    // An externally supplied anchor can outlive its popover, even during exit.
+    pub(crate) fn restore_popup_trigger(&mut self, overlay: &dyn Widget) {
+        if let Some(popup) = overlay.as_any().downcast_ref::<PopupWidget>()
+            && let Some(trigger) = popup.hidden_trigger()
+        {
+            self.set_popup_trigger_hidden(trigger, false);
+        }
+    }
+
+    fn set_popup_trigger_hidden(&mut self, trigger: NodeId, hidden: bool) {
+        if self.get_pod(trigger).is_some()
+            && let Some(button) = self.pod_mut(trigger).widget_mut::<super::ButtonWidget>()
+            && button.popup_morphing != hidden
+        {
+            button.popup_morphing = hidden;
+            self.mark_dirty(trigger, DirtyFlags::PAINT);
+        }
+    }
+}
 
 pub(super) fn register_popup_rows(ui: &mut Ui<'_>, list: NodeId) {
     let Some(owner) = ui.env::<PopupListOwner>().and_then(|owner| owner.0) else {
@@ -232,6 +284,7 @@ impl Widget for PopupWidget {
         cx.place_child(child, Point::ZERO);
         self.origin = Point::new(inline.start, block.start);
         self.flipped = block.flipped;
+        self.pivot = [inline.origin, block.origin];
         cx.tree.set_child_origin(cx.node_id, self.origin);
         let scale = self.geometry.scale;
         let [dx, dy] = if self.geometry.attached_origin {
@@ -252,11 +305,13 @@ impl Widget for PopupWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        if let Some(glass) = &self.glass
+        if let Some(effect) = self.geometry.stretch_glass
+            && let Some(glass) = &self.glass
             && let Some(anchor) = cx.tree.rect_of(self.place.anchor)
         {
             let origin = kurbo::Vec2::new(f64::from(self.origin.x), f64::from(self.origin.y));
-            glass.paint(
+            (effect.paint)(
+                glass,
                 cx,
                 scene,
                 anchor - origin,
@@ -277,26 +332,48 @@ impl Widget for PopupWidget {
             // Include panel elevation in the group fade.
             scene.push_clipped_layer(opacity, &cx.rect().inset(36.));
         }
-        if let Some(material) = self.material {
-            let radius = panel_radius(
-                cx.theme().metrics,
-                self.role,
-                self.geometry.stretch_glass,
-                self.place.points == [AttachmentPoint::Center; 2],
-            );
-            paint_panel(
-                self.material_face.as_deref(),
-                BoxStyle {
-                    radius,
-                    material: Some(material),
-                    elevation: Some(Elevation::FLOATING),
-                    ..BoxStyle::default()
-                },
-                cx,
-                scene,
-            );
+        let rect = cx.rect();
+        let [x, y] = self.pivot.map(f64::from);
+        let origin = kurbo::Point::new(rect.x0 + x * rect.width(), rect.y0 + y * rect.height());
+        let [a, b] = self.place.points.map(|p| p.fractions(self.place.direction));
+        let mut slide = kurbo::Vec2::ZERO;
+        let distance = f64::from(cx.theme().metrics.popup_slide);
+        if distance.is_finite() {
+            if a[1] != b[1] {
+                slide.y = (2. * y - 1.) * distance;
+            } else if a[0] != b[0] {
+                slide.x = (2. * x - 1.) * distance;
+            }
         }
-        cx.paint_children(scene);
+        super::overlay_presence::paint_transformed(
+            cx,
+            scene,
+            opacity,
+            origin,
+            slide,
+            |cx, scene| {
+                if let Some(material) = self.material {
+                    let radius = panel_radius(
+                        cx.theme().metrics,
+                        self.role,
+                        self.geometry.stretch_glass.is_some(),
+                        self.place.points == [AttachmentPoint::Center; 2],
+                    );
+                    paint_panel(
+                        self.material_face.as_deref(),
+                        BoxStyle {
+                            radius,
+                            material: Some(material.value),
+                            elevation: Some(Elevation::FLOATING),
+                            ..BoxStyle::default()
+                        },
+                        cx,
+                        scene,
+                    );
+                }
+                cx.paint_children(scene);
+            },
+        );
         if opacity < 1. {
             scene.pop_layer();
         }
@@ -331,18 +408,18 @@ struct PopupSpec<'a> {
     dismiss_on_tab: bool,
     now: Duration,
     motion: Motion,
-    material: Option<LiquidGlass>,
-    glass: Option<(LiquidGlass, bool)>,
+    material: Option<BoundGlass>,
+    glass: Option<(&'static StretchGlass, BoundGlass, bool)>,
 }
 
 impl WidgetSpec for PopupSpec<'_> {
     type Widget = PopupWidget;
-    type Response = OverlayStatus;
+    type Response = (OverlayStatus, Option<NodeId>);
 
     fn mount(self) -> (PopupWidget, Self::Response) {
         let presence = Presence::new(self.now, self.open, self.motion);
-        let glass = self.glass.map(|(material, centered)| {
-            let mut list = GlassPopup::new(material, centered, self.now, false);
+        let glass = self.glass.map(|(effect, material, centered)| {
+            let mut list = (effect.create)(material, centered, self.now, false);
             list.set_open(self.now, self.open);
             Box::new(list)
         });
@@ -360,18 +437,27 @@ impl WidgetSpec for PopupSpec<'_> {
                 presence,
                 glass,
                 material: self.material,
-                material_face: (self.open
-                    && self.glass.is_none()
-                    && self.material.is_some_and(|glass| glass.enabled))
-                .then(|| Box::new(PanelGlass::new())),
+                material_face: self
+                    .material
+                    .filter(|_| self.open && self.glass.is_none())
+                    .and_then(BoundGlass::enabled_program)
+                    .map(GlassProgram::panel),
                 flipped: false,
+                pivot: [0.5; 2],
             },
-            OverlayStatus::mounted(self.open, self.open && !self.preview),
+            (
+                OverlayStatus::mounted(self.open, self.open && !self.preview),
+                None,
+            ),
         )
     }
 
     fn update(self, widget: &mut PopupWidget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        // Record the previous owner before changing placement or detaching
+        // the effect. The popup may stay open when the binding changes.
+        let was_present = widget.overlay_present();
+        let hidden_trigger = widget.hidden_trigger();
         if widget.label != self.label || widget.role != self.role {
             self.label.clone_into(&mut widget.label);
             widget.role = self.role;
@@ -386,19 +472,22 @@ impl WidgetSpec for PopupSpec<'_> {
         widget.dismiss_on_tab = self.dismiss_on_tab;
         let opened = self.open && !widget.open;
         let closed = !self.open && widget.open;
-        let was_present = widget.overlay_present();
         let old_glass = widget
             .glass
             .as_ref()
             .map(|glass| (glass.material, glass.centered()));
-        if old_glass != self.glass {
+        if old_glass
+            != self
+                .glass
+                .map(|(_, glass, centered)| (glass.value, centered))
+        {
             match (&mut widget.glass, self.glass) {
-                (Some(glass), Some((material, centered))) if glass.centered() == centered => {
-                    glass.material = material;
+                (Some(glass), Some((_, material, centered))) if glass.centered() == centered => {
+                    glass.material = material.value;
                 }
                 (_, glass) => {
-                    widget.glass = glass.map(|(material, centered)| {
-                        Box::new(GlassPopup::new(material, centered, self.now, widget.open))
+                    widget.glass = glass.map(|(effect, material, centered)| {
+                        Box::new((effect.create)(material, centered, self.now, widget.open))
                     });
                 }
             }
@@ -429,24 +518,19 @@ impl WidgetSpec for PopupSpec<'_> {
             widget.material = self.material;
             dirty |= DirtyFlags::PAINT;
         }
-        let needs_face = widget.overlay_present()
-            && widget.glass.is_none()
-            && widget.material.is_some_and(|glass| glass.enabled);
-        if needs_face && widget.material_face.is_none() {
-            widget.material_face = Some(Box::new(PanelGlass::new()));
-        } else if !needs_face {
-            widget.material_face = None;
-        }
-        (
-            dirty,
-            OverlayStatus {
-                opened: interactive && !was_interactive,
-                closed: !interactive && was_interactive,
-                presence_changed,
-                dismissed: std::mem::take(&mut widget.dismissed),
-                exit_at: widget.presence.exit_at,
-            },
-        )
+        let program = widget
+            .material
+            .filter(|_| widget.overlay_present() && widget.glass.is_none())
+            .and_then(BoundGlass::enabled_program);
+        PanelGlass::update(&mut widget.material_face, program);
+        let status = OverlayStatus {
+            opened: interactive && !was_interactive,
+            closed: !interactive && was_interactive,
+            presence_changed,
+            dismissed: std::mem::take(&mut widget.dismissed),
+            exit_at: widget.presence.exit_at,
+        };
+        (dirty, (status, hidden_trigger))
     }
 }
 
@@ -531,7 +615,7 @@ impl<'a> Portal<'a> {
         ui: &mut Ui<'_>,
         open: &mut bool,
         focus_on_open: bool,
-        material: Option<LiquidGlass>,
+        material: Option<BoundGlass>,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
         self.show_configured(
@@ -549,7 +633,7 @@ impl<'a> Portal<'a> {
         ui: &mut Ui<'_>,
         open: &mut bool,
         access: PopupAccess,
-        material: Option<LiquidGlass>,
+        material: Option<BoundGlass>,
         geometry: PanelGeometry,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
@@ -570,16 +654,16 @@ impl<'a> Portal<'a> {
         let compact = menu || self.role == SemanticRole::ListBox;
         let preferences = ui.display_preferences();
         let centered = self.place.points == [AttachmentPoint::Center; 2];
-        let glass = material.filter(|glass| {
-            geometry.stretch_glass
-                && glass.enabled
+        let glass = geometry.stretch_glass.zip(material).filter(|(_, glass)| {
+            let glass = glass.value;
+            glass.enabled
                 && !glass.reduce_motion
                 && !preferences.reduce_transparency
                 && !preferences.reduce_motion
                 && self.motion != Motion::None
                 && !moved_to_toolbar
         });
-        let (popup, status) = ui.widget(PopupSpec {
+        let (popup, (status, previously_hidden)) = ui.widget(PopupSpec {
             label: self.label,
             place: self.place,
             geometry,
@@ -594,7 +678,7 @@ impl<'a> Portal<'a> {
                 }
             ),
             now: ui.tree.event_time,
-            glass: glass.map(|material| (material, centered)),
+            glass: glass.map(|(effect, material)| (effect, material, centered)),
             material,
             motion: if moved_to_toolbar || ui.display_preferences().reduce_motion {
                 Motion::None
@@ -602,13 +686,14 @@ impl<'a> Portal<'a> {
                 self.motion
             },
         });
-        if geometry.stretch_glass {
-            let hide_anchor = glass.is_some() && centered && (*open || status.exit_at.is_some());
-            if let Some(button) = ui.tree.pod_mut(anchor).widget_mut::<super::ButtonWidget>()
-                && button.popup_morphing != hide_anchor
-            {
-                button.popup_morphing = hide_anchor;
-                ui.tree.mark_dirty(anchor, DirtyFlags::PAINT);
+        let hidden =
+            (glass.is_some() && centered && (*open || status.exit_at.is_some())).then_some(anchor);
+        if previously_hidden != hidden {
+            if let Some(trigger) = previously_hidden {
+                ui.tree.set_popup_trigger_hidden(trigger, false);
+            }
+            if let Some(trigger) = hidden {
+                ui.tree.set_popup_trigger_hidden(trigger, true);
             }
         }
         let relocated = overflow.is_some() && (*open || status.exit_at.is_some());
@@ -649,7 +734,7 @@ impl<'a> Portal<'a> {
             let radius = panel_radius(
                 ui.theme().metrics,
                 self.role,
-                geometry.stretch_glass,
+                geometry.stretch_glass.is_some(),
                 centered,
             );
             let content = scroll()

@@ -16,6 +16,7 @@ use plico_renderer::{
 use plico_text_core::ParagraphRequest;
 
 use crate::{
+    NodeId,
     key::Key,
     style::{Color, resolve_color},
     ui::Ui,
@@ -83,7 +84,37 @@ struct TextProbes {
     finite: Option<(f32, plico_text_core::ParagraphGeometry)>,
 }
 
+/// Keep link-only widgets and hit region construction behind the opt-in setter.
+#[derive(Clone, Copy)]
+struct BoundLinks<'a> {
+    items: &'a [InlineLink],
+    handlers: &'static LinkHandlers,
+}
+
+struct LinkHandlers {
+    create: fn(&[InlineLink]) -> Box<TextLinks>,
+    declare: fn(&mut Ui<'_>, NodeId, &str, &[InlineLink]) -> Option<InlineLinkActivation>,
+}
+
+impl<'a> BoundLinks<'a> {
+    fn bind(items: &'a [InlineLink]) -> Option<Self> {
+        static HANDLERS: LinkHandlers = LinkHandlers {
+            create: TextLinks::new,
+            declare: inline_target::declare,
+        };
+        (!items.is_empty()).then_some(Self {
+            items,
+            handlers: &HANDLERS,
+        })
+    }
+
+    fn create(self) -> Box<TextLinks> {
+        (self.handlers.create)(self.items)
+    }
+}
+
 struct TextLinks {
+    layout: fn(&mut TextLinks, &mut LayoutCx<'_>, &ParagraphLayout, &str),
     links: Box<[InlineLink]>,
     tips: Box<[LinkTip]>,
     regions: Vec<(usize, Rect)>,
@@ -97,23 +128,22 @@ struct LinkTip {
 }
 
 impl TextLinks {
-    fn new(links: &[InlineLink]) -> Option<Box<Self>> {
-        (!links.is_empty()).then(|| {
-            Box::new(Self {
-                links: links.into(),
-                tips: links
-                    .iter()
-                    .map(|link| LinkTip {
-                        message: link.tooltip().map(Arc::from),
-                        preview: link
-                            .has_component_preview()
-                            .then(|| (inline_target::key(link), Arc::from(link.url()))),
-                    })
-                    .collect(),
-                regions: Vec::new(),
-                pressed: None,
-                activated: None,
-            })
+    fn new(links: &[InlineLink]) -> Box<Self> {
+        Box::new(Self {
+            layout: Self::layout,
+            links: links.into(),
+            tips: links
+                .iter()
+                .map(|link| LinkTip {
+                    message: link.tooltip().map(Arc::from),
+                    preview: link
+                        .has_component_preview()
+                        .then(|| (inline_target::key(link), Arc::from(link.url()))),
+                })
+                .collect(),
+            regions: Vec::new(),
+            pressed: None,
+            activated: None,
         })
     }
 
@@ -123,7 +153,7 @@ impl TextLinks {
         })
     }
 
-    fn layout(&mut self, layout: &ParagraphLayout, text: &str) {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, layout: &ParagraphLayout, text: &str) {
         self.regions.clear();
         for (index, link) in self.links.iter().enumerate() {
             let range = link.range();
@@ -139,6 +169,7 @@ impl TextLinks {
                     );
             }
         }
+        inline_target::layout(cx, text, self);
     }
 }
 
@@ -412,8 +443,7 @@ impl Widget for TextWidget {
         let [width, height] = paragraph.layout.size();
         let size = Size::new(width.ceil(), height.ceil());
         if let Some(links) = &mut self.links {
-            links.layout(&paragraph.layout, &self.content);
-            inline_target::layout(cx, &self.content, links);
+            (links.layout)(links, cx, &paragraph.layout, &self.content);
         }
         paragraph.placed = true;
         self.paragraph = Some(paragraph);
@@ -615,7 +645,7 @@ pub struct Text<'t> {
     text_align: TextAlign,
     spans: &'t [plico::TextSpan],
     highlights: &'t [TextHighlight],
-    links: &'t [InlineLink],
+    links: Option<BoundLinks<'t>>,
 }
 
 impl<'t> Text<'t> {
@@ -660,7 +690,7 @@ impl<'t> Text<'t> {
         /// Paint backgrounds behind glyph ranges without changing line breaks or size.
         highlights(highlights: &'t [TextHighlight]);
         /// Attach link actions to the same glyph positions as the shaped paragraph.
-        inline_links(links: &'t [InlineLink]) => links = links;
+        inline_links(links: &'t [InlineLink]) => links = BoundLinks::bind(links);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) {
@@ -678,21 +708,21 @@ impl<'t> Text<'t> {
     ) -> (crate::NodeId, Option<InlineLinkActivation>) {
         self.font_size.get_or_insert(ui.label_style.font_size);
         self.color.get_or_insert(ui.label_style.color);
-        let tooltips = self.links.iter().any(|link| {
-            link.has_component_preview() || link.tooltip().is_some_and(|tip| !tip.is_empty())
-        });
-        let links = self.links;
-        let content = (!links.is_empty()).then(|| self.content.clone());
+        let targets = self.links.map(|links| (links, self.content.clone()));
         let (id, (action, replaced)) = ui.widget(self);
         if replaced {
             ui.tree.text_selection.paragraph_replaced(id);
         }
-        let keyboard = if !links.is_empty() || !ui.tree.pod(id).children.is_empty() {
-            inline_target::declare(ui, id, content.as_deref().unwrap_or_default(), links)
+        let keyboard = if let Some((links, content)) = targets {
+            (links.handlers.declare)(ui, id, &content, links.items)
         } else {
+            // The same text node may have hosted links in the previous frame.
+            if !ui.tree.pod(id).children.is_empty() {
+                ui.with_parent(id, |_| {});
+            }
+            ui.tree.tooltips.set_inline_anchor(id, false);
             None
         };
-        ui.tree.tooltips.set_inline_anchor(id, tooltips);
         (id, action.or(keyboard))
     }
 }
@@ -716,7 +746,7 @@ impl WidgetSpec for Text<'_> {
                 text_align: self.text_align,
                 spans: self.spans.into(),
                 highlights: self.highlights.into(),
-                links: TextLinks::new(self.links),
+                links: self.links.map(BoundLinks::create),
                 font_size: self.font_size.unwrap_or(14.),
                 line_height: self.line_height,
                 font_family: self.font_family,
@@ -748,8 +778,8 @@ impl WidgetSpec for Text<'_> {
             .links
             .as_ref()
             .map_or(&[][..], |links| links.links.as_ref());
-        if previous != self.links {
-            widget.links = TextLinks::new(self.links);
+        if previous != self.links.map_or(&[][..], |links| links.items) {
+            widget.links = self.links.map(BoundLinks::create);
             dirty |= DirtyFlags::LAYOUT;
         }
         if widget.spans.as_ref() != self.spans {
@@ -874,12 +904,9 @@ impl<'a> FormattedText<'a> {
             text_align: TextAlign::Start,
             spans: &[],
             highlights: &[],
-            links: &[],
+            links: None,
         };
-        let (id, (_, replaced)) = ui.widget(spec);
-        if replaced {
-            ui.tree.text_selection.paragraph_replaced(id);
-        }
+        spec.show(ui);
         ui.tree.format_buf = buf;
     }
 }
@@ -909,7 +936,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         text_align: TextAlign::Start,
         spans: &[],
         highlights: &[],
-        links: &[],
+        links: None,
     }
 }
 

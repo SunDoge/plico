@@ -487,6 +487,16 @@ pub trait FrameSource {
     /// timing and the logical viewport without coupling the shell to QuickJS.
     fn augment_frame_stats(&self, _stats: &mut FrameStats) {}
 
+    /// Can this type ever return a request from [Self::take_screenshot_request]?
+    /// Hosts consult this before erasing a single source. Custom sources and
+    /// forwarding adapters retain capture support unless they opt out.
+    fn may_request_screenshots() -> bool
+    where
+        Self: Sized,
+    {
+        true
+    }
+
     /// DevTools screenshot handshake. The shell renders its current scene to
     /// this path only when requested; normal frames pay no readback cost.
     fn take_screenshot_request(&mut self) -> Option<ScreenshotRequest> {

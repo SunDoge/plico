@@ -10,8 +10,7 @@ use crate::{
 /// Present a segment group over a shared sliding indicator. The caller may
 /// sample the position from its animation or drive it from a recording clock.
 /// Icons, when supplied, follow the order of the labels.
-#[component]
-#[rustfmt::skip]
+#[inline]
 pub fn sliding_segments(
     ui: &mut Ui<'_>,
     selected: &mut usize,
@@ -19,6 +18,26 @@ pub fn sliding_segments(
     position: f32,
     height: f32,
     icons: &[SvgAsset],
+) -> bool {
+    let icons = (!icons.is_empty()).then_some((icons, draw_icon as DrawIcon));
+    segments(ui, selected, labels, position, height, icons)
+}
+
+type DrawIcon = fn(&mut Ui<'_>, &SvgAsset, Color);
+
+fn draw_icon(ui: &mut Ui<'_>, asset: &SvgAsset, color: Color) {
+    svg(asset).size(14., 14.).color(color).show(ui);
+}
+
+#[component]
+#[rustfmt::skip]
+fn segments(
+    ui: &mut Ui<'_>,
+    selected: &mut usize,
+    labels: &[&str],
+    position: f32,
+    height: f32,
+    icons: Option<(&[SvgAsset], DrawIcon)>,
 ) -> bool {
     if labels.is_empty() {
         return false;
@@ -41,10 +60,11 @@ pub fn sliding_segments(
                 },
                 |ui, name, active| {
                     let color = if active { Color::Foreground } else { Color::Muted };
-                    if let Some(icon) = labels.iter().position(|&label| label == name)
-                        .and_then(|index| icons.get(index))
+                    if let Some((icons, draw)) = icons
+                        && let Some(icon) = labels.iter().position(|&label| label == name)
+                            .and_then(|index| icons.get(index))
                     {
-                        svg(icon).size(14., 14.).color(color).show(ui);
+                        draw(ui, icon, color);
                     }
                     text(name).font_size(12.).weight(if active { 620 } else { 440 }).color(color).semantic_hidden()
                         .show(ui);

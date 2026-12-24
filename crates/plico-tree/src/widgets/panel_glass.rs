@@ -1,4 +1,4 @@
-use std::{cell::Cell, sync::OnceLock, time::Duration};
+use std::{cell::Cell, sync::LazyLock, time::Duration};
 
 use kurbo::Affine;
 use plico::materials::liquid_glass_shader;
@@ -34,49 +34,102 @@ pub(super) fn paint_material(
         style.pressed_background = None;
         style.border_width = 0.;
         cx.paint_box(scene, &style);
-        panel.paint(glass, &style, feedback, cx, scene);
+        (panel.program.0.paint)(panel, glass, &style, feedback, cx, scene);
     } else {
         cx.paint_box(scene, &style);
     }
 }
 
+/// One pointer carries both drawing and lazy shader validation. Only the
+/// opt-in setter references the implementation, even for matched transitions.
+#[derive(Clone, Copy)]
+pub(super) struct GlassProgram(&'static GlassRenderer);
+
+struct GlassRenderer {
+    source: LazyLock<ShaderEffectSource>,
+    paint: fn(&PanelGlass, LiquidGlass, &BoxStyle, Option<[f32; 2]>, &mut PaintCx<'_>, &mut Scene),
+}
+
+impl PartialEq for GlassProgram {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl GlassProgram {
+    pub(super) fn bind() -> Self {
+        static RENDERER: GlassRenderer = GlassRenderer {
+            source: LazyLock::new(|| {
+                super::shader::validate(liquid_glass_shader())
+                    .expect("the embedded glass shader must validate")
+            }),
+            paint: PanelGlass::paint,
+        };
+        Self(&RENDERER)
+    }
+
+    pub(super) fn prefiltered(self, sigma: f32) -> ShaderEffectSource {
+        LazyLock::force(&self.0.source)
+            .clone()
+            .with_backdrop_prefilter(Some(sigma))
+            .expect("validated glass prefilter")
+    }
+
+    pub(super) fn panel(self) -> Box<PanelGlass> {
+        Box::new(PanelGlass::new(self))
+    }
+}
+
+/// A material bound by an opt-in constructor. Composite controls can carry
+/// this through their style context without referencing shader initialization
+/// in their shared rendering paths.
+#[derive(Clone, Copy, PartialEq)]
+pub struct BoundGlass {
+    pub(super) value: LiquidGlass,
+    pub(super) program: GlassProgram,
+}
+
+impl BoundGlass {
+    pub fn new(value: LiquidGlass) -> Self {
+        Self {
+            value,
+            program: GlassProgram::bind(),
+        }
+    }
+
+    pub fn value(self) -> LiquidGlass {
+        self.value
+    }
+
+    pub(super) fn enabled_program(self) -> Option<GlassProgram> {
+        self.value.enabled.then_some(self.program)
+    }
+}
+
 pub(super) struct PanelGlass {
     id: ShaderEffectId,
-    source: ShaderEffectSource,
+    pub(super) program: GlassProgram,
     started_at: Cell<Option<Duration>>,
 }
 
 impl PanelGlass {
-    pub(super) fn for_material(material: Option<LiquidGlass>) -> Option<Box<Self>> {
-        material
-            .filter(|glass| glass.enabled)
-            .map(|_| Box::new(Self::new()))
-    }
-
-    pub(super) fn update(slot: &mut Option<Box<Self>>, material: Option<LiquidGlass>) {
-        if material.is_some_and(|glass| glass.enabled) {
-            slot.get_or_insert_with(|| Box::new(Self::new()));
+    pub(super) fn update(slot: &mut Option<Box<Self>>, program: Option<GlassProgram>) {
+        if let Some(program) = program {
+            slot.get_or_insert_with(|| program.panel());
         } else {
             *slot = None;
         }
     }
 
-    pub(super) fn new() -> Self {
-        static SOURCE: OnceLock<ShaderEffectSource> = OnceLock::new();
-        let source = SOURCE
-            .get_or_init(|| {
-                super::shader::validate(liquid_glass_shader())
-                    .expect("the embedded glass shader must validate")
-            })
-            .clone();
+    pub(super) fn new(program: GlassProgram) -> Self {
         Self {
             id: ShaderEffectId::new(),
-            source,
+            program,
             started_at: Cell::new(None),
         }
     }
 
-    pub(super) fn paint(
+    fn paint(
         &self,
         glass: LiquidGlass,
         style: &BoxStyle,
@@ -107,11 +160,7 @@ impl PanelGlass {
     ) {
         let margin = f64::from(surface.outset);
         let bounds = rect.inflate(margin, margin);
-        let source = self
-            .source
-            .clone()
-            .with_backdrop_prefilter(Some(surface.blur_sigma))
-            .expect("validated glass prefilter");
+        let source = self.program.prefiltered(surface.blur_sigma);
         let time = if surface.animated {
             cx.repaint_next_frame();
             let now = cx.now();

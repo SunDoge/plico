@@ -55,7 +55,7 @@ fn counter(ui: &mut Ui<'_>, count: &mut u32) {
 浏览器也能运行交互式组件 Gallery，见 [Web Gallery 构建与预览](docs/web.md#运行-gallery)。
 使用 `anvix build //website:build` 构建[组件网站](website/README.md)。
 
-在本仓库目录运行：
+首次检出后可直接运行 `cargo build --locked`。Cargo 会从 GitHub 获取集成测试使用的固定版本 Tyle。
 
 ```sh
 cargo run --example counter
@@ -103,9 +103,10 @@ Plico **不是细粒度响应式 runtime**。业务声明仍会执行视图代�
 | 保留式 UI 与控件 | `plico-tree` 提供 `TreeView`、builder、节点匹配和局部状态 |
 | 共享类型与旧声明层 | `plico` |
 | 运行时与桌面宿主 | `plico-tree`、`plico-desktop` |
+| 类型化宿主服务与任务 | [`plico-app-host`](docs/host-services.md) |
 | 渲染与平台集成 | `plico-renderer`、`plico-shell`、`plico-native`、`plico-text` |
 | 可选后端 | `plico-lvgl`、`plico-web-host` |
-| 开发工具 | `plico-cli`、`plico-dev`、`plico-macros` |
+| 开发工具 | `plico-cli`、`plico-macros` |
 | 富内容 | `plico-markdown`、`plico-editor`、`plico-terminal` |
 | 示例应用 | `apps/gallery`、`backend-settings`、`launcher`、`terminal`、`services-demo`、`web-demo`、`lvgl-esp32p4` |
 

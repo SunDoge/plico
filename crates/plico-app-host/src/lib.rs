@@ -1,7 +1,11 @@
 //! Statically linked Tree applications with typed host services.
 
-use plico_dev::services::{HostService, Services};
-use plico_renderer::{KeyEvent, TabletPadEvent, WakeCallback};
+mod services;
+pub mod tasks;
+
+pub use plico_renderer::WakeCallback;
+use plico_renderer::{KeyEvent, TabletPadEvent};
+pub use services::{HostService, Services};
 
 /// UI with a typed host projection/message protocol for `plico-tree`.
 pub trait TreeServiceApp {
@@ -186,10 +190,4 @@ impl<A: TreeServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Comm
             .snapshot_revision()
             .is_none_or(|revision| Some(revision) != self.snapshot_revision)
     }
-}
-
-/// Task protocol types remain owned by `plico-dev`; hosts may import them
-/// through this bridge when they already use [`TreeServiceView`].
-pub mod tasks {
-    pub use plico_dev::tasks::*;
 }

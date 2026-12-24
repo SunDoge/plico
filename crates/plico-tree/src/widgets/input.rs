@@ -82,6 +82,7 @@ pub struct TextInputWidget {
     pub style: BoxStyle,
     font_size: f32,
     ring_width: f32,
+    focus_motion: crate::widget::InteractionProgress,
     color: crate::Color,
     navigation: bool,
     search: bool,
@@ -554,7 +555,7 @@ impl<'t> TextInput<'t> {
         if !self.explicit_border && self.style.border_width == 0. {
             self.style.border_width = 1.;
         }
-        if m.desktop_chrome
+        if (m.desktop_chrome || m.field_focus_ms > 0)
             && self.style.border_width > 0.
             && self.style.border_color.is_none()
             && self.validation_error.is_empty()
@@ -639,6 +640,7 @@ impl WidgetSpec for TextInput<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 ring_width: self.ring_width,
+                focus_motion: Default::default(),
                 color: self.color,
                 navigation: self.navigation,
                 search: self.search,

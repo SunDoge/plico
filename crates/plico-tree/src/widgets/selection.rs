@@ -32,6 +32,13 @@ impl Appearance {
     }
 }
 
+// Optional decoration is borrowed only while declaring the track. Neither
+// ordinary selectors nor custom labels need to link the glass lens.
+trait TrackDecoration {
+    fn behind(&mut self, ui: &mut Ui<'_>, count: usize, selected: Option<usize>);
+    fn above(&self, ui: &mut Ui<'_>) -> Option<usize>;
+}
+
 /// Owned selector for a horizontal tab list or segmented control.
 #[must_use = "call .show(ui) to render"]
 pub struct Selection<'a> {
@@ -41,7 +48,6 @@ pub struct Selection<'a> {
     aria_label: &'a str,
     appearance: Appearance,
     equal: bool,
-    glass_width: Option<f32>,
     custom_underline: bool,
 }
 
@@ -58,11 +64,6 @@ impl<'a> Selection<'a> {
         if matches!(self.appearance, Appearance::Underline) {
             self.appearance = Appearance::Pill;
         }
-        self
-    }
-
-    pub(super) fn glass_pill(mut self, tab_width: f32) -> Self {
-        self.glass_width = Some(tab_width.max(32.));
         self
     }
 
@@ -100,60 +101,19 @@ impl<'a> Selection<'a> {
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
-        let track = if self.glass_width.is_some() {
-            let contrast = if ui.theme().surface & 255 < 128 {
-                0.08
-            } else {
-                0.05
-            };
-            row()
-                .height(48.)
-                .padding(4.)
-                .gap(4.)
-                .radius(24.)
-                .background(ui.theme().with_alpha(Color::Foreground, contrast))
-        } else {
-            track
-        };
         let track = if self.equal {
             track.width_full()
         } else {
             track
         };
-        let glass_width = self.glass_width;
-        let underline = glass_width.is_none() && matches!(appearance, Appearance::Underline);
         ui.scope(|ui| {
             self.declare(
                 ui,
                 track,
-                &mut |item, active| {
-                    if let Some(width) = glass_width {
-                        item.width(width)
-                            .height(40.)
-                            .radius(20.)
-                            .track_horizontal_drag()
-                    } else {
-                        themed_item(item, appearance, active, theme, direction)
-                    }
-                },
-                &mut |ui, label, active| {
-                    if glass_width.is_some() {
-                        text(label)
-                            .font_size(14.)
-                            .weight(600)
-                            .ellipsis(true)
-                            .semantic_hidden()
-                            .color(if active {
-                                Color::Foreground
-                            } else {
-                                Color::Muted
-                            })
-                            .show(ui);
-                    } else {
-                        themed_label(ui, label, appearance, active, spacing);
-                    }
-                },
-                underline,
+                &mut |item, active| themed_item(item, appearance, active, theme, direction),
+                &mut |ui, label, active| themed_label(ui, label, appearance, active, spacing),
+                matches!(appearance, Appearance::Underline),
+                None,
             )
         })
     }
@@ -169,7 +129,7 @@ impl<'a> Selection<'a> {
         mut content: impl FnMut(&mut Ui<'_>, &'a str, bool),
     ) -> bool {
         let underline = self.custom_underline;
-        ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, underline))
+        ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, underline, None))
     }
 
     fn declare(
@@ -179,6 +139,7 @@ impl<'a> Selection<'a> {
         style_item: &mut dyn FnMut(Button<'a>, bool) -> Button<'a>,
         content: &mut dyn FnMut(&mut Ui<'_>, &'a str, bool),
         underline: bool,
+        mut decoration: Option<&mut dyn TrackDecoration>,
     ) -> bool {
         let count = self.labels.len();
         if count == 0 {
@@ -209,11 +170,8 @@ impl<'a> Selection<'a> {
         let mut clicked = None;
         let mut ids = Vec::with_capacity(count);
         let (track_id, track) = track.show_id(ui, |ui| {
-            let lens = self.glass_width.map(|width| {
-                glass_tabs::Lens::sample(ui, width, count, selected.map(display_index))
-            });
-            if let Some(lens) = &lens {
-                lens.background(ui);
+            if let Some(layer) = &mut decoration {
+                layer.behind(ui, count, selected.map(display_index));
             }
             for slot in 0..count {
                 let index = display_index(slot);
@@ -239,10 +197,7 @@ impl<'a> Selection<'a> {
                     clicked = Some(index);
                 }
             }
-            if let Some(lens) = &lens {
-                lens.overlay(ui);
-            }
-            let release = lens.and_then(|lens| lens.released);
+            let release = decoration.and_then(|layer| layer.above(ui));
             let indicator = &mut ui
                 .current_widget_mut::<super::flex::FlexWidget>()
                 .expect("selection track is a Flex")
@@ -426,7 +381,6 @@ pub fn tabs<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
         aria_label: "",
         disabled: &[],
         equal: false,
-        glass_width: None,
         custom_underline: false,
     }
 }

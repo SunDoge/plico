@@ -233,3 +233,45 @@ fn matched_glass_uses_displayed_radius_and_frost_even_without_movement() {
     assert!(ui.settle_for(4, HALF));
     assert_eq!(sample(&ui), [4., 0.2]);
 }
+
+#[test]
+fn matched_glass_survives_unmount_and_reversal_into_an_opaque_surface() {
+    struct Card(bool);
+
+    impl TreeView for Card {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().key(self.0).size_full().show(ui, |ui| {
+                let face = column().size(160., 80.).radius(12.);
+                let face = if self.0 {
+                    face.material(LiquidGlass::regular())
+                } else {
+                    face.background(Color::Panel)
+                };
+                face.matched_geometry("card")
+                    .animate_layout(LINEAR)
+                    .show(ui, |_| {});
+            });
+        }
+    }
+
+    let mut ui = TreeTester::new(Card(true));
+    let has_glass = |ui: &TreeTester<Card>| {
+        ui.scene.flattened().commands.iter().any(|command| {
+            matches!(command, plico_renderer::PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
+        })
+    };
+    assert!(has_glass(&ui));
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    ui.advance(HALF);
+    assert!(has_glass(&ui));
+    ui.source.update(|v| v.0 = true);
+    ui.frame();
+    assert!(has_glass(&ui));
+    assert!(ui.settle_for(4, HALF));
+    assert!(has_glass(&ui));
+    ui.source.update(|v| v.0 = false);
+    ui.frame();
+    assert!(ui.settle_for(4, HALF));
+    assert!(!has_glass(&ui));
+}

@@ -34,16 +34,25 @@ impl TextInputWidget {
     pub(super) fn paint_input(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let mut style = self.style;
         style.background.get_or_insert(Color::Panel);
+        let focused = cx.focused() && !style.disabled;
+        let ms = cx.theme().metrics.field_focus_ms;
+        let focus = self
+            .focus_motion
+            .sample(cx, focused, if style.disabled { 0 } else { ms });
         if !self.validation_error.is_empty() {
             style.border_width = style.border_width.max(1.);
             style.border_color = Some(Color::Danger);
         } else if style.border_color.is_none() && style.border_width > 0. {
-            style.border_color = Some(input_border(cx.focused()));
+            style.border_color = Some(if ms == 0 {
+                input_border(focused)
+            } else {
+                cx.theme().blend(Color::Border, Color::Focus, focus)
+            });
         }
         let visible = style.opacity > 0.;
         if visible {
             cx.paint_box(scene, &style);
-            if self.ring_width > 0. && cx.focused() {
+            if self.ring_width > 0. && focus > 0. {
                 let width = self.ring_width;
                 let outset = f64::from(width);
                 scene.draw_inside_border(
@@ -52,7 +61,8 @@ impl TextInputWidget {
                     plico_renderer::style::CornerRadii::uniform(style.radius + width),
                     style.corner_smoothing,
                     width,
-                    resolve_color(cx.theme(), Color::Focus).multiply_alpha(0.6 * style.opacity),
+                    resolve_color(cx.theme(), Color::Focus)
+                        .multiply_alpha(0.6 * style.opacity * focus),
                 );
             }
         }

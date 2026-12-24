@@ -164,3 +164,25 @@ fn scope_cleanup_and_type_reset_leave_other_values_intact() {
         });
     });
 }
+
+#[test]
+fn extension_free_hosts_keep_named_values_in_memory_without_checkpoint_hooks() {
+    let mut source = TreeSource::transient_with_clock(
+        Args {
+            write: false,
+            reversed: false,
+            show: false,
+        },
+        plico::VirtualClock::default(),
+    );
+    source
+        .tree
+        .declare(|ui| ui.persisted_state("value", || 0u64).set(42));
+    source.tree.declare(|_| {});
+    let source_ref: &mut dyn FrameSource = &mut source;
+    assert!(source_ref.persisted_snapshot().is_none());
+    source_ref.restore_persisted(&Tree::new().dump_persisted().unwrap());
+    source.tree.declare(|ui| {
+        assert_eq!(*ui.persisted_state("value", || 0u64).read(), 42);
+    });
+}

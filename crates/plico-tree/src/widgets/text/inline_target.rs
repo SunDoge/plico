@@ -25,6 +25,10 @@ pub(super) fn declare(
     content: &str,
     links: &[InlineLink],
 ) -> Option<InlineLinkActivation> {
+    let tooltips = links.iter().any(|link| {
+        link.has_component_preview() || link.tooltip().is_some_and(|tip| !tip.is_empty())
+    });
+    ui.tree.tooltips.set_inline_anchor(id, tooltips);
     ui.with_parent(id, |ui| {
         let mut activation = None;
         for (index, link) in links

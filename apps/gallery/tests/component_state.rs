@@ -5,7 +5,6 @@ use gallery::{
     retained_gallery::{RetainedGallery, ScenarioState},
 };
 use plico::Modifiers;
-use plico_dev::StateSnapshot;
 use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
 use plico_tree::{Size, TreeTester};
 
@@ -19,9 +18,11 @@ fn history_key(ui: &mut Driver, key: &str) {
 }
 
 fn reload(ui: Driver) -> Driver {
-    let stored = StateSnapshot::encode(&ui.view().scenario_state()).unwrap();
+    let stored = rmp_serde::to_vec_named(&ui.view().scenario_state()).unwrap();
     drop(ui);
-    let restored = stored.decode::<ScenarioState>().unwrap().gallery();
+    let restored = rmp_serde::from_slice::<ScenarioState>(&stored)
+        .unwrap()
+        .gallery();
     TreeTester::with_viewport(restored, VIEWPORT)
 }
 

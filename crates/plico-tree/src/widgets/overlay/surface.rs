@@ -116,13 +116,33 @@ impl ModalWidget {
         if progress < 1. {
             scene.push_opacity_layer(progress);
         }
-        let offset = Vec2::new(0., f64::from(8. * (1. - progress)));
-        cx.rect = self.panel_rect + offset;
-        super::super::panel_glass::paint_panel(self.glass.as_deref(), panel_style, cx, scene);
-        // Child placement is relative to the overlay. Only its paint origin moves.
-        cx.rect = previous + offset;
-        cx.paint_children(scene);
-        cx.rect = previous;
+        let scale = cx.theme().metrics.overlay_start_scale;
+        let zoom = scale > 0. && scale < 1.;
+        let offset = if zoom {
+            Vec2::ZERO
+        } else {
+            Vec2::new(0., f64::from(8. * (1. - progress)))
+        };
+        super::super::overlay_presence::paint_transformed(
+            cx,
+            scene,
+            progress,
+            self.panel_rect.center(),
+            Vec2::ZERO,
+            |cx, scene| {
+                cx.rect = self.panel_rect + offset;
+                super::super::panel_glass::paint_panel(
+                    self.glass.as_deref(),
+                    panel_style,
+                    cx,
+                    scene,
+                );
+                // Child placement is relative to the overlay. Only its paint origin moves.
+                cx.rect = previous + offset;
+                cx.paint_children(scene);
+                cx.rect = previous;
+            },
+        );
         if progress < 1. {
             scene.pop_layer();
         }

@@ -706,11 +706,14 @@ impl TreeInner {
             if self.native_menus.remove(id) {
                 self.tooltips.popup_closed(id);
             }
-            if let Some(anchor) = pod.widget.as_deref().and_then(Widget::overlay_anchor)
-                && self.popup_controls.get(&anchor) == Some(&id)
+            if let Some(overlay) = pod.widget.as_deref()
+                && let Some(anchor) = overlay.overlay_anchor()
             {
-                self.popup_controls.remove(&anchor);
-                self.tooltips.popup_closed(anchor);
+                self.restore_popup_trigger(overlay);
+                if self.popup_controls.get(&anchor) == Some(&id) {
+                    self.popup_controls.remove(&anchor);
+                    self.tooltips.popup_closed(anchor);
+                }
             }
             for (_, child) in pod.children {
                 self.remove_subtree(child);
@@ -2264,9 +2267,10 @@ impl Tree {
     }
 
     pub(crate) fn paint_frame_requested(&self) -> bool {
-        self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
-            schedule.next_frame && crate::visibility::is_paint_visible(&self.inner, id)
-        })
+        self.inner.tooltips.animating
+            || self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
+                schedule.next_frame && crate::visibility::is_paint_visible(&self.inner, id)
+            })
     }
 
     pub fn node_paint_pending(&self, id: NodeId) -> bool {
@@ -2355,7 +2359,12 @@ impl Tree {
             self.inner
                 .paint_node_direct(overlay_id, transform, scene, text, &self.theme);
         }
-        if let Some(anchor) = self.inner.tooltips.shown().and_then(|id| {
+        let tip = self.inner.tooltips.paint_anchor(
+            self.time.now,
+            &self.theme,
+            self.inner.display_preferences.reduce_motion,
+        );
+        if let Some(anchor) = tip.and_then(|id| {
             self.inner
                 .tooltips
                 .inline_rect(id)

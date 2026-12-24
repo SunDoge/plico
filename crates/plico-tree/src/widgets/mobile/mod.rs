@@ -33,7 +33,7 @@ pub use wheel::{wheel, wheel_date_picker, wheel_time_picker};
 pub use zoom::{ZoomOptions, ZoomState, zoomable};
 
 use crate::style::{FlexDirection, resolve_color};
-use crate::widgets::{button_base, column, icon, row, switch_base, text};
+use crate::widgets::{BoundIcon, button_base, column, row, switch_base, text};
 use crate::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
     Widget, WidgetSpec,
@@ -112,12 +112,29 @@ pub fn top_bar(
 }
 
 /// Destination strip extending into the bottom safe area. Returns `true` on selection change.
-#[rustfmt::skip]
+#[inline]
 pub fn bottom_bar(
     ui: &mut Ui<'_>,
     selected: &mut usize,
     destinations: &[Destination<'_>],
     options: BottomBarOptions<'_>,
+) -> bool {
+    // Keep the icon constructor at the caller so static text-only bars can
+    // drop the SVG dependency. Dynamic destinations retain both paths.
+    let bind = destinations
+        .iter()
+        .any(|item| item.icon.is_some())
+        .then_some(BoundIcon::new as fn(&SvgAsset) -> BoundIcon);
+    destination_strip(ui, selected, destinations, options, bind)
+}
+
+#[rustfmt::skip]
+fn destination_strip(
+    ui: &mut Ui<'_>,
+    selected: &mut usize,
+    destinations: &[Destination<'_>],
+    options: BottomBarOptions<'_>,
+    bind: Option<fn(&SvgAsset) -> BoundIcon>,
 ) -> bool {
     let bottom = ui.safe_area().bottom;
     if bottom > 120. || destinations.is_empty() {
@@ -163,8 +180,8 @@ pub fn bottom_bar(
                         holder.width(28.).height(24.)
                     };
                     holder.show(ui, |ui| {
-                        if let Some(asset) = item.icon {
-                            icon(asset).size(24., 24.).color(color).show(ui);
+                        if let (Some(asset), Some(bind)) = (item.icon, bind) {
+                            bind(asset).show(ui, 24., color);
                         }
                         if !item.badge.is_empty() {
                             column().absolute(14., -2.).padding_x(4.).radius(8.).background(Color::Danger)
@@ -304,14 +321,19 @@ impl Widget for BottomBarListWidget {
 }
 
 /// A 56-point floating action with platform-specific shape and touch feedback.
-#[rustfmt::skip]
+#[inline]
 pub fn floating_button(ui: &mut Ui<'_>, label: &str, asset: Option<&SvgAsset>, look: Look) -> bool {
+    floating_action(ui, label, asset.map(BoundIcon::new), look)
+}
+
+#[rustfmt::skip]
+fn floating_action(ui: &mut Ui<'_>, label: &str, asset: Option<BoundIcon>, look: Look) -> bool {
     let apple = is_cupertino(ui, look);
     let radius = if apple { 28. } else { 16. };
     button_base(label).width(56.).height(56.).shrink(0.).radius(radius).clip(true).align(Align::Center)
         .justify(Justify::Center).background(Color::Accent).position(Position::Relative).show_children(ui, |ui| {
             if let Some(asset) = asset {
-                icon(asset).size(24., 24.).color(Color::OnAccent).show(ui);
+                asset.show(ui, 24., Color::OnAccent);
             }
             if !apple {
                 ink(ui);

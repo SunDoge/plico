@@ -56,7 +56,7 @@ fn counter(ui: &mut Ui<'_>, count: &mut u32) {
 }
 ```
 
-On a fresh checkout, run `anvix repo edit tyle` before invoking Cargo. The workspace resolves the Tyle source even when building other examples. See [checkout instructions and Git fallback](docs/contributing.md) if your Anvix lacks the `repo` command.
+Run `cargo build --locked` from a fresh checkout. Cargo fetches the pinned Tyle revision from GitHub for integration tests.
 
 Run the complete [counter example](examples/counter.rs) with `cargo run --example counter`.
 
@@ -122,9 +122,10 @@ in `apps/` without it.
 | Retained UI and widgets | `plico-tree`: `TreeView`, owned builders, reconciliation and widget-local state |
 | Shared types | `plico` |
 | Runtime and desktop host | `plico-tree`, `plico-desktop` |
+| Typed host services and tasks | [`plico-app-host`](docs/host-services.md) |
 | Rendering and platform integration | `plico-renderer`, `plico-shell`, `plico-native`, `plico-text` |
 | Alternative backends |  `plico-lvgl`, `plico-web-host` |
-| Development tools | `plico-cli`, `plico-dev`, `plico-macros` |
+| Development tools | `plico-cli`, `plico-macros` |
 | Rich content | `plico-markdown`, `plico-editor`, `plico-terminal` |
 | Applications | `apps/gallery`, `backend-settings`, `launcher`, `terminal`, `services-demo`, `web-demo`, `lvgl-esp32p4` |
 

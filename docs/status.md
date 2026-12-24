@@ -301,6 +301,7 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 两个 thumb 分别参与 Tab、键盘和无障碍数值操作，轨道按最近距离选择并聚焦对应 thumb。
 
 `plico-app-host` 通过 `TreeServiceApp` 和 `TreeServiceView` 把类型化宿主服务接到 Tree。
+`plico-desktop` 仅在开启 `app-host` feature 时重新导出这些类型。
 框架已移除旧声明引擎、`UiContext`、`HostView` 和 `plico_runtime::Source`。
 应用使用 `plico_tree::Ui` 声明视图，并由 `TreeSource` 驱动。
 
@@ -333,7 +334,7 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 
 Tree 的 `Ui::local` 在声明时提供局部状态，随节点卸载而释放。
 `Ui::persisted_state` 使用显式名称，跨卸载保留。宿主可导入或导出 MessagePack 检查点。
-`plico_dev::tasks::Task` 封装宿主 Future 的结果、唤醒、替换与取消；执行器及服务快照
+`plico_app_host::tasks::Task` 封装宿主 Future 的结果、唤醒、替换与取消；执行器及服务快照
 仍由应用提供，不让 Future 进入 UI 状态。TaskService 提供单任务服务协议，
 UI 可用 services.task().status() 匹配状态并发送 start/cancel/reset。见 [说明](local-state-and-tasks.md)。
 

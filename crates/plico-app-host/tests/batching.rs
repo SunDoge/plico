@@ -1,5 +1,4 @@
-use plico_app_host::{TreeServiceApp, TreeServiceView};
-use plico_dev::services::{HostService, Services, Wake};
+use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView, WakeCallback};
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
 use plico_tree::{TreeSource, TreeTester, prelude::*};
@@ -18,7 +17,7 @@ struct Actor {
     snapshot: u64,
     revision: u64,
     reads: Cell<usize>,
-    wake: Option<Wake>,
+    wake: Option<WakeCallback>,
     race: bool,
     commands: Vec<u64>,
 }
@@ -35,7 +34,7 @@ impl HostService for Actor {
     fn send(&mut self, command: u64) {
         self.commands.push(command);
     }
-    fn set_wake_callback(&mut self, wake: Wake) {
+    fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.wake = Some(wake);
     }
     fn poll(&mut self) -> bool {

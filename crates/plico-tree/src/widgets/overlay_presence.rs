@@ -6,6 +6,35 @@ use plico::{Animation, Easing, Motion, ValueChannel};
 
 use crate::{NodeId, PaintCx, Ui};
 
+/// Paint a panel in its final coordinates. Only moving frames need a
+/// temporary scene. Keep glyph density stable across the uniform scale.
+pub(super) fn paint_transformed(
+    cx: &mut PaintCx<'_>,
+    scene: &mut crate::Scene,
+    progress: f32,
+    origin: kurbo::Point,
+    slide: kurbo::Vec2,
+    paint: impl FnOnce(&mut PaintCx<'_>, &mut crate::Scene),
+) {
+    let start = cx.theme().metrics.overlay_start_scale;
+    let zoom = start > 0. && start < 1.;
+    if progress >= 1. || (!zoom && slide == kurbo::Vec2::ZERO) {
+        paint(cx, scene);
+        return;
+    }
+    let remaining = f64::from(1. - progress);
+    let scale = if zoom {
+        1. - f64::from(1. - start) * remaining
+    } else {
+        1.
+    };
+    let mut content = crate::Scene::new();
+    paint(cx, &mut content);
+    let transform =
+        kurbo::Affine::translate(slide * remaining) * kurbo::Affine::scale_about(scale, origin);
+    scene.append_scale_animation(content, transform, cx.device_scale());
+}
+
 pub(super) struct Presence {
     channel: ValueChannel,
     pub(super) tween: Option<(Duration, Easing)>,

@@ -16,7 +16,7 @@ use crate::{
     },
 };
 
-use super::panel_glass::{PanelGlass, paint_panel};
+use super::panel_glass::{GlassProgram, PanelGlass, paint_panel};
 
 /// Retained Flexbox container backed by the shared layout graph.
 pub struct FlexWidget {
@@ -31,7 +31,7 @@ pub struct FlexWidget {
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
     baselines: [Option<f32>; 2],
-    glass: Option<Box<PanelGlass>>,
+    pub(super) glass: Option<Box<PanelGlass>>,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
     track_hover: bool,
@@ -234,6 +234,7 @@ pub struct Flex {
     key: Option<Key>,
     direction: FlexDirection,
     style: BoxStyle,
+    glass_program: Option<GlassProgram>,
     style_animation: Option<plico::Animation>,
     layout_animation: Option<plico::Animation>,
     presentation: Presentation,
@@ -312,7 +313,7 @@ impl Flex {
         self
     }
 
-    impl_box_style_methods!(style);
+    impl_box_style_methods!(style, glass_program);
 
     /// Place the container in a cell of its parent's grid. Lines start at one.
     pub fn grid_cell(self, column: i16, row: i16) -> Self {
@@ -618,7 +619,7 @@ impl WidgetSpec for Flex {
                 basis: self.basis,
                 align_self: self.align_self,
                 baselines: [None; 2],
-                glass: PanelGlass::for_material(style.material),
+                glass: self.glass_program.map(GlassProgram::panel),
                 semantics: self.semantics,
                 underline: None,
                 toggle_group: self
@@ -667,7 +668,7 @@ impl WidgetSpec for Flex {
             dirty |= DirtyFlags::PLACEMENT;
         }
         if widget.style != style {
-            PanelGlass::update(&mut widget.glass, style.material);
+            PanelGlass::update(&mut widget.glass, self.glass_program);
             // A color change inside an existing box does not affect its size or
             // whether the box covers an embedded view.
             let same_background_coverage =
@@ -733,6 +734,7 @@ pub struct BoxBuilder {
     layout_animation: Option<plico::Animation>,
     key: Option<Key>,
     style: BoxStyle,
+    glass_program: Option<GlassProgram>,
 }
 
 impl BoxBuilder {
@@ -742,7 +744,7 @@ impl BoxBuilder {
         self
     }
 
-    impl_box_style_methods!(style);
+    impl_box_style_methods!(style, glass_program);
 
     plico::builder_setters! {
         /// Set the cursor without making this container intercept clicks.
@@ -773,6 +775,7 @@ impl BoxBuilder {
         Flex {
             key: self.key,
             style: self.style,
+            glass_program: self.glass_program,
             layout_animation: self.layout_animation,
             ..column()
         }
@@ -787,6 +790,7 @@ pub fn column() -> Flex {
         key: None,
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
+        glass_program: None,
         style_animation: None,
         layout_animation: None,
         presentation: Presentation::default(),
@@ -828,6 +832,7 @@ pub fn box_() -> BoxBuilder {
         layout_animation: None,
         key: None,
         style: BoxStyle::default(),
+        glass_program: None,
     }
 }
 

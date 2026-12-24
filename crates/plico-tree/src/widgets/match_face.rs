@@ -1,5 +1,8 @@
 //! Paint-only surface handoff following MyGO ui/match.go (492277acc).
-use super::panel_glass::{PanelGlass, paint_panel};
+use super::{
+    FlexWidget,
+    panel_glass::{GlassProgram, PanelGlass, paint_panel},
+};
 use crate::{BoxStyle, Color, LiquidGlass, PaintCx, Scene, Theme};
 use plico::{Animation, ValueChannel};
 use std::time::Duration;
@@ -20,6 +23,7 @@ struct Blend {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct MatchFace {
     blend: Option<Blend>,
+    program: Option<GlassProgram>,
     radius: f32,
     smoothing: f32,
     background: Option<Color>,
@@ -28,10 +32,12 @@ pub(crate) struct MatchFace {
     material: Option<LiquidGlass>,
 }
 
-impl From<BoxStyle> for MatchFace {
-    fn from(s: BoxStyle) -> Self {
+impl From<&FlexWidget> for MatchFace {
+    fn from(flex: &FlexWidget) -> Self {
+        let s = flex.box_style();
         Self {
             blend: None,
+            program: flex.glass.as_ref().map(|glass| glass.program),
             radius: s.radius,
             smoothing: s.corner_smoothing,
             background: s.background,
@@ -87,12 +93,18 @@ impl FaceFlight {
             }),
             _ => None,
         };
+        // An interrupted flight may still show glass after its source has unmounted.
+        let program = to.program.or(a.program);
         if let Some(b) = blend {
             let other = if b.bottom == target { b.top } else { b.bottom };
-            PanelGlass::update(&mut self.glass, other.material);
+            PanelGlass::update(
+                &mut self.glass,
+                program.filter(|_| other.material.is_some_and(|m| m.enabled)),
+            );
         }
         self.current = MatchFace {
             blend,
+            program,
             radius: mix(a.radius, to.radius),
             smoothing: mix(a.smoothing, to.smoothing),
             background: color(a.background, to.background),

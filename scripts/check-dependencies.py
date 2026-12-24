@@ -34,24 +34,20 @@ def production_dependencies(manifest):
 # one higher layer and permanently reversing ownership.
 forbidden = {
     "plico": {
-        "plico-dev", "plico-renderer", "plico-app-host",
+        "plico-renderer", "plico-app-host",
         "plico-wgpu", "plico-shell", "plico-desktop",
-    },
-    "plico-dev": {
-        "plico-renderer", "plico-app-host", "plico-wgpu",
-        "plico-shell", "plico-desktop",
     },
     "plico-text": {
         "plico", "plico-native", "plico-renderer", "plico-tree", "plico-app-host",
         "plico-wgpu", "plico-shell", "plico-desktop", "wgpu", "winit", "parley", "swash",
     },
     "plico-renderer": {
-        "plico-dev", "plico-app-host", "plico-wgpu",
+        "plico-app-host", "plico-wgpu",
         "plico-shell", "plico-desktop",
     },
-    "plico-app-host": {"plico-wgpu", "plico-shell", "plico-desktop"},
+    "plico-app-host": {"plico-wgpu", "plico-shell", "plico-desktop", "rmp-serde"},
     "plico-wgpu": {"plico-app-host", "plico-shell", "plico-desktop"},
-    "plico-shell": {"plico-dev", "plico-app-host", "plico-desktop"},
+    "plico-shell": {"plico-app-host", "plico-desktop"},
 }
 packages = {package["name"]: package for package in metadata["packages"]}
 violations = []

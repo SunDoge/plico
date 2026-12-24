@@ -43,7 +43,6 @@ jobs:
         run: |
           git merge-base --is-ancestor HEAD origin/main
           git checkout -B main
-      - uses: ./.github/actions/tyle-source
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:
           toolchain: stable
@@ -83,19 +82,6 @@ jobs:
             git checkout -B main
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.head.outputs.current == 'true'
-        uses: ./.github/actions/tyle-source
-      - name: Keep the pinned Tyle source in release-plz temporary copies
-        if: steps.head.outputs.current == 'true'
-        run: |
-          # release-plz skips gitignored directories, but preserves relative
-          # symlinks and ignores Git's core.excludesFile when copying.
-          mv repos/tyle repos/tyle-src
-          ln -s tyle-src repos/tyle
-          printf '/repos/tyle\n/repos/tyle-src/\n' > "$RUNNER_TEMP/release-excludes"
-          git config --local core.excludesFile "$RUNNER_TEMP/release-excludes"
-          test -f repos/tyle/crates/tyle/Cargo.toml
-          test -z "$(git status --porcelain -- repos/)"
       - if: steps.head.outputs.current == 'true'
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
         with:

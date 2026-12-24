@@ -24,7 +24,11 @@ use crate::{
 
 pub use super::overlay_presence::OverlayStatus as ModalStatus;
 
-use super::{overlay_presence::Presence, panel_glass::PanelGlass, scroll};
+use super::{
+    overlay_presence::Presence,
+    panel_glass::{GlassProgram, PanelGlass},
+    scroll,
+};
 
 mod surface;
 
@@ -169,6 +173,7 @@ pub struct Modal<'t> {
     title: Cow<'t, str>,
     open: bool,
     style: BoxStyle,
+    glass_program: Option<GlassProgram>,
     dismiss_on_backdrop: bool,
     dismiss_on_escape: bool,
     motion: Motion,
@@ -179,7 +184,7 @@ pub struct Modal<'t> {
 }
 
 impl<'t> Modal<'t> {
-    impl_box_style_methods!(style);
+    impl_box_style_methods!(style, glass_program);
 
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
@@ -241,6 +246,20 @@ impl<'t> Modal<'t> {
         }
         let opener = ui.tree.focused;
         let (open, alert, gap) = (self.open, self.alert, self.style.gap);
+        // The scrollport clips outer focus rings. Move just the ring's share
+        // of the panel inset inside its clip, keeping child bounds unchanged.
+        let ring = if alert {
+            0.
+        } else {
+            ui.theme().metrics.resolved_focus_ring_width().ceil()
+        };
+        let p = &mut self.style.padding;
+        let x = ring.min(p.left).min(p.right).max(0.);
+        let y = ring.min(p.top).min(p.bottom).max(0.);
+        p.left -= x;
+        p.right -= x;
+        p.top -= y;
+        p.bottom -= y;
         let (id, status) = ui.widget(self);
         if status.closed {
             ui.tree.close_overlay(id, None);
@@ -264,6 +283,8 @@ impl<'t> Modal<'t> {
             } else {
                 scroll()
                     .fit_content()
+                    .padding_x(x)
+                    .padding_y(y)
                     .width_full()
                     .gap(gap)
                     .show(ui, children)
@@ -315,8 +336,10 @@ impl WidgetSpec for Modal<'_> {
                 backdrop_pressed: false,
                 open: self.open,
                 presence: Presence::with_tween(self.now, self.open, self.motion, self.tween),
-                glass: (self.open && self.style.material.is_some_and(|glass| glass.enabled))
-                    .then(|| Box::new(PanelGlass::new())),
+                glass: self
+                    .glass_program
+                    .filter(|_| self.open)
+                    .map(GlassProgram::panel),
                 backdrop_alpha: self.backdrop_alpha,
                 panel_rect: Rect::ZERO,
                 pending_close: false,
@@ -352,13 +375,7 @@ impl WidgetSpec for Modal<'_> {
         }
         let presence_changed = was_present != widget.overlay_present();
         if self.open {
-            if self.style.material.is_some_and(|glass| glass.enabled) {
-                if widget.glass.is_none() {
-                    widget.glass = Some(Box::new(PanelGlass::new()));
-                }
-            } else {
-                widget.glass = None;
-            }
+            PanelGlass::update(&mut widget.glass, self.glass_program);
         } else if !widget.overlay_present() {
             widget.glass = None;
         }
@@ -402,6 +419,7 @@ pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
         title: title.into(),
         open,
         style: BoxStyle::default(),
+        glass_program: None,
         dismiss_on_backdrop: true,
         dismiss_on_escape: true,
         motion: Motion::Quick,

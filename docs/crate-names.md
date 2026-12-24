@@ -16,22 +16,25 @@
 | plico-backend / plico_backend | plico-desktop / plico_desktop | crates/plico-desktop |
 | plico-web / plico_web | plico-web-host / plico_web_host | crates/plico-web-host |
 | plico-web-ui / plico_web_ui | web-demo / web_demo | apps/web-demo |
+| `plico_dev::services::{HostService, Services}` | `plico_app_host::{HostService, Services}` | crates/plico-app-host |
+| `plico_dev::services::Wake` | `plico_app_host::WakeCallback` | crates/plico-app-host |
+| `plico_dev::tasks` | `plico_app_host::tasks` | crates/plico-app-host |
+| `plico_dev::{StateSnapshot, Error, Result}` | `web_demo::protocol::{StateSnapshot, Error, Result}` | apps/web-demo |
 
-`plico-desktop` 将 Plico Engine 接到 Taffy、Parley、Vello，可由桌面或浏览器宿主使用，
-因此不命名为 native。`plico-lvgl` 与它是并列后端；`plico-shell` 负责原生窗口与系统
-集成，`plico-renderer` 保留共享的布局、文字和场景能力。`plico-dev` 名称暂时不变。
+`plico-dev` 已移除。类型化服务和异步任务归入 [`plico-app-host`](host-services.md)。
+使用 `plico_desktop::TreeServiceApp` 或 `plico_desktop::TreeServiceView` 的应用需要开启
+`plico-desktop` 的 `app-host` feature。普通 `TreeView` 应用无需修改。
+检查点编解码随拆分式 WASM 示例维护，外部应用可按自己的协议定义快照。
 
-仓库外应用需要更新 Cargo.toml 的 dependency 名称和本地 path，并将
-`plico_backend::` 改为 `plico_desktop::`。例如：
+原先使用 `plico-backend` 的应用需要更新 Cargo.toml 中的包名和路径，并将
+`plico_backend::` 改为 `plico_desktop::`。以下配置同时启用类型化服务。
 
 ```toml
 [dependencies]
-plico-desktop = { path = "../plico/crates/plico-desktop", default-features = false }
+plico-desktop = { path = "../plico/crates/plico-desktop", features = ["app-host"] }
 ```
 
-静态入口仍使用 `plico_desktop::run`。CLI 二进制仍名为 `plico`；其生成模板、默认
-热重载宿主 package/binary 已同步为 `plico-desktop`。自行配置的 host package、binary
-及构建脚本也需更新，没有新增旧名兼容 crate。
+桌面应用使用 `plico_desktop::run_tree` 启动。`plico dev` 命令仍由 `plico-cli` 提供。
 
 浏览器构建脚本位于 `crates/plico-web-host/web/`，输出目录为
 `target/plico-web-host` 或 `target/plico-web-host-split`。重新执行构建脚本会生成

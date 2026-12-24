@@ -3,7 +3,6 @@
 An experimental typed script host for building Plico interfaces.
 
 ```sh
-anvix repo edit tyle
 cargo run -p plico-tyle --features desktop --example counter
 cargo run -p plico-tyle --features desktop --example animation
 cargo run -p plico-tyle --features desktop,watch --example hybrid
@@ -182,7 +181,7 @@ Each `raf()` commits a complete declaration, and the task resumes on the next di
 
 Call paths are stable within a compiled module. Async services and script-defined application state types are future work. Widget-specific builders check which styling methods are available at compile time.
 
-Both `ScriptView` and `FrameScript` enable Tyle’s incremental GC with automatic collection. The compiler and VM are dependencies of this experimental crate. Applications that only use Rust widgets do not need to link them. Cargo uses the editable checkout at `repos/tyle`. Anvix records its upstream revision in the root `anvix.lock`. Edit Tyle in that checkout and rerun Cargo directly; no push or snapshot refresh is needed. CI checks out the same pinned revision before running Cargo. The local CLI needs Anvix with the `repo` command.
+Both `ScriptView` and `FrameScript` enable Tyle’s incremental GC with automatic collection. The compiler and VM are dependencies of this experimental crate. Applications that only use Rust widgets do not need to link them. Cargo fetches the Tyle revision pinned in the workspace `Cargo.toml` from GitHub. The same lockfile is used locally and in CI.
 
 ## Combining script updates with host data
 
@@ -275,7 +274,7 @@ change. See [the release experiment](../../experiments/tyle-release).
 ## Experimental dependency inference
 
 Run `cargo run --locked --release -p plico-tyle --example ir_memo` with
-the local Tyle 0.3 integration. The probe builds a two-label view once
+the pinned Tyle release. The probe builds a two-label view once
 without a memo, then inspects verified register IR for the calculation
 behind the second label. It generates a second view with a memo only
 when it finds a single direct i64 snapshot field and recognizes every
@@ -331,7 +330,7 @@ can retain extra candidates at this stage. After type checking, inspect prunes
 unreachable functions and selects optional native factories. This keeps small
 projects usable with earlier Tyle compilers that count generated functions
 before pruning. To check the full editor file at once, use a Tyle compiler
-without the old 512-function limit. The checkout pinned in `anvix.lock`
+without the old 512-function limit. The version pinned in the workspace `Cargo.toml`
 still has that limit. A full prelude is not a runtime grant.
 
 ### Composing controls

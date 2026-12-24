@@ -61,9 +61,10 @@ impl App {
                 Ok(frame) => frame,
                 Err(error) => {
                     crate::telemetry::report_error("frame construction rejected", &error);
-                    if let Some(request) = self.source.take_screenshot_request() {
-                        self.source
-                            .complete_screenshot(&request.path, Err(error.to_string()));
+                    if let Some(complete) = self.services.screenshot
+                        && let Some(request) = self.source.take_screenshot_request()
+                    {
+                        complete(self.source.as_mut(), request, Err(error.to_string()));
                     }
                     return;
                 }
@@ -99,18 +100,15 @@ impl App {
             );
         }
         let base_color = shell.prepare_window_frame(base_color);
-        let captured = if let Some(mut request) = self.source.take_screenshot_request() {
+        let captured = if let Some(complete) = self.services.screenshot
+            && let Some(request) = self.source.take_screenshot_request()
+        {
             let (width, height) = shell.size();
-            let result = shell
+            let image = shell
                 .renderer
                 .capture(&shell.scene, width, height, base_color)
-                .and_then(|image| {
-                    crate::renderer::write_png_file(&image, &mut request.file, &request.path)
-                })
-                .map(|_| request.path.clone())
                 .map_err(|error| error.to_string());
-            drop(request.file);
-            self.source.complete_screenshot(&request.path, result);
+            complete(self.source.as_mut(), request, image);
             true
         } else {
             false

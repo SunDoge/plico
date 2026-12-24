@@ -1,0 +1,48 @@
+name: UI release linkage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &ui_paths
+      - '.github/workflows/ui-linkage.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/plico/**'
+      - 'crates/plico-tree/**'
+      - 'crates/plico-ui/**'
+      - 'crates/plico-material/**'
+      - 'crates/plico-renderer/**'
+      - 'crates/plico-text-core/**'
+      - 'crates/plico-platform/**'
+      - 'crates/plico-macros/**'
+      - 'scripts/check-widget-linkage.py'
+  pull_request:
+    paths: *ui_paths
+
+permissions:
+  contents: read
+
+jobs:
+  linkage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
+        with:
+          toolchain: stable
+          cache-key: ui-linkage-v1
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Ensure fontconfig headers are available
+        run: |
+          if ! pkg-config --exists fontconfig; then
+            bash .github/scripts/configure-ubuntu-apt.sh
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev
+          fi
+      - name: Check optional symbols and stripped binary sizes
+        run: python3 scripts/check-widget-linkage.py

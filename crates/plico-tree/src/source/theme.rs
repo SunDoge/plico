@@ -2,7 +2,7 @@ use plico_renderer::{PointerPhase, Scene, UiEvent, theme_transition::ThemeTransi
 
 use super::{Size, TreeSource, TreeView};
 
-impl<V: TreeView> TreeSource<V> {
+impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
     pub(super) fn enable_theme_transition(&mut self) {
         let duration = self.view.theme_transition_duration();
         if !duration.is_zero() {

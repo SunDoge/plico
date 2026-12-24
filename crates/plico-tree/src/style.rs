@@ -276,7 +276,7 @@ macro_rules! impl_box_style_methods {
         $crate::style::builder_setters! { $($methods)* }
     };
 
-    ($field:ident) => {
+    ($field:ident $(, $program:ident)?) => {
         $crate::impl_box_style_methods! { @setters
             width(value: impl Into<$crate::Length>) => $field.width = value.into();
             height(value: impl Into<$crate::Length>) => $field.height = value.into();
@@ -451,9 +451,23 @@ macro_rules! impl_box_style_methods {
             self
         }
 
+        pub fn material(mut self, value: $crate::LiquidGlass) -> Self {
+            self.$field.material = Some(value);
+            $(self.$program = value.enabled.then($crate::widgets::panel_glass::GlassProgram::bind);)?
+            self
+        }
+
+        $(
+            /// Apply a material already bound by a parent or composite control.
+            pub fn bound_material(mut self, glass: $crate::widgets::BoundGlass) -> Self {
+                self.$field.material = Some(glass.value());
+                self.$program = glass.enabled_program();
+                self
+            }
+        )?
+
         $crate::impl_box_style_methods! { @setters
             elevation(value: $crate::Elevation) => $field.elevation = Some(value);
-            material(value: $crate::LiquidGlass) => $field.material = Some(value);
             opacity(value: f32) => $field.opacity = value.clamp(0., 1.);
             selected(value: bool) => $field.selected = value;
             clip(value: bool) => $field.clip = value;

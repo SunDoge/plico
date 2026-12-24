@@ -4,7 +4,7 @@
 use std::{cell::RefCell, collections::HashSet, hash::Hash, rc::Rc};
 
 use plico::{
-    Key as PlicoKey, KeyEvent, icons,
+    Key as PlicoKey, KeyEvent,
     widgets::{
         OutlineState, OutlineTableState, PrefixSearch, RowSpan, TableColumnSpec, TableState,
         choose_key,
@@ -12,14 +12,14 @@ use plico::{
 };
 use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
-use super::branch_disclosure::{Disclosure, Target};
+use super::branch_disclosure::{Disclosure, Target, arrow};
 use super::collection_surface::{CollectionNavigation, CollectionSurface};
 
 use crate::{
     AccessCx, Align, Color, DirtyFlags, Edges, EventCx, EventResult, Key, Length, NodeId, Ui,
     Widget, WidgetSpec,
     style::BoxStyle,
-    widgets::{Flex, column, icon, row, scroll, text},
+    widgets::{Flex, column, row, scroll, text},
 };
 
 #[derive(Clone, Copy)]
@@ -545,16 +545,7 @@ fn row_disclosure(
                     index,
                 },
             },
-            |ui| {
-                icon(if open {
-                    &icons::CHEVRON_DOWN
-                } else {
-                    &icons::CHEVRON_RIGHT
-                })
-                .size(14., 14.)
-                .color(Color::Muted)
-                .show(ui);
-            },
+            |ui| arrow(open, plico::Direction::Ltr).show(ui, 14., Color::Muted),
         );
     } else {
         column().width(16.).height(1.).shrink(0.).show(ui, |_| {});

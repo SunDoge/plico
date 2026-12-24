@@ -1,9 +1,6 @@
-use plico_dev::{services::Services, tasks::TaskStatus};
 #[cfg(not(target_arch = "wasm32"))]
-use plico_dev::{
-    services::{HostService as _, Wake},
-    tasks::TaskService,
-};
+use plico_app_host::{HostService as _, WakeCallback, tasks::TaskService};
+use plico_app_host::{Services, tasks::TaskStatus};
 use plico_tree::{NodeId, prelude::*};
 
 #[cfg_attr(
@@ -112,7 +109,7 @@ impl Worker {
         self.task.poll()
     }
 
-    pub fn set_wake_callback(&mut self, wake: Wake) {
+    pub fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.task.set_wake_callback(wake);
     }
 
@@ -129,7 +126,8 @@ impl Worker {
         let mut started = false;
         for Command::AnalyzeImage { image } in commands {
             if image == self.image_id && !matches!(self.task.status(), TaskStatus::Pending) {
-                self.task.send(plico_dev::tasks::TaskCommand::Start(image));
+                self.task
+                    .send(plico_app_host::tasks::TaskCommand::Start(image));
                 started = true;
             }
         }

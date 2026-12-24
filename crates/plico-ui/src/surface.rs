@@ -1,4 +1,7 @@
-use plico_tree::{prelude::*, widgets::Button};
+use plico_tree::{
+    prelude::*,
+    widgets::{BoundGlass, Button},
+};
 
 /// Context for controls. A toolbar owns the glass material. A nested
 /// content scope explicitly ends it, even when the content is a popup.
@@ -14,7 +17,7 @@ pub enum SurfaceRole {
 #[derive(Clone, Copy)]
 struct Surface {
     role: SurfaceRole,
-    glass: Option<LiquidGlass>,
+    glass: Option<BoundGlass>,
 }
 
 impl SurfaceRole {
@@ -35,16 +38,16 @@ impl SurfaceRole {
 
 /// Set the toolbar material for descendants without adding a layout node.
 #[must_use]
-pub struct ToolbarSurface(LiquidGlass);
+pub struct ToolbarSurface(BoundGlass);
 
 pub fn toolbar_surface(glass: LiquidGlass) -> ToolbarSurface {
-    ToolbarSurface(glass)
+    ToolbarSurface(BoundGlass::new(glass))
 }
 
 impl ToolbarSurface {
     pub fn show<R>(self, ui: &mut Ui, children: impl FnOnce(&mut Ui) -> R) -> R {
         let prefs = ui.display_preferences();
-        if !self.0.enabled || prefs.high_contrast || prefs.reduce_transparency {
+        if !self.0.value().enabled || prefs.high_contrast || prefs.reduce_transparency {
             return SurfaceRole::Toolbar.show(ui, children);
         }
         ui.provide(
@@ -91,7 +94,7 @@ pub fn action_style<'a>(ui: &Ui, base: Button<'a>, size: crate::ControlSize) -> 
             .hover_background(tint(0.10))
             .pressed_background(tint(0.13));
         if let Some(material) = surface.and_then(|s| s.glass) {
-            return base.material(material);
+            return base.bound_material(material);
         }
         return base;
     }

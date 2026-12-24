@@ -1,5 +1,5 @@
 use plico::{KeyEvent, Modifiers, Shortcut};
-use plico_app_host::{TreeServiceApp, TreeServiceView};
+use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
 use plico_renderer::UiEvent;
 use plico_renderer::testing::{Command, dispatch};
 use plico_tree::{Size, TreeTester, prelude::*};
@@ -63,7 +63,7 @@ impl TreeServiceApp for ServiceDemo {
     type Snapshot = u32;
     type Command = u32;
 
-    fn show(&mut self, _: &mut Ui<'_>, _: &mut plico_dev::services::Services<u32, u32>) {}
+    fn show(&mut self, _: &mut Ui<'_>, _: &mut Services<u32, u32>) {}
 
     fn pointer_constraint(&self) -> plico::PointerConstraint {
         plico::PointerConstraint::Locked
@@ -72,17 +72,13 @@ impl TreeServiceApp for ServiceDemo {
     fn on_relative_motion(
         &mut self,
         motion: plico::RelativeMotion,
-        services: &mut plico_dev::services::Services<u32, u32>,
+        services: &mut Services<u32, u32>,
     ) -> bool {
         services.send(motion.unaccelerated.0 as u32);
         motion.unaccelerated.0 > 0.
     }
 
-    fn on_key_event(
-        &mut self,
-        event: &KeyEvent,
-        services: &mut plico_dev::services::Services<u32, u32>,
-    ) -> bool {
+    fn on_key_event(&mut self, event: &KeyEvent, services: &mut Services<u32, u32>) -> bool {
         if Shortcut::primary("k").matches(event) {
             services.send(*services.snapshot() + 1);
             true
@@ -97,7 +93,7 @@ struct Host {
     commands: Vec<u32>,
 }
 
-impl plico_dev::services::HostService for Host {
+impl HostService for Host {
     type Snapshot = u32;
     type Command = u32;
 
@@ -168,7 +164,7 @@ struct ConstructedSnapshot(&'static str);
 struct ConstructedCommand;
 struct ConstructedHost;
 
-impl plico_dev::services::HostService for ConstructedHost {
+impl HostService for ConstructedHost {
     type Snapshot = ConstructedSnapshot;
     type Command = ConstructedCommand;
 
@@ -186,7 +182,7 @@ impl TreeServiceApp for ConstructedServiceApp {
     fn show(
         &mut self,
         ui: &mut Ui<'_>,
-        services: &mut plico_dev::services::Services<ConstructedSnapshot, ConstructedCommand>,
+        services: &mut Services<ConstructedSnapshot, ConstructedCommand>,
     ) {
         text(self.label).show(ui);
         text(services.snapshot().0).show(ui);

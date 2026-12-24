@@ -1,6 +1,5 @@
 //! Synthetic projection capture; no background task or live data.
-use plico_desktop::TreeServiceView;
-use plico_dev::services::HostService;
+use plico_app_host::{HostService, TreeServiceView};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::TreeSource;
 use services_demo::{Application, TaskCommand, TaskSnapshot, TaskStatus};

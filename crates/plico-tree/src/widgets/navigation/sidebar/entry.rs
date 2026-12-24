@@ -2,14 +2,16 @@
 
 use std::{borrow::Cow, hash::Hash, rc::Rc};
 
-use plico::{Direction, SvgAsset, icons};
+use plico::{Direction, SvgAsset};
 use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
 use super::{Choice, Scope, sidebar_widget};
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Key, LayoutCx,
     PaintCx, Response, Scene, Size, Ui, Widget, WidgetSpec,
-    widgets::{BoundIcon, Button, ButtonWidget, button_base, column, icon, text},
+    widgets::{
+        BoundIcon, Button, ButtonWidget, branch_disclosure::Branch, button_base, column, text,
+    },
 };
 
 #[must_use = "call .show(ui) to render"]
@@ -183,19 +185,19 @@ impl<'a> SidebarChoice<'a> {
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
 pub struct SidebarSection<'a> {
     title: Cow<'a, str>,
-    open: Option<&'a mut bool>,
+    branch: Option<Branch<'a>>,
 }
 
 pub fn sidebar_section<'a>(title: impl Into<Cow<'a, str>>) -> SidebarSection<'a> {
     SidebarSection {
         title: title.into(),
-        open: None,
+        branch: None,
     }
 }
 
 impl<'a> SidebarSection<'a> {
     pub fn disclosure(mut self, open: &'a mut bool) -> Self {
-        self.open = Some(open);
+        self.branch = Some(Branch::new(open));
         self
     }
 
@@ -204,7 +206,7 @@ impl<'a> SidebarSection<'a> {
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let mut expanded = self.open.as_deref().copied();
+        let mut expanded = self.branch.as_ref().map(|branch| *branch.open);
         let margin = if ui.has_declared_sibling() {
             spacing * 3.
         } else {
@@ -248,22 +250,12 @@ impl<'a> SidebarSection<'a> {
                             .color(Color::Muted)
                             .semantic_hidden()
                             .show(ui);
-                        if let Some(shown) = expanded {
-                            let arrow = if shown {
-                                &icons::CHEVRON_DOWN
-                            } else if direction == Direction::Rtl {
-                                &icons::CHEVRON_LEFT
-                            } else {
-                                &icons::CHEVRON_RIGHT
-                            };
-                            icon(arrow)
-                                .size(spacing * 4., spacing * 4.)
-                                .color(Color::Muted)
-                                .show(ui);
+                        if let Some(branch) = &self.branch {
+                            branch.icon(direction).show(ui, spacing * 4., Color::Muted);
                         }
                     },
                 );
-                if let Some(open) = self.open {
+                if let Some(Branch { open, .. }) = self.branch {
                     let next = request.unwrap_or(*open ^ response.clicked());
                     if next != *open {
                         *open = next;

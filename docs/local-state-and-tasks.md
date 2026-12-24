@@ -35,8 +35,9 @@ host service.
 
 ## Host-owned tasks
 
-`plico_dev::tasks::Task<T, E>` belongs to a `HostService`, not to the reloadable
-module or a JSON/MessagePack snapshot:
+A `HostService` owns each `plico_app_host::tasks::Task<T, E>`. Only the task's
+status enters the UI snapshot. Enable the optional `archive` feature on
+`plico-app-host` if your transport needs rkyv support for `TaskStatus`.
 
 ```rust,ignore
 // In the host service, when handling a save command:

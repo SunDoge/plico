@@ -1,6 +1,8 @@
 //! Desktop window host for Plico Tree, with native launchers, capture and
 //! recording, and desktop services through plico-shell.
-pub use plico_app_host::{TreeServiceApp, TreeServiceView, tasks};
+/// Typed application services and task helpers, enabled by the `app-host` feature.
+#[cfg(feature = "app-host")]
+pub use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView, tasks};
 pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_renderer::zoom::{ZoomController, ZoomSource};
@@ -64,7 +66,10 @@ pub fn run_tree_with_services<V: plico_tree::TreeView + 'static>(
     options: WindowOptions,
     services: DesktopServices,
 ) -> Result<(), DesktopError> {
-    let mut source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    // run_source creates an event loop without persistence extensions. Custom
+    // hosts using TreeSource::new / with_clock keep both checkpoint hooks.
+    let mut source =
+        plico_tree::TreeSource::transient_with_clock(view, plico::SystemClock::default());
     if options.background.requires_alpha() {
         source = source.with_transparent_background();
     }

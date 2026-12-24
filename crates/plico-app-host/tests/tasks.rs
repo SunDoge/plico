@@ -1,4 +1,4 @@
-use plico_dev::tasks::{Task, TaskStatus};
+use plico_app_host::tasks::{Task, TaskStatus};
 use std::{
     future::{Future, pending, ready},
     pin::pin,

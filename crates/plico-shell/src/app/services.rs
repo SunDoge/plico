@@ -6,6 +6,9 @@ use crate::{EffectRequest, EffectResult};
 /// None means the service accepted the request and will complete it asynchronously.
 pub(super) type Submit = fn(&mut App, EffectRequest) -> Option<EffectResult>;
 
+type Screenshot =
+    fn(&mut dyn FrameSource, plico_renderer::ScreenshotRequest, Result<image::RgbaImage, String>);
+
 #[derive(Clone, Copy)]
 pub(super) struct Clipboard {
     pub submit: Submit,
@@ -21,6 +24,7 @@ pub(super) struct Clipboard {
 #[derive(Clone, Copy)]
 #[must_use]
 pub struct DesktopServices {
+    pub(super) screenshot: Option<Screenshot>,
     #[cfg(all(
         any(target_os = "linux", target_os = "windows", target_os = "macos"),
         feature = "wgpu"
@@ -40,6 +44,7 @@ pub struct DesktopServices {
 impl Default for DesktopServices {
     fn default() -> Self {
         Self {
+            screenshot: None,
             #[cfg(all(
                 any(target_os = "linux", target_os = "windows", target_os = "macos"),
                 feature = "wgpu"
@@ -59,6 +64,19 @@ impl Default for DesktopServices {
 }
 
 impl DesktopServices {
+    pub(super) fn with_source_screenshots(mut self) -> Self {
+        self.screenshot = Some(|source, mut request, image| {
+            let result = image.and_then(|image| {
+                crate::renderer::write_png_file(&image, &mut request.file, &request.path)
+                    .map(|_| request.path.clone())
+                    .map_err(|error| error.to_string())
+            });
+            drop(request.file);
+            source.complete_screenshot(&request.path, result);
+        });
+        self
+    }
+
     /// Require native layout for ordinary text. Unsupported paragraphs (including
     /// multiline ellipsis) fail the frame. Explicit portable users such as
     /// password reveal and rich editors still link and use their own shaper.

@@ -2,6 +2,10 @@
 
 `main.rs` 创建 actor、网络客户端或任务执行器，UI 通过类型化消息和展示快照使用它们。所有调用是静态 Rust 调用，不加载动态模块。`plico dev` 重编译后重启整个应用，包括服务；需要恢复的业务数据由应用正常保存。
 
+使用类型化快照和命令的应用直接依赖 `plico-app-host`。只依赖 `plico-desktop` 的应用可以开启
+`app-host` feature，从 `plico_desktop` 导入相同的类型和 `tasks` 模块。
+普通 `TreeView`、剪贴板、系统对话框等 `DesktopServices` 能力无需开启这个 feature。
+
 ```sh
 cargo run -p services-demo
 cargo plico dev apps/services-demo
@@ -10,6 +14,8 @@ cargo plico dev apps/services-demo
 示例点击 Start task 后，后台 worker 分步推进，完成时唤醒 UI。Cancel task 通过消息取消工作。服务层不借用 UI 状态，不阻塞 UI 线程。
 
 ```rust,ignore
+use plico_app_host::{Services, TreeServiceApp};
+
 impl TreeServiceApp for Application {
     type Snapshot = TaskSnapshot;
     type Command = TaskCommand;
@@ -33,7 +39,7 @@ impl TreeServiceApp for Application {
 
 读取大快照并发送消息时，`snapshot_shared()` 返回本地 Arc，避免深拷贝。快照替换不影响旧读句柄。`TreeServiceView` 负责快照更新、命令投递和唤醒。可将 `TreeServiceView::new(app, service)` 传给下面的桌面入口。
 
-Future 任务使用 `plico_dev::tasks::Task` / `TaskService` 和调用方执行器，暴露 Idle、Pending、Ready(Result)、Cancelled 等状态。原生阻塞工作可使用 `plico_platform::background::Worker`，保留 worker-local 模型或客户端，支持替换请求、过期结果过滤和合并唤醒。取消是合作式的，不代表已发出的网络请求或磁盘操作已撤销。
+Future 任务使用 `plico_app_host::tasks::Task` / `TaskService` 和调用方执行器，暴露 Idle、Pending、Ready(Result)、Cancelled 等状态。原生阻塞工作可使用 `plico_platform::background::Worker`，保留 worker-local 模型或客户端，支持替换请求、过期结果过滤和合并唤醒。取消是合作式的，不代表已发出的网络请求或磁盘操作已撤销。
 
 预览时通过 `PreviewScenario` 的工厂构造假服务或固定结果，不必加载真实模型、重新登录或调用付费 API。详见[场景预览](preview.md)。
 
