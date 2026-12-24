@@ -482,19 +482,15 @@ impl Host for App {
         #[cfg(target_os = "linux")]
         let base =
             crate::window_frame::clip_linux_client(scene, &self.window_options, &metrics, base);
-        if let Some(mut request) = self.source.take_screenshot_request() {
+        if let Some(complete) = self.services.screenshot
+            && let Some(request) = self.source.take_screenshot_request()
+        {
             let size = [metrics.physical_width, metrics.physical_height];
-            let result = gpu
+            let image = gpu
                 .capture_rgba(scene, size, base)
                 .map_err(|e| e.to_string())
-                .and_then(|pixels| {
-                    let image = desktop::rgba(size, pixels)?;
-                    crate::renderer::write_png_file(&image, &mut request.file, &request.path)
-                        .map_err(|e| e.to_string())?;
-                    Ok(request.path.clone())
-                });
-            drop(request.file);
-            self.source.complete_screenshot(&request.path, result);
+                .and_then(|pixels| desktop::rgba(size, pixels));
+            complete(self.source.as_mut(), request, image);
             if metrics.occluded {
                 gpu.trim_gpu_cache();
             }

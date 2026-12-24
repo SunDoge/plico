@@ -28,6 +28,54 @@ impl FrameSource for Probe {
 }
 
 #[test]
+fn source_screenshots_write_the_reserved_file_and_report_failures_once() {
+    use plico_renderer::ScreenshotRequest;
+    use std::path::{Path, PathBuf};
+
+    #[derive(Default)]
+    struct Capture(Vec<(PathBuf, Result<PathBuf, String>)>);
+    impl FrameSource for Capture {
+        fn base_color(&self) -> Color {
+            Color::BLACK
+        }
+        fn complete_screenshot(&mut self, path: &Path, result: Result<PathBuf, String>) {
+            self.0.push((path.to_owned(), result));
+        }
+    }
+    let services = DesktopServices::new();
+    assert!(services.screenshot.is_none());
+    assert!(Capture::may_request_screenshots());
+    let complete = services.with_source_screenshots().screenshot.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reported.png");
+    let request = |name: &str| ScreenshotRequest {
+        path: path.clone(),
+        file: std::fs::File::create(dir.path().join(name)).unwrap(),
+    };
+    let mut source = Capture::default();
+    let image = image::RgbaImage::from_pixel(2, 1, image::Rgba([10, 20, 30, 40]));
+    complete(&mut source, request("reserved.png"), Ok(image.clone()));
+    let error = "capture failed".to_owned();
+    complete(&mut source, request("failed.png"), Err(error.clone()));
+    assert_eq!(
+        source.0,
+        [(path.clone(), Ok(path.clone())), (path.clone(), Err(error))]
+    );
+    assert!(!path.exists());
+    assert_eq!(
+        image::open(dir.path().join("reserved.png"))
+            .unwrap()
+            .to_rgba8(),
+        image
+    );
+    assert!(
+        std::fs::read(dir.path().join("failed.png"))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn automatic_registration_matches_compiled_services() {
     let services = DesktopServices::full();
     assert_eq!(services.clipboard.is_some(), cfg!(feature = "clipboard"));

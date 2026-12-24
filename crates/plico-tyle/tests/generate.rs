@@ -157,10 +157,21 @@ fn all_shared_rust_box_setters_are_available_on_each_styled_builder() {
     let (_, setters) = include_str!("../../plico-tree/src/style.rs")
         .split_once("macro_rules! impl_box_style_methods {")
         .unwrap();
+    // Only the unconditional methods are shared. The optional macro block
+    // accepts a pre-bound native program on builders that store one.
+    let mut optional = false;
     let methods: Vec<_> = setters
         .lines()
         .filter_map(|line| {
-            let line = line.trim_start();
+            let line = line.trim();
+            match line {
+                "$(" => optional = true,
+                ")?" => optional = false,
+                _ => {}
+            }
+            if optional {
+                return None;
+            }
             let line = line.strip_prefix("pub fn ").unwrap_or(line);
             let (method, _) = line.split_once('(')?;
             (!method.is_empty() && method.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()))
@@ -168,6 +179,7 @@ fn all_shared_rust_box_setters_are_available_on_each_styled_builder() {
         })
         .collect();
     assert!(methods.contains(&"corner_smoothing") && methods.contains(&"padding_edges"));
+    assert!(methods.contains(&"material"));
     for target in ["Layout", "Grid", "Scroll", "Box", "Button", "Input"] {
         let body = sdk
             .split(&format!("impl {target}Builder {{"))

@@ -116,7 +116,7 @@ impl Effects {
     }
 }
 
-impl<V: TreeView> TreeSource<V> {
+impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
     pub(super) fn update_effect_window(&mut self, window: WindowResourceKey) -> bool {
         if self.effects.window == window {
             return false;

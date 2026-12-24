@@ -53,7 +53,7 @@ impl TreeInner {
                 let Some(flex) = pod.widget_ref::<FlexWidget>() else {
                     continue;
                 };
-                let target = MatchFace::from(*flex.box_style());
+                let target = MatchFace::from(flex);
                 if !instant
                     && self.match_source(id).is_some()
                     && let Some(Some((_, _, from))) = self.matches.previous.get(&key)

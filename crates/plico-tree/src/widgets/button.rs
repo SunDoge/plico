@@ -84,6 +84,7 @@ impl ToggleKey {
 }
 
 mod glass_motion;
+use super::panel_glass::GlassProgram;
 use glass_motion::GlassMotion;
 
 mod horizontal_drag;
@@ -753,6 +754,7 @@ pub struct Button<'t> {
     icon_size: f32,
     variant: ButtonVariant,
     style: BoxStyle,
+    glass_program: Option<GlassProgram>,
     style_animation: Option<plico::Animation>,
     font_size: Option<f32>,
     text_color: Option<Color>,
@@ -773,7 +775,7 @@ impl<'t> Button<'t> {
         self
     }
 
-    impl_box_style_methods!(style);
+    impl_box_style_methods!(style, glass_program);
 
     plico::builder_setters! {
         cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
@@ -1120,11 +1122,7 @@ impl WidgetSpec for Button<'_> {
                 semantics: self.semantics,
                 paragraph: ControlLabel::default(),
                 icon: Default::default(),
-                glass_motion: self
-                    .style
-                    .material
-                    .is_some_and(|glass| glass.enabled)
-                    .then(Box::default),
+                glass_motion: self.glass_program.map(GlassMotion::new),
                 popup_morphing: false,
                 horizontal_drag: self.semantics.track_horizontal_drag.then(Box::default),
                 face_motion: (self.variant != ButtonVariant::CustomBase
@@ -1190,8 +1188,10 @@ impl WidgetSpec for Button<'_> {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.style != self.style {
-            if self.style.material.is_some_and(|glass| glass.enabled) {
-                widget.glass_motion.get_or_insert_with(Box::default);
+            if let Some(program) = self.glass_program {
+                widget
+                    .glass_motion
+                    .get_or_insert_with(|| GlassMotion::new(program));
             } else {
                 widget.glass_motion = None;
             }
@@ -1277,6 +1277,7 @@ fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
         icon_size: 15.,
         variant,
         style: BoxStyle::default(),
+        glass_program: None,
         style_animation: None,
         font_size: None,
         text_color: None,

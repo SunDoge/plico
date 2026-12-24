@@ -1,5 +1,9 @@
 import { cargoTest, commandTest } from "./suite";
 
+if (process.platform === "linux") {
+  commandTest("default UI dependency budgets", ["python3", "scripts/check-ui-dependencies.py"]);
+}
+
 commandTest("application widget boundaries", [
   "python3",
   "scripts/check-widget-boundary.py",

@@ -1,16 +1,14 @@
 //! A group paints one glass face around its actions, including press feedback.
 
-use std::{cell::RefCell, sync::OnceLock, time::Duration};
+use std::{cell::RefCell, time::Duration};
 
 use kurbo::Affine;
-use plico::{Animation, Easing, LiquidGlass, ValueChannel, materials::liquid_glass_shader};
-use plico_renderer::{
-    PaintContext, Scene, SemanticNode, SemanticRole, ShaderEffectId, ShaderEffectSource,
-};
+use plico::{Animation, Easing, LiquidGlass, ValueChannel};
+use plico_renderer::{PaintContext, Scene, SemanticNode, SemanticRole, ShaderEffectId};
 
 use crate::{
     AccessCx, Align, BoxConstraints, BoxStyle, Color, DirtyFlags, FlexDirection, InnerResponse,
-    LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec, widgets::shader::validate,
+    LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec, widgets::panel_glass::GlassProgram,
 };
 
 /// One glass body for a row or column of actions.
@@ -61,6 +59,7 @@ pub struct GroupWidget {
     direction: FlexDirection,
     style: BoxStyle,
     effect: ShaderEffectId,
+    program: GlassProgram,
     motion: RefCell<[ValueChannel; 2]>,
 }
 
@@ -100,11 +99,7 @@ impl Widget for GroupWidget {
 
 impl GroupWidget {
     fn paint_glass(&self, cx: &mut PaintCx<'_>, scene: &mut Scene, glass: LiquidGlass) {
-        static SHADER: OnceLock<ShaderEffectSource> = OnceLock::new();
-        let source = SHADER.get_or_init(|| {
-            validate(liquid_glass_shader().prefilter_backdrop(0.))
-                .expect("the embedded button group shader must validate")
-        });
+        let source = self.program.prefiltered(0.);
         let within =
             |node: Option<_>| node.is_some_and(|node| cx.tree.contains_node(cx.node_id, node));
         let targets = [within(cx.tree.hovered), within(cx.tree.pressed)];
@@ -138,12 +133,7 @@ impl GroupWidget {
             cx.device_scale(),
             cx.text(),
         );
-        paint.draw_shader_effect(
-            self.effect,
-            source.clone(),
-            0.,
-            surface.values.as_slice().into(),
-        );
+        paint.draw_shader_effect(self.effect, source, 0., surface.values.as_slice().into());
         let inset = -f64::from(outset);
         scene.append_scene(paint.finish(), Affine::translate((inset, inset)));
     }
@@ -159,6 +149,7 @@ impl WidgetSpec for ButtonGroup {
                 direction: self.direction,
                 style: self.style,
                 effect: ShaderEffectId::new(),
+                program: GlassProgram::bind(),
                 motion: RefCell::new([ValueChannel::new(0., self.now); 2]),
             },
             crate::Response::idle(!self.style.disabled),

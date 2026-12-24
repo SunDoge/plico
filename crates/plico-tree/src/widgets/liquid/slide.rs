@@ -6,7 +6,7 @@ use kurbo::{Affine, BezPath, Rect, Stroke};
 use plico_renderer::{PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
 use super::{ActionState, PRESS_SPRING, spring};
-use crate::widgets::panel_glass::{PanelGlass, paint_panel};
+use crate::widgets::panel_glass::{GlassProgram, PanelGlass, paint_panel};
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, LayoutCx,
     Length, LiquidGlass, PaintCx, Size, Ui, Widget, WidgetSpec,
@@ -274,8 +274,8 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
                 success: self.success,
                 motion: RefCell::new(plico::ValueChannel::new(f32::from(self.disabled), self.now)),
                 press: RefCell::new(plico::ValueChannel::new(0., self.now)),
-                track: PanelGlass::new(),
-                lens: PanelGlass::new(),
+                track: PanelGlass::new(GlassProgram::bind()),
+                lens: PanelGlass::new(GlassProgram::bind()),
             },
             false,
         )

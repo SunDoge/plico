@@ -3,18 +3,18 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use plico::{Direction, icons, widgets::PrefixSearch};
+use plico::{Direction, widgets::PrefixSearch};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
 
-use super::branch_disclosure::{Disclosure, Target};
+use super::branch_disclosure::{Branch, Disclosure, Target};
 
 use crate::{
     AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
     LayoutCx, NodeId, PaintCx, Response, Size, Ui, Widget, WidgetSpec,
     style::BoxStyle,
-    widgets::{Button, ButtonWidget, button_base, column, icon, text},
+    widgets::{Button, ButtonWidget, button_base, column, text},
 };
 
 #[derive(Clone)]
@@ -320,14 +320,29 @@ impl WidgetSpec for TreeItemSpec<'_> {
 /// One row of a [`tree`]: a pointer disclosure arrow for branches, then a
 /// selectable label. Indentation belongs to the row so clicking it selects
 /// and focuses the item.
+#[inline]
 pub fn tree_item(
     ui: &mut Ui<'_>,
     label: &str,
     selected: bool,
-    mut open: Option<&mut bool>,
+    open: Option<&mut bool>,
     depth: usize,
     content: impl FnOnce(&mut Ui<'_>),
 ) -> Response {
+    let (response, expanded) = item_row(ui, label, selected, open.map(Branch::new), depth);
+    if expanded {
+        content(ui);
+    }
+    response
+}
+
+fn item_row(
+    ui: &mut Ui<'_>,
+    label: &str,
+    selected: bool,
+    mut branch: Option<Branch<'_>>,
+    depth: usize,
+) -> (Response, bool) {
     let m = ui.theme().metrics;
     let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
     let tree_state = ui.env::<TreeScope>().map(|s| Rc::clone(&s.state));
@@ -368,8 +383,7 @@ pub fn tree_item(
         btn = btn.background(Color::Accent);
     }
 
-    let is_branch = open.is_some();
-    let is_open_initial = open.as_deref().copied();
+    let is_open_initial = branch.as_ref().map(|branch| *branch.open);
 
     let mut toggled_by_arrow = false;
     let (row_id, response) = ui.widget(TreeItemSpec {
@@ -389,8 +403,8 @@ pub fn tree_item(
     }
 
     ui.with_parent(row_id, |ui| {
-        if let Some(is_open) = is_open_initial {
-            let arrow_label = if is_open { "Collapse" } else { "Expand" };
+        if let Some(branch) = &branch {
+            let arrow_label = if *branch.open { "Collapse" } else { "Expand" };
             let (_, toggled, ()) = ui.container(
                 Disclosure {
                     label: arrow_label,
@@ -399,21 +413,12 @@ pub fn tree_item(
                     target: Target::TreeRow,
                 },
                 |ui| {
-                    let glyph = if is_open {
-                        &icons::CHEVRON_DOWN
-                    } else if direction == Direction::Rtl {
-                        &icons::CHEVRON_LEFT
+                    let ink = if selected {
+                        Color::OnAccent
                     } else {
-                        &icons::CHEVRON_RIGHT
+                        Color::Muted
                     };
-                    icon(glyph)
-                        .size(icon_size, icon_size)
-                        .color(if selected {
-                            Color::OnAccent
-                        } else {
-                            Color::Muted
-                        })
-                        .show(ui);
+                    branch.icon(direction).show(ui, icon_size, ink);
                 },
             );
             toggled_by_arrow = toggled;
@@ -434,26 +439,22 @@ pub fn tree_item(
     });
 
     if (toggled_by_arrow || toggled_by_key)
-        && let Some(flag) = open.as_deref_mut()
+        && let Some(branch) = &mut branch
     {
-        *flag = !*flag;
+        *branch.open = !*branch.open;
         ui.request_rebuild();
     }
 
-    let is_open_now = open.as_deref().copied().unwrap_or(false);
+    let is_open_now = branch.is_some_and(|branch| *branch.open);
     if let Some(state) = &tree_state {
         state.borrow_mut().rows.push(TreeRowInfo {
             id: row_id,
             depth,
-            is_branch,
+            is_branch: is_open_initial.is_some(),
             is_open: is_open_now,
             label: Rc::from(label),
         });
     }
 
-    if is_open_now {
-        content(ui);
-    }
-
-    response
+    (response, is_open_now)
 }

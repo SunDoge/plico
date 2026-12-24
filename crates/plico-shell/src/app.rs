@@ -510,11 +510,7 @@ impl EventLoopOptions {
 
 /// Run one frame source with compiled services. Use [DesktopServices::run_source] to restrict them.
 pub fn run_window(source: impl FrameSource + 'static, options: WindowOptions) -> crate::Result<()> {
-    run_windows(
-        vec![(Box::new(source), options)],
-        EventLoopOptions::default(),
-    )
-    .map(|_| ())
+    DesktopServices::full().run_source(source, options)
 }
 
 /// Run independent windows on one native event loop. The factory and
@@ -529,20 +525,35 @@ pub fn run_windows(
 
 impl DesktopServices {
     /// Launch one frame source with this service set.
-    pub fn run_source(
+    pub fn run_source<S: FrameSource + 'static>(
         self,
-        source: impl FrameSource + 'static,
+        source: S,
         options: WindowOptions,
     ) -> crate::Result<()> {
-        self.run_windows(
-            vec![(Box::new(source), options)],
-            EventLoopOptions::default(),
-        )
-        .map(|_| ())
+        let services = if S::may_request_screenshots() {
+            self.with_source_screenshots()
+        } else {
+            self
+        };
+        services
+            .launch(
+                vec![(Box::new(source), options)],
+                EventLoopOptions::default(),
+            )
+            .map(|_| ())
     }
 
     /// Launch frame sources with only the registered shell services.
     pub fn run_windows(
+        self,
+        windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
+        options: EventLoopOptions,
+    ) -> crate::Result<RunOutcome> {
+        // Erased sources and the window factory can introduce new requesters.
+        self.with_source_screenshots().launch(windows, options)
+    }
+
+    fn launch(
         self,
         windows: Vec<(Box<dyn FrameSource>, WindowOptions)>,
         options: EventLoopOptions,

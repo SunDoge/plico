@@ -333,3 +333,59 @@ fn retained_hooks_keep_their_slots_when_a_conditional_hook_unmounts() {
     assert_eq!(test.view().memo_runs, 1);
     assert_eq!(test.find("Memoized").unwrap().id, original);
 }
+
+#[test]
+fn removing_inline_links_clears_targets_even_when_reusing_a_formatted_label() {
+    use plico_renderer::SemanticRole;
+
+    #[derive(Default)]
+    struct Caption {
+        linked: bool,
+        formatted: bool,
+        activations: usize,
+    }
+
+    impl TreeView for Caption {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if self.linked {
+                let link = plico::InlineLink::web(0..4, "https://example.org", "Open").unwrap();
+                let (_, event) = text("Read more")
+                    .key("caption")
+                    .inline_links(&[link])
+                    .show_with_links(ui);
+                self.activations += usize::from(event.is_some());
+            } else if self.formatted {
+                text_fmt(format_args!("Read {}", "more"))
+                    .key("caption")
+                    .show(ui);
+            } else {
+                text("Read more").key("caption").show(ui);
+            }
+        }
+    }
+
+    let mut ui = TreeTester::new(Caption::default());
+    let caption = ui.find("Read more").unwrap().id;
+    for formatted in [false, true] {
+        ui.source.update(|v| v.linked = true);
+        ui.frame();
+        ui.press_key("Tab");
+        let link = ui.node(SemanticRole::Link, "Read");
+        assert_eq!(ui.semantics().focus, Some(link.id));
+        ui.press_key("Enter");
+        ui.source.update(|v| {
+            v.linked = false;
+            v.formatted = formatted;
+        });
+        ui.frame();
+        assert_eq!(ui.find("Read more").unwrap().id, caption);
+        assert_ne!(ui.semantics().focus, Some(link.id));
+        assert!(
+            ui.semantics()
+                .nodes
+                .iter()
+                .all(|n| n.role != SemanticRole::Link)
+        );
+    }
+    assert_eq!(ui.view().activations, 2);
+}

@@ -64,7 +64,10 @@ pub fn run_tree_with_services<V: plico_tree::TreeView + 'static>(
     options: WindowOptions,
     services: DesktopServices,
 ) -> Result<(), DesktopError> {
-    let mut source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    // run_source creates an event loop without persistence extensions. Custom
+    // hosts using TreeSource::new / with_clock keep both checkpoint hooks.
+    let mut source =
+        plico_tree::TreeSource::transient_with_clock(view, plico::SystemClock::default());
     if options.background.requires_alpha() {
         source = source.with_transparent_background();
     }

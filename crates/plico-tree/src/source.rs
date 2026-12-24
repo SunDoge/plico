@@ -109,7 +109,11 @@ pub trait TreeView {
 }
 
 /// [`FrameSource`] adapter driving a [`TreeView`] through [`Tree`] and `plico-wgpu`.
-pub struct TreeSource<V: TreeView> {
+///
+/// Custom hosts support persistence by default. Extension-free hosts can
+/// construct a [transient source](Self::transient_with_clock) to keep the
+/// checkpoint codec out of their erased frame source.
+pub struct TreeSource<V: TreeView, const CHECKPOINTS: bool = true> {
     pub view: V,
     pub tree: Tree,
     effects: effects::Effects,
@@ -127,6 +131,31 @@ pub struct TreeSource<V: TreeView> {
 
 impl<V: TreeView> TreeSource<V> {
     pub fn new(view: V) -> Self {
+        Self::from_view(view)
+    }
+
+    /// Drive the view with a host-provided clock and support checkpoint extensions.
+    pub fn with_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
+        Self::from_clock(view, clock)
+    }
+
+    /// For short-lived windows, such as dialogs, with no checkpoint extension.
+    pub fn transient(view: V) -> TreeSource<V, false> {
+        TreeSource::from_view(view)
+    }
+
+    /// Drive the view without host save/restore hooks. Named values still
+    /// survive remounts within this tree.
+    pub fn transient_with_clock(
+        view: V,
+        clock: impl plico::Clock + 'static,
+    ) -> TreeSource<V, false> {
+        TreeSource::from_clock(view, clock)
+    }
+}
+
+impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
+    fn from_view(view: V) -> Self {
         let mut tree = Tree::new();
         tree.set_theme(view.theme());
         Self {
@@ -146,9 +175,8 @@ impl<V: TreeView> TreeSource<V> {
         }
     }
 
-    /// Construct a `TreeSource` driven by an injected deterministic [`plico::Clock`].
-    pub fn with_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
-        let mut source = Self::new(view);
+    fn from_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
+        let mut source = Self::from_view(view);
         source.enable_theme_transition();
         let now = clock.now();
         source.last_clock_now = now;
@@ -554,7 +582,11 @@ impl<V: TreeView> TreeSource<V> {
     }
 }
 
-impl<V: TreeView> FrameSource for TreeSource<V> {
+impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPOINTS> {
+    fn may_request_screenshots() -> bool {
+        false
+    }
+
     fn set_presentation_lead(&mut self, lead: std::time::Duration) {
         self.tree.inner.presentation_lead = lead;
     }
@@ -1051,6 +1083,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
+        if !CHECKPOINTS {
+            return None;
+        }
         match self.tree.inner.storage.as_ref()?.dump() {
             Ok(bytes) => Some(bytes),
             Err(error) => {
@@ -1063,7 +1098,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn restore_persisted(&mut self, bytes: &[u8]) {
-        if let Err(error) = self.tree.load_persisted(bytes) {
+        if CHECKPOINTS && let Err(error) = self.tree.load_persisted(bytes) {
             #[cfg(feature = "profiling")]
             tracing::warn!(%error, "could not restore retained state");
             let _ = error;

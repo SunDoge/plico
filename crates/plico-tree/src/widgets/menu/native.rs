@@ -27,7 +27,7 @@ pub(crate) fn native_items<A: Copy + Hash>(
                         command.enabled = !item.disabled;
                         command.mark = match item.mark {
                             None => MenuMark::None,
-                            Some(Mark::Check(value)) => MenuMark::Checkbox(value),
+                            Some(Mark::Check(value)) => MenuMark::Checkbox(value.is_some()),
                             Some(Mark::Radio(value)) => MenuMark::Radio(value),
                         };
                         command.shortcut = item.shortcut.map(Into::into);
@@ -35,7 +35,7 @@ pub(crate) fn native_items<A: Copy + Hash>(
                         command.into()
                     }
                     Entry::Separator => ContextMenuItem::Separator,
-                    Entry::Submenu(id, children) => {
+                    Entry::Submenu(id, children, _) => {
                         if item.disabled
                             || item.mark.is_some()
                             || item.shortcut.is_some()
@@ -64,7 +64,7 @@ pub(crate) fn native_choice<A: Copy + Hash>(items: &[MenuItem<'_, A>], command: 
                 Entry::Command(action) => {
                     (Key::of((parent, action)).0 == command).then_some(action)
                 }
-                Entry::Submenu(id, children) => find(children, Key::of((parent, id)), command),
+                Entry::Submenu(id, children, _) => find(children, Key::of((parent, id)), command),
                 Entry::Separator => None,
             })
     }

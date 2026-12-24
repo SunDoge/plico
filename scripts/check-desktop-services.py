@@ -56,6 +56,25 @@ plico-tree = {{ path = "{ROOT}/crates/plico-tree" }}
 """)
     cases = {
         "base": ("DesktopServices::new()", set()),
+        # A custom frame source can be handed to a persistence extension even
+        # before the view declares its first named slot. The convenience
+        # runner has no such extensions.
+        "checkpoints": (
+            "DesktopServices::new().run_source("
+            "plico_tree::TreeSource::with_clock(Hello, plico::SystemClock::default()), options)",
+            set(),
+        ),
+        "forwarded": (
+            "DesktopServices::new().run_source("
+            "ZoomSource::new(Box::new(plico_tree::TreeSource::transient(Hello))), options)",
+            set(),
+        ),
+        "erased": (
+            "DesktopServices::new().run_windows("
+            "vec![(Box::new(plico_tree::TreeSource::transient(Hello)), options)], "
+            "EventLoopOptions::default()).map(|_| ())",
+            set(),
+        ),
         "automatic": ("run_tree(Hello, options)", set(MARKERS)),
         "native_text": ("DesktopServices::new().native_text_only()", set()),
         "native_password": ("DesktopServices::new().native_text_only()", set()),
@@ -66,7 +85,7 @@ plico-tree = {{ path = "{ROOT}/crates/plico-tree" }}
     for name in MARKERS:
         cases[name] = (f"DesktopServices::new().{name}()", {name})
     for name, (call, _) in cases.items():
-        if name != "automatic":
+        if name not in ("automatic", "checkpoints", "forwarded", "erased"):
             call = f"run_tree_with_services(Hello, options, {call})"
         source = HELLO.replace("CALL", call)
         if name == "native_password":
@@ -155,6 +174,17 @@ static ICON: plico::SvgAsset = plico::SvgAsset::new(
     base = TARGET / "release/audit_base"
     for name, (_, expected) in cases.items():
         symbols = inspect(name, TARGET / "release" / f"audit_{name}")
+        if ("rmp_serde::" in symbols) != (name == "checkpoints"):
+            print("  unexpected checkpoint codec linkage")
+            failed = True
+        if "::text::inline_target::declare" in symbols:
+            print("  unexpected inline link declaration in a plain desktop window")
+            failed = True
+        # The clipboard also encodes PNG. Check the reserved-file handler,
+        # not whether the png crate is reachable at all.
+        if ("plico_shell::renderer::write_png_file" in symbols) != (name in ("forwarded", "erased")):
+            print("  unexpected source screenshot handler linkage")
+            failed = True
         if name == "base" and "wgpu_hal::gles::egl::Instance" in symbols:
             print("  unexpected GLES backend in the Vulkan build")
             failed = True

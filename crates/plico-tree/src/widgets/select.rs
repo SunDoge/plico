@@ -16,7 +16,8 @@ use crate::{
         field_frame::choice_trigger,
         icon,
         option_rows::{OptionRows, option_button, option_label},
-        popup::{PanelGeometry, PopupAccess, Portal},
+        panel_glass::BoundGlass,
+        popup::{PanelGeometry, PopupAccess, Portal, StretchGlass},
         row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
         text,
@@ -116,8 +117,8 @@ pub struct Select<'a, T> {
     value: &'a mut T,
     options: &'a [SelectOption<'a, T>],
     placeholder: Cow<'a, str>,
-    material: Option<LiquidGlass>,
-    stretch_glass: bool,
+    material: Option<BoundGlass>,
+    stretch_glass: Option<&'static StretchGlass>,
     preview_token: Option<u64>,
     width: Option<f32>,
     checkmarks: bool,
@@ -130,14 +131,13 @@ pub struct Select<'a, T> {
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
     plico::builder_setters! {
         placeholder(label: impl Into<Cow<'a, str>>) => placeholder = label.into();
-        material(material: LiquidGlass) => material = Some(material);
+        material(material: LiquidGlass) => material = Some(BoundGlass::new(material));
     }
 
     /// Use a refractive list that stretches from the trigger.
     pub fn glass(mut self) -> Self {
-        self.stretch_glass = true;
-        self.material = Some(LiquidGlass::regular());
-        self
+        self.stretch_glass = Some(StretchGlass::bind());
+        self.material(LiquidGlass::regular())
     }
 
     /// Open once for each new token while leaving focus in its current control.
@@ -215,10 +215,10 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
 
         let metrics = ui.theme().metrics;
         let space = f32::from(metrics.spacing);
-        let intrinsic = self.width.is_none() && !self.stretch_glass;
+        let intrinsic = self.width.is_none() && self.stretch_glass.is_none();
         let width = self
             .width
-            .or_else(|| self.stretch_glass.then_some(space * 35.));
+            .or_else(|| self.stretch_glass.map(|_| space * 35.));
         let mut visual = choice_trigger(self.label.as_ref(), metrics)
             .width(width.map_or(Length::Auto, Length::Px))
             .min_width(if intrinsic { space * 35. } else { 0. })
@@ -230,7 +230,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             visual = visual.padding_x(10.).padding_y(metrics.control_inset(6.));
         }
         if let Some(material) = self.material {
-            visual = visual.material(material);
+            visual = visual.bound_material(material);
         }
         let (anchor, input, _) = ui.container(
             TriggerSpec {
@@ -278,7 +278,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let mut open = state.open;
         let focus_search = open && !state.previewing && !was_open;
         let mut search_editor = None;
-        let gap = if self.stretch_glass {
+        let gap = if self.stretch_glass.is_some() {
             12.
         } else if self.checkmarks {
             4.
@@ -325,7 +325,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
                     self.value,
                     self.checkmarks,
                     space,
-                    self.stretch_glass,
+                    self.stretch_glass.is_some(),
                 );
                 let choice = choice.or_else(|| search.as_ref().and_then(|result| result.choice));
                 let dismissed = search.is_some_and(|result| result.dismissed);
@@ -476,7 +476,7 @@ pub fn select<'a, T>(
         options,
         placeholder: Cow::Borrowed(""),
         material: None,
-        stretch_glass: false,
+        stretch_glass: None,
         preview_token: None,
         width: None,
         checkmarks: false,

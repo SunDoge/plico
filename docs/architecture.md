@@ -1,5 +1,35 @@
 # 架构与后端边界
 
+## Rust UI 回归检查
+
+| 命令 | 检查范围 | 自动执行时机 |
+|---|---|---|
+| `python3 scripts/check-ui-dependencies.py` | 默认生产依赖、构建依赖和可选能力隔离 | Linux 的 `test:core` |
+| `python3 scripts/check-widget-linkage.py` | Release 符号、去符号体积、增加调用点的边际成本 | 相关 PR 和 main 变更触发独立的 UI release linkage 工作流，也可手动运行 |
+| `python3 scripts/check-desktop-services.py` | 独立桌面应用的服务、持久化、截图和文字后端链接结果 | 变更桌面宿主和服务绑定时，在 Linux 上运行 |
+
+### 预算与排查
+
+- 在 Linux 宿主上分别运行四次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。初始基线与上限分别为 Linux 的 `plico-ui` 164 / 172，`plico-desktop` 的 Linux 353 / 370、Windows MSVC 260 / 273、macOS arm64 243 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
+- 依赖变化查 `reports/ui-dependencies.json` 和相同目标下的 `cargo tree -p 包名 --target 目标 -e normal,build -i 依赖名`。用 `cargo build --locked --timings` 配合具体包和构建配置定位耗时。不要把热缓存命中当作冷编译改善。
+- Linux x86-64 的普通控件、容器、分段选择、Nova、纯文字侧栏分组、树叶节点、数据表和固定行高列表探针各限制在 3 MiB，增加 15 个列表调用点最多增长 128 KiB。探针分别链接，覆盖声明和完整 CPU 帧。用 GNU nm 检查 SVG、WebP、列表动画、WGSL 解析、玻璃绘制、行内链接和状态编解码符号，显式启用的对照用例也必须检出。结果写入 `reports/widget-linkage.json`。
+- 桌面宿主在类型擦除前选择可选能力。默认的 `TreeSource::new` 和 `with_clock` 支持持久化扩展。没有扩展的 `run_tree` 和 `run_tree_with_services` 使用临时帧源，保留树内命名状态，省去保存和恢复快照的入口。自定义帧源默认支持截图，多窗口入口也会保留截图处理。
+- 预算变更需要说明新增能力，提交同工具链、同目标和同特性下的对照数据。若只是多出依赖，先检查默认 feature、共享代码中的强引用和重复单态化。不得用减少样本或删除正向用例来换取通过。
+
+### 按需绑定的实测范围
+
+以下是同一工作区改造前后的独立程序对照。环境为 Linux x86-64、rustc 1.100.1，使用优化构建和 GNU `strip`，按十进制 MB 统计。每一行都包含程序自身和公共依赖，节省量不能相加。
+
+| 入口 | 改造前 | 改造后 |
+|---|---:|---:|
+| 仅声明 `button("Test")` | 2.90 MB | 1.47 MB |
+| `TreeTester` 为一行普通文字生成 CPU 帧 | 4.16 MB | 2.73 MB |
+| 桌面 Hello World，`run_tree` 默认服务 | 22.23 MB | 21.95 MB |
+| 同一窗口，`run_tree_with_services` 传入 `DesktopServices::new()` | 15.58 MB | 15.18 MB |
+
+前两项能裁掉玻璃材质带入的 WGSL 解析器。桌面程序的 wgpu 自身依赖 WGSL，主要收益来自移除未使用的保存、恢复、截图和文本链接处理。默认服务仍可通过剪贴板使用 PNG 编码。检查回归时优先比较同一入口的符号和体积，单个控件的降幅不能外推到完整应用。
+
+## 后端边界与迁移记录
 
 当前 crate 划分与旧协议清理见 [后端清理](backend-cleanup.md)；下文部分迁移记录保留历史上下文。
 

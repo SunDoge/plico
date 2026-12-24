@@ -162,7 +162,7 @@ pub use slide::{slide_to_confirm, slide_to_confirm_xl};
 
 /// Glass segmented tab bar.
 pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str], tab_width: f32) {
-    let _ = plain_tabs(selected, labels).glass_pill(tab_width).show(ui);
+    let _ = plain_tabs(selected, labels).show_glass(ui, tab_width);
 }
 
 /// Glass dropdown menu wrapping [`menu`].

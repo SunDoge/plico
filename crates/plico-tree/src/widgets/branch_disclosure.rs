@@ -1,14 +1,43 @@
-//! Pointer-only branch disclosure for trees and collection-backed outlines.
+//! Branch disclosure for trees, sidebar sections and collection-backed outlines.
 use std::{cell::RefCell, rc::Rc};
 
+use plico::{Direction, icons};
 use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
-use super::data_table::CollectionController;
+use super::{BoundIcon, data_table::CollectionController};
 use crate::{
     AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, Justify, LayoutCx, Length,
     NodeId, Size, Widget, WidgetSpec,
     style::{BoxStyle, FlexDirection},
 };
+
+/// Bind the arrow when a caller supplies an expansion state. The current
+/// direction and state are still sampled when the row is declared.
+pub(super) struct Branch<'a> {
+    pub open: &'a mut bool,
+    arrow: fn(bool, Direction) -> BoundIcon,
+}
+
+impl<'a> Branch<'a> {
+    #[inline]
+    pub fn new(open: &'a mut bool) -> Self {
+        Self { open, arrow }
+    }
+
+    pub fn icon(&self, direction: Direction) -> BoundIcon {
+        (self.arrow)(*self.open, direction)
+    }
+}
+
+pub(super) fn arrow(open: bool, direction: Direction) -> BoundIcon {
+    BoundIcon::new(if open {
+        &icons::CHEVRON_DOWN
+    } else if direction == Direction::Rtl {
+        &icons::CHEVRON_LEFT
+    } else {
+        &icons::CHEVRON_RIGHT
+    })
+}
 
 pub(super) enum Target {
     TreeRow,

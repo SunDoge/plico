@@ -45,12 +45,23 @@ linker even if no caller enables the option.
 - Preserve dynamic behavior such as toolbar overflow and image format detection.
   Use Cargo features for optional dependencies or backends shared by a product.
   Link-time pruning alone does not remove dependencies from Cargo's build graph.
+- A composite control can bind a material once with `BoundGlass::new` and
+  pass it down with `.bound_material(...)`. Shared paint methods dispatch
+  through that binding. Transparency preferences can temporarily suppress
+  drawing without losing the binding. A matched transition keeps its source
+  binding until the last frame even if the original node is gone.
+- Keep optional work reachable only from sites that enable it. For example,
+  `.inline_links(...)` supplies the link target and layout callbacks.
+  Returning to a plain or formatted label must remove the previous targets.
 
 On Linux, run `python3 scripts/check-widget-linkage.py` with GNU `nm` available.
 It links separate release probes so enabled controls cannot mask dependencies
 of plain controls. Add a lightweight case and a positive control when introducing
 a new expensive capability. Check behavior separately with the widget tests.
-A full Gallery build intentionally links all showcased capabilities.
+The script also drives full CPU frames to catch code referenced by retained
+painting or layout. GPU hosts use WGSL themselves, so their binaries cannot
+isolate widget shader dependencies. Test desktop host bindings separately
+with `python3 scripts/check-desktop-services.py`.
 
 ## Explicit derived data
 
@@ -91,8 +102,9 @@ sensitive data. Use `ui.keyed` for multiple instances at one call site.
 ## List cost checks
 
 - `python3 scripts/check-widget-linkage.py` requires GNU nm and strip. It checks
-  decoder bindings, verifies that only the animated list probe pulls in the
-  animation channel among the list probes, and writes stripped sizes to
+  decoders, glass effects, text links and stored state. Only the animated
+  list probe should pull in the animation channel among the list probes.
+  The script writes stripped sizes and capabilities to
   `reports/widget-linkage.json`. The budget for 15 additional fixed list sites
   is 128 KiB over one site in the same build.
 - `cargo run --locked --release -p plico-tree --features plico-text/system --example allocations`

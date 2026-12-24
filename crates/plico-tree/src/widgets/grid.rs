@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-use super::panel_glass::{PanelGlass, paint_panel};
+use super::panel_glass::{GlassProgram, PanelGlass, paint_panel};
 
 /// Retained CSS Grid container backed by the shared layout graph.
 pub struct GridWidget {
@@ -80,6 +80,7 @@ impl Widget for GridWidget {
 pub struct Grid {
     key: Option<Key>,
     style: BoxStyle,
+    glass_program: Option<GlassProgram>,
     template: GridTemplate,
     flow: GridFlow,
     column_gap: Option<f32>,
@@ -87,7 +88,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    impl_box_style_methods!(style);
+    impl_box_style_methods!(style, glass_program);
 
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
@@ -147,7 +148,7 @@ impl WidgetSpec for Grid {
         (
             GridWidget {
                 style: self.style,
-                glass: PanelGlass::for_material(self.style.material),
+                glass: self.glass_program.map(GlassProgram::panel),
                 named_areas: grid_areas(&self.template),
                 template: self.template,
                 flow: self.flow,
@@ -167,7 +168,7 @@ impl WidgetSpec for Grid {
             || widget.column_gap != self.column_gap
             || widget.row_gap != self.row_gap
         {
-            PanelGlass::update(&mut widget.glass, self.style.material);
+            PanelGlass::update(&mut widget.glass, self.glass_program);
             widget.style = self.style;
             if widget.template != self.template {
                 widget.named_areas = grid_areas(&self.template);
@@ -188,6 +189,7 @@ pub fn grid() -> Grid {
     Grid {
         key: None,
         style: BoxStyle::default(),
+        glass_program: None,
         template: GridTemplate::default(),
         flow: GridFlow::Row,
         column_gap: None,

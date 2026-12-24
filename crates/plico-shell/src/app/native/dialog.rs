@@ -141,7 +141,7 @@ impl Desktop {
                     .title(title.clone())
                     .initial_inner_size(440, 240)
                     .resizable(false);
-                let source = TreeSource::new(Message {
+                let source = TreeSource::transient(Message {
                     title,
                     body: message.message,
                     buttons: message.buttons,
@@ -153,7 +153,7 @@ impl Desktop {
             }
             Content::Files(request) => {
                 let (options, view) = files::Picker::new(request, answer.clone(), dark);
-                (options, Box::new(TreeSource::new(view)), None)
+                (options, Box::new(TreeSource::transient(view)), None)
             }
         };
         options.app_id = self

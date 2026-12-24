@@ -706,11 +706,14 @@ impl TreeInner {
             if self.native_menus.remove(id) {
                 self.tooltips.popup_closed(id);
             }
-            if let Some(anchor) = pod.widget.as_deref().and_then(Widget::overlay_anchor)
-                && self.popup_controls.get(&anchor) == Some(&id)
+            if let Some(overlay) = pod.widget.as_deref()
+                && let Some(anchor) = overlay.overlay_anchor()
             {
-                self.popup_controls.remove(&anchor);
-                self.tooltips.popup_closed(anchor);
+                self.restore_popup_trigger(overlay);
+                if self.popup_controls.get(&anchor) == Some(&id) {
+                    self.popup_controls.remove(&anchor);
+                    self.tooltips.popup_closed(anchor);
+                }
             }
             for (_, child) in pod.children {
                 self.remove_subtree(child);

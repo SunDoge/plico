@@ -46,7 +46,7 @@ impl TreeInner {
     }
 }
 
-impl<V: TreeView> TreeSource<V> {
+impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
     pub(super) fn sync_hosted_geometry(&mut self, text: &mut TextContext) {
         let time = self.tree.time();
         for index in 0..self.tree.inner.hosted.nodes.len() {

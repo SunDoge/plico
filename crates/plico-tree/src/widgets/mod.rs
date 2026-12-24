@@ -179,6 +179,7 @@ pub use number_input::{NumberInput, number_input};
 pub use numeric_text::{NumericText, numeric_text};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
+pub use panel_glass::BoundGlass;
 pub use popup::{AnchoredPopover, anchored_popover, popover_at};
 pub use range_slider::{RangeSlider, range_slider};
 pub use reveal::{Reveal, reveal};

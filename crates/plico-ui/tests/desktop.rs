@@ -172,8 +172,8 @@ fn toolbar_material_is_scoped_and_respects_accessibility() {
             self.0.clear();
             row().show(ui, |ui| {
                 plico_ui::toolbar_surface(LiquidGlass::window()).show(ui, |ui| {
-                    button("Back").show(ui);
-                    button("Next").show(ui);
+                    plico_ui::nova::toolbar_button(ui, "Back").show(ui);
+                    plico_ui::nova::toolbar_button(ui, "Next").show(ui);
                     self.0.push(SurfaceRole::current(ui));
                     Content.show(ui, |ui| self.0.push(SurfaceRole::current(ui)));
                     self.0.push(SurfaceRole::current(ui));
@@ -188,6 +188,12 @@ fn toolbar_material_is_scoped_and_respects_accessibility() {
         tree.node(SemanticRole::Button, "Next").bounds
     );
     assert_eq!(tree.view().0, [OverGlass, Content, OverGlass, Content]);
+    let glass_faces = |tree: &TreeTester<Roles>| {
+        tree.scene.flattened().commands.iter().filter(|command| {
+            matches!(command, plico_renderer::PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
+        }).count()
+    };
+    assert_eq!(glass_faces(&tree), 2);
     for reduce_transparency in [true, false] {
         tree.source
             .tree
@@ -198,7 +204,11 @@ fn toolbar_material_is_scoped_and_respects_accessibility() {
             });
         tree.frame();
         assert_eq!(tree.view().0, [Toolbar, Content, Toolbar, Content]);
+        assert_eq!(glass_faces(&tree), 0);
     }
+    tree.source.tree.set_display_preferences(Default::default());
+    tree.frame();
+    assert_eq!(glass_faces(&tree), 2);
 }
 
 struct Preferences {

@@ -198,6 +198,99 @@ fn stretched_glass_retargets_at_current_pose_and_animates_only_paint() {
     assert!(!ui.frame_pending());
 }
 
+fn text_runs(ui: &TreeTester<impl TreeView>) -> usize {
+    ui.scene
+        .flattened()
+        .commands
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                PaintCommand::Paragraph { .. } | PaintCommand::GlyphRun { .. }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn switching_an_open_morph_to_a_plain_popover_restores_its_trigger() {
+    #[derive(Default)]
+    struct Popover {
+        open: bool,
+        glass: bool,
+    }
+
+    impl TreeView for Popover {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let popup = anchored_popover("Details", &mut self.open);
+            let popup = if self.glass {
+                popup.glass_centered()
+            } else {
+                popup
+            };
+            popup.show(ui, |ui| {
+                text("Body").show(ui);
+            });
+        }
+    }
+
+    let mut ui = TreeTester::new(Popover::default());
+    let trigger = ui.node_id(SemanticRole::Button, "Details");
+    let initial = text_runs(&ui);
+    assert!(initial > 0);
+    ui.source.update(|p| p.glass = true);
+    ui.frame();
+    ui.click("Details");
+    ui.advance(Duration::from_secs(1));
+    assert!(ui.view().open);
+    ui.source.update(|p| p.glass = false);
+    ui.frame();
+    assert_eq!(ui.node_id(SemanticRole::Button, "Details"), trigger);
+    assert!(ui.find("Body").is_some());
+    assert!(text_runs(&ui) > initial);
+    ui.press_key("Escape");
+    ui.advance(Duration::from_secs(1));
+    assert_eq!(text_runs(&ui), initial);
+}
+
+#[test]
+fn removing_a_centered_popover_during_exit_restores_the_existing_anchor() {
+    struct Anchored {
+        mounted: bool,
+        open: bool,
+    }
+
+    impl TreeView for Anchored {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let (anchor, _) = button("Anchor").show_id(ui);
+            if self.mounted {
+                popover_at("Details", anchor, &mut self.open)
+                    .glass_centered()
+                    .show(ui, |ui| text("Contents").show(ui));
+            }
+        }
+    }
+
+    let mut ui = TreeTester::new(Anchored {
+        mounted: false,
+        open: true,
+    });
+    let anchor = ui.node_id(SemanticRole::Button, "Anchor");
+    let initial = text_runs(&ui);
+    assert!(initial > 0);
+    ui.source.update(|v| v.mounted = true);
+    ui.frame();
+    ui.advance(Duration::from_millis(50));
+    assert!(ui.find("Contents").is_some());
+    ui.source.update(|v| v.open = false);
+    ui.frame();
+    assert!(ui.frame_pending());
+    ui.source.update(|v| v.mounted = false);
+    ui.frame();
+    assert_eq!(ui.node_id(SemanticRole::Button, "Anchor"), anchor);
+    assert_eq!(text_runs(&ui), initial);
+}
+
 #[test]
 fn switching_to_reduced_motion_keeps_open_menu_and_draws_only_settled_glass() {
     let mut ui = TreeTester::new(GlassMenu::default());

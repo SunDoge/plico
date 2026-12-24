@@ -11,18 +11,18 @@ use plico_renderer::{SemanticPopup, SemanticRole};
 
 use crate::{Align, Color, LiquidGlass, NodeId, Ui};
 
-use super::{AnchoredPopover, anchored_popover, box_, column, icon, popup::Portal, text};
+use super::{AnchoredPopover, BoundIcon, anchored_popover, box_, column, popup::Portal, text};
 
 #[derive(Clone, Copy)]
 enum Mark {
-    Check(bool),
+    Check(Option<BoundIcon>),
     Radio(bool),
 }
 
 #[derive(Clone, Copy)]
 enum Entry<'a, A> {
     Command(A),
-    Submenu(A, &'a [MenuItem<'a, A>]),
+    Submenu(A, &'a [MenuItem<'a, A>], fn(Direction) -> BoundIcon),
     Separator,
 }
 
@@ -32,7 +32,7 @@ pub struct MenuItem<'a, A = &'a str> {
     label: &'a str,
     entry: Entry<'a, A>,
     mark: Option<Mark>,
-    icon: Option<&'a SvgAsset>,
+    icon: Option<BoundIcon>,
     icon_color: Option<Color>,
     disabled: bool,
     destructive: bool,
@@ -60,7 +60,16 @@ impl<'a, A> MenuItem<'a, A> {
     }
 
     pub fn submenu(id: A, label: &'a str, children: &'a [Self]) -> Self {
-        Self::item(label, Entry::Submenu(id, children))
+        Self::item(
+            label,
+            Entry::Submenu(id, children, |direction| {
+                BoundIcon::new(if direction == Direction::Rtl {
+                    &icons::CHEVRON_LEFT
+                } else {
+                    &icons::CHEVRON_RIGHT
+                })
+            }),
+        )
     }
 
     pub fn separator() -> Self {
@@ -68,9 +77,9 @@ impl<'a, A> MenuItem<'a, A> {
     }
 
     plico::builder_setters! {
-        checked(checked: bool) => mark = Some(Mark::Check(checked));
+        checked(checked: bool) => mark = Some(Mark::Check(checked.then(|| BoundIcon::new(&icons::CHECK))));
         radio(selected: bool) => mark = Some(Mark::Radio(selected));
-        icon(asset: &'a SvgAsset) => icon = Some(asset);
+        icon(asset: &SvgAsset) => icon = Some(BoundIcon::new(asset));
         icon_color(color: Color) => icon_color = Some(color);
         disabled(disabled: bool);
         shortcut(shortcut: Shortcut) => shortcut = Some(shortcut);
@@ -298,7 +307,7 @@ pub(super) fn show_level<A: Copy + Hash>(
                         column().key(("separator", i)).named_semantics(SemanticRole::Separator, "").height(1.)
                             .width_full().background(Color::Border).show(ui, |_| {});
                     }
-                    Entry::Command(id) | Entry::Submenu(id, _) => {
+                    Entry::Command(id) | Entry::Submenu(id, ..) => {
                         let command = ui.keyed(id, |ui| {
                             show_item(ui, layout, item, &columns, level, previous_hover, previous_pointer)
                         });
@@ -349,7 +358,7 @@ fn show_item<A: Copy + Hash>(
         builder
     };
     let builder = match item.mark {
-        Some(Mark::Check(checked)) => builder.menu_check(checked),
+        Some(Mark::Check(checked)) => builder.menu_check(checked.is_some()),
         Some(Mark::Radio(selected)) => builder.menu_radio(selected),
         None => builder.menu_item(),
     };
@@ -367,8 +376,8 @@ fn show_item<A: Copy + Hash>(
     let (anchor, response) = builder.show_children_id(ui, |ui| {
         if columns.marks {
             match item.mark {
-                Some(Mark::Check(true)) => {
-                    glyph(ui, &icons::CHECK, columns.slot, color);
+                Some(Mark::Check(Some(check))) => {
+                    glyph(ui, check, columns.slot, color);
                 }
                 Some(Mark::Radio(true)) => {
                     box_().size(columns.slot, columns.slot).shrink(0.).align(Align::Center)
@@ -394,9 +403,8 @@ fn show_item<A: Copy + Hash>(
             let ink = if highlighted { Color::OnAccent } else { Color::Muted };
             text(label).font_size(columns.font - 1.).color(ink).semantic_hidden().show(ui);
         }
-        if is_submenu {
-            let arrow = if direction == Direction::Rtl { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT };
-            glyph(ui, arrow, columns.slot, color);
+        if let Entry::Submenu(_, _, arrow) = item.entry {
+            glyph(ui, arrow(direction), columns.slot, color);
         }
     });
 
@@ -418,7 +426,7 @@ fn show_item<A: Copy + Hash>(
         ui.request_rebuild();
     }
     let children = match item.entry {
-        Entry::Submenu(_, children) => children,
+        Entry::Submenu(_, children, _) => children,
         Entry::Command(command) => return response.clicked().then_some(command),
         Entry::Separator => return None,
     };
@@ -444,7 +452,7 @@ pub(super) fn command_shortcuts<A: Copy>(items: &[MenuItem<'_, A>]) -> Vec<(Shor
                 Entry::Command(action) => {
                     out.extend(item.shortcut.map(|shortcut| (shortcut, action)))
                 }
-                Entry::Submenu(_, children) => collect(children, out),
+                Entry::Submenu(_, children, _) => collect(children, out),
                 Entry::Separator => {}
             }
         }
@@ -454,8 +462,8 @@ pub(super) fn command_shortcuts<A: Copy>(items: &[MenuItem<'_, A>]) -> Vec<(Shor
     bindings
 }
 
-fn glyph(ui: &mut Ui<'_>, asset: &SvgAsset, size: f32, color: Color) {
+fn glyph(ui: &mut Ui<'_>, asset: BoundIcon, size: f32, color: Color) {
     box_().size(size, size).shrink(0.).with(ui, |ui| {
-        icon(asset).size(size, size).color(color).show(ui);
+        asset.show(ui, size, color);
     });
 }

@@ -10,7 +10,7 @@ use crate::{
     widgets::{Button, button},
 };
 
-use super::{PanelGeometry, Placement, PopupAccess, Portal};
+use super::{BoundGlass, PanelGeometry, Placement, PopupAccess, Portal};
 
 #[expect(
     clippy::large_enum_variant,
@@ -34,7 +34,7 @@ pub struct AnchoredPopover<'a> {
     gap: f32,
     margin: f32,
     motion: Motion,
-    material: Option<LiquidGlass>,
+    material: Option<BoundGlass>,
     focus_on_open: bool,
     dismiss_on_tab: bool,
     preview: bool,
@@ -94,7 +94,7 @@ impl<'a> AnchoredPopover<'a> {
     }
 
     pub(in crate::widgets) fn stretch_glass(mut self) -> Self {
-        self.geometry.stretch_glass = true;
+        self.geometry.stretch_glass = Some(super::StretchGlass::bind());
         self
     }
 
@@ -107,7 +107,7 @@ impl<'a> AnchoredPopover<'a> {
     }
 
     pub fn material(mut self, material: LiquidGlass) -> Self {
-        self.material = Some(material);
+        self.material = Some(BoundGlass::new(material));
         self
     }
 
@@ -123,7 +123,7 @@ impl<'a> AnchoredPopover<'a> {
     }
 
     pub(in crate::widgets) fn has_glass_motion(&self) -> bool {
-        self.geometry.stretch_glass
+        self.geometry.stretch_glass.is_some()
     }
 
     pub(in crate::widgets) fn preferred_width(&self) -> f32 {

@@ -4,7 +4,7 @@ use std::{cell::Cell, time::Duration};
 
 use plico::{Animated, Easing};
 
-use crate::widgets::panel_glass::{PanelGlass, paint_material};
+use crate::widgets::panel_glass::{GlassProgram, PanelGlass, paint_material};
 use crate::{BoxStyle, LiquidGlass, PaintCx, Scene};
 
 pub(super) struct GlassMotion {
@@ -12,16 +12,14 @@ pub(super) struct GlassMotion {
     channels: Cell<[Animated; 2]>,
 }
 
-impl Default for GlassMotion {
-    fn default() -> Self {
-        Self {
-            surface: PanelGlass::new(),
-            channels: Cell::new([Animated::new(0.); 2]),
-        }
-    }
-}
-
 impl GlassMotion {
+    pub(super) fn new(program: GlassProgram) -> Box<Self> {
+        Box::new(Self {
+            surface: PanelGlass::new(program),
+            channels: Cell::new([Animated::new(0.); 2]),
+        })
+    }
+
     pub(super) fn paint(
         &self,
         glass: LiquidGlass,

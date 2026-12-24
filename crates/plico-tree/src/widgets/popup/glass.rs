@@ -3,13 +3,14 @@ use std::time::Duration;
 use kurbo::{Affine, Rect};
 use plico::{
     Elevation, LiquidGlass,
-    materials::{GlassShaderSurface, PopupList, PopupListPose, PopupMorph, liquid_glass_shader},
+    materials::{GlassShaderSurface, PopupList, PopupListPose, PopupMorph},
 };
 use plico_renderer::{
     PaintContext, Scene, ShaderEffectId, ShaderEffectSource, corner_shape::corner_shape,
     style::CornerRadii,
 };
 
+use super::BoundGlass;
 use crate::{BoxStyle, NodeId, PaintCx, Widget};
 
 pub(super) const RADIUS: f32 = 24.;
@@ -31,7 +32,7 @@ pub(super) struct GlassPopup {
 
 impl GlassPopup {
     pub(super) fn new(
-        material: LiquidGlass,
+        material: BoundGlass,
         centered: bool,
         now: Duration,
         open_at_rest: bool,
@@ -42,10 +43,9 @@ impl GlassPopup {
             (false, true) => Timeline::List(PopupList::open_at_rest(now)),
             (false, false) => Timeline::List(PopupList::default()),
         };
-        let source = super::super::shader::validate(liquid_glass_shader().prefilter_backdrop(5.))
-            .expect("the embedded glass shader must validate");
+        let source = material.program.prefiltered(5.);
         Self {
-            material,
+            material: material.value,
             rows: None,
             timeline,
             effects: [ShaderEffectId::new(), ShaderEffectId::new()],
