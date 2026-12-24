@@ -114,6 +114,20 @@ the new source synchronously in `poll_updates`. Forward that method and
 `set_wake_callback` when embedding it. Check `reload_error()` for failures.
 A bad edit leaves the previous module, state and controls active.
 
+For multi-file projects, enable `packages,watch` and call
+`LiveScript::open_package(root, entry, imports, state, components)`. Pass
+the entry directory and additional local source directories relative to
+`root`, as in the [Radix example](examples/radix/main.rs). The watcher
+monitors these directories recursively and watches the project manifest
+and lockfile. It recompiles the package on save using the original native
+registrations. Each watcher keeps a Tyle syntax cache and the generated SDK.
+Edits that use the same builder methods skip the separate import discovery
+pass. A changed method set or a failed compile triggers full discovery.
+Type checking and bytecode generation still run on every save.
+`LiveScript::syntax_cache_hits()` counts reused syntax files in the last
+package compilation, including virtual SDK files and imports parsed during
+discovery. Changes to Rust state types and grants still require a rebuild.
+
 For manual reload use `ScriptView::reload` and request a host rebuild.
 Call-site IDs can change on recompilation. Use a stable nonempty
 `.key("terminal")` on a native component to preserve its identity when
@@ -124,7 +138,7 @@ may remount the subtree.
 
 The [counter script](examples/counter.tyl) supplies a `view` and an `update` function. The Rust host defines the state type with `#[derive(tyle::Tyle)]` and passes its initial value to `ScriptView::compile`. The host validates the function signatures, compiles the script once, and renders its declarations using the normal `TreeView` implementation. Clicking a button calls the script's update function and then rebuilds its declaration. If either step fails, the previous valid state and UI remain live.
 
-The current prelude covers rows, columns, scroll containers, text, buttons, switches, checkboxes, spacers and dividers. Layout builders accept the same fluent style names as their Rust counterparts and use trailing closures for content:
+The prelude covers rows, columns, grids, boxes, scroll containers, text, buttons, switches, checkboxes, spacers and dividers. Layout builders accept the same fluent style names as their Rust counterparts and use trailing closures for content:
 
 ```tyle
 column().padding(16.0).gap(12.0).show() {
@@ -277,3 +291,171 @@ TreeTester frame. Compilation, label checks, GPU work and display waits
 are excluded. Both labels are checked against a Rust reference each
 frame. Compare the P95 as well as the median, since cache misses still
 pay for the full calculation.
+
+## Git packages and native containers
+
+Enable `packages` for locked, multi-file Tyle projects. See the [Radix package and settings example](../../tyle/README.md) for imports, Git pins, offline compilation and bytecode-only deployments.
+
+`NativeComponents::register_container` adds a scoped native host. The Rust callback receives typed props and a retained child renderer. Invoke it at most once in the desired UI scope, or skip it when the panel is closed. Child actions are collected before the host's dismissal action. The callback runs outside the VM, so a native popup can manage focus, clipping and positioning while Tyle supplies the entire body.
+
+### Editor prelude
+
+Build the Tyle CLI with its optional `bindgen` feature. From the Plico root,
+export a checked single-file SDK for the sample model and all built-in controls:
+
+```sh
+cargo build --locked --profile ci -p plico-tyle --features packages,bytecode --example ui_sdk
+tyle bindgen sdk target/ci/examples/ui_sdk -o target/plico-ui.tyl
+tyle bindgen sdk target/ci/examples/ui_sdk -o target/plico-ui.tyl --check
+```
+
+For an application, print `plico_tyle::builtin_sdk::<YourModel>()?` from a
+trusted build tool when passed `--tyle-sdk`. The generated prelude is for
+single-file editor completion and type checking. Keep using `build_package`
+for application builds so only reachable native controls are installed.
+
+### Builder properties
+
+[The Rust property enum](src/content/properties.rs) defines the VM schema,
+parameter types, allowed builders and native setters together. For example,
+`#[builder(Text, Button)] Weight(u16)` generates `.weight(value: u16)` on those
+two builders and the corresponding native calls. Use `#[apply(...)]` for a
+different Rust setter or a value conversion. Append variants, validate their
+values and repack bytecode after schema changes. VM-only builds retain the
+validation and setter dispatch without the source generator.
+
+The editor prelude includes every setter. Application builds first collect
+identifier names from the script and its imported packages. All overloads of a
+referenced setter remain available for Tyle type checking. Comments and strings
+can retain extra candidates at this stage. After type checking, inspect prunes
+unreachable functions and selects optional native factories. This keeps small
+projects usable with earlier Tyle compilers that count generated functions
+before pruning. To check the full editor file at once, use a Tyle compiler
+without the old 512-function limit. The checkout pinned in `anvix.lock`
+still has that limit. A full prelude is not a runtime grant.
+
+### Composing controls
+
+`row()` and `column()` return `LayoutBuilder`. Use `GridBuilder` for grid helpers
+and `ScrollBuilder` for scroll helpers. A custom button uses the same label,
+action and keyboard semantics as a plain button.
+
+```tyle
+button("Open folder", "open").height(40.0).width_full()
+    .on_hover("enter", "leave").on_focus("focus", "blur")
+    .on_press("down", "up").on_secondary_click("menu").show_children() {
+        icon("folder", 18.0, 0x2266ffff).show();
+        text("Open folder").ellipsis(true).show();
+    };
+```
+
+Use `.live_pose(x, y, scale, motion)` and `.live_opacity(alpha, motion)` on
+layout containers. The first declaration initializes the tracks. Subsequent
+targets use the host clock and respect reduced motion. Intermediate frames do
+not re-enter the VM. `UiAnimation` accepts `Smooth`, `Snappy`, `Bouncy`, a
+`Tween` with milliseconds and easing, or a `Spring` with milliseconds and bounce.
+
+### Native grants
+
+For single-file hosts, install the needed `NativeComponents::with_*` factories
+before compilation. Package builds use `build_package` to select them.
+
+- Provide `Rc<UiAssets>` with `ui.provide`. Asset names resolve inside that
+  host's maps. Missing assets reserve their requested size. The host supplies
+  image bytes, downloads, SVG documents and trusted shaders. Scripts cannot
+  load a URL or submit shader source through these names.
+- `image(asset, label, style, transition)`, `bitmap(asset, label, style)`
+  and `svg(asset, label, style, effect)` share `PictureStyle`. The x and y
+  factors position the artwork inside the available space. SVG rotation uses
+  degrees. The host clock drives spin and content transitions. For downloaded
+  images, `net_image(asset, label, style)` takes a `DownloadStyle` with the
+  placeholder color, retained pixel limit and fade policy.
+- `shader_with(asset, width, height, values, options)` takes packed values and
+  a vector of `ShaderOption`. A named `Param` accepts one to four components.
+  `Transition` targets a packed index. Use `Time`, `Animated`, `Paused`,
+  `Pointer` and `Outset` to control presentation. For progressive blur use
+  `scroll_edge(ScrollEdgeOptions { ... })` with a side, size, radius and tint.
+- `canvas(width, height, ops)` retains a vector of `DrawOp` values. Move, Line,
+  Quad, Cubic and Close accumulate a path. Fill and Stroke consume it. Rect
+  and Arc draw independently. Colors are packed RGBA and arc angles use radians.
+- Provide `Rc<UiHost>` to grant named shortcut groups or a request handler.
+  `shortcuts(group, prefix)` registers a single group per enclosing container
+  and emits the prefix plus the zero-based binding index. Button
+  `.on_activate(UiCommand::Copy("text"))` sends a request only on activation.
+  The host decides how to handle window and clipboard requests. Paste requests
+  carry no clipboard contents. Keep passwords and native handles in Rust.
+- `.on_scroll(prefix)` emits the prefix followed by the new offset in logical
+  pixels. `drag_area(DragOptions { ... })` emits its prefix followed by
+  `phase,dx,dy,started,clicked` with phase move, release or cancel.
+- `environment(prefix)` emits its prefix and
+  `width,height,dark,reduced,maximized,fullscreen,occluded,top,right,bottom,left`
+  on first mount and when this snapshot changes during a declaration.
+- `host_slot("editor").show()` mounts a subtree granted through
+  `ui.provide(Rc::clone(&slots), ...)` with `UiSlots`. Register a closure in
+  `slots.0` that renders the native control and returns an optional action.
+  For password fields capture a secret Rust `TextBuffer` in the closure and
+  return only a fixed action on submit. Unknown names render nothing. Scripts
+  control slot placement and may repeat slots, so restrict grants accordingly.
+
+### Editing and observation
+
+`with_text_input()` grants the controlled plain-text builder. Keep the value in
+the application state. Each edit emits the prefix followed by the entire new
+value. Update the value before the next declaration. Submission and navigation
+are independent actions. The navigation suffix is one of `previous`, `next`,
+`page_up`, `page_down`, `cancel`, or `empty_backspace`.
+
+```tyle
+text_input("Find", state.query, "query:")
+    .width_full().height(36.0).placeholder("Search")
+    .search(true).ime_enabled(true).on_navigation("move:")
+    .on_submit("find").show();
+```
+
+- Layouts support `.on_hover_within(entered, left)` for the entire subtree
+  and `.on_in_view(amount, margin, entered, left)` for clipped visibility.
+  Amount is the fraction of area from 0 to 1. Positive `UiEdges` margins
+  allow preloading and negative margins inset the visibility threshold.
+- Layouts, buttons and text accept `.on_layout(prefix)`. The action contains
+  the prefix and `x,y,width,height` in window coordinates. Observations use
+  committed bounds and dispatch once per change. Avoid feedback loops where
+  the observed dimensions continually change the measured element.
+- `.reveal_in_scroll(true)` reveals a layout, button or text node through its
+  scroll ancestors. Use `.request_focus(true)` on buttons and inputs when
+  focus should move. Reset these flags when the request has been handled.
+
+### Rich content and interaction
+
+Text accepts `.spans(...)`, `.highlights(...)` and `.inline_links(...)`.
+Each range uses a UTF-8 byte offset and an exclusive end. Invalid ranges
+fail before mounting. Activating a link emits its declared action. The host
+decides whether to open a URL.
+
+```tyle
+let style = PictureStyle {
+    width: 24.0, height: 24.0, radius: 4.0, fit: .Contain,
+    x: 0.5, y: 0.5, grayscale: false,
+};
+svg("mark", "Logo", style, VectorEffect {
+    rotation: 0.0, spin_ms: 0, tint: .None, transition: true,
+}).show();
+```
+
+- Layout `.on_pointer(prefix)` reports window coordinates as `x,y` while
+  the pointer is over the subtree and `leave` when it exits. Prefer hover
+  actions when the position inside the subtree does not matter.
+- Layout `.on_navigation(prefix)` uses the container's scoped shortcuts for
+  unhandled ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp and
+  PageDown keys. It does not capture typed characters.
+- Scroll `.on_viewport(prefix)` reports `offset,max,moved_back` initially and
+  as the offset or range changes. The first declaration may precede layout.
+  `.on_pull_to_refresh(action)` fires when the gesture commits.
+
+### Local drag and drop
+
+Use `drag_drop_scope(DragScope { enabled: true }).show() { ... }` around
+`drag_source(DragItem { id: 42, width: 100.0, height: 60.0 })` and
+`drop_target(DropZone { prefix: "folder:", width: 180.0, height: 90.0 })`.
+Both take a trailing body after `.show()`. The target emits `folder:enter,42`,
+`folder:leave,42` or `folder:drop,42`. Each scope isolates its integer payloads.
+No file access or system drag capability is granted.

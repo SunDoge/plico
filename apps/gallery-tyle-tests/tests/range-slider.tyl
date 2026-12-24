@@ -1,0 +1,113 @@
+fn low() -> Control { control("slider", "Price minimum") }
+fn high() -> Control { control("slider", "Price maximum") }
+
+fn unfold(variant: str, at: f64, dest: f64) -> bool {
+    if !mount_preview("slider--${variant}") { return false; }
+    if at == 100.0 && !set_value("Price maximum", at) { return false; }
+    if !set_value("Price minimum", at) || !set_value("Price maximum", at) { return false; }
+    let knob = high();
+    let travel = control("group", "Price").width - knob.width;
+    let end = knob.center_x + (dest - at) / 100.0 * travel;
+    press_at(knob.center_x, knob.center_y);
+    if low().numeric.unwrap_or(-1.0) != at || high().numeric.unwrap_or(-1.0) != at { return false; }
+    move_pointer((end + knob.center_x) / 2.0, knob.center_y);
+    release_at(end, knob.center_y);
+    let first = if dest > at { low() } else { high() };
+    let moved = if dest > at { high() } else { low() };
+    close_to(first.numeric.unwrap_or(-1.0), at) && close_to(moved.numeric.unwrap_or(-1.0), dest) && moved.focused
+}
+
+#[test]
+fn coincident_thumbs_unfold_toward_drag() -> bool {
+    for variant in ["range", "stepped-range"] {
+        if !unfold(variant, 100.0, 60.0) || !unfold(variant, 0.0, 40.0) ||
+            !unfold(variant, 50.0, 20.0) || !unfold(variant, 50.0, 80.0) { return false; }
+    }
+    true
+}
+
+fn together() -> bool { low().numeric.unwrap_or(-1.0) == 50.0 && high().numeric.unwrap_or(-1.0) == 50.0 }
+
+#[test]
+fn stepped_grab_waits_for_snap_and_keeps_endpoint_on_reversal() -> bool {
+    if !mount_preview("slider--stepped-range") { return false; }
+    let knob = high();
+    let px = knob.center_x + knob.width / 4.0;
+    press_at(px, knob.center_y);
+    move_pointer(px - 2.0, knob.center_y);
+    if !together() { return false; }
+    move_pointer(knob.center_x + 48.0, knob.center_y);
+    if high().numeric.unwrap_or(-1.0) <= 50.0 { return false; }
+    release_at(knob.center_x - 48.0, knob.center_y);
+    together()
+}
+
+#[test]
+fn track_press_selects_nearest_endpoint_immediately() -> bool {
+    if !mount_preview("slider--stepped-range") { return false; }
+    let knob = high();
+    press_at(knob.center_x - 50.0, knob.center_y);
+    let ok = low().numeric.unwrap_or(100.0) < 50.0 && high().numeric.unwrap_or(-1.0) == 50.0;
+    release_at(knob.center_x - 50.0, knob.center_y);
+    ok
+}
+
+#[test]
+fn focused_endpoint_reserves_arrows_and_bounds() -> bool {
+    if !mount_preview("slider--range") { return false; }
+    key("Tab");
+    if !low().focused { return false; }
+    key("PageUp");
+    shift_key("ArrowRight");
+    if low().numeric.unwrap_or(-1.0) != 20.0 { return false; }
+    key("ArrowRight");
+    if low().numeric.unwrap_or(-1.0) != 21.0 { return false; }
+    key("End");
+    if low().numeric.unwrap_or(-1.0) != 75.0 { return false; }
+    key("Tab");
+    if !high().focused { return false; }
+    key("PageDown");
+    modified_key("ArrowUp", ["alt"]);
+    key("Home");
+    if high().numeric.unwrap_or(-1.0) != 75.0 { return false; }
+    key("End");
+    high().numeric.unwrap_or(-1.0) == 100.0
+}
+
+#[test]
+fn page_steps_respect_tick_size() -> bool {
+    for variant in ["slider", "slider--stepped"] {
+        if !mount_preview(variant) { return false; }
+        key("Tab");
+        key("PageUp");
+        let expected = if variant == "slider" { 50.0 } else { 60.0 };
+        if control("slider", "Volume").numeric.unwrap_or(-1.0) != expected { return false; }
+        key("PageDown");
+        if control("slider", "Volume").numeric.unwrap_or(-1.0) != 40.0 { return false; }
+    }
+    true
+}
+
+fn rating() -> f64 { control("slider", "Rating").numeric.unwrap_or(-1.0) }
+
+#[test]
+fn rating_ignores_modified_navigation() -> bool {
+    if !mount_preview("rating") { return false; }
+    key("Tab");
+    if !control("slider", "Rating").focused { return false; }
+    for input in ["PageUp", "PageDown"] {
+        key(input);
+        if rating() != 3.0 { return false; }
+    }
+    for modifier in ["shift", "alt", "control", "meta"] {
+        modified_key("ArrowDown", [modifier]);
+        modified_key("Home", [modifier]);
+        if rating() != 3.0 { return false; }
+    }
+    key("ArrowDown");
+    if rating() != 2.0 { return false; }
+    key("End");
+    if rating() != 5.0 { return false; }
+    key("Home");
+    rating() == 0.0
+}

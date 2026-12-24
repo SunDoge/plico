@@ -1,0 +1,111 @@
+fn panel() -> Control { control("dialog", "Navigation") }
+
+fn open_drawer() {
+    click("button", "Open drawer");
+    settle();
+}
+
+fn setup(end: bool) -> bool {
+    if !mount_preview("mobile-drawer") { return false; }
+    resize(640, 480);
+    if end { click("switch", "Right edge"); }
+    open_drawer();
+    true
+}
+
+fn dismiss_drawer(end: bool, mode: str) -> bool {
+    if !setup(end) { return false; }
+    let area = panel();
+    if !close_to(area.width, 300.0) || !close_to(area.left, if end { 340.0 } else { 0.0 }) ||
+        !close_to(area.top, 0.0) || !close_to(area.bottom, 480.0) { return false; }
+    if mode == "swipe" {
+        let px = if end { 380.0 } else { 260.0 };
+        let sign = if end { 1.0 } else { -1.0 };
+        press_at(px, 220.0);
+        move_pointer(px + sign * 75.0, 220.0);
+        if !close_to(panel().left, area.left + sign * 75.0) { return false; }
+        release_at(px + sign * 75.0, 220.0);
+        settle();
+        if !close_to(panel().left, area.left) { return false; }
+        press_at(px, 220.0);
+        move_pointer(px + sign * 190.0, 220.0);
+        release_at(px + sign * 190.0, 220.0);
+    } else if mode == "outside" {
+        click_at(if end { 20.0 } else { 620.0 }, 220.0);
+    } else if mode == "Escape" {
+        key("Escape");
+    } else {
+        click("button", "Done");
+    }
+    settle();
+    if visible("dialog", "Navigation") { return false; }
+    open_drawer();
+    close_to(panel().left, area.left)
+}
+
+#[test]
+fn drawer_placement_and_dismissal() -> bool {
+    for end in [false, true] {
+        for mode in ["swipe", "outside", "Escape", "Done"] {
+            if !dismiss_drawer(end, mode) {
+                failure_context("right=${end}, mode=${mode}");
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[test]
+fn drawer_clamps_cancels_and_projects_flicks() -> bool {
+    for end in [false, true] {
+        if !setup(end) { return false; }
+        let edge = panel().left;
+        let sign = if end { 1.0 } else { -1.0 };
+        let px = edge + (if end { 60.0 } else { 240.0 });
+        touch_path(px, 200.0, -50.0 * sign, 0.0, quarters(), 0);
+        if !close_to(panel().left, edge) { return false; }
+        touch("up", px - sign * 50.0, 200.0);
+        settle();
+        touch_path(px, 200.0, 195.0 * sign, 0.0, thirds(), 0);
+        if !close_to(panel().left, edge + sign * 195.0) { return false; }
+        touch("cancel", px + sign * 195.0, 200.0);
+        settle();
+        if !close_to(panel().left, edge) { return false; }
+        let dx = 65.0 * sign;
+        touch_path(px, 200.0, dx, 0.0, thirds(), 16000000);
+        advance(150000000);
+        touch("up", px + dx, 200.0);
+        settle();
+        if !close_to(panel().left, edge) { return false; }
+        let done = control("button", "Done");
+        touch_path(done.center_x, done.center_y, dx, 0.0, thirds(), 16000000);
+        if !close_to(panel().left, edge + dx) { return false; }
+        touch("up", done.center_x + dx, done.center_y);
+        settle();
+        if visible("dialog", "Navigation") { return false; }
+    }
+    true
+}
+
+#[test]
+fn catch_opening_drawer_at_displayed_position() -> bool {
+    if !mount_preview("mobile-drawer") { return false; }
+    resize(640, 480);
+    click("button", "Open drawer");
+    for frame in 0..30 {
+        if panel().left >= -130.0 { break; }
+        advance(16000000);
+    }
+    let area = panel();
+    if area.left <= -150.0 || area.left >= -10.0 { return false; }
+    let px = area.right - 30.0;
+    touch("down", px, 200.0);
+    advance(100000000);
+    if !close_to(panel().left, area.left) { return false; }
+    touch("move", px - 20.0, 200.0);
+    if !close_to(panel().left, area.left - 20.0) { return false; }
+    touch("cancel", px - 20.0, 200.0);
+    settle();
+    close_to(panel().left, 0.0)
+}

@@ -1,0 +1,14 @@
+#[test]
+fn loading_parity() -> bool {
+    if !mount_preview("loading-indicators") { return false; }
+    resize(1000, 720);
+    click("switch", "One-second cycles");
+    if labels_by_role("progressbar").len() != 29 { return false; }
+    write_bounds("progressbar");
+    for i in 0..2 {
+        let _ = screenshot(capture_scale());
+        write_png("gallery-${i}.png");
+        advance(300000000);
+    }
+    true
+}

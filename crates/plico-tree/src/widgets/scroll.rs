@@ -852,8 +852,18 @@ impl Scroll {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>, f32, f32, bool) -> R,
     ) -> R {
+        self.show_with_viewport_response(ui, children).inner
+    }
+
+    /// As `show_with_viewport`, also returning the interaction response (including
+    /// a completed pull-to-refresh gesture) from the same declaration.
+    pub fn show_with_viewport_response<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>, f32, f32, bool) -> R,
+    ) -> InnerResponse<R> {
         let track = self.track_offset;
-        let (id, _, ((offset, max), result)) = ui.container(self, |ui| {
+        let (id, response, ((offset, max), inner)) = ui.container(self, |ui| {
             let scroll = ui
                 .current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll");
@@ -864,7 +874,7 @@ impl Scroll {
         if track {
             observe_scroll_feedback(ui, id, offset, Some(max));
         }
-        result
+        InnerResponse { inner, response }
     }
 
     pub(super) fn show_variable(

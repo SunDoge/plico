@@ -1,0 +1,83 @@
+fn delete_dialog(danger: Vec<u32>) {
+    mount_alert(AlertConfig {
+        title: "Delete notes?", message: "You can't undo this.", buttons: ["Cancel","Delete"],
+        width: 720, height: 520, opener: false, destructive: danger,
+    });
+}
+
+fn only_action(expected: i32) -> bool {
+    let s = alert_state();
+    !s.open && s.actions.len() == 1 && s.actions[0] == expected
+}
+
+#[test]
+fn outside_press_ignored_escape_dismisses() -> bool {
+    delete_dialog([]);
+    if !visible("alertdialog","Delete notes?") || alert_state().actions.len() != 0 { return false; }
+    key("Escape");
+    if !only_action(-2) { return false; }
+    delete_dialog([]);
+    press_at(4.0,4.0);
+    release_at(4.0,4.0);
+    alert_state().open && alert_state().actions.len() == 0 && control("button","Delete").focused
+}
+
+#[test]
+fn alert_opener_and_default() -> bool {
+    mount_alert(AlertConfig {
+        title: "Save changes?", message: "The file was edited.", buttons: ["Cancel","Save"],
+        width: 480, height: 340, opener: true, destructive: [],
+    });
+    click("button","Ask");
+    if control("alertdialog","Save changes?").described_by.join(",") != control("label","The file was edited.").id ||
+        !control("button","Save").focused || !press_to("Tab","button","Cancel") { return false; }
+    key("Enter");
+    if !only_action(0) || !control("button","Ask").focused { return false; }
+    click("button","Ask");
+    key("Enter");
+    let result = alert_state().actions;
+    result.len() == 2 && result[0] == 0 && result[1] == 1
+}
+
+#[test]
+fn destructive_action_requires_explicit_choice() -> bool {
+    delete_dialog([1]);
+    if !control("button","Cancel").focused { return false; }
+    key("Enter");
+    if !only_action(0) { return false; }
+    mount_alert(AlertConfig {
+        title: "Delete notes?", message: "You can't undo this.", buttons: ["Delete"],
+        width: 720, height: 520, opener: true, destructive: [0],
+    });
+    click("button","Ask");
+    if !control("alertdialog","Delete notes?").focused { return false; }
+    key("Enter");
+    if !alert_state().open || alert_state().actions.len() != 0 || !press_to("Tab","button","Delete") { return false; }
+    key("Enter");
+    only_action(0) && control("button","Ask").focused
+}
+
+fn alert_width(w: u32, names: Vec<str>, expected: f64, stacked: bool) -> bool {
+    mount_alert(AlertConfig {
+        title: "Quit?", message: "One message long enough that it wraps onto lines of its own in the alert rather than widening it to the whole window.",
+        buttons: names, width: w, height: 520, opener: false, destructive: [],
+    });
+    let panel = control("alertdialog","Quit?");
+    for name in names {
+        let b = control("button",name);
+        if b.left < panel.left || b.right > panel.right + 0.5 || b.bottom > panel.bottom + 0.5 { return false; }
+    }
+    let a = control("button",names[0]);
+    let z = control("button",names[names.len() - 1]);
+    if stacked && a.bottom > z.top || !stacked && a.top != z.top { return false; }
+    if expected == 0.0 { return panel.width > 300.0 && panel.width < 600.0; }
+    panel.width > expected - 1.0 && panel.width < expected + 1.0
+}
+
+#[test]
+fn alert_sizes_to_actions() -> bool {
+    let names: Vec<str> = ["Cancel","Shut Them Down","Keep Running"];
+    alert_width(900,["Cancel","Delete"],300.0,false) && alert_width(900,names,0.0,false) &&
+        alert_width(300,names,260.0,true) &&
+        alert_width(200,["Cancel","An extremely long action that cannot fit on a single row"],160.0,true)
+}

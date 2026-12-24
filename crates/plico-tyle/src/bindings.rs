@@ -117,6 +117,7 @@ impl Bindings {
         runtime: &mut Runtime<'_>,
         index: usize,
         name: &str,
+        container: bool,
     ) -> Result<(), ScriptError> {
         let source = module.clone();
         let session = self.0.clone();
@@ -136,7 +137,7 @@ impl Bindings {
                     .lock()
                     .map_err(|_| Trap::HostError)?
                     .edit(|builder| {
-                        builder.native(path.fingerprint(), index, key, Box::new(props))
+                        builder.native(container, path.fingerprint(), index, key, Box::new(props))
                     })?;
                 ().write(&source, heap)
             },

@@ -8,6 +8,7 @@ pub(super) fn expand(
     mut function: ItemFn,
     ui: Ident,
     alias: Option<LitStr>,
+    factory: Option<Ident>,
 ) -> syn::Result<TokenStream> {
     let sig = &mut function.sig;
     if !sig.generics.params.is_empty() || sig.abi.is_some() || sig.variadic.is_some() {
@@ -64,6 +65,9 @@ pub(super) fn expand(
                 let inner = &*r.elem;
                 let owned = if matches!(inner, Type::Path(p) if p.path.is_ident("str")) {
                     quote!(::std::string::String)
+                } else if let Type::Slice(slice) = inner {
+                    let elem = &slice.elem;
+                    quote!(::std::vec::Vec<#elem>)
                 } else {
                     quote!(#inner)
                 };
@@ -91,12 +95,31 @@ pub(super) fn expand(
         Ok(proc_macro_crate::FoundCrate::Name(alias)) => Ident::new(&alias, name.span()),
         _ => format_ident!("plico_tyle"),
     };
+    let install = if let Some(factory) = factory {
+        if !resources.is_empty() {
+            return Err(Error::new_spanned(
+                factory,
+                "builtin factories cannot capture host arguments",
+            ));
+        }
+        quote! {
+            impl ::#runtime::NativeComponents {
+                pub fn #factory(mut self) -> ::core::result::Result<Self, ::#runtime::ScriptError> {
+                    #name::register(&mut self)?;
+                    Ok(self)
+                }
+            }
+        }
+    } else {
+        quote!()
+    };
     let vis = function.vis.clone();
     let original = crate::retained_component::expand(function, ui);
     // A braced type shares the function's spelling without occupying its value
     // namespace. This keeps self:: and super:: paths relative to the caller.
     Ok(quote! {
         #original
+        #install
         #[allow(non_camel_case_types)]
         #vis struct #name {}
         impl #name {

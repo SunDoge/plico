@@ -1,0 +1,99 @@
+#[test]
+fn nested_menu_rejects_invalid_paths_without_dismissal() -> bool {
+    if !mount_preview("native-menu") || menu_labels().len() != 0 { return false; }
+    click("button","Desktop menu");
+    let entries = "Duplicate,-,Export";
+    if menu_labels().join(",") != entries || choose_menu([]) || menu_labels().join(",") != entries { return false; }
+    let cases: Vec<Vec<str>> = [["Export"],["Missing"],["Duplicate","PDF"],["Export","SVG"]];
+    for path in cases {
+        if choose_menu(path) || menu_labels().join(",") != entries { return false; }
+    }
+    if !choose_menu(["Export","PDF"]) || !has_text("Exported as PDF") || menu_labels().len() != 0 || choose_menu(["Duplicate"]) { return false; }
+    click("button","Desktop menu");
+    close_menu();
+    close_menu();
+    menu_labels().len() == 0 && has_text("Exported as PDF")
+}
+
+#[test]
+fn drawn_context_menu() -> bool {
+    if !mount_preview("context-menu") { return false; }
+    secondary_click("button","Context menu target");
+    if menu_labels().join(",") != "Duplicate,Unavailable" || choose_menu(["Unavailable"]) { return false; }
+    close_menu();
+    if menu_labels().len() != 0 || has_text("Duplicated") { return false; }
+    focus("button","Context menu target");
+    shift_key("F10");
+    choose_menu(["Duplicate"]) && has_text("Duplicated") && menu_labels().len() == 0
+}
+
+#[test]
+fn card_context_commands() -> bool {
+    if !mount_preview("context-menu--card") { return false; }
+    resize(660,440);
+    secondary_click("group","Card");
+    settle();
+    if control("menuitemcheckbox","Pinned").checked.unwrap_or(true) { return false; }
+    click("menuitemcheckbox","Pinned");
+    click("button","More");
+    settle();
+    if !control("menuitemcheckbox","Pinned").checked.unwrap_or(false) || !control("menuitem","Delete").disabled { return false; }
+    key("z");
+    key("ArrowRight");
+    settle();
+    if !control("menuitemradio","Medium").checked.unwrap_or(false) { return false; }
+    click("menuitemradio","Large");
+    settle();
+    if control("button","More").expanded.unwrap_or(true) { return false; }
+    focus("group","Card");
+    shift_key("F10");
+    settle();
+    hover_node(control("menuitem","Zoom"));
+    settle();
+    if !control("menuitemradio","Large").checked.unwrap_or(false) { return false; }
+    key("Escape");
+    click("menuitemcheckbox","Pinned");
+    click("button","More");
+    settle();
+    click("menuitem","Delete");
+    if !has_text("Deleted") { return false; }
+    focus("group","Card");
+    primary_key("d");
+    has_text("Duplicated")
+}
+
+fn menu_indent(name: str) -> f64 {
+    let kind = if name == "Pinned" { "menuitemcheckbox" } else { "menuitem" };
+    text_bounds(name).left - control(kind,name).left
+}
+
+fn actions_indent() -> f64 {
+    click("button","Actions");
+    settle();
+    menu_indent("Duplicate")
+}
+
+#[test]
+fn icon_and_mark_columns_per_level() -> bool {
+    if !mount_preview("menu--command-icons") { return false; }
+    resize(800,640);
+    let both = actions_indent();
+    if menu_indent("Save") != both || menu_indent("Pinned") != both || menu_indent("Export") != both { return false; }
+    hover_node(control("menuitem","Export"));
+    settle();
+    let child = menu_indent("PNG");
+    if menu_indent("SVG") != child || child >= both { return false; }
+    key("Escape");
+    key("Escape");
+    click("checkbox","Icons");
+    let marks = actions_indent();
+    if menu_indent("Save") != marks || menu_indent("Pinned") != marks { return false; }
+    key("Escape");
+    click("checkbox","Marks");
+    let bare = actions_indent();
+    if bare != child { return false; }
+    key("Escape");
+    click("checkbox","Icons");
+    let icons = actions_indent();
+    menu_indent("Save") == icons && icons - bare == 24.0 && marks - bare == 24.0 && both - bare == 48.0
+}

@@ -1,0 +1,5 @@
+import "plico" as ui;
+
+pub fn slider(caption: str, value: f64, min: f64, max: f64, step: f64, prefix: str) -> void {
+    ui::range_input(caption, value, min, max, step, prefix).show();
+}

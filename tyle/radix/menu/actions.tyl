@@ -1,0 +1,7 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+
+// An empty label inserts a separator. An empty action disables the item.
+pub fn dropdown_menu(caption: str, items: Vec<rx::OptionItem>) -> void {
+    ui::menu(.{ label: caption, labels: rx::captions(items), actions: rx::commands(items), width: 208.0, row_height: 32.0 }).show();
+}

@@ -1,0 +1,228 @@
+#[test]
+fn preview_registry() -> bool {
+    let names = preview_names();
+    let mut seen: Vec<str> = [];
+    for slug in names {
+        if seen.contains(slug) { return false; }
+        seen = seen.push(slug);
+    }
+    seen.contains("select--long-labels") && !mount_preview("missing-preview")
+}
+
+// A positive layout box and the public label are the documentation contract.
+fn preview(slug: str, label: str) -> bool {
+    if !mount_preview(slug) || !visible_labels().contains(label) {
+        failure_context("${slug} missing visible label ${label}");
+        return false;
+    }
+    true
+}
+
+#[test]
+fn preview_labels_1() -> bool {
+    preview("alert", "Storage is nearly full Free up space to continue uploading.") &&
+    preview("alert--activity-log", "Upload activity") &&
+    preview("alert--tones", "Saved Your changes are ready.") &&
+    preview("alert-dialog", "Archive project") &&
+    preview("animated-list", "Item 1") &&
+    preview("anchored-popover", "Review settings") &&
+    preview("anchored-popover--side", "Right to left") &&
+    preview("avatar", "Robin Chen") &&
+    preview("badge", "Synced") &&
+    preview("badge--tones", "Failed") &&
+    preview("button", "Add one") &&
+    preview("button--appearances", "Standard")
+}
+
+#[test]
+fn preview_labels_2() -> bool {
+    preview("button--disabled", "Standard") &&
+    preview("net-image", "Coast photograph") &&
+    preview("net-image--vector", "Plico logo") &&
+    preview("router-navigation", "Project overview") &&
+    preview("toast", "Save project") &&
+    preview("tree", "src") &&
+    preview("audio-waveform", "Stereo amplitude waveform") &&
+    preview("chart-donut", "Platform shares") &&
+    preview("chart-latency", "Latency in milliseconds") &&
+    preview("chart-live", "Live samples") &&
+    preview("chart-sales", "Sales by month") &&
+    preview("chart-scatter", "Weight and fuel use of cars")
+}
+
+#[test]
+fn preview_labels_3() -> bool {
+    preview("chart-stacked-area", "Stacked visits") &&
+    preview("chart-streaming", "Three live waveforms") &&
+    preview("chart-symlog", "Signed changes") &&
+    preview("chart-time", "Measurements by time") &&
+    preview("checkbox", "Accept the terms") &&
+    preview("checkbox--states", "Select all files") &&
+    preview("checkbox-group", "Mail") &&
+    preview("decimal-input", "Amount") &&
+    preview("drag-area", "Move marker") &&
+    preview("drag-area--task-board", "To do") &&
+    preview("draggable", "Fling card") &&
+    preview("draggable--free", "Free drag handle")
+}
+
+#[test]
+fn preview_labels_4() -> bool {
+    preview("editable-text", "release-notes.md") &&
+    preview("editable-text--card", "Project card") &&
+    preview("fieldset", "Delivery preferences") &&
+    preview("find-bar", "Find") &&
+    preview("form", "Project name") &&
+    preview("breadcrumbs", "Projects") &&
+    preview("breadcrumbs--groups-and-paths", "Macintosh HD") &&
+    preview("sidebar", "Mailboxes") &&
+    preview("navigation-menu", "Overview") &&
+    preview("toolbar", "Open") &&
+    preview("property-field", "1024 px") &&
+    preview("search", "Search projects")
+}
+
+#[test]
+fn preview_labels_5() -> bool {
+    preview("calendar", "Calendar language") &&
+    preview("calendar--meeting", "Due date") &&
+    preview("color-picker", "Saturation and brightness") &&
+    preview("color-well", "Accent color") &&
+    preview("calendar--pseudo-locales", "Pseudo-locale") &&
+    preview("date-input", "Publish date") &&
+    preview("date-range-input", "Travel dates") &&
+    preview("range-calendar", "Select a stay") &&
+    preview("one-time-code-input", "One-time code") &&
+    preview("preview-card", "Project summary") &&
+    preview("scrub-area", "Drag to adjust") &&
+    preview("shortcut-recorder", "Record shortcut")
+}
+
+#[test]
+fn preview_labels_6() -> bool {
+    preview("time-input", "Start time hours") &&
+    preview("search--choose", "Font") &&
+    preview("combobox", "Font") &&
+    preview("autocomplete", "City") &&
+    preview("token-field", "Tags") &&
+    preview("number-input", "Copies") &&
+    preview("numeric-text", "0") &&
+    preview("numeric-text--formatted", "120 ms") &&
+    preview("timeline", "A timeline") &&
+    preview("keyframes", "Moving card") &&
+    preview("keyframes--cubic-bezier", "Wind fade") &&
+    preview("menu", "Actions")
+}
+
+#[test]
+fn preview_labels_7() -> bool {
+    preview("loading-indicators", "Pause animations") &&
+    preview("liquid-action", "Deliver") &&
+    preview("liquid-buttons", "Play") &&
+    preview("liquid-cards", "Regular glass") &&
+    preview("liquid-navigation", "Daily view") &&
+    preview("liquid-overlays", "Actions") &&
+    preview("liquid-toggles", "Notifications") &&
+    preview("slide-to-confirm", "Slide to confirm") &&
+    preview("meter", "Disk usage") &&
+    preview("meter--indicators", "Ada Lovelace") &&
+    preview("native-menu", "Desktop menu") &&
+    preview("notification", "Dismiss notification")
+}
+
+#[test]
+fn preview_labels_8() -> bool {
+    preview("popover", "Quick settings") &&
+    preview("progress", "Upload") &&
+    preview("progress--activity", "Receiving") &&
+    preview("progress-ring", "Completion") &&
+    preview("range-slider", "Price minimum") &&
+    preview("rating", "Rating") &&
+    preview("scroll", "Horizontal cards") &&
+    preview("scroll--visibility", "Scroll viewport") &&
+    preview("scroll--focus-ring", "Commands") &&
+    preview("slider", "Volume") &&
+    preview("slider--range", "Price maximum") &&
+    preview("slider--stepped", "Volume")
+}
+
+#[test]
+fn preview_labels_9() -> bool {
+    preview("slider--stepped-range", "Price minimum") &&
+    preview("slider--vertical", "Volume") &&
+    preview("stepper", "Copies") &&
+    preview("switch", "Notifications") &&
+    preview("switch--states", "Audit log") &&
+    preview("text-area", "Notes") &&
+    preview("text-input", "Project name") &&
+    preview("text-input--states", "Workspace name") &&
+    preview("select", "Release channel") &&
+    preview("select--checkmarks", "Fruit") &&
+    preview("select--long-labels", "Release channel") &&
+    preview("segmented", "Period")
+}
+
+#[test]
+fn preview_labels_10() -> bool {
+    preview("segmented--equal-width", "Time range") &&
+    preview("tabs", "Project") &&
+    preview("tabs--period", "Period") &&
+    preview("tabs--sakuga-streak", "Project") &&
+    preview("button--sakuga-impact", "Confirm") &&
+    preview("checkbox--sakuga-slash", "Remember me") &&
+    preview("progress--sakuga-storm", "Play") &&
+    preview("radio--sakuga-pop", "Small") &&
+    preview("rating--sakuga-stars", "Rating") &&
+    preview("slider--sakuga-speed", "Volume") &&
+    preview("switch--sakuga-splash", "Notifications") &&
+    preview("text-input--sakuga-dust", "Message")
+}
+
+#[test]
+fn preview_labels_11() -> bool {
+    preview("toast--sakuga-streak", "Notify") &&
+    preview("tooltip--sakuga-speech", "Help") &&
+    preview("tooltip", "Export") &&
+    preview("tooltip--popup", "Settings") &&
+    preview("grid-view", "Project 1") &&
+    preview("data-table", "Build 1") &&
+    preview("data-table--sectioned", "Run 1") &&
+    preview("outline", "src") &&
+    preview("outline-table", "src") &&
+    preview("table", "Router") &&
+    preview("variable-virtual-list", "Build 1") &&
+    preview("virtual-list", "Build 1")
+}
+
+#[test]
+fn standalone_previews_mount() -> bool {
+    for slug in [
+        "accordion",
+        "backdrop-blur",
+        "cloth-surface",
+        "collapsible",
+        "icons",
+        "icons--replacement",
+        "icons--system",
+        "image",
+        "image--crossfade",
+        "liquid-glass",
+        "mobile-ink",
+        "panel",
+        "permissions",
+        "select--search",
+        "shader",
+        "skeleton",
+        "spinner",
+        "split-button",
+        "stat",
+        "system-monitor",
+        "toggle-button",
+    ] {
+        if !mount_preview(slug) {
+            failure_context(slug);
+            return false;
+        }
+    }
+    true
+}

@@ -1,0 +1,180 @@
+fn tip(name: str) -> bool { visible("tooltip",name) }
+
+fn disabled_hint(dialog: bool, label: str, reason: str) -> bool {
+    if !mount_preview("tooltip") { return false; }
+    if dialog { settled_click("button","Export"); }
+    let b = button_node(label);
+    if !b.disabled || b.described_by.join(",") != control("tooltip",reason).id { return false; }
+    hover_node(b);
+    advance(599000000);
+    if tip(reason) { return false; }
+    advance(1000000);
+    if !tip(reason) || !equal_rect(b,button_node(label)) || control("tooltip",reason).bottom >= b.top { return false; }
+    tap_node(b);
+    advance(700000000);
+    if tip(reason) || button_node(label).focused { return false; }
+    move_pointer(0.0,0.0);
+    hover_node(b);
+    advance(600000000);
+    if !tip(reason) { return false; }
+    key("Escape");
+    if tip(reason) { return false; }
+    if dialog {
+        if !visible("dialog","Export project") { return false; }
+        settled_key("Escape");
+        return !visible("dialog","Export project");
+    }
+    if !press_to("Tab","button","Export") { return false; }
+    key("Tab");
+    !button_node(label).focused
+}
+
+#[test]
+fn disabled_hints_and_activation() -> bool {
+    disabled_hint(false,"Publish","Choose a destination to publish.") && disabled_hint(true,"Print","Connect a printer first.")
+}
+
+#[test]
+fn disabled_menu_item_keeps_reason() -> bool {
+    if !mount_preview("context-menu") { return false; }
+    secondary_click("button","Context menu target");
+    settle();
+    let row = control("menuitem","Unavailable");
+    let reason = "Select a project first.";
+    hover_node(row);
+    advance(600000000);
+    if !tip(reason) { return false; }
+    press_at(row.center_x,row.center_y);
+    if !tip(reason) { return false; }
+    release_at(row.center_x,row.center_y);
+    if !tip(reason) || !visible("menuitem","Unavailable") { return false; }
+    key("Escape");
+    if tip(reason) || !visible("menuitem","Unavailable") { return false; }
+    settled_key("Escape");
+    !visible("menuitem","Unavailable")
+}
+
+#[test]
+fn keyboard_pointer_precedence() -> bool {
+    if !mount_preview("tooltip") { return false; }
+    let a = "Exports a copy of the current project.";
+    let b = "Choose a destination to publish.";
+    let node = button_node("Publish");
+    focus("button","Export");
+    if !tip(a) { return false; }
+    hover_node(node);
+    if !tip(a) { return false; }
+    move_pointer(0.0,0.0);
+    advance(16000000);
+    hover_node(node);
+    if !tip(b) { return false; }
+    key("Shift");
+    if !tip(b) || tip(a) || !mount_preview("tooltip") { return false; }
+    hover_node(node);
+    advance(600000000);
+    if !tip(b) { return false; }
+    focus("button","Export");
+    if !tip(a) { return false; }
+    advance(16000000);
+    move_pointer(node.center_x + 1.0,node.center_y);
+    tip(a) && !tip(b)
+}
+
+fn refocus(name: str) {
+    focus("button","First");
+    focus("button",name);
+}
+
+fn popup_hint(name: str, hint: str, kind: str, child: str, input: str) -> bool {
+    if !mount_preview("tooltip--popup") { return false; }
+    focus("button",name);
+    if !tip(hint) { return false; }
+    settled_key(input);
+    if !visible(kind,child) || tip(hint) { return false; }
+    settled_key("Escape");
+    if !button_node(name).focused || tip(hint) { return false; }
+    refocus(name);
+    if !tip(hint) || !mount_preview("tooltip--popup") { return false; }
+    let node = button_node(name);
+    hover_node(node);
+    advance(600000000);
+    if !tip(hint) { return false; }
+    tap_node(node);
+    settle();
+    hover_node(control(kind,child));
+    hover_node(node);
+    advance(700000000);
+    if tip(hint) { return false; }
+    settled_key("Escape");
+    advance(700000000);
+    if tip(hint) { return false; }
+    move_pointer(0.0,0.0);
+    hover_node(node);
+    advance(600000000);
+    tip(hint)
+}
+
+#[test]
+fn popup_suppresses_hints_until_reentry() -> bool {
+    popup_hint("Settings","Workspace preferences","button","Appearance","Enter") &&
+        popup_hint("Actions","Available commands","menuitem","Duplicate","ArrowDown")
+}
+
+#[test]
+fn native_menu_keyboard_suppression() -> bool {
+    let name = "Desktop actions";
+    let hint = "System commands";
+    for choose in [false,true] {
+        if !mount_preview("tooltip--popup") { return false; }
+        focus("button",name);
+        if !tip(hint) { return false; }
+        key("ArrowDown");
+        if menu_labels().join(",") != "Copy" || tip(hint) { return false; }
+        refocus(name);
+        if tip(hint) { return false; }
+        if choose {
+            if !choose_menu(["Copy"]) { return false; }
+        } else { close_menu(); }
+        if tip(hint) { return false; }
+        refocus(name);
+        if !tip(hint) { return false; }
+    }
+    true
+}
+
+#[test]
+fn native_menu_pointer_suppression() -> bool {
+    if !mount_preview("tooltip--popup") { return false; }
+    let b = button_node("Desktop actions");
+    let hint = "System commands";
+    hover_node(b);
+    advance(600000000);
+    if !tip(hint) { return false; }
+    tap_node(b);
+    if menu_labels().join(",") != "Copy" { return false; }
+    move_pointer(0.0,0.0);
+    hover_node(b);
+    advance(700000000);
+    if tip(hint) { return false; }
+    close_menu();
+    advance(700000000);
+    if tip(hint) { return false; }
+    move_pointer(0.0,0.0);
+    hover_node(b);
+    advance(600000000);
+    tip(hint)
+}
+
+#[test]
+fn tab_closes_menu_outside_click_opens_sibling() -> bool {
+    if !mount_preview("tooltip--popup") { return false; }
+    let b = button_node("Actions");
+    focus("button","Actions");
+    if !press_to("ArrowDown","menuitem","Duplicate") || !equal_rect(b,button_node("Actions")) { return false; }
+    key("Tab");
+    if visible("menu","Actions") || !button_node("First").focused { return false; }
+    click("button","Actions");
+    if !visible("menu","Actions") { return false; }
+    click("button","Settings");
+    !visible("menu","Actions") && visible("dialog","Settings")
+}

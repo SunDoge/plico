@@ -1,0 +1,98 @@
+fn tap(label: str) {
+    click("button", label);
+    settle();
+}
+
+fn panel_top() -> f64 { control("dialog", "Filters").top }
+
+fn check_filters(locked: bool, dismiss: str) -> bool {
+    if !mount_preview("mobile-sheet") { return false; }
+    resize(400, 800);
+    if locked { click("switch", "Require confirmation"); }
+    tap("Open filters");
+    if !close_to(panel_top(), 400.0) { return false; }
+    press_at(200.0, 410.0);
+    move_pointer(200.0, 80.0);
+    if !close_to(panel_top(), 70.0) { return false; }
+    release_at(200.0, 80.0);
+    settle();
+    if !close_to(panel_top(), 64.0) { return false; }
+    resize(800, 400);
+    settle();
+    if !close_to(panel_top(), 32.0) { return false; }
+    if dismiss == "Escape" {
+        key("Escape");
+    } else if dismiss == "outside" {
+        click_at(10.0, 10.0);
+    } else {
+        press_at(400.0, 40.0);
+        move_pointer(400.0, 398.0);
+        release_at(400.0, 398.0);
+    }
+    settle();
+    if visible("dialog", "Filters") != locked { return false; }
+    if locked {
+        tap("Apply filters");
+        if visible("dialog", "Filters") { return false; }
+    }
+    tap("Open filters");
+    close_to(panel_top(), 200.0)
+}
+
+#[test]
+fn sheet_detents_rotation_and_confirmation() -> bool {
+    for locked in [false, true] {
+        for dismiss in ["Escape", "outside", "drag"] {
+            failure_context("locked=${locked}, dismiss=${dismiss}");
+            if !check_filters(locked, dismiss) { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn action_sheet_choices_and_disabled_action() -> bool {
+    for look in ["Cupertino", "Material"] {
+        if !mount_preview("mobile-sheet-actions") { return false; }
+        resize(440, 640);
+        click("radio", look);
+        tap("Manage photo");
+        let apple = look == "Cupertino";
+        let share = control("button", "Share");
+        if has_text("Choose an action") != apple || visible("button", "Cancel") != apple ||
+            !close_to(share.bottom - share.top, if apple { 57.0 } else { 52.0 }) { return false; }
+        let disabled = control("button", "Move");
+        if !disabled.disabled { return false; }
+        click_at(disabled.center_x, disabled.center_y);
+        settle();
+        if !visible("dialog", "Photo") || has_text("Selected: Move") { return false; }
+        if apple { click("button", "Cancel"); } else { key("Escape"); }
+        settle();
+        if visible("dialog", "Photo") { return false; }
+        tap("Manage photo");
+        tap("Delete");
+        if visible("dialog", "Photo") || !has_text("Selected: Delete") { return false; }
+    }
+    true
+}
+
+#[test]
+fn open_action_sheet_tracks_system_bars() -> bool {
+    for look in ["Cupertino", "Material"] {
+        if !mount_preview("mobile-sheet-actions") { return false; }
+        resize(400, 800);
+        click("radio", look);
+        tap("Manage photo");
+        let action = if look == "Cupertino" { "Cancel" } else { "Share" };
+        let before = control("button", action).top;
+        let initial = control("dialog", "Photo").top;
+        set_safe_area(20.0, 0.0, 38.0, 0.0);
+        settle();
+        let panel = control("dialog", "Photo");
+        if panel.bottom != 800.0 || !close_to(panel.top, initial - 38.0) ||
+            !close_to(control("button", action).top, before - 38.0) { return false; }
+        tap("Share");
+        if visible("dialog", "Photo") || !has_text("Selected: Share") { return false; }
+    }
+    true
+}

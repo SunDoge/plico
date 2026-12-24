@@ -1,0 +1,18 @@
+// Logical pixels. The host still resolves font fallback and display scale.
+pub enum Size { Small, Medium, Large, ExtraLarge }
+pub fn height(size: Size) -> f32 {
+    return match size { .Small => 24.0, .Medium => 32.0, .Large => 40.0, .ExtraLarge => 48.0 };
+}
+pub fn font_size(size: Size) -> f32 {
+    return match size { .Small => 12.0, .Medium => 14.0, .Large => 16.0, .ExtraLarge => 18.0 };
+}
+
+pub fn radius(size: Size) -> f32 {
+    return match size { .Small => 4.0, .Medium => 6.0, .Large => 8.0, .ExtraLarge => 10.0 };
+}
+pub fn inset(size: Size) -> f32 {
+    return match size { .Small => 8.0, .Medium => 12.0, .Large => 16.0, .ExtraLarge => 20.0 };
+}
+pub fn line_height(size: Size) -> f32 {
+    return match size { .Small => 16.0, .Medium => 20.0, .Large => 24.0, .ExtraLarge => 26.0 };
+}

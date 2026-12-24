@@ -1,0 +1,51 @@
+fn caption_tap(name: str) { tap_node(control("label",name)); }
+
+#[test]
+fn checkout_caption_activation() -> bool {
+    mount_checkout();
+    let original = control("textbox","Card number");
+    if original.labelled_by.unwrap_or("") != control("label","Card number").id { return false; }
+    caption_tap("Card number");
+    let active = control("textbox","Card number");
+    if !active.focused || active.id != original.id { return false; }
+    type_text("4242");
+    if checkout_state().card != "4242" { return false; }
+    caption_tap("Find a receipt");
+    if !control("textbox","Find a receipt").search { return false; }
+    type_text("gift");
+    if checkout_state().search != "gift" { return false; }
+    update_checkout("Billing card",false,true,true);
+    if control("textbox","Billing card").id != original.id { return false; }
+    let name = "Save payment method";
+    let b = control("label",name);
+    press_at(b.center_x,b.center_y);
+    if checkout_state().consent { return false; }
+    release_at(1.0,1.0);
+    if checkout_state().consent { return false; }
+    caption_tap(name);
+    if !checkout_state().consent { return false; }
+    caption_tap(name);
+    if checkout_state().consent { return false; }
+    update_checkout("Billing card",true,true,true);
+    if !control("checkbox",name).disabled { return false; }
+    caption_tap(name);
+    !checkout_state().consent
+}
+
+#[test]
+fn checkout_descriptions_and_memoized_links() -> bool {
+    mount_checkout();
+    let field = control("textbox","Card number");
+    let help = "Digits only. Keep the card nearby.\nUsed for verification.";
+    if !field.invalid || field.error_messages.join(",") != control("label","Check the card number.").id ||
+        field.described_by.len() != 2 || field.description.unwrap_or("") != "The card number is required.\nCheck the card number.\n${help}" { return false; }
+    update_checkout("Card number",false,true,false);
+    let valid = control("textbox","Card number");
+    if valid.invalid || valid.error_messages.len() != 0 || valid.description.unwrap_or("") != help ||
+        valid.described_by.len() != 1 || control("checkbox","Save payment method").id == "" { return false; }
+    update_checkout("Card number",false,false,false);
+    let plain = control("textbox","Number");
+    if plain.linked || plain.described_by.len() != 0 { return false; }
+    caption_tap("Card number");
+    !control("textbox","Number").focused
+}

@@ -1,0 +1,136 @@
+fn open_controls() {
+    mount_gallery();
+    click("treeitem", "Controls");
+}
+
+fn clicks(count: i64) -> bool {
+    for label in labels_by_role("label") {
+        if label.starts_with("Clicked ") {
+            return plain_label(label) == "Clicked ${count} times";
+        }
+    }
+    false
+}
+
+#[test]
+fn nested_menu_shares_counter_across_routes() -> bool {
+    open_controls();
+    click("button", "Increment");
+    if !clicks(1) { return false; }
+    click("button", "Quick settings");
+    click("button", "Actions");
+    click("menuitem", "Increment count");
+    if !clicks(2) || !visible("dialog", "Quick settings") { return false; }
+    click("button", "Done");
+    if controls_by_role("dialog").len() != 0 { return false; }
+    click("treeitem", "Workspace");
+    click("treeitem", "Controls");
+    if !clicks(2) { return false; }
+    click("button", "Reset");
+    clicks(0)
+}
+
+fn edit_preferences() {
+    click("button", "Edit preferences");
+    click("checkbox", "Enable notifications");
+    click("button", "Save preferences");
+}
+
+fn dialog_is(label: str) -> bool {
+    let dialogs = controls_by_role("dialog");
+    dialogs.len() == 1 && dialogs[0].label.unwrap_or("") == label
+}
+
+fn notifications() -> Control { control("switch", "Notifications") }
+
+#[test]
+fn preferences_require_confirmation() -> bool {
+    open_controls();
+    let id = control("button", "Edit preferences").id;
+    if notifications().checked.unwrap_or(true) { return false; }
+    edit_preferences();
+    if !dialog_is("Apply preferences?") { return false; }
+    click("button", "Keep editing");
+    if !dialog_is("Workspace preferences") { return false; }
+    click("button", "Cancel");
+    if notifications().checked.unwrap_or(true) { return false; }
+    edit_preferences();
+    click("button", "Apply changes");
+    let editing = control("button", "Edit preferences");
+    controls_by_role("dialog").len() == 0 && editing.id == id && editing.focused &&
+        notifications().checked.unwrap_or(false) && has_text("Notifications are enabled")
+}
+
+fn details() -> Control { control("button", "Channel details") }
+
+fn coverage(expected: f64) -> bool {
+    let value = control("progressbar", "Validation coverage").numeric.unwrap_or(-1.0);
+    expected - value < 0.005 && value - expected < 0.005
+}
+
+#[test]
+fn selector_and_segments_share_channel() -> bool {
+    open_controls();
+    scroll_at(850.0, 660.0, 0.0, 500.0);
+    if control("combobox", "Channel").value.unwrap_or("") != "Stable" { return false; }
+    click("radio", "Nightly");
+    if control("combobox", "Channel").value.unwrap_or("") != "Nightly" ||
+        details().expanded.unwrap_or(true) { return false; }
+    focus("button", "Channel details");
+    key("Enter");
+    if !details().expanded.unwrap_or(false) || !coverage(0.4) { return false; }
+    click("combobox", "Channel");
+    click("option", "Beta");
+    if !control("radio", "Beta").checked.unwrap_or(false) || !coverage(0.75) { return false; }
+    click("button", "Channel details");
+    !details().expanded.unwrap_or(true) && !visible("progressbar", "Validation coverage")
+}
+
+#[test]
+fn counter_ignores_cancelled_and_secondary_clicks() -> bool {
+    open_controls();
+    let increment = control("button", "Increment");
+    let disabled = control("button", "Disabled");
+    if !disabled.disabled { return false; }
+    click_at(disabled.center_x, disabled.center_y);
+    press_at(increment.center_x, increment.center_y);
+    move_pointer(2.0, 2.0);
+    release_at(2.0, 2.0);
+    if !clicks(0) { return false; }
+    press_at(increment.center_x, increment.center_y);
+    set_window_focus(false);
+    set_window_focus(true);
+    release_at(increment.center_x, increment.center_y);
+    if !clicks(0) { return false; }
+    secondary_click("button", "Increment");
+    if !clicks(0) { return false; }
+    click("button", "Increment");
+    clicks(1)
+}
+
+#[test]
+fn keyboard_and_assistive_activation() -> bool {
+    open_controls();
+    focus("button", "Increment");
+    key("Enter");
+    for label in ["Reset", "Quick settings"] {
+        key("Tab");
+        if !control("button", label).focused { return false; }
+    }
+    key("Tab");
+    if !notifications().focused { return false; }
+    shift_key("Tab");
+    if !control("button", "Quick settings").focused { return false; }
+    semantic_click("switch", "Notifications");
+    if !notifications().checked.unwrap_or(false) || !has_text("Notifications are enabled") { return false; }
+    focus("checkbox", "Save automatically");
+    key("Space");
+    if !control("checkbox", "Save automatically").checked.unwrap_or(false) { return false; }
+    focus("switch", "Dark theme");
+    key("Space");
+    if !control("switch", "Dark theme").checked.unwrap_or(false) { return false; }
+    key("Tab");
+    if !control("checkbox", "Large text").focused { return false; }
+    key("Space");
+    control("checkbox", "Large text").checked.unwrap_or(false)
+}

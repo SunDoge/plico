@@ -1,0 +1,178 @@
+#[test]
+fn notification_dismiss_and_restore() -> bool {
+    if !mount_preview("notification") || !has_text("Changes saved") { return false; }
+    click("button","Dismiss notification");
+    if has_text("Changes saved") { return false; }
+    click("button","Show notification");
+    has_text("Changes saved") && button_node("Dismiss notification").label.unwrap_or("") == "Dismiss notification"
+}
+
+#[test]
+fn tags_chips_and_empty_state() -> bool {
+    if !mount_preview("tag") { return false; }
+    click("button","Remove Rust");
+    if has_text("Rust") { return false; }
+    click("button","Restore tag");
+    if !has_text("Rust") || !mount_preview("chip") || !button_node("Release notes").pressed.unwrap_or(false) { return false; }
+    click("button","Release notes");
+    if button_node("Release notes").pressed.unwrap_or(true) || !mount_preview("empty-state") { return false; }
+    click("button","Add project");
+    has_text("Project created")
+}
+
+#[test]
+fn pagination_and_modal() -> bool {
+    if !mount_preview("pagination") || !button_node("Page 1").current_page { return false; }
+    click("button","Next page");
+    if !button_node("Page 2").current_page { return false; }
+    click("button","Page 5");
+    if !button_node("Page 5").current_page || !button_node("Next page").disabled || !mount_preview("modal") { return false; }
+    click("button","Open dialog");
+    if !visible("dialog","Workspace") { return false; }
+    key("Escape");
+    if !button_node("Open dialog").focused { return false; }
+    click("button","Open dialog");
+    click("button","Done");
+    !visible("dialog","Workspace")
+}
+
+#[test]
+fn settings_and_ruby() -> bool {
+    if !mount_preview("settings") || !control("switch","Enable").checked.unwrap_or(false) { return false; }
+    click("switch","Enable");
+    if control("switch","Enable").checked.unwrap_or(true) || !mount_preview("ruby-text") { return false; }
+    let annotation = text_bounds("PLEE-koh");
+    let base = text_bounds("Plico");
+    annotation.bottom <= base.top && base.top == text_bounds("Gallery").top
+}
+
+#[test]
+fn accordion_keyboard_order() -> bool {
+    if !mount_preview("accordion--preferences") { return false; }
+    resize(560,480);
+    focus("button","General");
+    if !press_to("ArrowDown","button","Privacy") { return false; }
+    settled_key("Enter");
+    if !button_node("General").expanded.unwrap_or(false) || !button_node("Privacy").expanded.unwrap_or(false) ||
+        !press_to("Tab","checkbox","Share usage data") { return false; }
+    key("Space");
+    focus("button","Privacy");
+    if !press_to("End","button","Keyboard") || !press_to("ArrowDown","button","Keyboard") ||
+        !press_to("Home","button","General") || !press_to("ArrowUp","button","General") ||
+        !press_to("ArrowDown","button","Privacy") { return false; }
+    key("Space");
+    if visible("checkbox","Share usage data") { return false; }
+    settled_key("Enter");
+    control("checkbox","Share usage data").checked.unwrap_or(false)
+}
+
+fn focused_choice(kind: str, name: str) -> bool {
+    let node = control(kind,name);
+    node.focused && node.selected.unwrap_or(false)
+}
+
+#[test]
+fn period_tabs_and_equal_segments() -> bool {
+    if !mount_preview("tabs--period") { return false; }
+    focus("tab","Day");
+    key("ArrowRight");
+    if !focused_choice("tab","Week") { return false; }
+    click("tab","Month");
+    if !control("tab","Month").selected.unwrap_or(false) || control("tab","Week").selected.unwrap_or(true) { return false; }
+    if !mount_preview("segmented--equal-width") { return false; }
+    resize(216,160);
+    let w = control("radio","Full work week").width;
+    for name in ["Day","Month"] {
+        let size = control("radio",name).width;
+        if size <= 0.0 || size > w + 1.0 || size < w - 1.0 { return false; }
+    }
+    click("radio","Month");
+    key("ArrowRight");
+    if !focused_choice("radio","Day") { return false; }
+    key("End");
+    focused_choice("radio","Month")
+}
+
+#[test]
+fn starred_identity_across_input_modes() -> bool {
+    if !mount_preview("switch--starred") { return false; }
+    let before = control("switch","Starred");
+    if before.checked.unwrap_or(true) { return false; }
+    click("switch","Starred");
+    let on = control("switch","Starred");
+    if !on.focused || on.id != before.id || !on.checked.unwrap_or(false) { return false; }
+    key("Space");
+    let off = control("switch","Starred");
+    off.focused && !off.checked.unwrap_or(true) && off.id == before.id
+}
+
+fn fruit_highlight(name: str) -> bool {
+    let picker = control("combobox","Fruit");
+    picker.focused && picker.active_descendant.unwrap_or("") == control("option",name).id
+}
+
+#[test]
+fn provisional_fruit_choice() -> bool {
+    if !mount_preview("select--checkmarks") { return false; }
+    click("combobox","Fruit");
+    if !fruit_highlight("Apple") { return false; }
+    let p = control("listbox","Fruit");
+    let b = control("combobox","Fruit");
+    if !close_to(p.top - b.bottom,4.0) && !close_to(b.top - p.bottom,4.0) { return false; }
+    key("End");
+    if !fruit_highlight("Durian") { return false; }
+    key("Escape");
+    key("ArrowDown");
+    if !fruit_highlight("Apple") { return false; }
+    shift_key("C");
+    if !fruit_highlight("Cherry") { return false; }
+    key("a");
+    if !fruit_highlight("Cherry") { return false; }
+    key("Space");
+    if control("combobox","Fruit").expanded.unwrap_or(true) { return false; }
+    key("ArrowUp");
+    fruit_highlight("Cherry")
+}
+
+fn checks() -> str {
+    let mut flags: Vec<str> = [];
+    for name in ["Notifications","Mail","Calendar","Messages"] {
+        let node = control("checkbox",name);
+        let flag = if node.mixed { "mixed" } else if node.checked.unwrap_or(false) { "on" } else { "off" };
+        flags = flags.push(flag);
+    }
+    flags.join(",")
+}
+
+#[test]
+fn mixed_groups_and_paths() -> bool {
+    for rtl in [false,true] {
+        if !mount_preview("breadcrumbs--groups-and-paths") { return false; }
+        resize(640,450);
+        if rtl { click("checkbox","Right to left"); }
+        settle();
+        if checks() != "mixed,on,off,off" { return false; }
+        let parent = control("checkbox","Notifications");
+        let child = control("checkbox","Mail");
+        let indent = if rtl { parent.right - child.right } else { child.left - parent.left };
+        if indent != 24.0 { return false; }
+        click("checkbox","Notifications");
+        if checks() != "on,on,on,on" { return false; }
+        click("checkbox","Calendar");
+        if checks() != "mixed,on,off,on" { return false; }
+        click("checkbox","Notifications");
+        click("checkbox","Notifications");
+        if checks() != "off,off,off,off" { return false; }
+        focus("link","Users");
+        key("Enter");
+        if visible("link","Users") || !visible("link","Macintosh HD") { return false; }
+        for folder in ["ada","Documents","Reports"] {
+            click("button","Open ${folder}");
+            if visible("link",folder) || !has_text(folder) { return false; }
+        }
+        if visible("button","Open Reports") || !visible("link","Documents") { return false; }
+        click("link","Macintosh HD");
+        if !visible("button","Open Users") || visible("link","ada") { return false; }
+    }
+    true
+}

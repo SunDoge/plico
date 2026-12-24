@@ -1,0 +1,27 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+import "local/tyle/radix/tokens";
+
+fn chip() -> ui::LayoutBuilder {
+    return ui::row().align(.Center).justify(.Center).height(tokens::height(.Small))
+        .padding_x(6.0).radius(tokens::radius(.Small)).background(.Control);
+}
+
+pub fn kbd(key: str) -> void {
+    chip().shrink(0.0).border(1.0, .Border).show() {
+        rx::text(key, .Small).weight(500).tabular_nums(true).show();
+    }
+}
+
+pub fn code(value: str) -> void {
+    chip().show() {
+        rx::text(value, .Small).font_family("monospace").selectable(true).ellipsis(true).show();
+    }
+}
+
+pub fn blockquote(message: str) -> void {
+    ui::row().width_full().align(.Stretch).gap(12.0).show() {
+        ui::box_().width(3.0).shrink(0.0).radius(1.5).background(.Accent).show();
+        rx::text(message, .Medium).grow(1.0).wrap(true).show();
+    }
+}

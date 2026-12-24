@@ -1,0 +1,123 @@
+fn family() -> bool {
+    if !mount_preview("loading-indicators") { return false; }
+    resize(1000, 720);
+    click("switch", "One-second cycles");
+    true
+}
+
+fn contrast(area: Control, angle: f64, r: f64) -> f64 {
+    polar_distance(area.center_x, area.center_y, angle, r * (area.bottom - area.top), area.left + 1.0, area.top + 1.0)
+}
+
+#[test]
+fn comet_and_orbit_fade_clockwise_and_rotate() -> bool {
+    if !family() { return false; }
+    for turn in [0.0, 90.0] {
+        if turn > 0.0 { advance(250000000); }
+        let _ = screenshot(1.0);
+        let c = control("progressbar", "Comet");
+        let o = control("progressbar", "Orbit");
+        let mut head = 0.0;
+        for angle in [3.0, 5.0] {
+            for r in [0.42, 0.44, 0.46] {
+                let sample = contrast(c, turn + angle, r);
+                if sample > head { head = sample; }
+            }
+        }
+        if head <= 90.0 || contrast(c, 0.0, 0.0) >= 5.0 { return false; }
+        let mut prev = contrast(c, turn + 35.0, 0.44);
+        for angle in [110.0, 200.0, 295.0] {
+            let sample = contrast(c, turn + angle, 0.44);
+            if sample - prev <= 8.0 { return false; }
+            prev = sample;
+        }
+        if head - prev <= 4.0 { return false; }
+        let center = contrast(o, 0.0, 0.0);
+        if center <= 90.0 || contrast(o, turn + 90.0, 0.39) >= 5.0 { return false; }
+        let a = contrast(o, turn + 215.0, 0.39);
+        let b = contrast(o, turn + 270.0, 0.39);
+        let d = contrast(o, turn + 325.0, 0.39);
+        if b - a <= 10.0 || d - b <= 10.0 || d <= center * 0.6 { return false; }
+    }
+    true
+}
+
+#[test]
+fn all_indicators_animate_repeat_and_pause() -> bool {
+    if !family() { return false; }
+    let _ = screenshot(1.0);
+    save_frame(0);
+    let items = controls_by_role("progressbar");
+    if items.len() != 29 { return false; }
+    advance(300000000);
+    let _ = screenshot(1.0);
+    save_frame(1);
+    for item in items {
+        let name = item.label.unwrap_or("");
+        let w = if name == "Bouncing dots" { 46.0 } else if name == "Linear dots" { 37.5 } else { 40.0 };
+        if !close_to(item.bottom - item.top, 40.0) || item.width < w - 0.5 ||
+            item.width > w + 0.5 || crop_diff(0, item, 12) <= 4 {
+            failure_context("indicator ${name}");
+            return false;
+        }
+    }
+    advance(2000000000);
+    let _ = screenshot(1.0);
+    for item in items {
+        if crop_diff(1, item, 0) != 0 { return false; }
+    }
+    click("switch", "Pause animations");
+    advance(700000000);
+    let _ = screenshot(1.0);
+    for item in items {
+        if crop_diff(1, item, 0) != 0 { return false; }
+    }
+    true
+}
+
+fn ink(area: Control, dx: f64, dy: f64) -> bool {
+    rgb_distance(area.left + dx, area.top + dy, area.left + 1.0, area.top + 1.0) > 80.0
+}
+
+#[test]
+fn reduced_motion_retains_static_dots_blocks_and_wave() -> bool {
+    if !family() { return false; }
+    reduced_motion(true);
+    let _ = screenshot(1.0);
+    save_frame(0);
+    advance(625000000);
+    let _ = screenshot(1.0);
+    for name in ["Bouncing dots", "Blocks", "Wave"] {
+        let area = control("progressbar", name);
+        if crop_diff(0, area, 0) != 0 { return false; }
+        let mid = (area.bottom - area.top) / 2.0;
+        if name == "Bouncing dots" {
+            for dx in [5.0, 23.0, 41.0] {
+                if !ink(area, dx, mid) { return false; }
+            }
+            if ink(area, 13.0, mid) || ink(area, 32.0, mid) || ink(area, area.width / 2.0, mid - 8.0) { return false; }
+        } else if name == "Blocks" {
+            for dy in [5.0, 20.0, 35.0] {
+                for dx in [5.0, 20.0, 35.0] {
+                    if !ink(area, dx, dy) { return false; }
+                }
+            }
+            for gap in [12.0, 28.0] {
+                if ink(area, gap, mid) || ink(area, area.width / 2.0, gap) { return false; }
+            }
+        } else {
+            let mut expected = 16;
+            for dx in [2.0, 11.0, 20.0, 29.0, 38.0] {
+                let mut count = 0;
+                let mut dy = 0.0;
+                for step_no in 0..40 {
+                    if ink(area, dx, dy) { count = count + 1; }
+                    dy = dy + 1.0;
+                }
+                if count < expected - 2 || count > expected + 2 { return false; }
+                expected = expected + 6;
+            }
+        }
+    }
+    true
+}

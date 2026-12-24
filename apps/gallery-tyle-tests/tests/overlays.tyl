@@ -1,0 +1,118 @@
+#[test]
+fn long_select_restores_focus() -> bool {
+    if !mount_preview("select--long-labels") { return false; }
+    let channel = "Release channel";
+    let candidate = "Release candidate with extended compatibility";
+    if control("combobox",channel).expanded.unwrap_or(true) { return false; }
+    click("combobox",channel);
+    if !control("combobox",channel).expanded.unwrap_or(false) { return false; }
+    settle();
+    click("option",candidate);
+    if control("combobox",channel).expanded.unwrap_or(true) || !has_text(candidate) { return false; }
+    settled_click("combobox",channel);
+    if !control("option",candidate).selected.unwrap_or(false) { return false; }
+    key("Escape");
+    !control("combobox",channel).expanded.unwrap_or(true) && control("combobox",channel).focused
+}
+
+#[test]
+fn popover_preserves_switch() -> bool {
+    if !mount_preview("popover") { return false; }
+    settled_click("button","Quick settings");
+    if !control("switch","Notifications").checked.unwrap_or(false) { return false; }
+    click("switch","Notifications");
+    if control("switch","Notifications").checked.unwrap_or(true) { return false; }
+    settled_key("Escape");
+    if visible("switch","Notifications") { return false; }
+    settled_click("button","Quick settings");
+    !control("switch","Notifications").checked.unwrap_or(true)
+}
+
+#[test]
+fn archive_cancel_then_confirm() -> bool {
+    if !mount_preview("alert-dialog") { return false; }
+    settled_click("button","Archive project");
+    if !has_text("You can restore it later.") { return false; }
+    click("button","Cancel");
+    if !has_text("Cancelled") { return false; }
+    settled_click("button","Archive project");
+    click("button","Archive");
+    has_text("Archived")
+}
+
+#[test]
+fn context_pointer_then_keyboard() -> bool {
+    if !mount_preview("context-menu") { return false; }
+    secondary_click("button","Context menu target");
+    settle();
+    if !control("menuitem","Unavailable").disabled { return false; }
+    click("menuitem","Duplicate");
+    if !has_text("Duplicated") { return false; }
+    focus("button","Context menu target");
+    shift_key("F10");
+    settle();
+    visible("menuitem","Duplicate")
+}
+
+#[test]
+fn sakuga_hint_and_check() -> bool {
+    if !mount_preview("tooltip--sakuga-speech") { return false; }
+    resize(350,278);
+    if visible("tooltip","Helpful hint!") { return false; }
+    hover_node(button_node("Help"));
+    for i in 0..10 {
+        advance(16000000);
+        if !visible("tooltip","Helpful hint!") { return false; }
+    }
+    key("Escape");
+    if visible("tooltip","Helpful hint!") || !mount_preview("checkbox--sakuga-slash") { return false; }
+    if control("checkbox","Remember me").checked.unwrap_or(true) { return false; }
+    click("checkbox","Remember me");
+    control("checkbox","Remember me").checked.unwrap_or(false)
+}
+
+#[test]
+fn liquid_popup_sibling_press() -> bool {
+    if !mount_preview("liquid-overlays") { return false; }
+    let menu = button_node("Actions");
+    let settings = button_node("Settings");
+    focus("button","Actions");
+    settled_key("Enter");
+    if !visible("menuitem","Duplicate") { return false; }
+    settled_key("Escape");
+    if !button_node("Actions").focused { return false; }
+    for i in 0..2 { tap_node(menu); settle(); }
+    if visible("menuitem","Duplicate") { return false; }
+    tap_node(menu);
+    settle();
+    if !visible("menuitem","Duplicate") { return false; }
+    press_at(settings.center_x,settings.center_y);
+    if !button_node("Settings").focused || button_node("Actions").expanded.unwrap_or(true) { return false; }
+    release_at(settings.center_x,settings.center_y);
+    settle();
+    if !has_text("Workspace settings") { return false; }
+    tap_node(menu);
+    settle();
+    !has_text("Workspace settings") && !visible("menuitem","Duplicate")
+}
+
+fn reverse_exit(slug: str, name: str, kind: str, child_role: str, child: str) -> bool {
+    if !mount_preview(slug) { return false; }
+    focus("button",name);
+    settled_key("Enter");
+    let id = control(kind,name).id;
+    if button_node(name).controls.join(",") != id || !visible(child_role,child) { return false; }
+    if !press_to("Escape","button",name) || button_node(name).expanded.unwrap_or(true) || button_node(name).controls.len() != 0 { return false; }
+    for elapsed in [0,16000000] {
+        advance(elapsed);
+        if visible(kind,name) || visible(child_role,child) { return false; }
+    }
+    key("Enter");
+    control(kind,name).id == id && button_node(name).controls.join(",") == id && visible(child_role,child)
+}
+
+#[test]
+fn accessibility_during_exit_and_reversal() -> bool {
+    reverse_exit("popover","Quick settings","dialog","switch","Notifications") &&
+        reverse_exit("menu","Actions","menu","menuitem","Duplicate")
+}

@@ -460,13 +460,13 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
 - **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
-  - The Bun text editor and filename fixtures use the retained text control with the shared `TextBuffer` editor. The suites cover Unicode selection, multi-click and drag selection, IME composition, and inline rename commit/cancel.
-  - The Bun slider and switch matrices use `TreeTester` through the native test addon, including both slider orientations, disabled controls, and captured drags beyond the track.
+  - The Tyle text editor and filename fixtures use the retained text control with the shared `TextBuffer` editor. The suites cover Unicode selection, multi-click and drag selection, IME composition, and inline rename commit/cancel.
+  - The Tyle slider and switch matrices use `TreeTester` directly, including both slider orientations, disabled controls, and captured drags beyond the track.
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 
 ### Application and example migration
 
-Gallery, the Bun fixtures, the Ratatui host, and the
+Gallery, the Tyle fixtures, the Ratatui host, and the
 standalone WASM reader benchmark use retained declarations. The [migration guard](../scripts/check-legacy-v1.py)
 checks application, example, and benchmark declarations. Framework crates
 still contain the v1 engine, runtime and related integration tests.

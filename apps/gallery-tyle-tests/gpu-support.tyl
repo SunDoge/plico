@@ -1,0 +1,39 @@
+fn sample_row(x: u32, y: u32, width: u32) -> Vec<u32> {
+    let _ = screenshot(1.0);
+    pixels(x, y, width, 1)
+}
+
+fn same(a: Vec<u32>, b: Vec<u32>) -> bool {
+    if a.len() != b.len() { return false; }
+    for (index, channel) in a.iter().enumerate() {
+        if channel != b[index] { return false; }
+    }
+    true
+}
+
+fn crop_diff(slot_index: u32, area: Control, threshold_value: u32) -> u32 {
+    let px = pixel_index(area.left, true);
+    let py = pixel_index(area.top, true);
+    changed_pixels(slot_index, px, py, pixel_index(area.right, false) - px,
+        pixel_index(area.bottom, false) - py, threshold_value)
+}
+
+fn artwork_diff(slot_index: u32, area: Control) -> u32 {
+    let px = pixel_index(area.left, false);
+    let py = pixel_index(area.top, false);
+    changed_pixels(slot_index, px, py, pixel_index(area.right, true) - px,
+        pixel_index(area.bottom, true) - py, 0)
+}
+
+fn rounded(pos: f64) -> u32 { pixel_index(pos + 0.5, false) }
+
+fn pixel_at(px: f64, py: f64) -> Vec<u32> {
+    pixels(rounded(px), rounded(py), 1, 1)
+}
+
+fn sample_rgb(px: f64, py: f64) -> Vec<u32> {
+    let data = sample_row(pixel_index(px, false), pixel_index(py, false), 1);
+    [data[0], data[1], data[2]]
+}
+
+fn pack_rgb(r: u32, g: u32, b: u32) -> u32 { (r * 256 + g) * 256 + b }

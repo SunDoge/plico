@@ -1,0 +1,79 @@
+fn span(area: Control, track: f64, start: f64, quarter: bool) -> bool {
+    let px = rounded(area.left);
+    let py = rounded(area.center_y);
+    let w = rounded(area.width);
+    let count = pixel_position(changed_pixels(0, px, py, w, 1, 30));
+    if count == 0.0 { return false; }
+    let desired = track * start;
+    let before = pixel_index(desired - 2.0, false) + 1;
+    let after = pixel_index(desired + 2.0, true);
+    if changed_pixels(0, px, py, before, 1, 30) != 0 ||
+        changed_pixels(0, px, py, after, 1, 30) == 0 { return false; }
+    let delta = count - track * 0.3;
+    !quarter || (delta > -3.0 && delta < 3.0)
+}
+
+#[test]
+fn activity_enters_meets_and_exits_from_opposite_ends() -> bool {
+    if !mount_preview("progress--activity") { return false; }
+    let a = control("progressbar", "Receiving");
+    let b = control("progressbar", "Sending");
+    let w = pixel_position(rounded(a.width));
+    let _ = screenshot(1.0);
+    save_frame(0);
+    advance(350000000);
+    let _ = screenshot(1.0);
+    if !span(a, w, 0.025, true) || !span(b, w, 0.675, true) { return false; }
+    advance(350000000);
+    let _ = screenshot(1.0);
+    if !span(a, w, 0.35, false) || !span(b, w, 0.35, false) { return false; }
+    advance(700000000);
+    let _ = screenshot(1.0);
+    for area in [a, b] {
+        if changed_pixels(0, rounded(area.left), rounded(area.center_y), rounded(area.width), 1, 0) != 0 { return false; }
+    }
+    true
+}
+
+fn spinner(name: str) -> Vec<u32> {
+    let area = control("progressbar", name);
+    let py = rounded(area.top);
+    return pixels(rounded(area.left), py, rounded(area.width), rounded(area.bottom) - py);
+}
+
+#[test]
+fn late_spinner_matches_current_spoke() -> bool {
+    if !mount_preview("progress--activity") { return false; }
+    advance(310000000);
+    click("checkbox", "Show second spinner");
+    let _ = screenshot(1.0);
+    let first = spinner("Primary activity");
+    if !same(first, spinner("Secondary activity")) { return false; }
+    advance(75000000);
+    let _ = screenshot(1.0);
+    let next = spinner("Primary activity");
+    !same(next, first) && same(next, spinner("Secondary activity"))
+}
+
+#[test]
+fn meter_inclusive_thresholds_keep_geometry() -> bool {
+    if !mount_preview("meter") { return false; }
+    let area = control("meter", "Disk usage");
+    let mut normal: Vec<u32> = [];
+    let mut warn: Vec<u32> = [];
+    for v in [79.0, 80.0, 94.0, 95.0, 70.0] {
+        if !set_value("Adjust usage", v) || control("meter", "Disk usage").numeric.unwrap_or(-1.0) != v {
+            return false;
+        }
+        let color = sample_rgb(area.left + 12.0, area.bottom - 4.0);
+        if v == 79.0 { normal = color; }
+        if v == 80.0 {
+            warn = color;
+            if same(warn, normal) { return false; }
+        }
+        if v == 94.0 && !same(color, warn) { return false; }
+        if v == 95.0 && (same(color, warn) || control("meter", "Disk usage").right != area.right) { return false; }
+        if v == 70.0 && !same(color, normal) { return false; }
+    }
+    true
+}

@@ -1,0 +1,150 @@
+fn chosen_rows(kind: str) -> str {
+    let mut items: Vec<str> = [];
+    for node in controls_by_role(kind) {
+        if node.selected.unwrap_or(false) { items = items.push(node.label.unwrap_or("")); }
+    }
+    items.join(",")
+}
+
+fn ranges(slug: str, kind: str, rows: Vec<str>) -> bool {
+    if !mount_preview(slug) { return false; }
+    click(kind, rows[0]);
+    modified_click(kind, rows[3], ["primary"]);
+    if chosen_rows(kind) != "${rows[0]},${rows[3]}" { return false; }
+    modified_click(kind, rows[2], ["primary","shift"]);
+    if chosen_rows(kind) != "${rows[0]},${rows[2]},${rows[3]}" { return false; }
+    modified_click(kind, rows[3], ["shift"]);
+    let expected = if is_macos() { "${rows[0]},${rows[3]}" } else { rows[3] };
+    if chosen_rows(kind) != expected || !mount_preview(slug) { return false; }
+    click(kind, rows[2]);
+    shift_key("Home");
+    if chosen_rows(kind) != "${rows[0]},${rows[1]},${rows[2]}" { return false; }
+    shift_key("ArrowDown");
+    if chosen_rows(kind) != "${rows[1]},${rows[2]}" { return false; }
+    if is_macos() { return true; }
+    if !mount_preview(slug) { return false; }
+    click(kind, rows[0]);
+    control_key("ArrowDown");
+    if chosen_rows(kind) != rows[0] { return false; }
+    control_key("Space");
+    if chosen_rows(kind) != "${rows[0]},${rows[1]}" { return false; }
+    control_key("Space");
+    if chosen_rows(kind) != rows[0] { return false; }
+    shift_key("ArrowDown");
+    chosen_rows(kind) == "${rows[1]},${rows[2]}"
+}
+
+#[test]
+fn table_multiselect() -> bool {
+    ranges("data-table", "row", ["Build 1","Build 2","Build 3","Build 4"])
+}
+
+#[test]
+fn hierarchy_multiselect() -> bool {
+    for slug in ["outline","outline-table"] {
+        if !ranges(slug, "treeitem", ["src","lib.rs","widgets.rs","README.md"]) { return false; }
+        if !is_macos() {
+            if !mount_preview(slug) { return false; }
+            click("treeitem","lib.rs");
+            shift_key("PageDown");
+            if chosen_rows("treeitem") != "lib.rs,widgets.rs,README.md" { return false; }
+            shift_key("PageUp");
+            if chosen_rows("treeitem") != "src,lib.rs" { return false; }
+            key("PageUp");
+            if chosen_rows("treeitem") != "src" { return false; }
+        }
+    }
+    true
+}
+
+#[test]
+fn paging_uses_clipped_viewport_and_skips_headers() -> bool {
+    if !mount_preview("data-table--sectioned") { return false; }
+    if is_macos() {
+        click("row","Run 2");
+        let before = control("row","Run 5").top;
+        key("PageDown");
+        if control("row","Run 5").top >= before { return false; }
+        key("PageUp");
+        return chosen_rows("row") == "Run 2" && close_to(control("row","Run 5").top,before);
+    }
+    let edge = control("table","Build history").bottom;
+    let small = control("row","Run 3");
+    let tall = control("row","Run 4");
+    if tall.bottom - tall.top <= small.bottom - small.top || tall.top >= edge || tall.bottom <= edge { return false; }
+    click("row","Run 1");
+    key("PageDown");
+    if chosen_rows("row") != "Run 4" { return false; }
+    shift_key("PageDown");
+    if chosen_rows("row") != "Run 4,Run 5,Run 7" { return false; }
+    control_key("PageUp");
+    if chosen_rows("row") != "Run 4,Run 5,Run 7" { return false; }
+    control_key("Space");
+    if chosen_rows("row") != "Run 5,Run 7" { return false; }
+    key("Home");
+    key("PageUp");
+    if chosen_rows("row") != "Run 1" { return false; }
+    key("End");
+    key("PageDown");
+    chosen_rows("row") == "Run 25"
+}
+
+#[test]
+fn typeahead_timeout_and_cycles() -> bool {
+    if !mount_preview("grid-view") { return false; }
+    focus("list","Projects");
+    key("p");
+    advance(999000000);
+    for ch in ["r","o","j","e","c","t"," ","7"] { key(ch); }
+    if !control("listitem","Project 7").selected.unwrap_or(false) || !mount_preview("tree") { return false; }
+    focus("treeitem","lib.rs");
+    key("w");
+    if !control("treeitem","widgets.rs").focused { return false; }
+    advance(1000000000);
+    key("s");
+    if !control("treeitem","src").focused || !mount_preview("grid-view") { return false; }
+    focus("list","Projects");
+    key(" ");
+    key("p");
+    if !control("listitem","Project 2").selected.unwrap_or(false) { return false; }
+    shift_key("P");
+    control("listitem","Project 3").selected.unwrap_or(false)
+}
+
+fn folder_node() -> Control { control("treeitem","src") }
+
+#[test]
+fn tree_disclosure_and_indent() -> bool {
+    if !mount_preview("tree") { return false; }
+    focus("treeitem","lib.rs");
+    let p = control("button","Collapse");
+    press_at(p.center_x,p.center_y);
+    if !folder_node().focused || folder_node().selected.unwrap_or(true) { return false; }
+    release_at(p.center_x,p.center_y);
+    if folder_node().expanded.unwrap_or(true) || !folder_node().focused { return false; }
+    key("ArrowRight");
+    if !folder_node().expanded.unwrap_or(false) || !control("treeitem","lib.rs").selected.unwrap_or(false) { return false; }
+    key("ArrowRight");
+    if !control("treeitem","lib.rs").focused || !mount_preview("tree") { return false; }
+    let b = control("treeitem","widgets.rs");
+    if b.left != folder_node().left { return false; }
+    click_at(b.left + 1.0,b.center_y);
+    let item = control("treeitem","widgets.rs");
+    item.focused && item.selected.unwrap_or(false)
+}
+
+#[test]
+fn outline_disclosure_does_not_select() -> bool {
+    for slug in ["outline","outline-table"] {
+        if !mount_preview(slug) { return false; }
+        let p = control("button","Collapse");
+        press_at(p.center_x,p.center_y);
+        if !folder_node().expanded.unwrap_or(false) { return false; }
+        release_at(p.center_x,p.center_y);
+        if folder_node().expanded.unwrap_or(true) || folder_node().selected.unwrap_or(true) || visible("treeitem","lib.rs") { return false; }
+        let q = control("button","Expand");
+        click_at(q.center_x,q.center_y);
+        if !folder_node().expanded.unwrap_or(false) || !visible("treeitem","lib.rs") { return false; }
+    }
+    true
+}

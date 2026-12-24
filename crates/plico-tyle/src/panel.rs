@@ -88,17 +88,21 @@ impl<S: Tyle> ScriptPanel<S> {
 
     #[cfg(feature = "compiler")]
     pub fn reload(&mut self, source: &str, snapshot: S) -> Result<(), ScriptError> {
-        self.reload_with(source, snapshot, |_| Ok(()))
+        self.reload_with(
+            self.components.compile_module::<S>(source)?,
+            snapshot,
+            |_| Ok(()),
+        )
     }
 
     #[cfg(feature = "compiler")]
     fn reload_with<R>(
         &mut self,
-        source: &str,
+        module: Module,
         snapshot: S,
         validate: impl FnOnce(&Module) -> Result<R, ScriptError>,
     ) -> Result<R, ScriptError> {
-        let mut candidate = Program::new(self.components.compile_module::<S>(source)?)?;
+        let mut candidate = Program::new(module)?;
         let result = validate(&candidate.module)?;
         let content = candidate.snapshot(&self.components, snapshot)?;
         self.program = candidate;
@@ -192,9 +196,14 @@ impl<S: Tyle + Clone + for<'a> Read<'a>> ScriptView<S> {
     /// Schedule a host rebuild on success, just as for a Rust state change.
     #[cfg(feature = "compiler")]
     pub fn reload(&mut self, source: &str) -> Result<(), ScriptError> {
+        self.replace_module(self.panel.components.compile_module::<S>(source)?)
+    }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn replace_module(&mut self, module: Module) -> Result<(), ScriptError> {
         self.update = self
             .panel
-            .reload_with(source, self.state.clone(), |module| {
+            .reload_with(module, self.state.clone(), |module| {
                 module.function("update").map_err(ScriptError::entry)
             })?;
         self.error = None;

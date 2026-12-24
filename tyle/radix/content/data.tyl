@@ -1,0 +1,31 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+import "local/tyle/radix/tokens";
+
+pub fn data_list() -> ui::LayoutBuilder {
+    return rx::stack().gap(8.0).shrink(0.0);
+}
+
+pub struct DataItem { name: str }
+pub fn data_item(name: str) -> DataItem {
+    return .{ name: name };
+}
+impl DataItem {
+    #[trailing]
+    fn show(self, #[noescape] value: fn() -> void) -> void {
+        ui::row().width_full().gap(12.0).align(.Center).show() {
+            ui::row().width_percent(32.0).max_width(144.0).shrink(0.0).show() {
+                rx::description(self.name).ellipsis(true).show();
+            }
+            ui::row().grow(1.0).min_width(0.0).align(.Center).gap(6.0).show() {
+                value();
+            }
+        }
+    }
+}
+
+// A static placeholder reserves the same line height as the loaded content.
+pub fn skeleton(width: f32, size: tokens::Size) -> void {
+    ui::box_().width(width).height(tokens::line_height(size)).radius(tokens::radius(size))
+        .background(.Control).show();
+}

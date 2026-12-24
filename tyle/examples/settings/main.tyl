@@ -1,0 +1,129 @@
+import "local/tyle/radix/input" as inputs;
+import "local/tyle/radix/range" as ranges;
+import "local/tyle/radix/choice" as choices;
+import "local/tyle/radix/menu" as menus;
+import "local/tyle/radix/popover" as popups;
+import "local/tyle/radix" as rx;
+import "local/tyle/radix/forms";
+import "local/tyle/radix/navigation" as nav;
+import "local/tyle/radix/overlays";
+import "local/tyle/radix/indicators";
+
+fn account(state: Settings) -> void {
+    forms::field_group().show() {
+        forms::field().show() {
+            rx::avatar("AL", .Info);
+            forms::field_label("Alex Lin", "Personal workspace");
+            rx::badge("Owner", .Accent);
+        }
+        rx::separator();
+        rx::label("Display name").show();
+        inputs::text_field("Display name", state.name, "Alex Lin", "name:");
+        forms::checkbox("Send a weekly activity summary", state.alerts, "alerts").show();
+    }
+    rx::card().show() {
+        rx::card_header("Cloud backup", "2 GB of 8 GB", .Neutral);
+        indicators::progress("Storage used", 0.25, 1415112191);
+        forms::switch_field("Automatic backups", "Save changes across devices on this account.", state.sync, "sync");
+        if state.sync {
+            forms::field().show() {
+                forms::field_label("Frequency", "Applies to all devices");
+                choices::select("Backup interval", [rx::item("Daily", "daily"), rx::item("Weekly", "weekly")], state.mode);
+            }
+        }
+    }
+}
+
+fn privacy(state: Settings) -> void {
+    rx::card().show() {
+        rx::title("Activity history").show();
+        choices::radio_group("Activity visibility", [rx::item("Only me", "private"), rx::item("My team", "team")], state.audience);
+        rx::separator();
+        forms::field().show() {
+            forms::field_label("Retention period", "Choose how long to keep your activity.");
+            nav::segmented_control("Retention", [rx::item("24 hours", "short"), rx::item("7 days", "long")], state.retention);
+        }
+        nav::accordion("What is recorded?", "Only your device name and the time of each change are stored.", state.expanded, "expand");
+    }
+    rx::card().show() {
+        rx::label("Activity detail").show();
+        ranges::slider("Activity detail", state.level, 0.0, 2.0, 1.0, "level:");
+        if state.level == 0.0 { rx::description("Essential events only").show(); }
+        else if state.level == 1.0 { rx::description("Include sign-ins").show(); }
+        else { rx::description("Include sign-ins and device changes").show(); }
+    }
+}
+
+pub fn view(state: Settings) -> void {
+    column().size_full().background(.Surface).padding(24.0).gap(16.0).show() {
+        row().width_full().align(.Center).gap(8.0).show() {
+            rx::heading("Settings").grow(1.0).show();
+            popups::popover("Help", state.info, "info").show() {
+                rx::stack().padding(12.0).show() {
+                    rx::title("Workspace settings").show();
+                    rx::description("Changes apply to this account only.").show();
+                }
+            }
+            menus::dropdown_menu("Actions", [
+                rx::item("Account", "account"), rx::item("Privacy", "privacy"),
+                rx::item("", ""), rx::item("Reset settings", "confirm"),
+            ]);
+        }
+        nav::tabs("Settings pages", [rx::item("Profile", "account"), rx::item("Privacy", "privacy"), rx::item("Security", "security")], state.page);
+        rx::scroll_area().show() {
+            rx::stack().gap(16.0).show() {
+                if state.page == 0 { account(state); }
+                else if state.page == 1 { privacy(state); }
+                else { security(state); }
+            }
+        }
+        rx::actions().show() {
+            rx::tooltip(rx::secondary("Reset", "confirm"), "Restore default settings").show();
+            rx::button("Save", "save").show();
+        }
+    }
+    overlays::dialog("Saved", state.saved, "close").show() {
+        rx::title("Settings saved").show();
+        rx::callout("Your preferences are up to date.", .Success);
+        rx::actions().show() { rx::button("Close", "close").show(); }
+    }
+    overlays::alert_dialog("Reset settings", state.confirm, "cancel").show() {
+        rx::title("Reset settings?").show();
+        rx::text("This will discard your changes.", .Medium).show();
+        rx::actions().show() {
+            rx::secondary("Cancel", "cancel").show();
+            rx::button_size("Reset all", "reset", .Medium, .Destructive).show();
+        }
+    }
+}
+
+pub fn update(state: Settings, action: str) -> Settings {
+    if action == "account" { return .{ page: 0, ..state }; }
+    if action == "privacy" { return .{ page: 1, ..state }; }
+    if action == "security" { return .{ page: 2, ..state }; }
+    if action == "idle_lock" { return .{ idle_lock: !state.idle_lock, ..state }; }
+    if action == "details" { return .{ details: !state.details, ..state }; }
+    if action == "verify" { return .{ checked_session: true, ..state }; }
+    if action == "info" { return .{ info: !state.info, ..state }; }
+    if action == "daily" { return .{ idle_lock: false, mode: 0, ..state }; }
+    if action == "weekly" { return .{ mode: 1, ..state }; }
+    if action == "private" { return .{ audience: 0, ..state }; }
+    if action == "team" { return .{ audience: 1, ..state }; }
+    if action == "short" { return .{ retention: 0, ..state }; }
+    if action == "long" { return .{ retention: 1, ..state }; }
+    if action == "sync" { return .{ sync: !state.sync, ..state }; }
+    if action == "alerts" { return .{ alerts: !state.alerts, ..state }; }
+    if action == "expand" { return .{ expanded: !state.expanded, ..state }; }
+    if action == "save" { return .{ saved: true, ..state }; }
+    if action == "close" { return .{ saved: false, ..state }; }
+    if action == "confirm" { return .{ confirm: true, ..state }; }
+    if action == "cancel" { return .{ confirm: false, ..state }; }
+    if action == "reset" {
+        return .{ idle_lock: false, mode: 0, audience: 0, retention: 0, name: "", level: 0.0, sync: false, alerts: false, confirm: false, expanded: false, ..state };
+    }
+    if action == "level:0" { return .{ level: 0.0, ..state }; }
+    if action == "level:1" { return .{ level: 1.0, ..state }; }
+    if action == "level:2" { return .{ level: 2.0, ..state }; }
+    if action.starts_with("name:") { return .{ name: action.slice(5, action.len()), ..state }; }
+    return state;
+}

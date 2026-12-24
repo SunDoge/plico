@@ -1,0 +1,58 @@
+#[test]
+fn meeting_and_due_date_remain_independent() -> bool {
+    let widths: Vec<u32> = [400, 710];
+    for width in widths {
+        if !mount_preview("calendar--meeting") { return false; }
+        resize(width, 640);
+        if !has_text("2026-10-15 at 09:30") { return false; }
+        click("button", "2026-10-16");
+        focus("spinbutton", "Meeting hours");
+        key("ArrowUp");
+        if !has_text("2026-10-16 at 10:30") { return false; }
+        click("button", "Due date");
+        key("Enter");
+        if !control("button", "Due date").expanded.unwrap_or(false) { return false; }
+        key("PageDown");
+        if !visible("table", "November 2026") { return false; }
+        key("Escape");
+        if !control("button", "Due date").focused { return false; }
+        key("Enter");
+        settle();
+        key("PageDown");
+        key("Enter");
+        settle();
+        let due = control("button", "Due date");
+        if due.expanded.unwrap_or(true) || !due.focused || due.value.unwrap_or("") != "2026-11-29" { return false; }
+        click("colorwell", "Meeting tint");
+        if !set_value("Hue", 0.0) { return false; }
+        key("Escape");
+        if control("colorwell", "Meeting tint").value.unwrap_or("#2563eb") == "#2563eb" ||
+            control("button", "Due date").value.unwrap_or("") != "2026-11-29" ||
+            !has_text("2026-10-16 at 10:30") { return false; }
+    }
+    true
+}
+
+fn hour() -> Control { control("spinbutton", "Start time hours") }
+fn minute() -> Control { control("spinbutton", "Start time minutes") }
+
+#[test]
+fn time_segments_wrap_and_advance() -> bool {
+    if !mount_preview("time-input") { return false; }
+    key("Tab");
+    if !hour().focused || !set_value("Start time hours", 23.0) { return false; }
+    key("ArrowUp");
+    if hour().numeric.unwrap_or(-1.0) != 0.0 { return false; }
+    key("ArrowDown");
+    if hour().numeric.unwrap_or(-1.0) != 23.0 { return false; }
+    key("1");
+    key("7");
+    if hour().numeric.unwrap_or(-1.0) != 17.0 || !minute().focused { return false; }
+    key("4");
+    key("2");
+    if minute().numeric.unwrap_or(-1.0) != 42.0 { return false; }
+    key("ArrowLeft");
+    if !hour().focused { return false; }
+    key("ArrowRight");
+    minute().focused
+}

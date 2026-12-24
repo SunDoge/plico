@@ -2,13 +2,30 @@
 // Resolve the same absolute path in #[tyle_widget] here and in downstream crates.
 extern crate self as plico_tyle;
 
+mod assets;
 mod bindings;
+mod canvas;
+mod drag_drop;
+mod host;
+pub use assets::UiAssets;
+pub use host::{UiHost, UiRequest, UiSlot, UiSlots};
 mod content;
 mod frame;
 mod indicators;
 use content::memo;
+#[cfg(feature = "bytecode")]
+mod bundle;
 mod native;
+#[cfg(feature = "packages")]
+mod packages;
+#[cfg(feature = "bytecode")]
+pub use bundle::UiPackage;
+#[cfg(all(feature = "packages", feature = "bytecode"))]
+mod generate;
+#[cfg(all(feature = "packages", feature = "bytecode"))]
+pub use generate::{BuiltPackage, build_package, builtin_sdk};
 mod panel;
+mod primitives;
 pub use panel::{ScriptPanel, ScriptView};
 #[cfg(feature = "watch")]
 mod watch;
@@ -65,7 +82,14 @@ impl ScriptError {
 
 #[cfg(feature = "compiler")]
 fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
-    let source = [
+    Module::compile(ui_source(source, extra)).map_err(|source| ScriptError::Compile { source })
+}
+
+#[cfg(feature = "compiler")]
+fn ui_source(source: &str, extra: &str) -> String {
+    [
+        crate::content::value_types(false),
+        host::UiCommand::declaration(),
         UiColor::declaration(),
         UiAlign::declaration(),
         UiJustify::declaration(),
@@ -73,11 +97,12 @@ fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
         UiProperty::declaration(),
         UiBuilder::declaration(),
         extra.into(),
-        include_str!("ui.tyl").into(),
+        // Project visibility is implicit in the single-file grammar.
+        crate::content::ui_api((!source.is_empty()).then_some(source)).replace("pub ", ""),
+        include_str!("scopes.tyl").into(),
         source.into(),
     ]
-    .join("\n");
-    Module::compile(source).map_err(|source| ScriptError::Compile { source })
+    .join("\n")
 }
 
 #[cfg(feature = "bytecode")]

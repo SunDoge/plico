@@ -1,0 +1,138 @@
+#[test]
+fn page_control_scrub_and_keyboard() -> bool {
+    if !mount_preview("page-control") { return false; }
+    let pages = control("slider", "Pages");
+    drag(pages.left + 7.0, pages.center_y, pages.right - 7.0, pages.center_y);
+    if !has_text("Page 5 of 5") { return false; }
+    key("ArrowLeft");
+    if !has_text("Page 4 of 5") { return false; }
+    key("Home");
+    control("slider", "Pages").numeric.unwrap_or(-1.0) == 1.0
+}
+
+#[test]
+fn gauge_discrete_levels() -> bool {
+    mount_preview("gauge") && set_value("Pressure", 9.0) && has_text("90%") &&
+        control("meter", "Memory pressure").numeric.unwrap_or(-1.0) == 9.0
+}
+
+#[test]
+fn independent_columns() -> bool {
+    if !mount_preview("column-view") { return false; }
+    resize(640, 340);
+    focus("separator", "Column 1 width");
+    key("ArrowRight");
+    if control("separator", "Column 1 width").numeric.unwrap_or(-1.0) != 135.0 { return false; }
+    click("treeitem", "Home");
+    if !has_text("Travel.pdf") { return false; }
+    click("treeitem", "Recipes");
+    has_text("Recipes.pdf") && !has_text("Travel.pdf")
+}
+
+#[test]
+fn compressed_path_keeps_ancestor_actions() -> bool {
+    if !mount_preview("path-control") { return false; }
+    resize(280, 240);
+    settle();
+    if control("button", "Documents").width != 20.0 { return false; }
+    for label in ["Documents", "Studio", "Report.pdf"] {
+        click("button", label);
+        if !has_text("Selected ${label}") { return false; }
+    }
+    true
+}
+
+#[test]
+fn dismiss_location_without_selecting() -> bool {
+    if !mount_preview("path-control--popup") { return false; }
+    click("button", "Location");
+    if !has_text("Documents") { return false; }
+    key("Escape");
+    if has_text("Documents") || !has_text("Selected Report.pdf") { return false; }
+    click("button", "Location");
+    key("End");
+    key("Enter");
+    has_text("Selected Studio")
+}
+
+#[test]
+fn path_collapse_and_restore() -> bool {
+    if !mount_preview("path-control") { return false; }
+    resize(160, 220);
+    settle();
+    if !visible("button", "Location") { return false; }
+    resize(520, 220);
+    settle();
+    visible("button", "Studio") && visible("button", "Documents") && visible("button", "Report.pdf")
+}
+
+#[test]
+fn picture_chooser_keyboard() -> bool {
+    if !mount_preview("image-well") { return false; }
+    focus("button", "Choose picture");
+    key("Enter");
+    has_text("Garden")
+}
+
+#[test]
+fn help_description() -> bool {
+    if !mount_preview("help-button") { return false; }
+    click("button", "About private browsing");
+    has_text("Visited pages stay out of History.")
+}
+
+#[test]
+fn group_heading_and_choice() -> bool {
+    if !mount_preview("group-box") || !visible("group", "Finder") { return false; }
+    click("checkbox", "Show file extensions");
+    !control("checkbox", "Show file extensions").checked.unwrap_or(true)
+}
+
+fn divider() -> Control { control("separator", "Divider") }
+
+#[test]
+fn split_divider_shares_input_binding() -> bool {
+    if !mount_preview("split-pane") { return false; }
+    resize(640, 340);
+    if divider().numeric.unwrap_or(-1.0) != 110.0 { return false; }
+    focus("separator", "Divider");
+    key("ArrowRight");
+    if divider().numeric.unwrap_or(-1.0) != 120.0 || !set_value("Divider", 160.0) { return false; }
+    let moved = divider();
+    if moved.numeric.unwrap_or(-1.0) != 160.0 { return false; }
+    drag(moved.center_x, moved.center_y, moved.center_x + 24.0, moved.center_y);
+    let latest = divider();
+    if latest.numeric.unwrap_or(-1.0) != 184.0 { return false; }
+    click_at(latest.center_x, moved.center_y);
+    click_at(latest.center_x, moved.center_y);
+    divider().numeric.unwrap_or(-1.0) == 110.0
+}
+
+#[test]
+fn radio_roving_and_choice_selection() -> bool {
+    if !mount_preview("radio") { return false; }
+    key("Tab");
+    let medium = control("radio", "Medium");
+    if !medium.focused || !medium.checked.unwrap_or(false) { return false; }
+    key("ArrowDown");
+    let large = control("radio", "Large");
+    if !large.focused || !large.checked.unwrap_or(false) ||
+        control("radio", "Medium").checked.unwrap_or(true) { return false; }
+    if !mount_preview("choice") { return false; }
+    click("button", "Nightly");
+    control("button", "Nightly").selected.unwrap_or(false) && control("button", "Stable").selected.is_none()
+}
+
+#[test]
+fn grid_columns_and_keyboard_link() -> bool {
+    if !mount_preview("layout") { return false; }
+    let sources = text_bounds("Sources");
+    let assets = text_bounds("Assets");
+    let logs = text_bounds("Logs");
+    if sources.top != assets.top || sources.left != logs.left || logs.top <= sources.top { return false; }
+    if !mount_preview("link") { return false; }
+    key("Tab");
+    if !control("link", "Show project details").focused { return false; }
+    key("Enter");
+    has_text("A reusable Rust GUI framework.")
+}

@@ -1,0 +1,116 @@
+fn accent_value() -> str { control("colorwell","Accent color").value.unwrap_or("") }
+fn color_square() -> Control { control("slider","Saturation and brightness") }
+
+#[test]
+fn authored_hex_and_blur() -> bool {
+    if !mount_preview("color-well") { return false; }
+    click("colorwell","Accent color");
+    if !color_square().focused { return false; }
+    focus("textbox","Hex");
+    primary_key("a");
+    type_text("#0F08");
+    if control("textbox","Hex").value.unwrap_or("") != "#0F08" || accent_value() != "#00ff0088" { return false; }
+    primary_key("a");
+    type_text("invalid");
+    if accent_value() != "#00ff0088" { return false; }
+    key("Tab");
+    if control("textbox","Hex").value.unwrap_or("") != "#00ff0088" { return false; }
+    click("button","Orange");
+    if accent_value() != "#f97316" { return false; }
+    key("Escape");
+    let well = control("colorwell","Accent color");
+    well.focused && !well.expanded.unwrap_or(true) && accent_value() == "#f97316"
+}
+
+#[test]
+fn gray_retains_hue_and_opacity() -> bool {
+    if !mount_preview("color-well") { return false; }
+    click("colorwell","Accent color");
+    focus("textbox","Hex");
+    primary_key("a");
+    type_text("#808080");
+    if !set_value("Hue",240.0) || accent_value() != "#808080" { return false; }
+    if !set_value("Saturation and brightness",100.0) || accent_value() != "#000080" { return false; }
+    if !set_value("Opacity",0.5) || accent_value() != "#00008080" { return false; }
+    let b = color_square();
+    press_at(b.left + 4.0,b.top + 4.0);
+    move_pointer(b.right + 6.0,b.bottom + 6.0);
+    release_at(b.right + 6.0,b.bottom + 6.0);
+    let state = color_square();
+    if !state.focused || state.numeric.unwrap_or(-1.0) != 100.0 ||
+        state.value.unwrap_or("") != "100% saturation, 0% brightness" || accent_value() != "#00000080" { return false; }
+    key("ArrowUp");
+    color_square().value.unwrap_or("") == "100% saturation, 1% brightness"
+}
+
+fn combo(name: str) -> Control { control("combobox",name) }
+
+fn editing_options(w: u32) -> bool {
+    if !mount_preview("search--choose") { return false; }
+    resize(w,540);
+    let city = combo("City");
+    let font = combo("Font");
+    if w == 360 && city.top <= font.top || w != 360 && city.top != font.top { return false; }
+    click("textbox","Search");
+    type_text("draft");
+    key("Escape");
+    if control("textbox","Search").value.unwrap_or("missing") != "" { return false; }
+    click("combobox","Font");
+    type_text("unknown");
+    if !press_to("Tab","combobox","City") || combo("Font").value.unwrap_or("") != "Helvetica" { return false; }
+    type_text("L");
+    if labels_by_role("option").join(",") != "Lisbon,London,Berlin" { return false; }
+    key("ArrowDown");
+    key("ArrowDown");
+    key("Enter");
+    let picked = combo("City");
+    if !picked.focused || picked.expanded.unwrap_or(true) || picked.value.unwrap_or("") != "London" || !press_to("Tab","combobox","Tags") { return false; }
+    type_text("design,go,custom,");
+    let mut count = 0;
+    for name in labels_by_role("button") { if name == "Remove go" { count = count + 1; } }
+    if count != 1 || !visible("button","Remove design") || !visible("button","Remove custom") { return false; }
+    key("Backspace");
+    if visible("button","Remove custom") { return false; }
+    type_text("perf");
+    if control("listbox","Tags").left >= combo("Tags").left { return false; }
+    key("ArrowDown");
+    key("Enter");
+    visible("button","Remove performance") && combo("Tags").focused && combo("City").value.unwrap_or("") == "London"
+}
+
+#[test]
+fn narrow_and_wide_options() -> bool { editing_options(360) && editing_options(740) }
+
+#[test]
+fn popup_tracks_font_editor() -> bool {
+    if !mount_preview("combobox") { return false; }
+    click("button","Show options");
+    let font = combo("Font");
+    if !font.focused || !font.expanded.unwrap_or(false) || labels_by_role("option").join(",") != "Inter,Instrument Sans,IBM Plex Mono" { return false; }
+    let mut ids: Vec<str> = [];
+    for node in controls_by_role("listbox") { ids = ids.push(node.id); }
+    if font.controls.join(",") != ids.join(",") { return false; }
+    click("button","Show options");
+    if !combo("Font").focused || combo("Font").expanded.unwrap_or(true) || controls_by_role("option").len() != 0 { return false; }
+    click("button","Show options");
+    key("ArrowDown");
+    if combo("Font").active_descendant.unwrap_or("") != control("option","Inter").id { return false; }
+    click("option","IBM Plex Mono");
+    let chosen = combo("Font");
+    chosen.focused && !chosen.expanded.unwrap_or(true) && chosen.value.unwrap_or("") == "IBM Plex Mono" && controls_by_role("option").len() == 0
+}
+
+#[test]
+fn autocomplete_during_composition() -> bool {
+    if !mount_preview("autocomplete") { return false; }
+    click("combobox","City");
+    ime_preedit("To");
+    if controls_by_role("option").len() != 0 { return false; }
+    ime_commit("To");
+    if labels_by_role("option").join(",") != "Tokyo,Kyoto" { return false; }
+    key("Escape");
+    let city = combo("City");
+    if city.value.unwrap_or("") != "To" || city.expanded.unwrap_or(true) || !city.focused { return false; }
+    key("Enter");
+    combo("City").value.unwrap_or("") == "To"
+}

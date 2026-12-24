@@ -1,0 +1,15 @@
+// Labels and actions travel together so translation cannot change identity.
+pub struct OptionItem { pub caption: str, pub action: str }
+pub fn item(caption: str, action: str) -> OptionItem {
+    return .{ caption: caption, action: action };
+}
+pub fn captions(items: Vec<OptionItem>) -> Vec<str> {
+    let mut names = Vec<str>();
+    for option in items { names = names.push(option.caption); }
+    return names;
+}
+pub fn commands(items: Vec<OptionItem>) -> Vec<str> {
+    let mut ids = Vec<str>();
+    for option in items { ids = ids.push(option.action); }
+    return ids;
+}

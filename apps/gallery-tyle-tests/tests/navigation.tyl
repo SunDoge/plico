@@ -1,0 +1,134 @@
+fn near(a: f64, b: f64) -> bool {
+    a - b <= 1.0 && b - a <= 1.0
+}
+
+fn button_focus(input: str, label: str) -> bool {
+    key(input);
+    let focused = control("button", label).focused;
+    if !focused { failure_context("${input} should focus ${label}"); }
+    focused
+}
+
+#[test]
+fn equal_segments_preserve_targets_on_resize() -> bool {
+    mount_segments(true, false);
+    let track = control("radiogroup", "Appearance");
+    let light = control("radio", "Light");
+    let dark = control("radio", "Dark");
+    let system = control("radio", "System settings");
+    if track.width != 480.0 || !near(light.width, dark.width) ||
+        !near(light.width, system.width) || track.right - system.right > 4.0 { return false; }
+    let x = dark.right - 6.0;
+    let y = dark.top + 12.0;
+    press_at(x, y);
+    release_at(x, y);
+    if selected_segments().appearance != 1 { return false; }
+    key("ArrowRight");
+    if selected_segments().appearance != 2 || !control("radio", "System settings").focused { return false; }
+
+    resize(180, 260);
+    let narrow = control("radio", "System settings");
+    if narrow.id != system.id || narrow.right > 160.0 ||
+        !near(control("radio", "Light").width, narrow.width) { return false; }
+    resize(520, 260);
+    set_equal_segments(false);
+    control("radio", "System settings").width > control("radio", "Dark").width + 20.0
+}
+
+#[test]
+fn rtl_segments_skip_disabled_and_keep_one_tab_stop() -> bool {
+    mount_segments(false, true);
+    let list = control("radio", "List");
+    let grid = control("radio", "Grid");
+    let columns = control("radio", "Columns");
+    if control("radiogroup", "View").width != 120.0 || !grid.disabled ||
+        !near(list.width, grid.width) || !near(list.width, columns.width) { return false; }
+    focus("radio", "Light");
+    if control("radio", "Dark").left >= control("radio", "Light").left { return false; }
+    key("ArrowLeft");
+    if selected_segments().appearance != 1 { return false; }
+    key("Tab");
+    if !control("radio", "List").focused { return false; }
+    key("ArrowRight");
+    if selected_segments().custom != 2 || !control("radio", "Columns").focused ||
+        !button_focus("Tab", "After") { return false; }
+    focus("radio", "List");
+    if !control("radio", "List").focused || selected_segments().custom != 2 ||
+        !button_focus("Tab", "After") { return false; }
+    key_down("Tab", true, false);
+    control("radio", "Columns").focused
+}
+
+#[test]
+fn toolbar_owns_nested_toggle_group_tab_stop() -> bool {
+    mount_toggle_group();
+    for i in 0..4 { key("Tab"); }
+    if !control("button", "Fit").focused { return false; }
+    for label in ["Guides", "Preview", "Fit", "Guides"] {
+        if !button_focus("ArrowRight", label) { return false; }
+    }
+    if !button_focus("Tab", "Close") { return false; }
+    key_down("Tab", true, false);
+    let state = toggle_group_state();
+    let toolbar = control("toolbar", "Preview tools");
+    control("button", "Guides").focused && !state.guides && !state.preview &&
+        toolbar.children.contains(control("group", "Overlay").id)
+}
+
+#[test]
+fn toggle_group_remembers_focus_and_independent_values() -> bool {
+    mount_toggle_group();
+    if !button_focus("Tab", "Before") || !button_focus("Tab", "Bold") ||
+        !button_focus("ArrowUp", "Reset") || !button_focus("ArrowRight", "Bold") { return false; }
+    key("Space");
+    if !button_focus("ArrowDown", "Italic style") { return false; }
+    key("Space");
+    let initial = toggle_group_state();
+    if !initial.bold || !initial.italics || initial.changes != 2 || !button_focus("Tab", "After") { return false; }
+    key_down("Tab", true, false);
+    if !control("button", "Italic style").focused { return false; }
+    disable_italic_toggle();
+    click("button", "Bold");
+    if !button_focus("ArrowRight", "Reset") { return false; }
+    key("Enter");
+    let state = toggle_group_state();
+    state.actions == 1 && !state.bold && state.italics
+}
+
+#[test]
+fn toggle_activates_on_release_and_exposes_pressed_state() -> bool {
+    mount_toggle_group();
+    key("Tab");
+    key("Tab");
+    key_down(" ", false, false);
+    if toggle_group_state().bold { return false; }
+    key_up(" ");
+    if !toggle_group_state().bold { return false; }
+    key_down(" ", false, false);
+    key("ArrowRight");
+    key_up(" ");
+    let state = toggle_group_state();
+    if !state.bold || state.italics { return false; }
+    let bold = control("button", "Bold");
+    let italic = control("button", "Italic style");
+    let action = control("button", "Reset");
+    if control("group", "Style").children.join(",") != "${bold.id},${italic.id},${action.id}" ||
+        !bold.pressed.unwrap_or(false) || italic.pressed.unwrap_or(true) || !action.pressed.is_none() ||
+        bold.width - italic.width >= 1.0 || italic.width - bold.width >= 1.0 ||
+        bold.width - action.width >= 1.0 || action.width - bold.width >= 1.0 { return false; }
+    click("button", "Preview");
+    toggle_group_state().preview && control("button", "Preview").pressed.unwrap_or(false)
+}
+
+#[test]
+fn scoped_shortcuts_ignore_repeats_and_fall_back_on_unmount() -> bool {
+    mount_scoped_shortcuts();
+    click("button", "Inside");
+    key("F8");
+    if shortcut_activations().join(",") != "nested" { return false; }
+    key_down("F8", false, true);
+    if shortcut_activations().join(",") != "nested" { return false; }
+    remove_nested_shortcut();
+    key("F8");
+    shortcut_activations().join(",") == "nested,root"
+}

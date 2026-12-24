@@ -10,7 +10,7 @@
 - CLI 参数解析统一使用 usage-rs，不引入 Clap 或自行维护完整参数解析器。错误处理使用 Snafu。
 
 - 布局通过 `.show(ui, |ui| { ... })` 挂载。使用 `#[component]` 生成调用点身份，使用 `plico fmt` 格式化嵌套布局。
-- 从仓库根目录使用 Bun 运行测试。首次运行通过 `mise install bun` 安装仓库锁定的版本，再执行 `bun install --frozen-lockfile`，完整命令见 [测试文档](docs/testing.md)。新增控件交互、参数组合、虚拟时钟和截图用例优先放入 Bun Gallery 套件。Rust 私有契约和原生平台断言继续由 Bun 调用 Rust 测试执行。
+- 从仓库根目录使用 Bun 运行测试。首次运行通过 `mise install bun` 安装仓库锁定的版本，再执行 `bun install --frozen-lockfile`，完整命令见 [测试文档](docs/testing.md)。新增控件交互、参数组合、虚拟时钟和截图用例优先放入 Tyle Gallery 套件。Rust 私有契约和原生平台断言继续由 Bun 调用 Rust 测试执行。
 - 开发中按改动 package 或文件运行 `plico fmt`；准备 commit／push 时，必须在最后一次源码修改之后运行与 CI 完全相同的 `cargo run --locked --profile ci -p plico-cli -- fmt --check`。这条检查之后若又修改 Rust／WGSL，检查结果立即作废，提交前必须重跑；不得把远程 CI 当作格式检查器。
 
 - 应用实现 `TreeView`，运行时使用 `TreeSource`。类型化宿主服务通过 `TreeServiceApp` 和 `TreeServiceView` 接入。
@@ -33,4 +33,4 @@
 - 遇到界面或桌面宿主问题，先查 MyGO 对应源码，再决定修复。控件交互、动效、玻璃合成、阴影和渲染缓存优先对照 MyGO 的现有实现，再决定 Plico 的适配；不要在已有成熟参考时从头设计。可直接迁移的代码保留许可证与来源 revision，通用能力沉淀到框架，以确定性 recipe 和相关性能断言验证。MyGO checkout 只用于参考，不成为构建依赖。
 
 - MyGO 对齐工作把对应源码视为规格：优先逐项翻译组件结构、精确尺寸、状态、绘制顺序、交互和动效，不凭截图重新设计，也不为追求 Rust 风格另造一套近似 API。若 Plico 缺少表达该实现的通用能力，先在框架补一次可组合的基础 API，再翻译组件；不得用应用层特例绕过。
-- MyGO 组件按完整组件族批量迁移。实现阶段通过 Bun Gallery 交互测试和 Rust 私有契约测试验证结构、状态和交互，整批完成后再做一次统一视觉验收；不要为每个微小样式反复进行双语言构建和截图。性能优化与源码对齐分轮进行：先得到行为和视觉基线，再用测量结果做 Rust／wgpu 专属优化，优化不得改变已锁定的组件契约。
+- MyGO 组件按完整组件族批量迁移。实现阶段通过 Tyle Gallery 交互测试和 Rust 私有契约测试验证结构、状态和交互，整批完成后再做一次统一视觉验收；不要为每个微小样式反复进行双语言构建和截图。性能优化与源码对齐分轮进行：先得到行为和视觉基线，再用测量结果做 Rust／wgpu 专属优化，优化不得改变已锁定的组件契约。

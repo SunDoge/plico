@@ -1,0 +1,68 @@
+
+#[test]
+fn identifier_and_han() -> bool {
+    let word = if is_macos() { "alt" } else { "control" };
+    start_filename("报告 draft_v2!");
+    key("End");
+    modified_key("Backspace", [word]);
+    modified_key("Backspace", [word]);
+    type_text("件");
+    key("Enter");
+    if filename_state().name != "报件" { return false; }
+    true
+}
+
+#[test]
+fn replace_kana() -> bool {
+    let word = if is_macos() { "alt" } else { "control" };
+    start_filename("code名前カナ");
+    key("Home");
+    modified_key("ArrowRight", [word]);
+    modified_key("ArrowRight", [word]);
+    modified_key("ArrowRight", [word]);
+    modified_key("ArrowRight", [word, "shift"]);
+    type_text("片");
+    key("Enter");
+    if filename_state().name != "code名前片ナ" { return false; }
+    true
+}
+
+#[test]
+fn undo_word_delete() -> bool {
+    let word = if is_macos() { "alt" } else { "control" };
+    start_filename("草稿 - beta_2!");
+    key("Home");
+    modified_key("ArrowRight", [word]);
+    modified_key("ArrowRight", [word]);
+    modified_key("Delete", [word]);
+    primary_key("z");
+    type_text("本");
+    key("Enter");
+    if filename_state().name != "草稿本 - beta_2!" { return false; }
+    true
+}
+
+#[test]
+fn rtl_word_arrows() -> bool {
+    let word = if is_macos() { "alt" } else { "control" };
+    start_filename("שלום עולם");
+    key("Home");
+    modified_key("ArrowLeft", [word, "shift"]);
+    type_text("חדש");
+    key("Enter");
+    if filename_state().name != "חדש עולם" { return false; }
+    true
+}
+
+#[test]
+fn word_graphemes() -> bool {
+    let word = if is_macos() { "alt" } else { "control" };
+    start_filename("équipe👨‍👩‍👧‍👦報󠄀告");
+    key("Home");
+    modified_key("ArrowRight", [word]);
+    modified_key("ArrowRight", [word, "shift"]);
+    type_text("文");
+    key("Enter");
+    if filename_state().name != "équipe文告" { return false; }
+    true
+}

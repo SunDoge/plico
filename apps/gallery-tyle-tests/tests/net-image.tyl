@@ -1,0 +1,36 @@
+fn same_box(a: Control, b: Control) -> bool {
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+fn dimensions(area: Control, w: f64, h: f64) -> bool {
+    area.width == w && area.bottom - area.top == h
+}
+
+#[test]
+fn thumbnail_limits_preserve_photo_box() -> bool {
+    if !mount_preview("net-image") { return false; }
+    let photo = "Coast photograph";
+    let thumb = "Coast thumbnail";
+    let initial = control("img", photo);
+    if !dimensions(initial, 192.0, 100.0) || visible("img", thumb) { return false; }
+    for action in ["Load photo", "Use cached photo"] {
+        click("button", action);
+        let current = control("img", photo);
+        if current.id != initial.id || !same_box(initial, current) ||
+            !dimensions(control("img", thumb), 32.0, 48.0) { return false; }
+        click("button", "Clear");
+        if visible("img", thumb) || !same_box(initial, control("img", photo)) { return false; }
+    }
+    true
+}
+
+#[test]
+fn vector_intrinsic_size_survives_bitmap_limit() -> bool {
+    if !mount_preview("net-image--vector") { return false; }
+    let initial = control("img", "Plico logo");
+    click("button", "Load logo");
+    advance(180000000);
+    let current = control("img", "Plico logo");
+    initial.id == current.id && same_box(initial, current) && dimensions(current, 160.0, 80.0) &&
+        dimensions(control("img", "Original logo"), 32.0, 32.0)
+}

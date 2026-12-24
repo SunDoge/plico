@@ -1,0 +1,108 @@
+fn accent(strip: Vec<u32>) -> bool {
+    for (i, red) in strip.iter().enumerate() {
+        if i % 4 == 0 && strip[i + 2] > red + 50 { return true; }
+    }
+    false
+}
+
+fn tabs_reversal(reduced: bool) -> bool {
+    if !mount_preview("tabs") { return false; }
+    if reduced { reduced_motion(true); }
+    let first = control("tab", "Overview");
+    let last = control("tab", "Activity");
+    let px = pixel_index(first.left, true);
+    let py = pixel_index(first.bottom - 1.0, false);
+    let w = pixel_index(last.right, false) - px;
+    let initial = sample_row(px, py, w);
+    click("tab", "Activity");
+    if !reduced { advance(60000000); }
+    let selected = sample_row(px, py, w);
+    if same(selected, initial) { return false; }
+    if reduced {
+        advance(8333333);
+        if !same(sample_row(px, py, w), selected) { return false; }
+        settle();
+        if !same(sample_row(px, py, w), selected) { return false; }
+    }
+    click("tab", "Overview");
+    if !reduced {
+        if !same(sample_row(px, py, w), selected) { return false; }
+        for frame in 1..21 {
+            advance(8333333);
+            if !accent(sample_row(px, py, w)) {
+                failure_context("missing underline on frame ${frame}");
+                return false;
+            }
+        }
+    }
+    same(sample_row(px, py, w), initial)
+}
+
+#[test]
+fn underline_survives_reversal() -> bool { tabs_reversal(false) }
+
+#[test]
+fn reduced_motion_paints_resting_underline_immediately() -> bool { tabs_reversal(true) }
+
+#[test]
+fn popover_reverses_twice_without_dropping_surface() -> bool {
+    if !mount_preview("popover") { return false; }
+    click("button", "Quick settings");
+    let panel = control("dialog", "Quick settings");
+    let px = pixel_index(panel.left + 6.0, true);
+    let py = pixel_index(panel.center_y, false);
+    let w = pixel_index(panel.right, false) - px - 6;
+    advance(50000000);
+    let opened = sample_row(px, py, w);
+    key("Escape");
+    let closing = sample_row(px, py, w);
+    if !same(opened, closing) || visible("dialog", "Quick settings") { return false; }
+    advance(24000000);
+    let moving = sample_row(px, py, w);
+    if same(closing, moving) { return false; }
+    click("button", "Quick settings");
+    same(sample_row(px, py, w), moving) && visible("dialog", "Quick settings")
+}
+
+#[test]
+fn closing_popover_paints_after_accessibility_removal() -> bool {
+    if !mount_preview("popover") { return false; }
+    focus("button", "Quick settings");
+    key("Enter");
+    settle();
+    let panel = control("dialog", "Quick settings");
+    let px = pixel_index(panel.left + 6.0, true);
+    let py = pixel_index(panel.center_y, false);
+    let w = pixel_index(panel.right, false) - px - 6;
+    let opened = sample_row(px, py, w);
+    key("Escape");
+    advance(16000000);
+    if visible("dialog", "Quick settings") { return false; }
+    let exiting = sample_row(px, py, w);
+    settle();
+    let closed = sample_row(px, py, w);
+    !same(opened, closed) && !same(exiting, closed)
+}
+
+#[test]
+fn reopening_retains_current_pixel() -> bool {
+    if !mount_preview("popover") { return false; }
+    let _ = screenshot(1.0);
+    save_frame(0);
+    click("button", "Quick settings");
+    let area = control("dialog", "Quick settings");
+    let px = pixel_index(area.right - 16.0, false);
+    let py = pixel_index(area.top + 12.0, false);
+    advance(60000000);
+    let entering = sample_row(px, py, 1);
+    if changed_pixels(0, px, py, 1, 1, 0) == 0 { return false; }
+    key("Escape");
+    if visible("dialog", "Quick settings") || !same(sample_row(px, py, 1), entering) { return false; }
+    advance(45000000);
+    let leaving = sample_row(px, py, 1);
+    if same(leaving, entering) { return false; }
+    click("button", "Quick settings");
+    if !visible("dialog", "Quick settings") || !same(sample_row(px, py, 1), leaving) { return false; }
+    advance(140000000);
+    !same(sample_row(px, py, 1), leaving)
+}

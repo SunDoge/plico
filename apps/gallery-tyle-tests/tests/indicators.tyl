@@ -1,0 +1,68 @@
+fn row_count(nodes: Vec<Control>) -> i64 {
+    let mut rows = 0;
+    let mut seen: Vec<f64> = [];
+    for item in nodes {
+        let mut found = false;
+        for pos in seen {
+            if item.top == pos { found = true; }
+        }
+        if !found {
+            seen = seen.push(item.top);
+            rows = rows + 1;
+        }
+    }
+    rows
+}
+
+#[test]
+fn loading_family_wraps_and_keeps_identity() -> bool {
+    if !mount_preview("loading-indicators") { return false; }
+    resize(420, 920);
+    let narrow = controls_by_role("progressbar");
+    if narrow.len() != 29 { return false; }
+    for item in narrow {
+        let name = item.label.unwrap_or("");
+        let w = if name == "Bouncing dots" { 46.0 } else if name == "Linear dots" { 37.5 } else { 40.0 };
+        if !item.numeric.is_none() || item.left < 0.0 || item.right > 420.0 ||
+            !close_to(item.bottom - item.top, 40.0) || item.width < w - 0.5 || item.width > w + 0.5 { return false; }
+    }
+    resize(1000, 920);
+    let wide = controls_by_role("progressbar");
+    if wide.len() != 29 { return false; }
+    for (i, item) in wide.iter().enumerate() {
+        if item.id != narrow[i].id { return false; }
+    }
+    row_count(wide) < row_count(narrow)
+}
+
+fn battery(input: str, charge: i64, expected: f64) -> bool {
+    key(input);
+    control("meter", "Battery").numeric.unwrap_or(-1.0) == expected && has_text("Battery: ${charge}%")
+}
+
+fn panel(w: u32, limit: f64) -> bool {
+    if !mount_preview("meter--indicators") { return false; }
+    resize(w, 380);
+    if !visible("progressbar", "Syncing") { return false; }
+    let disk = control("meter", "Disk");
+    let stepper = control("spinbutton", "Battery");
+    if disk.numeric.unwrap_or(-1.0) != 412.0 || disk.maximum.unwrap_or(-1.0) != 500.0 ||
+        disk.left < 0.0 || disk.right > limit || stepper.right > limit ||
+        control("meter", "Battery").right >= stepper.left { return false; }
+    focus("spinbutton", "Battery");
+    if !battery("ArrowDown", 30, 30.0) || !battery("Home", 0, 0.0) || !battery("End", 100, 100.0) { return false; }
+    focus("slider", "Rating");
+    if control("slider", "Rating").numeric.unwrap_or(-1.0) != 4.0 { return false; }
+    key("ArrowRight");
+    if control("slider", "Rating").numeric.unwrap_or(-1.0) != 5.0 ||
+        control("meter", "Battery").numeric.unwrap_or(-1.0) != 100.0 { return false; }
+    for name in ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Margaret Hamilton"] {
+        hover_node(control("img", name));
+        advance(600000000);
+        if !visible("tooltip", name) { return false; }
+    }
+    true
+}
+
+#[test]
+fn indicator_controls_act_independently() -> bool { panel(320, 320.0) && panel(640, 640.0) }

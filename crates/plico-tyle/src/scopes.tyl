@@ -1,0 +1,61 @@
+import fn __plico_keyed(key: str) -> void;
+import fn __plico_memo(revision: i64) -> bool;
+import fn __plico_close() -> void;
+
+#[trailing]
+fn each(item_height: f32, height: f32, #[noescape] rows: fn() -> void) -> void {
+    each_layout(item_height, height).begin();
+    rows();
+    __plico_close();
+}
+
+#[trailing]
+fn keyed(key: str, #[noescape] children: fn() -> void) -> void {
+    __plico_keyed(key);
+    children();
+    __plico_close();
+}
+
+#[trailing]
+fn memo(revision: i64, #[noescape] children: fn() -> void) -> void {
+    if __plico_memo(revision) {
+        children();
+        __plico_close();
+    }
+}
+
+impl LayoutBuilder {
+    #[trailing]
+    fn show(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}
+
+impl GridBuilder {
+    #[trailing]
+    fn show(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}
+
+impl ScrollBuilder {
+    #[trailing]
+    fn show(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}
+
+impl ButtonBuilder {
+    #[trailing]
+    fn show_children(self, #[noescape] children: fn() -> void) -> void {
+        self.begin();
+        children();
+        __plico_close();
+    }
+}

@@ -1,0 +1,54 @@
+fn edit_notes(content: str) {
+    let _ = mount_preview("text-area");
+    focus("textbox","Notes");
+    primary_key("a");
+    type_text(content);
+    primary_key("Home");
+    for i in 0..5 { key("ArrowRight"); }
+}
+
+#[test]
+fn recover_column() -> bool {
+    edit_notes("MMMMMMMM\nx\nMMMMMMMM");
+    key("ArrowDown");
+    if !selection_is(control("textbox","Notes"), 10, 10) { return false; }
+    key("ArrowDown");
+    if !selection_is(control("textbox","Notes"), 16, 16) { return false; }
+    key("ArrowUp"); key("ArrowUp");
+    if !selection_is(control("textbox","Notes"), 5, 5) { return false; }
+    true
+}
+
+#[test]
+fn keep_anchor() -> bool {
+    edit_notes("MMMMMMMM\nx\nMMMMMMMM");
+    shift_key("ArrowUp");
+    if !selection_is(control("textbox","Notes"), 5, 0) { return false; }
+    shift_key("ArrowDown");
+    shift_key("ArrowDown");
+    if !selection_is(control("textbox","Notes"), 5, 16) { return false; }
+    shift_key("ArrowDown");
+    if !selection_is(control("textbox","Notes"), 5, 19) { return false; }
+    true
+}
+
+#[test]
+fn reset_column() -> bool {
+    edit_notes("MMMMMMMM\nx\nMMMMMMMM");
+    key("ArrowDown"); key("ArrowLeft"); key("ArrowDown");
+    if !selection_is(control("textbox","Notes"), 11, 11) { return false; }
+    true
+}
+
+#[test]
+fn reverse_page() -> bool {
+    let value = "MMMMMMMM\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nMMMMMMMM";
+    edit_notes(value);
+    shift_key("PageDown");
+    let first_page = control("textbox","Notes").caret.unwrap_or(-1);
+    if first_page <= 10 { return false; }
+    if first_page >= 41 { return false; }
+    shift_key("PageUp");
+    if !selection_is(control("textbox","Notes"), 5, 5) { return false; }
+    true
+}

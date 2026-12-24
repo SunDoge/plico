@@ -1,0 +1,105 @@
+fn close_to(a: f64, b: f64) -> bool { a - b < 0.005 && b - a < 0.005 }
+
+fn touch(phase_name: str, px: f64, py: f64) {
+    touch_at(phase_name, px, py, 1, true);
+}
+
+fn touch_tap(node: Control) {
+    touch("down", node.center_x, node.center_y);
+    touch("up", node.center_x, node.center_y);
+}
+
+// Leave the finger down for assertions, cancellation or a timed hold.
+fn touch_path(px: f64, py: f64, mx: f64, my: f64, fractions: Vec<f64>, interval: i64) {
+    touch("down", px, py);
+    for fraction in fractions {
+        if interval > 0 { advance(interval); }
+        touch("move", px + mx * fraction, py + my * fraction);
+    }
+    if interval > 0 { advance(interval); }
+    touch("move", px + mx, py + my);
+}
+
+fn thirds() -> Vec<f64> { [1.0 / 3.0, 2.0 / 3.0] }
+fn quarters() -> Vec<f64> { [0.25, 0.5, 0.75] }
+
+fn pointer_path(px: f64, py: f64, to_px: f64, to_py: f64, fractions: Vec<f64>, interval: i64) {
+    press_at(px, py);
+    for fraction in fractions {
+        if interval > 0 { advance(interval); }
+        move_pointer(px + (to_px - px) * fraction, py + (to_py - py) * fraction);
+    }
+    if interval > 0 { advance(interval); }
+    move_pointer(to_px, to_py);
+}
+
+fn hover_node(node: Control) {
+    move_pointer(node.center_x, node.center_y);
+}
+
+// Derive both endpoints from the frame index so fractional periods never drift.
+fn tick_frame(index: i64, fps: i64) {
+    advance((index + 1) * 1000000000 / fps - index * 1000000000 / fps);
+}
+
+fn selection_is(node: Control, selection_start: i64, selection_end: i64) -> bool {
+    node.anchor.unwrap_or(-1) == selection_start && node.caret.unwrap_or(-1) == selection_end
+}
+
+fn start_filename(filename: str) {
+    mount_editable_filename(filename);
+    key("Tab");
+    key("Enter");
+}
+
+fn editing_field() -> Control { control("textbox","Edit text") }
+
+fn caret_x(desired_offset: i64, stride: f64) -> f64 {
+    let node = editing_field();
+    let mut px = node.left + 1.0;
+    while px < node.right {
+        click_at(px,node.center_y);
+        advance(1000000000);
+        if editing_field().anchor.unwrap_or(-1) == desired_offset { return px; }
+        px = px + stride;
+    }
+    -1.0
+}
+
+fn tap_node(node: Control) { click_at(node.center_x,node.center_y); }
+
+fn equal_rect(first_node: Control, second_node: Control) -> bool {
+    first_node.left == second_node.left && first_node.right == second_node.right &&
+        first_node.top == second_node.top && first_node.bottom == second_node.bottom
+}
+
+fn press_to(input_name: str, role_name: str, target_name: str) -> bool {
+    key(input_name);
+    control(role_name,target_name).focused
+}
+
+fn gallery_page(route_name: str) {
+    mount_gallery();
+    click("treeitem",route_name);
+}
+
+fn settled_click(role_name: str, target_name: str) {
+    click(role_name,target_name);
+    settle();
+}
+
+fn settled_key(input_name: str) {
+    key(input_name);
+    settle();
+}
+
+fn button_node(target_name: str) -> Control { control("button",target_name) }
+fn label_node(target_name: str) -> Control { control("label",target_name) }
+fn near_px(a: f64, b: f64) -> bool { a - b < 0.5 && b - a < 0.5 }
+
+fn label_prefix(prefix_text: str) -> str {
+    for item in labels_by_role("label") {
+        if item.starts_with(prefix_text) { return item; }
+    }
+    ""
+}

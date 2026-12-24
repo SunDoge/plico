@@ -4,6 +4,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 
+use plico::ImageFit;
 use plico_tree::prelude::*;
 use tyle::Tyle;
 
@@ -37,49 +38,24 @@ pub(crate) enum UiKind {
         label: String,
         action: String,
     },
+    Grid,
+    Box,
+    Input {
+        label: String,
+        value: String,
+        prefix: String,
+    },
 }
 
-impl UiKind {
-    fn is_layout(&self) -> bool {
-        matches!(self, Self::Column | Self::Row | Self::Scroll)
-    }
-}
-
-#[derive(Tyle)]
-pub(crate) enum UiProperty {
-    Gap(f32),
-    Padding(f32),
-    Width(f32),
-    Height(f32),
-    WidthFull,
-    HeightFull,
-    Radius(f32),
-    Grow(f32),
-    FontSize(f32),
-    Weight(u16),
-    Background(UiColor),
-    Foreground(UiColor),
-    Align(UiAlign),
-    Justify(UiJustify),
-    Primary,
-    Ghost,
-    Disabled(bool),
-    Shrink(f32),
-    PaddingX(f32),
-    Border {
-        width: f32,
-        color: UiColor,
-    },
-    Shadow {
-        color: UiColor,
-        x: f32,
-        y: f32,
-        blur: f32,
-        opacity: f32,
-    },
-    LineHeight(f32),
-    Ellipsis(bool),
-}
+mod effects;
+mod field;
+mod properties;
+mod rich_text;
+pub(crate) use properties::UiProperty;
+#[cfg(feature = "compiler")]
+pub(crate) use properties::ui_api;
+#[cfg(feature = "packages")]
+pub(crate) use properties::{emit_builders, identifiers};
 
 // Only expose the native variants supported by the script API. Declaration order
 // determines Tyle's variant indices, so keep the conversion beside the declaration.
@@ -88,6 +64,10 @@ macro_rules! ui_enum {
         #[derive(Tyle, Clone, Copy)]
         pub(crate) enum $script {
             $($variant $(($ty))?,)+
+        }
+
+        impl $script {
+            pub(super) fn native(&self) -> $native { (*self).into() }
         }
 
         impl From<$script> for $native {
@@ -100,9 +80,16 @@ macro_rules! ui_enum {
     };
 }
 
+ui_enum!(UiImageFit => ImageFit { Contain, Cover, FillBox, ScaleDown, NaturalSize });
+
+mod values;
+#[cfg(feature = "compiler")]
+pub(crate) use values::value_types;
+
 ui_enum!(UiColor => Color {
     Foreground, Surface, Accent, Muted, Panel, Control, Selection, Border,
-    Success, Warning, Danger, Info, Rgba(value: u32),
+    Success, Warning, Danger, Info, Rgba(value: u32), ControlHover, ControlPressed, AccentHover, AccentPressed,
+    Literal(value: u32), OnAccent, Focus,
 });
 ui_enum!(UiAlign => Align { Start, Center, End, Stretch, Baseline });
 ui_enum!(UiJustify => Justify {
@@ -117,7 +104,7 @@ pub(crate) struct UiBuilder {
 
 enum Declaration {
     Shared(std::sync::Arc<Fragment>, usize),
-    Builtin(UiBuilder),
+    Builtin(UiBuilder, bool, Option<Box<rich_text::Decorations>>),
     Native(usize, usize),
 }
 
@@ -203,29 +190,48 @@ impl ContentBuilder {
     pub(crate) fn declare(
         &mut self,
         site: u64,
-        declaration: UiBuilder,
+        mut declaration: UiBuilder,
         container: bool,
     ) -> Result<(), ScriptError> {
         if container
             && !declaration.kind.is_layout()
-            && !matches!(declaration.kind, UiKind::Each { .. })
+            && !matches!(
+                declaration.kind,
+                UiKind::Each { .. } | UiKind::Button { .. }
+            )
         {
             return Err(ScriptError::invalid(
                 "a leaf widget cannot contain children",
             ));
         }
+        if matches!(declaration.kind, UiKind::Input { .. }) {
+            return Err(ScriptError::invalid("text_input requires a native grant"));
+        }
         declaration.validate()?;
-        let declaration = Declaration::Builtin(declaration);
+        let decorations = match &declaration.kind {
+            UiKind::Text { content } => {
+                rich_text::Decorations::prepare(content, &mut declaration.properties)?
+            }
+            _ => None,
+        };
+        let declaration = Declaration::Builtin(declaration, container, decorations);
         self.push(site, declaration, container)
     }
 
     pub(crate) fn native(
         &mut self,
+        container: bool,
         site: u64,
         index: usize,
         key: &str,
         props: crate::native::Props,
     ) -> Result<(), ScriptError> {
+        if let Some(spec) = props.downcast_ref::<UiBuilder>() {
+            if !matches!(spec.kind, UiKind::Input { .. }) {
+                return Err(ScriptError::invalid("invalid input builder"));
+            }
+            spec.validate()?;
+        }
         let slot = self.content.props.len();
         self.content.props.push(props);
         let mut hash = DefaultHasher::new();
@@ -235,7 +241,7 @@ impl ContentBuilder {
         } else {
             key.hash(&mut hash);
         }
-        self.push(hash.finish(), Declaration::Native(index, slot), false)
+        self.push(hash.finish(), Declaration::Native(index, slot), container)
     }
 
     fn parent(&self) -> Option<Parent> {
@@ -314,97 +320,159 @@ impl UiBuilder {
                 "list dimensions must be finite and positive",
             ));
         }
-        let layout = self.kind.is_layout();
-        let button = matches!(self.kind, UiKind::Button { .. });
-        let text = matches!(self.kind, UiKind::Text { .. });
-        let toggle = matches!(self.kind, UiKind::Checkbox { .. } | UiKind::Switch { .. });
         for property in &self.properties {
-            let valid = match property {
-                UiProperty::Gap(value)
-                | UiProperty::Padding(value)
-                | UiProperty::Radius(value)
-                | UiProperty::Shrink(value)
-                | UiProperty::Border { width: value, .. }
-                | UiProperty::PaddingX(value) => layout && value.is_finite() && *value >= 0.,
-                UiProperty::Grow(value) => (layout || text) && value.is_finite() && *value >= 0.,
-                UiProperty::LineHeight(value) => text && value.is_finite() && *value > 0.,
-                UiProperty::Ellipsis(_) => text,
-                UiProperty::Shadow {
-                    x,
-                    y,
-                    blur,
-                    opacity,
-                    ..
-                } => {
-                    layout
-                        && x.is_finite()
-                        && y.is_finite()
-                        && blur.is_finite()
-                        && *blur >= 0.
-                        && (0.0..=1.0).contains(opacity)
-                }
-                UiProperty::Width(value) | UiProperty::Height(value) => {
-                    (layout || button) && value.is_finite() && *value >= 0.
-                }
-                UiProperty::WidthFull | UiProperty::HeightFull => layout || button,
-                UiProperty::FontSize(value) => {
-                    (text || button || toggle) && value.is_finite() && *value > 0.
-                }
-                UiProperty::Weight(value) => (text || button) && (1..=1000).contains(value),
-                UiProperty::Background(_) | UiProperty::Align(_) | UiProperty::Justify(_) => layout,
-                UiProperty::Foreground(_) => text,
-                UiProperty::Primary | UiProperty::Ghost => button,
-                UiProperty::Disabled(_) => button || toggle,
-            };
+            let valid = property.supports(&self.kind)
+                && match property {
+                    UiProperty::PinnedRect { rest, shown } => {
+                        plico::PinnedRect::new(rest.native(), shown.native()).is_some()
+                    }
+                    UiProperty::CustomTooltip { bounds, .. } => {
+                        bounds.bounds().is_finite() && bounds.width > 0. && bounds.height > 0.
+                    }
+                    UiProperty::Gap(value)
+                    | UiProperty::Padding(value)
+                    | UiProperty::Shrink(value)
+                    | UiProperty::Radius(value)
+                    | UiProperty::Border { width: value, .. }
+                    | UiProperty::PaddingX(value)
+                    | UiProperty::Grow(value)
+                    | UiProperty::Width(value)
+                    | UiProperty::Height(value) => value.is_finite() && *value >= 0.,
+                    UiProperty::LineHeight(value) | UiProperty::FontSize(value) => {
+                        value.is_finite() && *value > 0.
+                    }
+                    UiProperty::Weight(value) => (1..=1000).contains(value),
+                    UiProperty::Shadow {
+                        x,
+                        y,
+                        blur,
+                        opacity,
+                        ..
+                    } => {
+                        x.is_finite()
+                            && y.is_finite()
+                            && blur.is_finite()
+                            && *blur >= 0.
+                            && (0.0..=1.0).contains(opacity)
+                    }
+                    UiProperty::MinWidth(value)
+                    | UiProperty::MinHeight(value)
+                    | UiProperty::MaxWidth(value)
+                    | UiProperty::MaxHeight(value)
+                    | UiProperty::WidthPercent(value)
+                    | UiProperty::HeightPercent(value)
+                    | UiProperty::PaddingY(value)
+                    | UiProperty::PaddingLeft(value)
+                    | UiProperty::PaddingRight(value)
+                    | UiProperty::PaddingTop(value)
+                    | UiProperty::PaddingBottom(value)
+                    | UiProperty::Circle(value)
+                    | UiProperty::Capsule(value)
+                    | UiProperty::FlexBasis(value)
+                    | UiProperty::Scale(value)
+                    | UiProperty::Blur(value)
+                    | UiProperty::ColumnGap(value)
+                    | UiProperty::RowGap(value)
+                    | UiProperty::StickyHeader(value) => value.is_finite() && *value >= 0.,
+                    UiProperty::Size { width, height } => [width, height]
+                        .into_iter()
+                        .all(|v| v.is_finite() && *v >= 0.),
+                    UiProperty::CornerSmoothing(value) | UiProperty::Opacity(value) => {
+                        (0.0..=1.0).contains(value)
+                    }
+                    UiProperty::AspectRatio(value) => value.is_finite() && *value > 0.,
+                    UiProperty::GridColumns(v)
+                    | UiProperty::GridRows(v)
+                    | UiProperty::GridAutoRows(v)
+                    | UiProperty::GridAutoColumns(v) => {
+                        v.len() <= 1024 && v.iter().all(|t| t.native().valid())
+                    }
+                    UiProperty::GridCell {
+                        column_index,
+                        row_index,
+                    } => *column_index != 0 && *row_index != 0,
+                    UiProperty::GridCellSpan {
+                        column_index,
+                        row_index,
+                        columns,
+                        rows,
+                    } => *column_index != 0 && *row_index != 0 && *columns > 0 && *rows > 0,
+                    UiProperty::ColumnSpan(span) => *span > 0,
+                    UiProperty::LivePose {
+                        x,
+                        y,
+                        scale,
+                        motion,
+                    } => {
+                        x.is_finite()
+                            && y.is_finite()
+                            && scale.is_finite()
+                            && *scale >= 0.
+                            && motion.valid()
+                    }
+                    UiProperty::LiveOpacity { alpha, motion } => {
+                        (0.0..=1.0).contains(alpha) && motion.valid()
+                    }
+                    UiProperty::Translate { x, y } | UiProperty::Absolute { x, y } => {
+                        x.is_finite() && y.is_finite()
+                    }
+                    UiProperty::AbsoluteRight { right, top } => {
+                        right.is_finite() && top.is_finite()
+                    }
+                    UiProperty::AbsoluteBottomRight { right, bottom } => {
+                        right.is_finite() && bottom.is_finite()
+                    }
+                    UiProperty::ZoomedContent {
+                        aspect_ratio,
+                        zoom,
+                        cross_position,
+                    } => {
+                        aspect_ratio.is_finite()
+                            && *aspect_ratio > 0.
+                            && zoom.is_finite()
+                            && *zoom > 0.
+                            && (0.0..=1.0).contains(cross_position)
+                    }
+                    UiProperty::AriaHeading(level) => (1..=6).contains(level),
+                    UiProperty::OnInView { amount, margin, .. } => {
+                        (0.0..=1.0).contains(amount)
+                            && [margin.top, margin.right, margin.bottom, margin.left]
+                                .into_iter()
+                                .all(f32::is_finite)
+                    }
+                    UiProperty::PaddingEdges(edges) => edges.valid(),
+                    UiProperty::RevealRange { start, end } => {
+                        start.is_finite() && end.is_finite() && start <= end
+                    }
+                    UiProperty::RevealItem { index, extent } => {
+                        *extent > 0. && ((*index as f32 + 1.) * extent).is_finite()
+                    }
+                    UiProperty::GridTemplate {
+                        columns,
+                        rows,
+                        areas,
+                    } => properties::template(columns, rows, areas).valid(),
+                    UiProperty::FocusRingOffset(value)
+                    | UiProperty::Margin(value)
+                    | UiProperty::MarginX(value)
+                    | UiProperty::MarginY(value)
+                    | UiProperty::MarginTop(value)
+                    | UiProperty::MarginBottom(value)
+                    | UiProperty::MarginLeft(value)
+                    | UiProperty::MarginRight(value)
+                    | UiProperty::ScrollTo(value)
+                    | UiProperty::ScrollBy(value) => value.is_finite(),
+                    UiProperty::AnimateStyle(motion) | UiProperty::AnimateLayout(motion) => {
+                        motion.valid()
+                    }
+                    _ => true,
+                };
             if !valid {
                 return Err(ScriptError::invalid("invalid widget style property"));
             }
         }
         Ok(())
     }
-}
-
-macro_rules! apply_layout {
-    ($builder:expr, $properties:expr) => {{
-        let mut layout = $builder;
-        for property in $properties {
-            layout = match property {
-                UiProperty::PaddingX(value) => layout.padding_x(*value),
-                UiProperty::Shrink(value) => layout.shrink(*value),
-                UiProperty::Border { width, color } => layout.border(*width, (*color).into()),
-                UiProperty::Shadow {
-                    color,
-                    x,
-                    y,
-                    blur,
-                    opacity,
-                } => layout.elevation(Elevation {
-                    contact: Some(plico::BoxShadow {
-                        color: (*color).into(),
-                        offset_x: *x,
-                        offset_y: *y,
-                        blur: *blur,
-                        spread: 0.,
-                        opacity: *opacity,
-                    }),
-                    ambient: None,
-                }),
-                UiProperty::Gap(value) => layout.gap(*value),
-                UiProperty::Padding(value) => layout.padding(*value),
-                UiProperty::Width(value) => layout.width(*value),
-                UiProperty::Height(value) => layout.height(*value),
-                UiProperty::WidthFull => layout.width_full(),
-                UiProperty::HeightFull => layout.height_full(),
-                UiProperty::Radius(value) => layout.radius(*value),
-                UiProperty::Grow(value) => layout.grow(*value),
-                UiProperty::Background(value) => layout.background((*value).into()),
-                UiProperty::Align(value) => layout.align((*value).into()),
-                UiProperty::Justify(value) => layout.justify((*value).into()),
-                _ => unreachable!("validated layout property"),
-            };
-        }
-        layout
-    }};
 }
 
 impl Content {
@@ -421,7 +489,6 @@ impl Content {
         self.show_children(ui, &self.tree, &self.tree.roots, native, actions);
     }
 
-    #[rustfmt::skip]
     fn show_children(
         &self,
         ui: &mut Ui<'_>,
@@ -432,14 +499,24 @@ impl Content {
     ) {
         for &index in indices {
             let node = &tree.nodes[index];
-            let declaration = match &node.declaration {
+            let (declaration, container, decorations) = match &node.declaration {
                 Declaration::Native(index, props) => {
-                    actions.extend(ui.__with_component_site(node.key, |ui| {
-                        native.show(*index, ui, self.props[*props].as_ref())
-                    }));
+                    let props = self.props[*props].as_ref();
+                    let action = ui.__with_component_site(node.key, |ui| {
+                        if let Some(render) = native.container(*index) {
+                            render(ui, props, &mut |ui| {
+                                self.show_children(ui, tree, &node.children, native, actions)
+                            })
+                        } else {
+                            native.show(*index, ui, props, actions)
+                        }
+                    });
+                    actions.extend(action);
                     continue;
                 }
-                Declaration::Builtin(declaration) => declaration,
+                Declaration::Builtin(declaration, container, decorations) => {
+                    (declaration, *container, decorations)
+                }
                 Declaration::Shared(fragment, root) => {
                     self.show_children(ui, fragment, std::slice::from_ref(root), native, actions);
                     continue;
@@ -447,36 +524,71 @@ impl Content {
             };
             let properties = &declaration.properties;
             match &declaration.kind {
+                UiKind::Input { .. } => unreachable!("inputs use native registration"),
                 UiKind::Column | UiKind::Row => {
-                    let mut layout = if matches!(declaration.kind, UiKind::Column) { column() } else { row() }
-                        .key(node.key);
-                    layout = apply_layout!(layout, properties);
-                    layout.show(ui, |ui| {
+                    let layout = if matches!(declaration.kind, UiKind::Column) {
+                        column()
+                    } else {
+                        row()
+                    }
+                    .key(node.key);
+                    let layout = UiProperty::apply_layout(properties, layout);
+                    let layout = effects::live(ui, node.key, properties, layout);
+                    let (id, result) = layout.show_id(ui, |ui| {
+                        effects::within(ui, properties, actions);
                         self.show_children(ui, tree, &node.children, native, actions)
                     });
+                    effects::after_mount(ui, node.key, id, properties, actions);
+                    effects::observe(ui, node.key, properties, result.response, actions);
                 }
                 UiKind::Each {
                     item_height,
                     height,
                 } => {
                     ui.__with_component_site(node.key, |ui| {
-                        each(&node.children).key(|&index| tree.nodes[index].key).item_height(*item_height)
-                            .height(*height).show(ui, |ui, index| {
-                            self.show_children(ui, tree, std::slice::from_ref(index), native, actions);
-                        });
+                        each(&node.children)
+                            .key(|&index| tree.nodes[index].key)
+                            .item_height(*item_height)
+                            .height(*height)
+                            .show(ui, |ui, index| {
+                                self.show_children(
+                                    ui,
+                                    tree,
+                                    std::slice::from_ref(index),
+                                    native,
+                                    actions,
+                                );
+                            });
                     });
                 }
                 UiKind::Scroll => {
-                    let scroll = apply_layout!(scroll().key(node.key), properties);
-                    scroll.show(ui, |ui| {
+                    let scroll = UiProperty::apply_scroll(properties, scroll().key(node.key));
+                    let response =
+                        scroll.show_with_viewport_response(ui, |ui, offset, max, back| {
+                            self.show_children(ui, tree, &node.children, native, actions);
+                            (offset, max, back)
+                        });
+                    effects::scroll(
+                        ui,
+                        node.key,
+                        properties,
+                        response.inner,
+                        response.response.clicked(),
+                        actions,
+                    );
+                }
+                UiKind::Grid => {
+                    UiProperty::apply_grid(properties, grid().key(node.key)).show(ui, |ui| {
                         self.show_children(ui, tree, &node.children, native, actions)
                     });
                 }
-                UiKind::Spacer => {
-                    spacer().key(node.key).show(ui);
-                }
-                UiKind::Divider => {
-                    divider().key(node.key).show(ui);
+                UiKind::Spacer | UiKind::Divider | UiKind::Box => {
+                    let leaf = match declaration.kind {
+                        UiKind::Spacer => spacer(),
+                        UiKind::Divider => divider(),
+                        _ => box_(),
+                    };
+                    UiProperty::apply_box(properties, leaf.key(node.key)).show(ui);
                 }
                 UiKind::Checkbox {
                     label,
@@ -489,58 +601,59 @@ impl Content {
                     action: event,
                 } => {
                     let mut value = *checked;
-                    let mut toggle = if matches!(declaration.kind, UiKind::Checkbox { .. }) {
+                    let toggle = if matches!(declaration.kind, UiKind::Checkbox { .. }) {
                         checkbox(label, &mut value)
                     } else {
                         switch(label, &mut value)
                     };
-                    for property in properties {
-                        toggle = match property {
-                            UiProperty::Disabled(disabled) => toggle.disabled(*disabled),
-                            UiProperty::FontSize(size) => toggle.font_size(*size),
-                            _ => unreachable!("validated toggle property"),
-                        };
-                    }
-                    toggle.key(node.key).show(ui);
+                    UiProperty::apply_toggle(properties, toggle)
+                        .key(node.key)
+                        .show(ui);
                     if value != *checked {
                         actions.push(event.clone());
                     }
                 }
                 UiKind::Text { content } => {
-                    let mut label = text(content).key(node.key);
-                    for property in properties {
-                        label = match property {
-                            UiProperty::FontSize(value) => label.font_size(*value),
-                            UiProperty::Grow(value) => label.grow(*value),
-                            UiProperty::LineHeight(value) => label.line_height(*value),
-                            UiProperty::Ellipsis(value) => label.ellipsis(*value),
-                            UiProperty::Weight(value) => label.weight(*value),
-                            UiProperty::Foreground(value) => label.color((*value).into()),
-                            _ => unreachable!("validated text property"),
-                        };
+                    let mut paragraph =
+                        UiProperty::apply_text(properties, text(content).key(node.key));
+                    if let Some(rich) = decorations {
+                        paragraph = paragraph
+                            .spans(&rich.spans)
+                            .highlights(&rich.highlights)
+                            .inline_links(&rich.links);
                     }
-                    label.show(ui);
+                    let (id, link) = paragraph.show_with_links(ui);
+                    if let Some(plico::InlineLinkActivation::Destination(action)) = link {
+                        actions.push(action);
+                    }
+                    effects::after_mount(ui, node.key, id, properties, actions);
                 }
                 UiKind::Button {
                     label,
                     action: event,
                 } => {
-                    let mut control = button(label).key(node.key);
-                    for property in properties {
-                        control = match property {
-                            UiProperty::Width(value) => control.width(*value),
-                            UiProperty::Height(value) => control.height(*value),
-                            UiProperty::FontSize(value) => control.font_size(*value),
-                            UiProperty::Weight(value) => control.weight(*value),
-                            UiProperty::WidthFull => control.width_full(),
-                            UiProperty::HeightFull => control.height_full(),
-                            UiProperty::Primary => control.primary(),
-                            UiProperty::Ghost => control.ghost(),
-                            UiProperty::Disabled(value) => control.disabled(*value),
-                            _ => unreachable!("validated button property"),
-                        };
-                    }
-                    if control.show(ui).clicked() {
+                    let base = if container {
+                        button_base(label)
+                    } else {
+                        button(label)
+                    };
+                    let control = UiProperty::apply_button(properties, base.key(node.key));
+                    let (id, response) = if container {
+                        let (id, inner) = control.show_children_id(ui, |ui| {
+                            self.show_children(ui, tree, &node.children, native, actions)
+                        });
+                        (id, inner.response)
+                    } else {
+                        control.show_id(ui)
+                    };
+                    effects::after_mount(ui, node.key, id, properties, actions);
+                    effects::observe(ui, node.key, properties, response, actions);
+                    if response.clicked() {
+                        for property in properties {
+                            if let UiProperty::OnActivate(command) = property {
+                                command.activate(ui);
+                            }
+                        }
                         actions.push(event.clone());
                     }
                 }

@@ -1,0 +1,35 @@
+fn cursor_at(x: f64, y: f64, expected: str) -> bool {
+    move_pointer(x, y);
+    pointer_cursor() == expected
+}
+
+#[test]
+fn child_cursors_do_not_intercept_clicks() -> bool {
+    mount_cursor_controls();
+    if !cursor_at(160.0, 110.0, "Crosshair") || !cursor_at(45.0, 20.0, "Pointer") ||
+        !cursor_at(10.0, 10.0, "Wait") { return false; }
+    press_at(10.0, 10.0);
+    release_at(10.0, 10.0);
+    cursor_control_clicks() == 1 && cursor_at(280.0, 180.0, "Default")
+}
+
+#[test]
+fn scrollbar_owns_cursor_during_drag() -> bool {
+    mount_scroll_cursor();
+    let top = control("label", "Start of content").top;
+    if !cursor_at(100.0, 30.0, "Move") || !cursor_at(194.0, 30.0, "Default") { return false; }
+    press_at(194.0, 30.0);
+    if !cursor_at(100.0, 65.0, "Default") ||
+        control("label", "Start of content").top >= top - 40.0 { return false; }
+    release_at(100.0, 65.0);
+    pointer_cursor() == "Move"
+}
+
+#[test]
+fn scrollbar_track_advances_one_page() -> bool {
+    mount_scroll_cursor();
+    let top = control("label", "Start of content").top;
+    click_at(194.0, 130.0);
+    let delta = top - control("label", "Start of content").top;
+    delta > 143.5 && delta < 144.5
+}

@@ -1,0 +1,105 @@
+fn near(a: f64, b: f64) -> bool { a - b < 0.05 && b - a < 0.05 }
+fn card_x() -> f64 { control("group", "Moving card").center_x }
+
+#[test]
+fn replay_preserves_current_pose_and_reaches_keyframes() -> bool {
+    if !mount_preview("keyframes") { return false; }
+    let start = card_x();
+    advance(125000000);
+    let interrupted = card_x();
+    if !near(interrupted, start + 70.0) { return false; }
+    click("button", "Replay the sequence");
+    if !near(card_x(), interrupted) { return false; }
+    advance(250000000);
+    if !near(card_x(), start + 80.0) { return false; }
+    advance(400000000);
+    if !near(card_x(), start + 32.0) { return false; }
+    advance(350000000);
+    near(card_x(), start)
+}
+
+#[test]
+fn reduced_motion_requires_explicit_replay() -> bool {
+    if !mount_preview("keyframes") { return false; }
+    let start = card_x();
+    advance(120000000);
+    if card_x() <= start { return false; }
+    reduced_motion(true);
+    if !near(card_x(), start) { return false; }
+    reduced_motion(false);
+    advance(150000000);
+    if !near(card_x(), start) { return false; }
+    click("button", "Replay the sequence");
+    advance(250000000);
+    near(card_x(), start + 80.0)
+}
+
+fn linear() -> f64 { control("group", "Linear").center_x }
+fn wind() -> f64 { control("group", "Wind fade").center_x }
+
+#[test]
+fn cubic_bezier_leads_linear_then_lands_together() -> bool {
+    if !mount_preview("keyframes--cubic-bezier") { return false; }
+    let start = linear();
+    advance(500000000);
+    if !near(linear() - start, 74.0) || !near(wind() - start, 148.0 * 0.684643) { return false; }
+    advance(500000000);
+    if !close_to(wind(), linear()) { return false; }
+    click("button", "Reverse direction");
+    advance(500000000);
+    if wind() >= linear() { return false; }
+    advance(500000000);
+    close_to(wind(), start)
+}
+
+fn item_top() -> f64 { control("label", "Item 1").top - control("button", "Add").top }
+
+#[test]
+fn surviving_row_animates_for_250ms() -> bool {
+    if !mount_preview("animated-list") { return false; }
+    let start = item_top();
+    click("button", "Add");
+    if item_top() != start { return false; }
+    advance(125000000);
+    if !near(item_top(), start + 26.0) { return false; }
+    advance(125000000);
+    if !near(item_top(), start + 52.0) { return false; }
+    click("button", "Remove item 4");
+    advance(125000000);
+    if !control("button", "Remove item 4").disabled || !near(item_top(), start + 26.0) { return false; }
+    advance(125000000);
+    for name in labels_by_role("button") {
+        if name == "Remove item 4" { return false; }
+    }
+    near(item_top(), start)
+}
+
+fn order() -> str {
+    let a = control("label", "Item 1").top;
+    let b = control("label", "Item 2").top;
+    let c = control("label", "Item 3").top;
+    "${a < b} ${b < c} ${a < c}"
+}
+
+#[test]
+fn shuffle_sort_and_recover_empty_list() -> bool {
+    if !mount_preview("animated-list") { return false; }
+    reduced_motion(true);
+    let initial = order();
+    for i in 0..5 {
+        let previous = order();
+        click("button", "Shuffle");
+        if order() == previous { return false; }
+    }
+    click("button", "Sort");
+    if order() != initial { return false; }
+    for id in 1..4 { click("button", "Remove item ${id}"); }
+    if !has_text("No items: add some.") || !control("button", "Shuffle").disabled ||
+        !control("button", "Sort").disabled { return false; }
+    click("button", "Add");
+    let mut count = 0;
+    for name in labels_by_role("label") {
+        if name.starts_with("Item ") { count = count + 1; }
+    }
+    count == 1 && has_text("Item 4")
+}

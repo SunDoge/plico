@@ -1,0 +1,155 @@
+#[test]
+fn earlier_end_reorders_range_and_next_click_restarts_it() -> bool {
+    mount_calendar_card(2026, 10, true);
+    semantic_click("button", "2026-10-08");
+    let first = calendar_card(0);
+    if first.range_start.unwrap_or("") != "2026-10-08" || !first.range_end.is_none() { return false; }
+    semantic_click("button", "2026-10-03");
+    let range = calendar_card(0);
+    if range.range_start.unwrap_or("") != "2026-10-03" || range.range_end.unwrap_or("") != "2026-10-08" { return false; }
+    semantic_click("button", "2026-10-20");
+    let last = calendar_card(0);
+    last.range_start.unwrap_or("") == "2026-10-20" && last.range_end.is_none()
+}
+
+#[test]
+fn cards_browse_independent_months() -> bool {
+    mount_calendar_cards();
+    semantic_click_nth("button", "2026-10-25", 0);
+    if calendar_card(0).selected.unwrap_or("") != "2026-10-25" { return false; }
+    semantic_click_nth("button", "Next month", 0);
+    let single = calendar_card(0);
+    if single.month != "2026-11-01" || single.selected.unwrap_or("") != "2026-10-25" ||
+        calendar_card(1).month != "2026-10-01" { return false; }
+    semantic_click_nth("button", "Next month", 1);
+    calendar_card(0).month == "2026-11-01" && calendar_card(1).month == "2026-11-01"
+}
+
+#[test]
+fn previous_month_rejected_at_year_one() -> bool {
+    mount_calendar_card(1, 1, true);
+    control("button", "Previous month").disabled && semantic_click_rejected("button", "Previous month") &&
+        calendar_card(0).month == "0001-01-01"
+}
+
+#[test]
+fn outside_month_selects_real_date() -> bool {
+    mount_calendar_card(2026, 10, false);
+    semantic_click("button", "2026-09-30");
+    calendar_card(0).selected.unwrap_or("") == "2026-09-30"
+}
+
+fn selected_date(id: str) -> bool {
+    let selected = control("button", "Oct 2, 2026");
+    controls_by_role("dialog").len() == 0 && selected.id == id && selected.focused
+}
+
+#[test]
+fn gallery_date_picker_closes_and_restores_focus() -> bool {
+    mount_gallery();
+    click("treeitem", "Calendar");
+    if labels_by_role("table").join(",") != "October 2026,October 2026" { return false; }
+    click_nth("button", "Next month", 0);
+    if labels_by_role("table").join(",") != "November 2026,October 2026" { return false; }
+    let id = control("button", "Pick a date").id;
+    click("button", "Pick a date");
+    if !visible("dialog", "Pick a date") { return false; }
+    click_nth("button", "October 2, 2026", 1);
+    if !selected_date(id) { return false; }
+    semantic_click("button", "Oct 2, 2026");
+    if !visible("dialog", "Oct 2, 2026") { return false; }
+    semantic_click_nth("button", "October 2, 2026", 1);
+    if !selected_date(id) { return false; }
+    click("treeitem", "Workspace");
+    click("treeitem", "Calendar");
+    labels_by_role("table").join(",") == "November 2026,October 2026" && visible("button", "Oct 2, 2026")
+}
+
+fn select_day(input: str, date: str) -> bool {
+    key(input);
+    calendar_card(0).selected.unwrap_or("") == date
+}
+
+#[test]
+fn page_down_clamps_and_calendar_is_one_tab_stop() -> bool {
+    mount_calendar_keyboard(31, false);
+    key("Tab");
+    let jan = control("table", "January 2026");
+    if !jan.focused || jan.active_descendant.unwrap_or("") != control("button", "2026-01-31").id ||
+        !select_day("PageDown", "2026-02-28") { return false; }
+    let feb = control("table", "February 2026");
+    let day = control("button", "2026-02-28");
+    if feb.id != jan.id || feb.active_descendant.unwrap_or("") != day.id ||
+        !day.selected.unwrap_or(false) { return false; }
+    if !select_day("Home", "2026-02-01") || !select_day("ArrowUp", "2026-01-25") ||
+        !select_day("End", "2026-01-31") { return false; }
+    key("Tab");
+    control("button", "After calendar").focused
+}
+
+#[test]
+fn rtl_arrows_follow_visual_direction() -> bool {
+    mount_calendar_keyboard(5, true);
+    if control("button", "2026-01-06").left >= control("button", "2026-01-05").left { return false; }
+    key("Tab");
+    select_day("ArrowLeft", "2026-01-06") && select_day("ArrowRight", "2026-01-05")
+}
+
+fn birthday() -> Control { control("button", "Birthday") }
+
+fn restored(id: str) -> bool {
+    let field = birthday();
+    field.id == id && field.focused && !field.expanded.unwrap_or(true) &&
+        field.value.unwrap_or("") == "2026-02-28" && date_field_day() == "2026-02-28"
+}
+
+#[test]
+fn browse_until_commit_or_escape() -> bool {
+    mount_date_field(31, 480);
+    let trigger = birthday();
+    if trigger.popup.unwrap_or("") != "dialog" || trigger.value.unwrap_or("") != "2026-01-31" { return false; }
+    key("Tab");
+    key("Enter");
+    if !birthday().expanded.unwrap_or(false) || !control("table", "January 2026").focused { return false; }
+    key("PageDown");
+    if date_field_day() != "2026-01-31" || control("table", "February 2026").active_descendant.unwrap_or("") !=
+        control("button", "2026-02-28").id { return false; }
+    key("Enter");
+    if !restored(trigger.id) { return false; }
+    key(" ");
+    key("PageUp");
+    key("Escape");
+    restored(trigger.id)
+}
+
+#[test]
+fn reopening_discards_unconfirmed_date() -> bool {
+    mount_date_field(10, 800);
+    click("button", "Birthday");
+    if control("button", "Next month").right >= birthday().center_x { return false; }
+    key("ArrowRight");
+    key("Escape");
+    key("Enter");
+    if control("table", "January 2026").active_descendant.unwrap_or("") != control("button", "2026-01-10").id {
+        return false;
+    }
+    key("Enter");
+    date_field_day() == "2026-01-10"
+}
+
+fn browse(choices: u32, changes: u32) -> bool {
+    let state = calendar_browse_state();
+    state.choices == choices && state.changes == changes
+}
+
+#[test]
+fn confirming_same_day_reports_choice_only() -> bool {
+    mount_calendar_browse();
+    key("Tab");
+    key("Enter");
+    if !browse(1, 0) { return false; }
+    key("ArrowRight");
+    if !browse(1, 0) { return false; }
+    key("Enter");
+    browse(2, 1)
+}

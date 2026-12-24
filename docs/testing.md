@@ -105,7 +105,7 @@ bun run test
 The default suite runs the mainline Cargo workspace, core and desktop CI
 profiles, recipe tests, and Gallery tests. The Bun runner starts Cargo for existing Rust assertions. This keeps
 native library tests, renderer assertions, and build checks in the same entry
-point as TypeScript component tests.
+point as Tyle component tests.
 
 | Command | Coverage and requirements |
 | --- | --- |
@@ -114,10 +114,10 @@ point as TypeScript component tests.
 | `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
 | `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL and Bevy SDKs |
 | `bun run test:recipes` | Type-checked recipe authoring and generation |
-| `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
+| `bun run test:gallery` | Run the Tyle host to exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
-| `bun run build:gpu-tests` | Build the native GPU executables and the shared Gallery addon |
-| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks without Cargo |
+| `bun run build:gpu-tests` | Build the native GPU executables and the Tyle Gallery GPU host |
+| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks with cached builds |
 | `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set. Linux also runs the in-process Wayland compositor and window lifetime tests. Set `PLICO_TEST_WESTON=1` to exercise headless Weston with the same test executable |
 
 To verify the current Wayland compositor and GPU, run this test in an unlocked session.
@@ -141,7 +141,7 @@ dependencies before executing them.
 The combined Linux job builds desktop and GPU test executables together and Bun
 runs the selected filters directly. The GStreamer suite uses a separate build
 so the Gallery media component is still tested with its default desktop feature
-disabled. The Gallery GPU addon is built once and reused by the typed Gallery tests.
+disabled. Gallery GPU tests run directly in the Tyle host.
 
 For repeated local runs, use `bun run build:gpu-tests` once and then rerun
 `bun run test:quick` against those binaries. Rebuild after Rust or feature
@@ -160,128 +160,114 @@ that need additional capabilities can give a precise reason, for example
 
 ## Tyle component tests
 
-Run `bun run test:gallery:tyle` to build a standalone Rust test host and run
-the [Tyle cases](../apps/gallery-tyle-tests/tests/controls.tyl). The host
-depends directly on TreeTester and Tyle. It requires no Node addon. Each
+Run `bun run test:gallery` to build a standalone Rust test host and run
+the [Tyle cases](../apps/gallery-tyle-tests/tests/). The host
+depends directly on TreeTester and Tyle. Each
 `#[test]` gets a fresh VM and UI fixture. Returning false or trapping fails
 the suite. The host loads every `.tyl` file in that directory at runtime, so
 new cases and parameter combinations require no Rust rebuild. Register new
 host operations with `#[tyle::export]` and the same explicit import list used
 for both type checking and VM grants.
 
-## Bun component tests
+For a Rust-only invocation run `cargo run --locked --profile ci -p gallery-tyle-tests`.
+The standalone suite owns the direct slider, switch, single-line and multiline
+input, number and exact decimal fixtures, plus segmented controls, toggle groups,
+scoped shortcuts, pointer cursors, calendars, sidebars and toolbars.
+The [mobile tests](../apps/gallery-tyle-tests/tests/mobile-back.tyl) exercise
+predictive back with `back_gesture(phase, progress)` and commit via
+`system_back()`. Use `set_safe_area(top, right, bottom, left)` to change the
+system insets while a drawer or sheet is open.
+The number field matrix checks 128
+three-step edit sequences against both the displayed draft and the model.
+Use `mount_gallery()` for the full application or `mount_preview(slug)` for a
+single example. The latter returns false on an unknown slug. `preview_names()`
+lists registered slugs. Inspect semantic nodes with `control(role, label)` or
+`controls_by_role(role)`. Use `labels_by_role(role)` when only the labels
+are needed to avoid allocating full snapshots in the VM. Drive virtual time with `advance(ns)` (integer
+nanoseconds) and `settle()` (at most 120 frames). See the
+[preview tests](../apps/gallery-tyle-tests/tests/previews.tyl) for examples.
 
-Gallery's test addon exposes `TreeSession`, backed by the renderer-independent
-`plico_tree::TreeTester`. The build
-enables the addon's `bun-tests` Cargo feature and runs the napi-rs CLI. It
-writes the native `.node`, JS loader, and `index.d.ts` to
-`apps/gallery-bun-tests/generated/`. Rust exports annotated with `#[napi]`
-define both the runtime API and the declarations.
+Run the [GPU suite](../apps/gallery-tyle-tests/gpu/) independently with
+`cargo run --locked --profile ci -p gallery-tyle-tests --features gpu-tests`.
+This runs the GPU directory only. The root `test:gallery:gpu` command runs the same suite.
 
-After editing only TypeScript, reuse the existing addon.
+### Selecting modules and driving input
+
+Set `GALLERY_MODULE` to the filename without its extension. An unmatched
+module fails the run. For example, from the workspace root:
 
 ```sh
-bun run test:gallery:quick
-bun run test:gallery:quick -t sidebar
+GALLERY_MODULE=collections bun run test:gallery
+GALLERY_MODULE=numeric-text bun run test:gallery:gpu
 ```
 
-The suite uses `bun test --check`. Run `bun run build:test-addon` when Rust or
-the bindings change. The optional `gpu-tests` feature adds `ui.screenshot()`,
-which returns premultiplied RGBA pixels and can save a PNG. Build and check it
-with `bun run test:gallery:gpu`. The resulting addon also runs the ordinary
-Gallery suite. Reuse it for screenshot assertions with
-`bun run test:gallery:gpu:quick`.
-
-```ts
-import { expect, test } from "bun:test";
-import { mountRetainedPreview } from "../generated";
-
-test("select opens and closes", () => {
-  const ui = mountRetainedPreview("select--long-labels");
-  const channel = { role: "combobox", label: "Release channel" };
-  ui.click(channel);
-  expect(ui.control(channel).expanded).toBe(true);
-  ui.key("Escape");
-  expect(ui.control(channel).expanded).toBe(false);
-});
+```tyle
+#[test]
+fn select_opens_and_closes() -> bool {
+    if !mount_preview("select--long-labels") { return false; }
+    click("combobox","Release channel");
+    if !control("combobox","Release channel").expanded.unwrap_or(false) { return false; }
+    key("Escape");
+    !control("combobox","Release channel").expanded.unwrap_or(true)
+}
 ```
 
-Use `ui.click(target, ["shift"])` or `ui.clickAt(x, y, ["shift"])` to extend
-a selection through the pointer input path. The optional modifier list applies
-to that call. For a modified drag, pass it to `pressAt`, `movePointer` and
-`releaseAt`. The `primary` modifier maps to Command on macOS and Control
-elsewhere.
+Use `modified_click("row","Build 3",["primary","shift"])` or
+`modified_click_at(x,y,["shift"])` to extend a selection. Modifiers apply
+only to the current action. The primary modifier maps to Command on macOS
+and Control elsewhere.
 
-Use `ui.imePreedit("😀あ", { anchor: 3, head: 2 })` to send a marked string
-with a directed selection. These offsets count UTF-16 units, like JavaScript
-string indices. `ui.imeState()` returns the host's candidate-window caret,
-committed surrounding text, selection and marked range, or `null` when no
-client requests IME. Finish composition with `ui.imeCommit("字")`.
+For [input method tests](../apps/gallery-tyle-tests/tests/ime.tyl),
+`preedit_selection("😀あ",3,2)` takes directed UTF-16 offsets and rejects
+positions inside a surrogate pair. Inspect `ime_snapshot()` for surrounding
+text, selection, caret height and the marked range. It returns None without
+an active client. Use `ime_commit("字")` to finish composition.
 
-For a desktop or drawn context menu, `ui.menu()` lists the top-level
-labels, with `"-"` for separators and `null` when closed.
-`ui.chooseMenuItem(["Export", "PDF"])` follows a submenu and delivers the
-selection to its owner. `ui.closeMenu()` dismisses without selecting.
-The [menu tests](../apps/gallery-bun-tests/tests/context-menu-host.test.ts)
-exercise both presentations.
+For [native and drawn menus](../apps/gallery-tyle-tests/tests/menu-driver.tyl),
+`menu_labels()` lists top-level labels with "-" for separators. It returns
+an empty list when closed. Use `choose_menu(["Export","PDF"])` to follow a
+submenu, or `close_menu()` to dismiss without selecting.
 
-Each Bun session has its own in-memory clipboard. Use `ui.setClipboard("text")`
-to seed a paste and `ui.clipboard()` to inspect text copied by the app.
-`ui.setClipboardData(data)` and `ui.clipboardData()` carry HTML, named MIME
-byte arrays, RGBA pixels and file paths alongside plain text. Keyboard
-shortcuts and native edit-menu commands share the session's clipboard.
+[Clipboard tests](../apps/gallery-tyle-tests/tests/clipboard.tyl) use
+`set_clipboard(text)` and `clipboard_text()` for plain text, and
+`set_clipboard_data(data)` and `clipboard_data()` for HTML, a custom MIME
+payload, file paths and RGBA pixels. Shortcuts and edit menus share the
+same clipboard within a fixture. A peer preview has its own clipboard.
 
-Use `ui.controls()` to inspect the exposed tree in source order. For example,
-`ui.controls("button").map(node => node.label)` gives the buttons available
-inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
-test screen reader. Existing content is silent on attachment.
-`ui.takeAnnouncements()` drains explicit announcements, new log entries and
-changed statuses. `ui.takeAlerts()` drains new or changed assertive alerts.
+For [Tyle accessibility tests](../apps/gallery-tyle-tests/tests/accessibility.tyl),
+`set_accessibility(true)` attaches the test screen reader. Existing content is
+silent on attachment. `take_announcements()` drains explicit announcements, new
+log entries and changed statuses. `take_alerts()` drains assertive alerts.
 Both queues preserve frame order and can be read independently.
 
-Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
-the registered Gallery previews and variants. `mountGallery()` creates the
-full Gallery. The slider and switch matrices now run in the Tyle host above. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
-time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
+Each mount creates a fresh Rust view and virtual clock. In the Tyle GPU suite,
+`screenshot(scale)` retains the latest premultiplied RGBA8 frame in Rust.
+`pixels(x, y, width, height)` reads a physical rectangle. For example:
 
-With the GPU addon, `ui.matchGolden(path)` compares the current frame to a
-reference PNG at the same virtual time. It compares premultiplied RGBA8 at
-physical pixel resolution. A mismatch reports the differing pixel count and
-saves the actual frame beside the reference as `*.got.png`. Update a reference
-explicitly with `ui.writeGolden(path)`. A missing reference fails the test.
-
-```ts
-const ui = mountRetainedPreview("skeleton");
-ui.resize(280, 120);
-ui.matchGolden(referencePath, { channel: 2, perMille: 1 });
+```tyle
+#[test]
+fn skeleton_matches_reference() -> bool {
+    if !mount_preview("skeleton") { return false; }
+    resize(280, 120);
+    let _ = screenshot(1.0);
+    golden_error("skeleton.png", true, 2, 1) == ""
+}
 ```
 
 Here a pixel differs when any channel differs by more than 2. At most one
-pixel per thousand may differ. Both tolerances default to zero. Use `scale`
-when comparing a high-DPI frame and keep separate references for platforms
-whose fonts render differently. Rust callers can compare an existing
-`CapturedFrame` using `match_golden`, or inspect counts with `pixel_diff`.
-The [regression tests](../apps/gallery-bun-tests/gpu/golden.test.ts) cover a
-checked-in reference, missing files, mismatches, and intentional updates.
+pixel per thousand may differ. Pass true for a checked-in GPU reference or
+false for the per-test scratch directory used by `write_png(name)`.
+A mismatch saves the actual frame beside the reference as `*.got.png`.
+See the [capture tests](../apps/gallery-tyle-tests/gpu/capture.tyl).
 
-For an animation, trigger the action and use `checkFrames` to compare consecutive
-samples. Frame zero captures the state immediately after the action. The first
-failure reports the contract, frame number, elapsed virtual time, and original
-assertion. The session stays at that frame for inspection or a screenshot.
-A successful check returns the samples for further assertions. To test a long pause,
-`ui.advance(32_000_000_000)` advances the clock by 32 seconds and samples once.
-The Bun clock accepts nonnegative safe integer nanoseconds.
-
-```ts
-import { checkFrames } from "../support/frames";
-
-checkFrames(
-  ui,
-  { contract: "sidebar collapse", frames: 36, frameNs: 8_333_333 },
-  () => ui.control(heading).bounds.left,
-  (before, after) => expect(after.value - before.value).toBeLessThanOrEqual(0.01),
-);
-```
+For animation checks, sample immediately after input and loop over
+`advance(ns)` or `tick_frame(index, fps)` in Tyle. Use `failure_context` to
+identify the first divergent frame. See [sidebar reversal](../apps/gallery-tyle-tests/tests/navigation-previews.tyl)
+and [paint continuity](../apps/gallery-tyle-tests/gpu/motion-continuity.tyl).
+For full-resolution checks, `save_frame(slot)` retains the latest screenshot in
+one of four slots. `changed_pixels(slot, x, y, width, height, threshold)`
+counts exact RGBA mismatches at threshold zero and RGB differences larger
+than a positive threshold. This keeps whole images out of the VM.
 
 ## Rust tests
 
@@ -305,62 +291,55 @@ bug, advance virtual time with `TreeTester::advance` and assert the relationship
 between consecutive semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-Run widget regressions through the Bun Gallery suite. Use Tyle for cases
-covered by its headless driver. The remaining TypeScript tests use the native
-addon for preview sessions, editor input, and screenshots.
-Use `crates/plico-tree/tests` for runtime contracts that inspect Rust internals.
+Write new Gallery interactions in Tyle under `apps/gallery-tyle-tests/tests`.
+The headless driver loads each script at runtime. Use
+`crates/plico-tree/tests` for runtime contracts that inspect Rust internals.
 
-```sh
-bun run build:test-addon
-bun run test:gallery:quick -t 'number input'
+Mount a fresh session for each combination and set the failure context so
+the driver can report the failing parameters.
+
+```tyle
+#[test]
+fn calendar_tab_stop() -> bool {
+    let days: Vec<u32> = [1, 31];
+    for day in days {
+        for rtl in [false, true] {
+            failure_context("day=${day}, rtl=${rtl}");
+            mount_calendar_keyboard(day, rtl);
+            key("Tab");
+            if !control("table", "January 2026").focused { return false; }
+        }
+    }
+    true
+}
 ```
 
-Use `combinations` with Bun's `test.each` to run every value of each independent
-parameter. Name the axes in the test title so a failed combination can be
-rerun with `-t`. Mount a fresh session inside the callback. For keyboard
-navigation, `keyTo` sends one key and checks focus immediately; `expectFocus`
-checks focus after another interaction.
+### Tyle gestures
 
-```ts
-import { test } from "bun:test";
-import { mountCalendarKeyboard } from "../generated";
-import { combinations } from "../support/cases";
-import { keyTo } from "../support/interaction";
-import { target } from "./fixtures";
+The driver loads [support.tyl](../apps/gallery-tyle-tests/support.tyl) alongside
+each script. The following gesture moves a primary contact by 60 DIP in
+three frames, holds it for 100 ms, then cancels. The helper leaves the
+contact down so tests can inspect intermediate geometry before release.
 
-test.each(combinations({ day: [1, 31], rtl: [false, true] }))(
-  "calendar tab stop (day $day, RTL $rtl)",
-  ({ day, rtl }) => {
-    const ui = mountCalendarKeyboard(day, rtl);
-    keyTo(ui, "Tab", target("table", "January 2026"));
-  },
-);
+```tyle
+touch_path(px, py, 60.0, 0.0, thirds(), 16000000);
+advance(100000000);
+touch("cancel", px + 60.0, py);
+settle();
 ```
 
-For layout assertions, `widthOf`, `heightOf` and `centerOf` accept either a
-control snapshot or bounds from `ui.placedTextBounds(...)`. To test whether a
-caption or badge forwards a tap, use `tapCenter(ui, ui.placedTextBounds("12"))`.
-It presses and releases at the same window coordinates. To inspect the
-pressed state or move during a gesture, use the individual pointer methods.
+For multi-touch use `touch_at("down", px, py, 2, false)` with a distinct
+contact ID per finger. Use `pinch(1.0, "changed")`, `pan(dx, dy, "changed")`
+or `smart_zoom()` after positioning the pointer to exercise native gestures.
+See [zoom interactions](../apps/gallery-tyle-tests/tests/mobile-zoom.tyl) and
+[drag trajectories](../apps/gallery-tyle-tests/tests/draggable.tyl).
 
-For straight drags, import `drag` from `../support/interaction`.
-`drag(ui, [x, y], [x, y - 80], { frames: 8, frameNs: 16_000_000 })` moves
-10 logical pixels every 16 ms. The default is one pointer move at the current
-virtual time. Add `holdNs` to pause at the destination and `beforeRelease` to
-inspect the control while still pressed, after that pause. The caller controls
-when to `settle()`. Pass `input: "touch"` to exercise primary touch routing
-and `cancel: true` to simulate a canceled touch contact. For two-finger
-input, pass a distinct contact ID and primary flag for each finger, as in
-`ui.touchAt("down", x, y, 2, false)`. To exercise native gestures directly,
-use `ui.pinch(delta)`, `ui.pan(dx, dy)`, `ui.rotate(degrees)`, or `ui.smartZoom()`
-after moving the pointer over the target.
+### Layout and pointer assertions
 
-Number Input runs all 128 three-step edit sequences as separate Bun cases.
-Calendar, date input, alert dialogs, segmented controls, toggle groups,
-toolbar overflow, Sidebar, accessibility relations, pointer cursors, scoped
-shortcuts, editable filenames, Component Kit, and workspace preferences also
-run through the same addon. The Cargo workspace no longer builds separate test
-targets for those migrated suites.
+Use `text_bounds(label)` for placed text and `control(role,label)` for an
+exposed control. Use `tap_node(node)` to click a control's center, or
+`press_at`, `move_pointer` and `release_at` to check intermediate states.
+Use `equal_rect(a,b)` to compare the geometry of two control snapshots.
 
 In the earlier Rust harness, a clean build of the keyboard interaction test took 9.70–9.84 s after moving
 the Gallery theme fixture out of the runtime. Restoring its old dev-dependencies

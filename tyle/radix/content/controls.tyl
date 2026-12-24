@@ -1,0 +1,50 @@
+import "plico" as ui;
+import "local/tyle/radix" as rx;
+import "local/tyle/radix/tokens";
+
+pub struct Collapsible { caption: str, expanded: bool, action: str }
+pub fn collapsible(caption: str, expanded: bool, action: str) -> Collapsible {
+    return .{ caption: caption, expanded: expanded, action: action };
+}
+impl Collapsible {
+    #[trailing]
+    fn show(self, #[noescape] body: fn() -> void) -> void {
+        rx::stack().shrink(0.0).show() {
+            rx::disclosure(self.caption, self.expanded, self.action)
+                .justify(.Start).align(.Center).gap(6.0).show_children() {
+                if self.expanded { rx::label("−").semantic_hidden().show(); }
+                else { rx::label("+").semantic_hidden().show(); }
+                rx::label(self.caption).ellipsis(true).show();
+            }
+            if self.expanded {
+                rx::stack().padding_left(22.0).show() { body(); }
+            }
+        }
+    }
+}
+
+pub fn toggle_card(caption: str, help: str, active: bool, action: str, disabled: bool) -> void {
+    let edge: ui::UiColor = if active && !disabled { .Accent } else { .Border };
+    let fill: ui::UiColor = if active && !disabled { .Selection } else { .Panel };
+    let ink: ui::UiColor = if disabled { .Muted } else { .Foreground };
+    ui::button(caption, action).ghost().width_full().padding(tokens::inset(.Medium))
+        .border(1.0, edge).radius(tokens::radius(.Large)).background(fill)
+        .toggle_state(active).disabled(disabled).align(.Center).gap(12.0).show_children() {
+        ui::column().grow(1.0).min_width(0.0).gap(2.0).show() {
+            rx::label(caption).color(ink).ellipsis(true).show();
+            if !help.is_empty() { rx::description(help).wrap(true).show(); }
+        }
+        if active {
+            let mark: ui::UiColor = if disabled { .Muted } else { .Accent };
+            rx::label("✓").color(mark).semantic_hidden().show();
+        }
+    }
+}
+
+pub fn shortcut_button(caption: str, shortcut: str, action: str) -> void {
+    rx::secondary(caption, action).height(tokens::height(.Large))
+        .align(.Center).gap(12.0).show_children() {
+        rx::label(caption).ellipsis(true).show();
+        kbd(shortcut);
+    }
+}

@@ -1,0 +1,43 @@
+#[test]
+fn held_key_moves_and_tap_fires_once() -> bool {
+    if !mount_preview("game-view") || !has_text("Position +0 · Shots 0") { return false; }
+    key_down("d", false, false);
+    advance(50000000);
+    if !has_text("Position +9 · Shots 0") { return false; }
+    key_up("d");
+    key_down(" ", false, false);
+    key_up(" ");
+    advance(50000000);
+    has_text("Position +9 · Shots 1")
+}
+
+#[test]
+fn physical_position_and_window_focus() -> bool {
+    if !mount_preview("game-view") { return false; }
+    physical_key_down("q", "KeyD", false);
+    advance(50000000);
+    if !has_text("Position +9 · Shots 0") { return false; }
+    set_window_focus(false);
+    set_window_focus(true);
+    advance(50000000);
+    if !has_text("Position +9 · Shots 0") { return false; }
+    physical_key_down("d", "", true);
+    advance(50000000);
+    has_text("Position +9 · Shots 0")
+}
+
+#[test]
+fn release_outside_surface_ends_capture() -> bool {
+    if !mount_preview("game-view") { return false; }
+    let area = control("group", "Flight deck");
+    press_at(area.left + 20.0, area.top + 30.0);
+    release_at(area.left - 2.0, area.top - 2.0);
+    advance(20000000);
+    if !has_text("Position +0 · Shots 1") { return false; }
+    click_at(area.left - 2.0, area.top - 2.0);
+    advance(20000000);
+    if !has_text("Position +0 · Shots 1") { return false; }
+    click_at(area.left + 20.0, area.top + 30.0);
+    advance(20000000);
+    has_text("Position +0 · Shots 2")
+}

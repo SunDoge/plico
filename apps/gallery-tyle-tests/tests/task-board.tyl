@@ -1,0 +1,61 @@
+fn center_x_of(name: str) -> f64 {
+    let area = text_bounds(name);
+    (area.left + area.right) / 2.0
+}
+
+fn center_y_of(name: str) -> f64 {
+    let area = text_bounds(name);
+    (area.top + area.bottom) / 2.0
+}
+
+fn move_task(name: str, px: f64, py: f64, cancel: bool) {
+    pointer_path(center_x_of(name), center_y_of(name), px, py, quarters(), 0);
+    if cancel { key("Escape"); }
+    release_at(px, py);
+}
+
+fn halfway() -> f64 { (center_x_of("To do") + center_x_of("Done")) / 2.0 }
+
+#[test]
+fn task_moves_preserve_placement_on_escape_or_outside_drop() -> bool {
+    if !mount_preview("drag-area--task-board") { return false; }
+    resize(640, 400);
+    settle();
+    let task_name = "Write the docs";
+    let mid = halfway();
+    if center_x_of(task_name) >= mid { return false; }
+    move_task(task_name, center_x_of("Done"), center_y_of("Done"), true);
+    if center_x_of(task_name) >= mid { return false; }
+    move_task(task_name, 1.0, 1.0, false);
+    if center_x_of(task_name) >= mid { return false; }
+    for dest in ["Done", "To do"] {
+        move_task(task_name, center_x_of(dest), center_y_of(dest), false);
+        settle();
+        if (center_x_of(task_name) > mid) != (dest == "Done") { return false; }
+    }
+    true
+}
+
+#[test]
+fn empty_column_accepts_body_drop() -> bool {
+    let widths: Vec<u32> = [360, 640];
+    for w in widths {
+        if !mount_preview("drag-area--task-board") { return false; }
+        resize(w, 440);
+        settle();
+        let mid = halfway();
+        let plan = "Plan the release";
+        let tasks = ["Write the docs", "Fix the layout", "Ship it"];
+        for name in tasks {
+            move_task(name, center_x_of(plan), center_y_of(plan), false);
+            settle();
+        }
+        move_task(plan, center_x_of("To do"), center_y_of("To do") + 70.0, false);
+        settle();
+        if center_x_of(plan) >= mid { return false; }
+        for name in tasks {
+            if center_x_of(name) <= mid { return false; }
+        }
+    }
+    true
+}

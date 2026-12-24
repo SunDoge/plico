@@ -1,0 +1,49 @@
+import "plico" as ui;
+import "local/tyle/radix/tokens";
+
+pub enum Variant { Solid, Soft, Outline, Ghost, Surface, Destructive }
+
+pub fn button_size(caption: str, action: str, size: tokens::Size, variant: Variant) -> ui::ButtonBuilder {
+    let base = ui::button(caption, action).height(tokens::height(size)).padding_x(tokens::inset(size))
+        .radius(tokens::radius(size)).font_size(tokens::font_size(size)).weight(500);
+    return match variant {
+        .Solid => base.primary(),
+        .Soft => base.ghost().background(.Selection).color(.Accent),
+        .Outline => base.ghost().border(1.0, .Border),
+        .Surface => base.background(.Panel).border(1.0, .Border),
+        .Ghost => base.ghost(),
+        .Destructive => base.ghost().color(.Danger).border(1.0, .Danger),
+    };
+}
+
+pub fn button(caption: str, action: str) -> ui::ButtonBuilder {
+    return button_size(caption, action, .Medium, .Solid);
+}
+pub fn secondary(caption: str, action: str) -> ui::ButtonBuilder {
+    return button_size(caption, action, .Medium, .Outline);
+}
+pub fn link(caption: str, action: str) -> ui::ButtonBuilder {
+    return button_size(caption, action, .Small, .Ghost).padding_x(2.0).color(.Accent);
+}
+pub fn toolbar() -> ui::LayoutBuilder {
+    return ui::row().align(.Center).gap(4.0).padding(4.0).radius(8.0).background(.Control);
+}
+pub fn tooltip(control: ui::ButtonBuilder, message: str) -> ui::ButtonBuilder {
+    return control.tooltip(message);
+}
+pub fn nav_item(caption: str, action: str, selected: bool) -> ui::ButtonBuilder {
+    let control = button_size(caption, action, .Medium, .Ghost).width_full();
+    if selected { return control.background(.Selection).weight(600); }
+    return control.color(.Muted);
+}
+
+pub fn icon_button(symbol: str, caption: str, action: str) -> ui::ButtonBuilder {
+    return button_size(symbol, action, .Medium, .Ghost).width(tokens::height(.Medium))
+        .padding_x(0.0).aria_label(caption).tooltip(caption);
+}
+
+pub fn toggle(caption: str, active: bool, action: str) -> ui::ButtonBuilder {
+    let control = button_size(caption, action, .Medium, .Ghost).toggle_state(active);
+    if active { return control.background(.Selection).color(.Accent).weight(600); }
+    return control;
+}

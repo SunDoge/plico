@@ -1,0 +1,107 @@
+fn search_box() -> Control { control("combobox","Search") }
+fn search_list() -> Control { control("listbox","Search") }
+fn command(name: str) -> Control { control("option",name) }
+
+fn open_commands() -> bool {
+    if !mount_preview("command-palette") { return false; }
+    settled_click("button","Open commands");
+    search_box().focused
+}
+
+fn execute_match(query: str, title: str, id: str) -> bool {
+    if !open_commands() { return false; }
+    type_text(query);
+    if search_box().active_descendant.unwrap_or("") != command(title).id { return false; }
+    settled_key("Enter");
+    if !has_text("Executed ${id}") || !button_node("Open commands").focused { return false; }
+    settled_click("button","Open commands");
+    search_box().value.unwrap_or("missing") == "" && command("Show Sidebar").selected.unwrap_or(false)
+}
+
+#[test]
+fn palette_title_and_keyword_ranking() -> bool {
+    execute_match("side","Side","side") && execute_match("nav panel","Show Sidebar","sidebar") &&
+        execute_match("Wsrch","Workspace Search","search") && execute_match("Σ","Ὀδυσσεύς","omega")
+}
+
+#[test]
+fn palette_pages_reveal_enabled_rows() -> bool {
+    if !open_commands() || search_box().controls.join(",") != search_list().id ||
+        command("Show Sidebar").description.unwrap_or("") != "Show the navigation pane" ||
+        !command("Close workspace").disabled || visible("option","Open file 32") { return false; }
+    key("ArrowUp");
+    if !command("Show Sidebar").selected.unwrap_or(false) { return false; }
+    key("ArrowDown");
+    if !command("Workspace Search").selected.unwrap_or(false) { return false; }
+    for i in 0..6 { key("PageDown"); }
+    if !command("Open file 32").selected.unwrap_or(false) { return false; }
+    key("PageUp");
+    if !command("Open file 24").selected.unwrap_or(false) { return false; }
+    settled_click("option","Open file 24");
+    has_text("Executed file-24")
+}
+
+#[test]
+fn palette_empty_disabled_and_backdrop() -> bool {
+    if !open_commands() { return false; }
+    type_text("close");
+    if search_box().active_descendant.unwrap_or("") != "" { return false; }
+    key("Enter");
+    if !visible("combobox","Search") { return false; }
+    type_text("XXXXXX");
+    if !has_text("No results") { return false; }
+    settled_key("Escape");
+    if visible("combobox","Search") || !button_node("Open commands").focused || !open_commands() { return false; }
+    click_at(2.0,2.0);
+    settle();
+    !visible("combobox","Search") && button_node("Open commands").focused
+}
+
+#[test]
+fn palette_localized_arrival_preserves_selection() -> bool {
+    if !mount_preview("command-palette--recent") { return false; }
+    click("radio","简体中文");
+    settled_click("button","Search recent files");
+    key("ArrowDown");
+    let id = control("combobox","搜索").active_descendant.unwrap_or("");
+    if id != command("Notes").id { return false; }
+    advance(2200000000);
+    if !visible("option","Inbox") || control("combobox","搜索").active_descendant.unwrap_or("") != id { return false; }
+    type_text("missing");
+    if !has_text("没有结果") { return false; }
+    settled_key("Escape");
+    button_node("Search recent files").focused
+}
+
+#[test]
+fn palette_rescaling_reanchors_selection() -> bool {
+    if !open_commands() { return false; }
+    key("PageDown");
+    key("PageDown");
+    let name = "Open file 13";
+    if !command(name).selected.unwrap_or(false) || command(name).top <= search_list().top + 100.0 { return false; }
+    for large in [true,false] {
+        large_text(large);
+        settle();
+        if search_box().active_descendant.unwrap_or("") != command(name).id || !near_px(command(name).top,search_list().top) { return false; }
+    }
+    true
+}
+
+#[test]
+fn palette_reanchor_clamps_and_allows_scroll() -> bool {
+    if !open_commands() { return false; }
+    for i in 0..6 { key("PageDown"); }
+    large_text(true);
+    settle();
+    let v = search_list();
+    let last = command("Open file 32");
+    if !last.selected.unwrap_or(false) || !near_px(last.bottom,v.bottom) { return false; }
+    scroll_at(v.center_x,v.top + 80.0,0.0,-240.0);
+    settle();
+    let earlier = command("Open file 23");
+    if earlier.top < v.top || earlier.bottom > v.bottom { return false; }
+    settled_key("Escape");
+    settled_click("button","Open commands");
+    near_px(command("Show Sidebar").top,search_list().top)
+}

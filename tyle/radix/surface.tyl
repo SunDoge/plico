@@ -1,0 +1,59 @@
+import "plico" as ui;
+
+pub enum Tone { Neutral, Accent, Success, Warning, Danger, Info }
+fn ink(tone: Tone) -> ui::UiColor {
+    return match tone {
+        .Neutral => .Foreground, .Accent => .Accent, .Success => .Success,
+        .Warning => .Warning, .Danger => .Danger, .Info => .Info,
+    };
+}
+fn tint(tone: Tone) -> ui::UiColor {
+    return match tone {
+        .Neutral => .Control, .Accent => .Selection, .Success => .Rgba(312832284),
+        .Warning => .Rgba(4121305888), .Danger => .Rgba(3846720794), .Info => .Rgba(998438426),
+    };
+}
+pub fn card() -> ui::LayoutBuilder {
+    return ui::column().width_full().shrink(0.0).background(.Panel).radius(12.0)
+        .border(1.0, .Border).padding(16.0).gap(12.0);
+}
+pub fn inset() -> ui::LayoutBuilder {
+    return ui::column().width_full().background(.Control).radius(8.0).padding(12.0).gap(8.0);
+}
+pub fn stack() -> ui::LayoutBuilder { return ui::column().width_full().gap(8.0); }
+pub fn actions() -> ui::LayoutBuilder {
+    return ui::row().width_full().align(.Center).justify(.End).gap(8.0);
+}
+pub fn sidebar(width: f32) -> ui::LayoutBuilder {
+    return ui::column().width(width).shrink(0.0).height_full().background(.Panel).padding(12.0).gap(4.0);
+}
+pub fn scroll_area() -> ui::ScrollBuilder { return ui::scroll().width_full().grow(1.0); }
+
+pub fn badge(content: str, tone: Tone) -> void {
+    ui::row().height(22.0).padding_x(8.0).radius(6.0).align(.Center).background(tint(tone)).show() {
+        text(content, .Small).weight(500).color(ink(tone)).show();
+    }
+}
+pub fn avatar(initials: str, tone: Tone) -> void {
+    ui::row().width(40.0).height(40.0).shrink(0.0).radius(20.0).background(tint(tone))
+        .align(.Center).justify(.Center).show() {
+        label(initials).weight(600).color(ink(tone)).ellipsis(true).show();
+    }
+}
+pub fn callout(message: str, tone: Tone) -> void {
+    ui::row().width_full().align(.Center).gap(8.0).padding(12.0).radius(8.0).background(tint(tone)).show() {
+        ui::row().width(8.0).height(8.0).shrink(0.0).radius(4.0).background(ink(tone)).show() {}
+        text(message, .Medium).grow(1.0).color(.Foreground).show();
+    }
+}
+pub fn card_header(title_text: str, status: str, tone: Tone) -> void {
+    ui::row().width_full().gap(8.0).align(.Center).show() {
+        title(title_text).grow(1.0).ellipsis(true).show();
+        if !status.is_empty() { badge(status, tone); }
+    }
+}
+pub fn disclosure(title_text: str, expanded: bool, action: str) -> ui::ButtonBuilder {
+    let base = button_size(title_text, action, .Medium, .Ghost).width_full().expanded(expanded);
+    if expanded { return base.background(.Control).weight(600); }
+    return base;
+}

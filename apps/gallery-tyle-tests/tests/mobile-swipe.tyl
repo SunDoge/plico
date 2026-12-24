@@ -1,0 +1,191 @@
+fn face() -> Control { control("label", "Project notes") }
+
+#[test]
+fn reveal_activate_and_close_each_action() -> bool {
+    for action in ["Pin", "Archive", "Delete"] {
+        if !mount_preview("mobile-swipe") { return false; }
+        resize(500, 260);
+        let row = face();
+        let dx = if action == "Pin" { 96.0 } else { -170.0 };
+        let shift = if action == "Pin" { 80.0 } else { -160.0 };
+        press_at(row.center_x, row.center_y);
+        move_pointer(row.center_x + dx, row.center_y);
+        release_at(row.center_x + dx, row.center_y);
+        settle();
+        if !close_to(face().left - row.left, shift) || !has_text("Action: None") ||
+            !close_to(control("button", action).width, 80.0) { return false; }
+        click("button", action);
+        settle();
+        if !has_text("Action: ${action}") || !close_to(face().left, row.left) { return false; }
+    }
+    true
+}
+
+#[test]
+fn short_drag_and_programmatic_close() -> bool {
+    if !mount_preview("mobile-swipe") { return false; }
+    let row = face();
+    for dx in [24.0, 72.0] {
+        press_at(row.center_x, row.center_y);
+        move_pointer(row.center_x + dx, row.center_y);
+        advance(200000000);
+        if !close_to(face().left - row.left, dx) { return false; }
+        release_at(row.center_x + dx, row.center_y);
+        settle();
+        if !close_to(face().left - row.left, if dx == 24.0 { 0.0 } else { 80.0 }) { return false; }
+    }
+    click("button", "Close actions");
+    settle();
+    close_to(face().left, row.left) && has_text("Action: None")
+}
+
+#[test]
+fn flick_discards_stale_velocity() -> bool {
+    for pause in [false, true] {
+        if !mount_preview("mobile-swipe") { return false; }
+        let row = face();
+        press_at(row.center_x, row.center_y);
+        advance(16000000);
+        move_pointer(row.center_x + 19.0, row.center_y);
+        if pause { advance(60000000); }
+        release_at(row.center_x + 19.0, row.center_y);
+        settle();
+        if !close_to(face().left - row.left, if pause { 0.0 } else { 80.0 }) { return false; }
+    }
+    true
+}
+
+fn swipe(row: Control, dx: f64) {
+    touch("down", row.center_x, row.center_y);
+    touch("move", row.center_x + dx, row.center_y);
+    touch("up", row.center_x + dx, row.center_y);
+    settle();
+}
+
+#[test]
+fn cancelled_swipe_restores_origin() -> bool {
+    if !mount_preview("mobile-swipe") { return false; }
+    let row = face();
+    touch("down", row.center_x, row.center_y);
+    touch("move", row.center_x - 120.0, row.center_y);
+    if !close_to(face().left - row.left, -120.0) { return false; }
+    touch("cancel", row.center_x - 120.0, row.center_y);
+    settle();
+    if !close_to(face().left, row.left) { return false; }
+    swipe(row, 60.0);
+    close_to(face().left - row.left, 80.0) && has_text("Action: None")
+}
+
+fn exposed(expected: Vec<str>, only_actions: bool) -> bool {
+    let mut names: Vec<str> = [];
+    for name in labels_by_role("button") {
+        if !only_actions || name == "Pin" || name == "Archive" || name == "Delete" {
+            names = names.push(name);
+        }
+    }
+    if names.len() != expected.len() { return false; }
+    for (i, name) in names.iter().enumerate() {
+        if name != expected[i] { return false; }
+    }
+    true
+}
+
+#[test]
+fn partial_reveal_limits_tab_and_accessibility() -> bool {
+    if !mount_preview("mobile-swipe") { return false; }
+    resize(500, 260);
+    settle();
+    let closed: Vec<str> = ["Close actions"];
+    if !exposed(closed, false) { return false; }
+    key("Tab");
+    key("Tab");
+    key("Enter");
+    if !has_text("Action: None") || try_click("button", "Delete") { return false; }
+    let row = face();
+    touch("down", row.center_x, row.center_y);
+    touch("move", row.center_x - 32.0, row.center_y);
+    if !exposed(["Close actions", "Delete"], false) { return false; }
+    touch("move", row.center_x - 95.0, row.center_y);
+    if !exposed(["Close actions", "Archive", "Delete"], false) { return false; }
+    touch("cancel", row.center_x - 95.0, row.center_y);
+    settle();
+    if !exposed(closed, false) || !has_text("Action: None") { return false; }
+    swipe(row, 75.0);
+    if !exposed(["Close actions", "Pin"], false) { return false; }
+    focus("button", "Close actions");
+    key("Tab");
+    if !control("button", "Pin").focused { return false; }
+    key("Enter");
+    settle();
+    has_text("Action: Pin") && exposed(closed, false)
+}
+
+fn message_row() -> Control { control("button", "Message 2") }
+
+fn list_setup(rtl: bool) -> bool {
+    if !mount_preview("mobile-swipe--list") { return false; }
+    resize(480, 380);
+    if rtl { click("checkbox", "Right-to-left layout"); }
+    settle();
+    true
+}
+
+fn reveal(dx: f64) {
+    let row = message_row();
+    touch_path(row.center_x, row.center_y, dx, 0.0, thirds(), 0);
+    touch("up", row.center_x + dx, row.center_y);
+    settle();
+}
+
+#[test]
+fn scrollable_swipe_rows_respect_logical_side() -> bool {
+    for rtl in [false, true] {
+        if !list_setup(rtl) || !exposed([], true) { return false; }
+        let row = message_row();
+        touch_tap(row);
+        if !has_text("Open message 2") { return false; }
+        let before = message_row();
+        touch_path(row.center_x, row.center_y, 0.0, -30.0, thirds(), 0);
+        advance(180000000);
+        touch("up", row.center_x, row.center_y - 30.0);
+        settle();
+        if message_row().top >= before.top || !exposed([], true) { return false; }
+        let sign = if rtl { 1.0 } else { -1.0 };
+        reveal(150.0 * sign);
+        if !exposed(["Archive", "Delete"], true) { return false; }
+        let archive = control("button", "Archive");
+        let delta = archive.left - before.left;
+        if (rtl && delta >= 85.0) || (!rtl && delta <= 200.0) { return false; }
+        touch_tap(archive);
+        settle();
+        if !has_text("Archive message 2") || !exposed([], true) { return false; }
+        reveal(-75.0 * sign);
+        if !exposed(["Pin"], true) { return false; }
+        click("button", "Pin");
+        settle();
+        if !has_text("Pin message 2") || !exposed([], true) { return false; }
+    }
+    true
+}
+
+#[test]
+fn gesture_ownership_survives_axis_change() -> bool {
+    if !list_setup(false) { return false; }
+    let row = message_row();
+    let px = row.center_x;
+    let py = row.center_y;
+    touch("down", px, py);
+    touch("move", px - 2.0, py - 1.0);
+    let hold = message_row();
+    if hold.left != row.left || hold.right != row.right || hold.top != row.top ||
+        hold.bottom != row.bottom { return false; }
+    touch("move", px - 40.0, py);
+    if message_row().left >= row.left - 30.0 { return false; }
+    touch("move", px - 42.0, py - 96.0);
+    if !close_to(message_row().top, row.top) { return false; }
+    touch("cancel", px - 42.0, py - 96.0);
+    settle();
+    if !close_to(message_row().left, row.left) || has_text("Open message 2") { return false; }
+    touch_tap(row);
+    has_text("Open message 2")
+}

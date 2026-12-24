@@ -1,0 +1,168 @@
+#[test]
+fn sidebar_announces_route_once_and_preserves_focus() -> bool {
+    mount_gallery();
+    set_accessibility(true);
+    focus("tree", "Navigation");
+    let before = control("tree", "Navigation");
+    if !before.focused { return false; }
+    click("treeitem", "Controls");
+    let after = control("tree", "Navigation");
+    if after.id != before.id || !after.focused || take_announcements().join(",") != "Controls" { return false; }
+    settle();
+    visible("button", "Increment") && take_announcements().len() == 0
+}
+
+#[test]
+fn toast_channel_drains_once() -> bool {
+    if !mount_preview("toast") { return false; }
+    click("button", "Save project");
+    if take_announcements().len() != 0 { return false; }
+    set_accessibility(true);
+    if take_announcements().len() != 0 { return false; }
+    click("button", "Save project");
+    if take_announcements().join(",") != "Project saved" { return false; }
+    settle();
+    if take_announcements().len() != 0 { return false; }
+    set_accessibility(false);
+    click("button", "Save project");
+    take_announcements().len() == 0
+}
+
+#[test]
+fn inline_alert_does_not_steal_focus() -> bool {
+    if !mount_preview("alert") { return false; }
+    let alerts = controls_by_role("alert");
+    alerts.len() == 1 && !alerts[0].focused &&
+        alerts[0].label.unwrap_or("") == "Storage is nearly full Free up space to continue uploading."
+}
+
+#[test]
+fn live_log_retains_previous_children() -> bool {
+    if !mount_preview("alert--activity-log") { return false; }
+    let initial = control("log", "Upload activity");
+    if initial.children.len() != 1 { return false; }
+    set_accessibility(true);
+    if take_announcements().len() != 0 || take_alerts().len() != 0 { return false; }
+    click("button", "Report upload failure");
+    if take_alerts().join(",") != "Upload failed Retry the upload." || take_announcements().len() != 0 { return false; }
+    click("button", "Report upload failure");
+    if take_alerts().len() != 0 || take_announcements().len() != 0 { return false; }
+    for i in [1, 2] {
+        click("button", "Complete upload");
+        if take_announcements().join(",") != "Upload ${i} complete" || take_alerts().len() != 0 { return false; }
+    }
+    let current = control("log", "Upload activity");
+    current.id == initial.id && current.children.len() == 3 &&
+        current.children[0] == initial.children[0] && current.children[0] == control("label", "Uploads ready").id &&
+        current.children[1] == control("label", "Upload 1 complete").id &&
+        current.children[2] == control("label", "Upload 2 complete").id
+}
+
+#[test]
+fn alerts_and_announcements_drain_independently() -> bool {
+    if !mount_preview("alert--activity-log") { return false; }
+    click("button", "Complete upload");
+    set_accessibility(true);
+    if take_announcements().len() != 0 { return false; }
+    for label in ["Report upload failure", "Report upload failure", "Complete upload", "Complete upload"] {
+        click("button", label);
+    }
+    if take_announcements().join(",") != "Upload 2 complete,Upload 3 complete" ||
+        take_alerts().join(",") != "Upload failed Retry the upload." { return false; }
+    click("button", "Report upload failure");
+    if take_alerts().join(",") != "Upload failed Retry the upload." { return false; }
+    click("button", "Complete upload");
+    set_accessibility(false);
+    click("button", "Report upload failure");
+    set_accessibility(true);
+    take_announcements().len() == 0 && take_alerts().len() == 0
+}
+
+fn button_labels() -> str {
+    let mut labels: Vec<str> = [];
+    for node in controls_by_role("button") {
+        labels = labels.push(node.label.unwrap_or(""));
+    }
+    labels.join(",")
+}
+
+#[test]
+fn modal_isolates_buttons_in_source_order() -> bool {
+    if !mount_preview("alert-dialog") || button_labels() != "Archive project" { return false; }
+    click("button", "Archive project");
+    settle();
+    if button_labels() != "Cancel,Archive" || controls_by_role("dialog").len() != 0 ||
+        valid_role("not-a-role") { return false; }
+    let mut ids: Vec<str> = [];
+    for node in controls_by_role("") {
+        if node.role == "button" { ids = ids.push(node.id); }
+    }
+    let buttons = controls_by_role("button");
+    if ids.join(",") != "${buttons[0].id},${buttons[1].id}" { return false; }
+    click("button", "Cancel");
+    settle();
+    button_labels() == "Archive project"
+}
+
+#[test]
+fn find_bar_announces_in_navigation_order() -> bool {
+    if !mount_preview("find-bar") { return false; }
+    set_accessibility(true);
+    if take_announcements().len() != 0 { return false; }
+    click("button", "Next match");
+    click("button", "Previous match");
+    if take_announcements().join(",") != "2 of 2,1 of 2" { return false; }
+    focus("textbox", "Find");
+    shift_key("Enter");
+    if take_announcements().join(",") != "2 of 2" { return false; }
+    focus("button", "Previous match");
+    if is_macos() { primary_key("g"); } else { key("F3"); }
+    if take_announcements().join(",") != "1 of 2" || !control("button", "Previous match").focused { return false; }
+    settle();
+    take_announcements().len() == 0 && take_alerts().len() == 0
+}
+
+#[test]
+fn inspector_diagnostics_and_picker() -> bool {
+    if !mount_preview("inspector") { return false; }
+    click("tab", "Performance");
+    if !has_text("Content subtree") || !has_text("Cached paint fragments") ||
+        control("button", "RTL").pressed.unwrap_or(true) { return false; }
+    click("button", "RTL");
+    if !control("button", "RTL").pressed.unwrap_or(false) { return false; }
+    click("tab", "Issues");
+    if !has_text("No invalid layout bounds.") { return false; }
+    click("button", "Pick element");
+    if !control("button", "Pick element").pressed.unwrap_or(false) || !visible("tree", "Elements") { return false; }
+    click("button", "Pick element");
+    !control("button", "Pick element").pressed.unwrap_or(true)
+}
+
+fn tree_left() -> f64 { control("tree", "Elements").left }
+
+fn drag_divider(dx: f64) {
+    let edge = control("separator", "Inspector divider");
+    drag(edge.center_x, edge.center_y, edge.center_x + dx, edge.center_y);
+    settle();
+}
+
+#[test]
+fn inspector_resizing_restores_width() -> bool {
+    if !mount_preview("inspector") { return false; }
+    resize(900, 600);
+    settle();
+    if control("separator", "Inspector divider").width != 6.0 { return false; }
+    let initial = tree_left();
+    drag_divider(-80.0);
+    if tree_left() != initial - 80.0 { return false; }
+    resize(500, 600);
+    settle();
+    if tree_left() >= initial - 80.0 { return false; }
+    resize(900, 600);
+    settle();
+    if tree_left() != initial - 80.0 { return false; }
+    drag_divider(-800.0);
+    if control("separator", "Inspector divider").numeric.unwrap_or(-1.0) != 160.0 { return false; }
+    drag_divider(800.0);
+    tree_left() == initial + 160.0
+}

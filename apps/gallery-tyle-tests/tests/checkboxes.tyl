@@ -1,0 +1,41 @@
+fn checkbox(label: str) -> Control { control("checkbox", label) }
+
+fn states(mail: bool, calendar: bool) -> bool {
+    let header = checkbox("Notifications");
+    let valid = if mail == calendar { header.checked.unwrap_or(!mail) == mail } else { header.mixed };
+    valid && checkbox("Mail").checked.unwrap_or(!mail) == mail &&
+        checkbox("Calendar").checked.unwrap_or(!calendar) == calendar
+}
+
+#[test]
+fn checkbox_group_mixed_selection() -> bool {
+    if !mount_preview("checkbox-group") { return false; }
+    let mail = checkbox("Mail").id;
+    let calendar = checkbox("Calendar").id;
+    if control("group", "Notifications").children.join(",") != "${mail},${calendar}" ||
+        !states(true, false) { return false; }
+    focus("checkbox", "Notifications");
+    key(" ");
+    if !states(true, true) { return false; }
+    key(" ");
+    if !states(false, false) { return false; }
+    let child = checkbox("Calendar");
+    click_at(child.center_x, child.center_y);
+    if !states(false, true) { return false; }
+    let header = checkbox("Notifications");
+    click_at(header.center_x, header.center_y);
+    states(true, true)
+}
+
+#[test]
+fn drag_cancel_and_disabled_checkbox() -> bool {
+    if !mount_preview("checkbox--states") { return false; }
+    let mixed = checkbox("Select all files");
+    drag(mixed.center_x, mixed.center_y, 2.0, 2.0);
+    if !checkbox("Select all files").mixed { return false; }
+    click_at(mixed.center_x, mixed.center_y);
+    let required = checkbox("Required");
+    if !checkbox("Select all files").checked.unwrap_or(false) || !required.disabled { return false; }
+    click_at(required.center_x, required.center_y);
+    checkbox("Required").checked.unwrap_or(false)
+}

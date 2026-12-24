@@ -1,0 +1,9 @@
+import "plico" as ui;
+import "local/tyle/radix/tokens";
+
+pub fn text_field(caption: str, value: str, hint: str, prefix: str) -> void {
+    ui::text_input(caption, value, prefix).placeholder(hint).width_full().height(tokens::height(.Medium)).show();
+}
+pub fn text_area(caption: str, value: str, hint: str, prefix: str) -> void {
+    ui::text_input(caption, value, prefix).placeholder(hint).width_full().height(96.0).multiline(true).show();
+}

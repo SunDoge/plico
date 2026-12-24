@@ -1,0 +1,6 @@
+import "plico" as ui;
+
+// The renderer accepts packed RGBA colors, including a translucent track.
+pub fn progress(caption: str, fraction: f32, color: u32) -> void {
+    ui::progress_bar(caption, fraction, color, 2155905064).show();
+}
