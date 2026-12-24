@@ -95,8 +95,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 plico.workspace = true
 plico-tree.workspace = true
 raw-window-handle = "0.6"
-kurbo.workspace = true
-peniko.workspace = true
 image = { workspace = true, features = ["png"] }
 
 [[example]]

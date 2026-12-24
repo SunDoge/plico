@@ -18,7 +18,6 @@ plico.workspace = true
 plico-tree.workspace = true
 plico-example-icons.workspace = true
 tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter"] }
-plico-renderer.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false, features = ["clipboard"] }
 
 [[example]]
@@ -27,4 +26,5 @@ path = "examples/sidebar_capture.rs"
 required-features = ["wgpu"]
 
 [dev-dependencies]
+plico-renderer.workspace = true
 plico-shell.workspace = true

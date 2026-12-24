@@ -6,7 +6,7 @@ use plico_tree::{
     prelude::*,
     widgets::interaction::{
         CodeFeedback, CodeResultPose, code_result, code_slots_feedback, code_slots_sampled,
-        interaction_card, numeric_code_with_feedback,
+        interaction_card,
     },
 };
 
@@ -196,13 +196,8 @@ impl Verification {
                     } else {
                         code_slots_feedback(ui, cue.code, 6, feedback, cue.caret);
                     }
-                } else if numeric_code_with_feedback(
-                    ui,
-                    "Verification code",
-                    &mut self.code,
-                    6,
-                    feedback,
-                ).changed()
+                } else if one_time_code_input("Verification code", &mut self.code).length(6).feedback(feedback)
+                    .show(ui).input.changed()
                 {
                     if self.code.len() == 6 && self.remaining > 0 {
                         self.status = Status::Checking { started: now };

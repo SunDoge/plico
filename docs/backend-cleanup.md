@@ -4,6 +4,29 @@
 `plico-desktop`，浏览器宿主为 `plico-web-host`；split-loading 的 UI 示例位于
 `apps/web-demo`（package `web-demo`），不属于通用框架 crate。
 
+## 从旧接口迁移
+
+| 已删除的接口 | 现有写法 |
+| --- | --- |
+| `ImageAsset::encoded()`、`encoded_str()` | `asset.data()` 直接借用 PNG、JPEG 等文件的字节。删除预热调用。 |
+| `ImageAsset::decode(hex)` | 静态资源用 `ImageAsset::new(include_bytes!(...))`，运行时字节用 `ImageAsset::from_bytes(&bytes)`。旧存档里的十六进制文本需由存档读取方先还原为字节。 |
+| `plico::Display`、`plico::FlexWrap` | 使用 [布局构造器](layout-api.md) 选择 `row()`、`column()` 或 `grid()`，Flex 换行用 `.wrap(true)`。这两个枚举没有接入 Tree 布局。 |
+| `code_slots`、`code_slots_with_caret` | 只读验证码用 `code_slots_feedback(ui, value, length, feedback, active)`。自动跟随末尾时传 `Some(value.chars().count())`。 |
+| `numeric_code`、`numeric_code_with_feedback` | 可编辑验证码用 `one_time_code_input(label, value).length(length).feedback(feedback).show(ui).input`。 |
+
+验证码的 `invalid` 为真时使用 `CodeFeedback::Rejected`，否则使用 `CodeFeedback::Normal`。
+旧图片接口只负责文本通道的十六进制转换。图片格式解码仍由渲染器完成，
+已解码的像素可用 `Bitmap`。平台目录和效果协议仍可从原来的 `plico_shell`
+路径导入，类型定义归 `plico-platform` 所有。
+
+在 Linux 上用下列命令分别检查无窗口测试依赖和实际行为。单独选择 Gallery
+可以避免工作区其他应用把桌面和 GPU 功能合并进来。
+
+```sh
+python3 scripts/check-ui-dependencies.py
+bun run test:rust -p gallery --no-default-features --lib --tests
+```
+
 ## Tree 身份迁移的 Release 对照
 
 Intel Core Ultra 9 285K 上固定同一逻辑 CPU。用同一套 Release 基准比较移除旧会话

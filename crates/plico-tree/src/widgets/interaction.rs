@@ -91,13 +91,6 @@ impl<T> UndoRemoval<T> {
     }
 }
 
-/// Paint a numeric code as individual slots, with a visual insertion marker.
-/// The display can also be used as read-only output in a preview.
-#[component]
-pub fn code_slots(ui: &mut Ui<'_>, value: &str, length: usize, invalid: bool) {
-    code_slots_with_caret(ui, value, length, invalid, Some(value.chars().count()));
-}
-
 /// Visual feedback for a code entry.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum CodeFeedback {
@@ -107,28 +100,6 @@ pub enum CodeFeedback {
     Checking(f32),
     Rejected,
     Accepted(f32),
-}
-
-/// Draw the code with an explicit active slot for demos, pasted codes and status states.
-#[component]
-pub fn code_slots_with_caret(
-    ui: &mut Ui<'_>,
-    value: &str,
-    length: usize,
-    invalid: bool,
-    active: Option<usize>,
-) {
-    code_slots_feedback(
-        ui,
-        value,
-        length,
-        if invalid {
-            CodeFeedback::Rejected
-        } else {
-            CodeFeedback::Normal
-        },
-        active,
-    );
 }
 
 /// Render individual slots with feedback from an asynchronous verifier.
@@ -396,45 +367,6 @@ pub fn code_result(
         });
 }
 
-/// Edit a numeric code using one native text field, which preserves normal
-/// keyboard navigation, accessibility, paste and IME commit behavior.
-#[component]
-pub fn numeric_code(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: &mut String,
-    length: usize,
-    invalid: bool,
-) -> crate::widgets::TextInputResponse {
-    numeric_code_with_feedback(
-        ui,
-        label,
-        value,
-        length,
-        if invalid {
-            CodeFeedback::Rejected
-        } else {
-            CodeFeedback::Normal
-        },
-    )
-}
-
-/// Edit a code while keeping the input node mounted through feedback states.
-#[component]
-pub fn numeric_code_with_feedback(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: &mut String,
-    length: usize,
-    feedback: CodeFeedback,
-) -> crate::widgets::TextInputResponse {
-    one_time_code_input(label, value)
-        .length(length)
-        .feedback(feedback)
-        .show(ui)
-        .input
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct CodeResponse {
     pub input: super::TextInputResponse,
@@ -451,6 +383,8 @@ pub struct OneTimeCodeInput<'a> {
     autofocus: bool,
 }
 
+/// Edit a numeric code in individual slots backed by one text input.
+/// Changing feedback preserves the input node, selection, paste and IME handling.
 pub fn one_time_code_input<'a>(label: &'a str, value: &'a mut String) -> OneTimeCodeInput<'a> {
     OneTimeCodeInput {
         label,

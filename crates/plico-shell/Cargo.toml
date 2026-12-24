@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 peniko.workspace = true
 kurbo.workspace = true
+plico-platform = { path = "../plico-platform" }
 plico-renderer.workspace = true
 futures-util = "0.3"
 image = { workspace = true, features = ["ico", "jpeg", "png", "webp"] }

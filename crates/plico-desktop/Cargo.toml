@@ -5,7 +5,6 @@ edition.workspace = true
 description = "Desktop window host and capture tools for Plico Tree"
 
 [dependencies]
-peniko.workspace = true
 plico-app-host = { workspace = true, optional = true }
 plico.workspace = true
 plico-tree.workspace = true
@@ -15,6 +14,7 @@ serde = { workspace = true, features = ["derive"] }
 snafu.workspace = true
 
 [dev-dependencies]
+peniko.workspace = true
 plico-test = { path = "../../tests/plico-test" }
 plico-example-icons.workspace = true
 wgpu.workspace = true

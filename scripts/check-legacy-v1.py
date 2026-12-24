@@ -11,6 +11,7 @@ LEGACY_REFERENCES = [
     # factory (such as ScriptPanel) returns a retained builder for .show(ui).
     re.compile(r"\.\s*component\s*\((?!\s*\))"),
     re.compile(r"\bplico::prelude\b"),
+    re.compile(r"\bplico_dev::"),
     re.compile(r"\bplico::Engine\b|\buse\s+plico::\{[^}]*\bEngine\b"),
     re.compile(r"\bplico_runtime::(?:HostView|Source)\b|\buse\s+plico_runtime::\{[^}]*\b(?:HostView|Source)\b"),
     re.compile(r"\.\s*(?:frame_declarations|declare_until_settled(?:_with)?)\s*\("),
@@ -22,7 +23,7 @@ def main() -> int:
         ROOT / "apps", ROOT / "examples", ROOT / "crates/plico-desktop/tests",
         *ROOT.glob("crates/*/examples"), *ROOT.glob("benchmarks/*/src"),
     ]
-    for name in ("plico-runtime", "plico-fltk"):
+    for name in ("plico-runtime", "plico-fltk", "plico-dev"):
         if (ROOT / "crates" / name / "Cargo.toml").is_file():
             print(f"{name}: removed package must stay out of the workspace", file=sys.stderr)
             return 1

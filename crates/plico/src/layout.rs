@@ -114,29 +114,12 @@ impl<T: Copy> Edges<T> {
     }
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Display {
-    #[default]
-    Flex,
-    Grid,
-    Block,
-    None,
-}
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FlexDirection {
     #[default]
     Row,
     RowReverse,
     Column,
     ColumnReverse,
-}
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FlexWrap {
-    #[default]
-    NoWrap,
-    Wrap,
-    WrapReverse,
-    Balance,
-    BalanceReverse,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BoxSizing {

@@ -13,6 +13,7 @@ mod autoplay;
 mod controls;
 #[path = "retained_liquid_showcase/optics.rs"]
 mod optics;
+#[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
 #[path = "retained_liquid_showcase/recording.rs"]
 mod recording;
 
@@ -217,6 +218,7 @@ fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu() {
     assert_ne!(render(&ui), resting);
 }
 
+#[cfg(feature = "wgpu")]
 #[test]
 #[ignore = "requires a timestamp-capable hardware GPU"]
 fn liquid_gpu_frame_budget() {
@@ -252,6 +254,7 @@ fn liquid_gpu_frame_budget() {
     eprintln!("{} {report:?}", renderer.adapter_info().name);
 }
 
+#[cfg(feature = "wgpu")]
 #[plico_test::gpu]
 fn matched_surface_handoff_keeps_pixels_on_reversal() {
     use plico_tree::prelude::*;
