@@ -7,14 +7,14 @@ publish = false
 
 [dependencies]
 bumpalo = { version = "3.20.4", optional = true }
-tyle-compiler = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", optional = true }
+tyle-compiler = { workspace = true, optional = true }
 plico.workspace = true
 plico-tree.workspace = true
 plico-macros = { path = "../plico-macros", features = ["tyle-properties"] }
 snafu.workspace = true
 notify = { workspace = true, optional = true }
-tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false }
-tyle-build = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false, optional = true }
+tyle.workspace = true
+tyle-build = { workspace = true, optional = true }
 
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 

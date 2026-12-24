@@ -1,7 +1,7 @@
 # Tyle release experiment
 
-Run `bash experiments/tyle-release/run.sh` from the Plico checkout with the
-matching local Tyle checkout mounted at `repos/tyle`. On Linux set
+Run `bash experiments/tyle-release/run.sh` from the Plico checkout. The probe
+uses the same Git revision of Tyle as the workspace. On Linux set
 `BENCH_CPU=0` to pin the measurement processes to one available core.
 The isolated Cargo project uses the root lockfile as a seed. Three independent
 release builds prevent the compiler feature from leaking into the VM host.

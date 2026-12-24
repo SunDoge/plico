@@ -56,7 +56,7 @@ fn counter(ui: &mut Ui<'_>, count: &mut u32) {
 }
 ```
 
-On a fresh checkout, run `anvix repo edit tyle` before invoking Cargo. The workspace resolves the Tyle source even when building other examples. See [checkout instructions and Git fallback](docs/contributing.md) if your Anvix lacks the `repo` command.
+Run `cargo build --locked` from a fresh checkout. Cargo fetches the pinned Tyle revision from GitHub for integration tests.
 
 Run the complete [counter example](examples/counter.rs) with `cargo run --example counter`.
 

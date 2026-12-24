@@ -15,4 +15,4 @@ plico-renderer.workspace = true
 plico-shell = { workspace = true, features = ["wgpu"] }
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
 plico-tyle = { path = "../plico-tyle" }
-tyle = { path = "../../repos/tyle/crates/tyle", default-features = false }
+tyle.workspace = true

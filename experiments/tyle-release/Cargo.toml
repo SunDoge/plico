@@ -1,9 +1,6 @@
 [workspace]
 resolver = "3"
 
-[patch."https://github.com/SunDoge/tyle.git"]
-tyle = { path = "../../repos/tyle/crates/tyle" }
-
 [package]
 name = "tyle-release"
 default-run = "tyle-release"
@@ -15,7 +12,7 @@ publish = false
 plico-tree = { path = "../../crates/plico-tree" }
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false, features = ["wgpu"] }
 plico-tyle = { path = "../../crates/plico-tyle", default-features = false, optional = true }
-tyle = { path = "../../repos/tyle/crates/tyle", default-features = false, optional = true }
+tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false, optional = true }
 
 [features]
 default = ["desktop"]

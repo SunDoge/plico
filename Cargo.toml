@@ -19,7 +19,7 @@ linux-webview = ["plico-desktop/linux-webview"]
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*"]
-exclude = ["crates/plico-bevy/wgpu30", "repos/tyle"]
+exclude = ["crates/plico-bevy/wgpu30"]
 # The main development targets: core engine, CLI, and the gallery app.
 default-members = [".", "apps/gallery", "crates/plico", "crates/plico-cli"]
 
@@ -28,14 +28,11 @@ version = "0.10.2"
 edition = "2024"
 license = "Apache-2.0"
 
-# Inside this workspace Anvix owns the editable checkout. Cargo ignores root
-# patches when Plico is a Git dependency, so downstream apps use the pinned SDK.
-[patch."https://github.com/SunDoge/tyle.git"]
-tyle = { path = "repos/tyle/crates/tyle" }
-tyle-build = { path = "repos/tyle/crates/build" }
-tyle-compiler = { path = "repos/tyle/crates/compiler" }
-
 [workspace.dependencies]
+# Keep the test VM and the optional scripting adapter on the same Git revision.
+tyle = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false }
+tyle-build = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163", default-features = false }
+tyle-compiler = { git = "https://github.com/SunDoge/tyle.git", rev = "74f334c1653fd1d778337cfb7a6b444ac6f7c163" }
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 bitflags = "2.13.2"
 bytemuck = "1.25.2"

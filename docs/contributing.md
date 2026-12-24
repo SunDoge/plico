@@ -5,18 +5,18 @@
 
 ```sh
 mise install
-anvix repo edit tyle
 mise exec -- hk install --mise
 ```
 
-Tyle 源码由 Anvix 管理在 `repos/tyle`，使用支持 `repo` 命令的 Anvix。Cargo 直接读取 checkout，`anvix.lock` 记录 CI 使用的提交。
+## Tyle 集成测试
 
-如果 Anvix 缺少 `repo` 子命令（例如 0.3.1），新检出可以用以下命令获取 CI 锁定的版本。已有本地 Tyle 开发分支时请保留它。
+在新检出中直接运行 `cargo build --locked`。Cargo 从 GitHub 获取根 `Cargo.toml` 锁定的
+Tyle 提交。语言开发在独立的 Tyle 仓库进行。Plico 启用集成测试时无需本地源码目录。
 
-```sh
-git clone --branch main --single-branch https://github.com/SunDoge/tyle.git repos/tyle
-git -C repos/tyle checkout --detach "$(python3 -c "import json;print(json.load(open('anvix.lock'))['sources']['tyle']['commit'])")"
-```
+升级 Tyle 时，同步更新根 `Cargo.toml` 和独立实验 `experiments/tyle-release/Cargo.toml`
+中的 Git 提交，刷新 `Cargo.lock`，再运行 `bun run test:core` 和 `bun run test:gallery`。
+
+## Git hooks
 
 Git hook 本身不会随 clone 自动安装，`hk.pkl` 中的共享配置会提交到仓库。pre-commit
 和 pre-push 只把本次涉及的 Rust/WGSL 文件传给 Plico formatter，避免每次运行耗时较长的

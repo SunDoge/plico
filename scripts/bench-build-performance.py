@@ -75,13 +75,7 @@ def snapshot():
                 if actual != expected:
                     raise RuntimeError(f'copied build input changed: {relative}; use a fresh output directory')
         return
-    # The Anvix checkout is ignored by Git but required for Cargo metadata.
-    tyle = ROOT / 'repos/tyle'
-    if not (tyle / 'crates/tyle/Cargo.toml').is_file():
-        raise RuntimeError('run anvix repo edit tyle before measuring')
     SOURCE.mkdir()
-    (SOURCE / 'repos').mkdir()
-    (SOURCE / 'repos/tyle').symlink_to(tyle, target_is_directory=True)
     files = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT
     ).decode().split('\0')

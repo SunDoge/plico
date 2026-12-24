@@ -3,7 +3,6 @@
 An experimental typed script host for building Plico interfaces.
 
 ```sh
-anvix repo edit tyle
 cargo run -p plico-tyle --features desktop --example counter
 cargo run -p plico-tyle --features desktop --example animation
 cargo run -p plico-tyle --features desktop,watch --example hybrid

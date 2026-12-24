@@ -9,7 +9,7 @@ publish = false
 plico.workspace = true
 plico-renderer.workspace = true
 plico-tree.workspace = true
-tyle = { path = "../../repos/tyle/crates/tyle" }
+tyle = { workspace = true, features = ["compiler"] }
 gallery = { path = "../gallery", default-features = false }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 tempfile = { workspace = true, optional = true }
