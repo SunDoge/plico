@@ -43,7 +43,11 @@ fn frequency(output: &[[f32; 2]], channel: usize) -> f64 {
     let mut crossings = output.windows(2).enumerate().filter_map(|(i, pair)| {
         let a = f64::from(pair[0][channel]);
         let b = f64::from(pair[1][channel]);
-        (a <= 0. && b > 0.).then(|| i as f64 - a / (b - a))
+        if a <= 0. && b > 0. {
+            Some(i as f64 - a / (b - a))
+        } else {
+            None
+        }
     });
     let first = crossings.next().unwrap();
     let (cycles, last) = crossings.fold((0, first), |(cycles, _), last| (cycles + 1, last));

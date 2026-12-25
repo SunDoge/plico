@@ -157,6 +157,24 @@ fn dropping_class_pipeline_worker_cancels_and_joins() {
 }
 
 #[test]
+fn ordered_runs_advance_past_leading_and_pending_backdrops() {
+    use bytemuck::Zeroable;
+
+    let mut instances = [Instance::zeroed(); 3];
+    for (index, id) in [(0, 0.), (2, 1.)] {
+        instances[index].color[3] = 2.;
+        instances[index].config = [6., 0., 0., id];
+    }
+    let scissors = [InstanceScissor::None; 3];
+    let mut runs = runs::OrderedRun::batches(&instances, &scissors, 0..3, false)
+        .map(|run| (run.draw.start..run.draw.end, run.backdrop));
+    assert_eq!(runs.next(), Some((0..1, Some(0))));
+    assert_eq!(runs.next(), Some((1..2, None)));
+    assert_eq!(runs.next(), Some((2..3, Some(1))));
+    assert_eq!(runs.next(), None);
+}
+
+#[test]
 fn interior_clip_preserves_edges_masks_and_nonfill_instances() {
     use bytemuck::Zeroable;
     let mut base = super::Instance::zeroed();

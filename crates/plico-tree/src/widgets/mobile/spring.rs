@@ -257,10 +257,11 @@ impl AxisDrag {
     pub(super) fn sample(&mut self, now: Duration, along: f32, sign: f32) -> Option<f32> {
         let delta = (along - self.last_along) * sign;
         self.last_along = along;
-        let seconds = now
-            .saturating_sub(self.last_move.replace(now)?)
-            .as_secs_f32();
-        (seconds > 1e-4).then(|| delta / seconds)
+        let elapsed = now.saturating_sub(self.last_move.replace(now)?);
+        if elapsed <= Duration::from_micros(100) {
+            return None;
+        }
+        Some(delta / elapsed.as_secs_f32())
     }
 
     pub(super) fn release_velocity(&self, now: Duration, velocity: f32) -> f32 {

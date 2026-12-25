@@ -281,295 +281,6 @@ fn clamp_rect(s: &Shared, r: [f64; 4]) -> Option<[f64; 4]> {
     (r.iter().all(|v| v.is_finite()) && r[2] - r[0] >= 2. && r[3] - r[1] >= 2.).then_some(r)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Point, PointerEvent, PointerProperties};
-    fn fixture() -> (ImageCanvasState, ImageCanvas) {
-        let state = ImageCanvasState::default();
-        state.set_document(
-            Some(Arc::new(RasterImage::from_rgba(
-                image::RgbaImage::from_pixel(100, 200, image::Rgba([255; 4])),
-            ))),
-            vec![],
-        );
-        let mut widget = ImageCanvas::new(state.clone());
-        widget.layout_changed(WidgetGeometry {
-            content_size: [200., 400.],
-            device_scale: 2.,
-            local_to_window: [1., 0., 0., 1., 0., 0.],
-            window_to_local: [1., 0., 0., 1., 0., 0.],
-        });
-        (state, widget)
-    }
-    fn pointer(widget: &mut ImageCanvas, phase: PointerPhase, x: f64, y: f64) {
-        widget.handle_event(&UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Primary),
-            buttons: 1,
-            modifiers: Default::default(),
-            properties: PointerProperties::default(),
-        }));
-    }
-    #[test]
-    fn scene_overlay_uses_the_image_transform_and_clears_on_document_change() {
-        let (state, mut widget) = fixture();
-        let mut overlay = Scene::new();
-        overlay.fill_shape(Color::BLACK, &Rect::new(2., 4., 32., 44.));
-        assert!(state.set_scene_overlay(Some(Arc::new(overlay))));
-        state.zoom(2.);
-        state.pan([15., -5.]);
-        let mut text = crate::TextContext::new();
-        let mut paint = PaintContext::new(200., 400., 2., &mut text);
-        widget.paint(&mut paint);
-        let scene = paint.finish();
-        let transforms: Vec<_> = scene
-            .commands
-            .iter()
-            .filter_map(|command| {
-                if let crate::PaintCommand::Fill { transform, .. } = command {
-                    Some(*transform)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        assert_eq!(transforms.len(), 2);
-        assert_eq!(transforms[0], transforms[1]);
-        assert_eq!(transforms[1].as_coeffs()[0], 4.);
-        state.set_document(None, vec![]);
-        assert!(state.0.lock().unwrap().overlay.is_none());
-    }
-
-    #[test]
-    fn actual_size_can_be_requested_before_viewport_layout() {
-        let state = ImageCanvasState::default();
-        state.set_document(
-            Some(Arc::new(RasterImage::from_rgba(image::RgbaImage::new(
-                100, 200,
-            )))),
-            Vec::new(),
-        );
-        state.actual_size();
-        let mut widget = ImageCanvas::new(state.clone());
-        widget.layout_changed(WidgetGeometry {
-            content_size: [300., 600.],
-            device_scale: 2.,
-            local_to_window: Affine::IDENTITY.as_coeffs(),
-            window_to_local: Affine::IDENTITY.as_coeffs(),
-        });
-        assert_eq!(state.scale(), 1.);
-        state.fit();
-        assert_eq!(state.scale(), 3.);
-    }
-    #[test]
-    fn draws_original_pixel_rect_with_reverse_drag_and_outside_release() {
-        let (state, mut widget) = fixture();
-        pointer(&mut widget, PointerPhase::Down, 160., 360.);
-        pointer(&mut widget, PointerPhase::Up, -10., 40.);
-        assert_eq!(
-            state.take_event(),
-            Some(CanvasEvent::Added([0., 20., 80., 180.]))
-        );
-        assert!(state.take_event().is_none());
-    }
-    #[test]
-    fn zoom_anchor_and_idle_resource_reuse() {
-        let (state, mut widget) = fixture();
-        let image = state.0.lock().unwrap().image.clone().unwrap();
-        {
-            let mut s = state.0.lock().unwrap();
-            let p = [43., 123.];
-            let before = image_point(&s, p);
-            zoom_at(&mut s, p, 2.);
-            assert_eq!(before, image_point(&s, p));
-        }
-        widget.poll_async_changes();
-        assert!(widget.poll_async_changes().is_empty());
-        let mut text = crate::TextContext::new();
-        let mut cx = PaintContext::new(200., 400., 2., &mut text);
-        widget.paint(&mut cx);
-        assert!(!cx.finish().commands.is_empty());
-        assert!(Arc::ptr_eq(
-            &image,
-            state.0.lock().unwrap().image.as_ref().unwrap()
-        ));
-    }
-    #[test]
-    fn identical_overlay_snapshot_preserves_drag_without_waking_or_dirtying() {
-        let (state, mut widget) = fixture();
-        widget.poll_async_changes();
-        pointer(&mut widget, PointerPhase::Down, 20., 20.);
-        let before = {
-            let shared = state.0.lock().unwrap();
-            (shared.document, shared.revision)
-        };
-        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = wakes.clone();
-        state.0.lock().unwrap().wake = Arc::new(move || {
-            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        });
-        state.set_regions(vec![], None);
-        {
-            let shared = state.0.lock().unwrap();
-            assert_eq!((shared.document, shared.revision), before);
-        }
-        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 0);
-        pointer(&mut widget, PointerPhase::Up, 100., 100.);
-        assert_eq!(
-            state.take_event(),
-            Some(CanvasEvent::Added([10., 10., 50., 50.]))
-        );
-        pointer(&mut widget, PointerPhase::Down, 20., 20.);
-        let before_change = wakes.load(std::sync::atomic::Ordering::Relaxed);
-        state.set_regions(
-            vec![CanvasRegion {
-                id: 7,
-                rect: [60., 80., 90., 120.],
-            }],
-            Some(7),
-        );
-        assert_eq!(
-            wakes.load(std::sync::atomic::Ordering::Relaxed),
-            before_change + 1
-        );
-        pointer(&mut widget, PointerPhase::Up, 100., 100.);
-        assert!(
-            state.take_event().is_none(),
-            "a genuinely changed overlay must cancel the drag"
-        );
-    }
-    #[test]
-    fn document_replacement_and_focus_loss_cancel_uncommitted_drag() {
-        let (state, mut widget) = fixture();
-        pointer(&mut widget, PointerPhase::Down, 20., 20.);
-        widget.focus_changed(false);
-        pointer(&mut widget, PointerPhase::Up, 100., 100.);
-        assert!(state.take_event().is_none());
-        pointer(&mut widget, PointerPhase::Down, 20., 20.);
-        state.set_document(None, vec![]);
-        pointer(&mut widget, PointerPhase::Up, 100., 100.);
-        assert!(state.take_event().is_none());
-    }
-    #[test]
-    fn zoom_pan_and_viewport_resize_keep_rectangles_in_image_coordinates() {
-        let (state, mut widget) = fixture();
-        let region = CanvasRegion {
-            id: 7,
-            rect: [10., 20., 60., 80.],
-        };
-        state.set_regions(vec![region], Some(7));
-        state.zoom(1.5);
-        state.pan([12., -7.]);
-        let corners = {
-            let s = state.0.lock().unwrap();
-            let (scale, origin) = transform(&s);
-            assert_eq!(scale, 3.);
-            assert_eq!(s.regions[0], region);
-            let screen = |x, y| [origin[0] + x * scale, origin[1] + y * scale];
-            (screen(60., 80.), screen(70., 90.))
-        };
-        state.set_tool(CanvasTool::Select);
-        pointer(&mut widget, PointerPhase::Down, corners.0[0], corners.0[1]);
-        pointer(&mut widget, PointerPhase::Up, corners.1[0], corners.1[1]);
-        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
-        assert_eq!(
-            state.take_event(),
-            Some(CanvasEvent::Edited(CanvasRegion {
-                id: 7,
-                rect: [10., 20., 70., 90.]
-            }))
-        );
-        widget.layout_changed(WidgetGeometry {
-            content_size: [300., 600.],
-            device_scale: 1.25,
-            local_to_window: Affine::IDENTITY.as_coeffs(),
-            window_to_local: Affine::IDENTITY.as_coeffs(),
-        });
-        assert_eq!(state.scale(), 4.5);
-        assert_eq!(state.0.lock().unwrap().regions[0], region);
-    }
-    #[test]
-    fn preview_swap_preserves_view_and_selection_and_rejects_different_size() {
-        let (state, _) = fixture();
-        let region = CanvasRegion {
-            id: 7,
-            rect: [10., 20., 60., 80.],
-        };
-        state.set_regions(vec![region], Some(7));
-        state.zoom(2.);
-        state.pan([12., -7.]);
-        let before = transform(&state.0.lock().unwrap());
-        let image = Arc::new(RasterImage::from_rgba(image::RgbaImage::from_pixel(
-            100,
-            200,
-            image::Rgba([128; 4]),
-        )));
-        assert!(state.replace_image(image));
-        {
-            let s = state.0.lock().unwrap();
-            assert_eq!(transform(&s), before);
-            assert_eq!(s.selected, Some(7));
-            assert_eq!(s.regions, vec![region]);
-        }
-        let other = Arc::new(RasterImage::from_rgba(image::RgbaImage::from_pixel(
-            10,
-            20,
-            image::Rgba([128; 4]),
-        )));
-        assert!(!state.replace_image(other));
-        assert_eq!(transform(&state.0.lock().unwrap()), before);
-    }
-    #[test]
-    fn clicking_a_region_does_not_commit_a_geometry_change() {
-        let (state, mut widget) = fixture();
-        state.set_regions(
-            vec![CanvasRegion {
-                id: 7,
-                rect: [10., 20., 60., 80.],
-            }],
-            Some(7),
-        );
-        state.set_tool(CanvasTool::Select);
-        for point in [[70., 100.], [119., 159.]] {
-            pointer(&mut widget, PointerPhase::Down, point[0], point[1]);
-            pointer(&mut widget, PointerPhase::Up, point[0], point[1]);
-            assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
-            assert!(state.take_event().is_none());
-        }
-    }
-    #[test]
-    fn select_move_resize_and_escape() {
-        let (state, mut widget) = fixture();
-        let r = CanvasRegion {
-            id: 7,
-            rect: [10., 20., 60., 80.],
-        };
-        state.set_regions(vec![r], Some(7));
-        state.set_tool(CanvasTool::Select);
-        pointer(&mut widget, PointerPhase::Down, 70., 100.);
-        pointer(&mut widget, PointerPhase::Up, 90., 120.);
-        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
-        assert_eq!(
-            state.take_event(),
-            Some(CanvasEvent::Edited(CanvasRegion {
-                id: 7,
-                rect: [20., 30., 70., 90.]
-            }))
-        );
-        pointer(&mut widget, PointerPhase::Down, 120., 160.);
-        pointer(&mut widget, PointerPhase::Up, 160., 200.);
-        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
-        assert_eq!(
-            state.take_event(),
-            Some(CanvasEvent::Edited(CanvasRegion {
-                id: 7,
-                rect: [10., 20., 80., 100.]
-            }))
-        );
-    }
-}
 #[derive(Clone, Copy)]
 enum Operation {
     Draw,
@@ -858,5 +569,295 @@ impl Widget for ImageCanvas {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Point, PointerEvent, PointerProperties};
+    fn fixture() -> (ImageCanvasState, ImageCanvas) {
+        let state = ImageCanvasState::default();
+        state.set_document(
+            Some(Arc::new(RasterImage::from_rgba(
+                image::RgbaImage::from_pixel(100, 200, image::Rgba([255; 4])),
+            ))),
+            vec![],
+        );
+        let mut widget = ImageCanvas::new(state.clone());
+        widget.layout_changed(WidgetGeometry {
+            content_size: [200., 400.],
+            device_scale: 2.,
+            local_to_window: [1., 0., 0., 1., 0., 0.],
+            window_to_local: [1., 0., 0., 1., 0., 0.],
+        });
+        (state, widget)
+    }
+    fn pointer(widget: &mut ImageCanvas, phase: PointerPhase, x: f64, y: f64) {
+        widget.handle_event(&UiEvent::Pointer(PointerEvent {
+            phase,
+            position: Point { x, y },
+            button: Some(PointerButton::Primary),
+            buttons: 1,
+            modifiers: Default::default(),
+            properties: PointerProperties::default(),
+        }));
+    }
+    #[test]
+    fn scene_overlay_uses_the_image_transform_and_clears_on_document_change() {
+        let (state, mut widget) = fixture();
+        let mut overlay = Scene::new();
+        overlay.fill_shape(Color::BLACK, &Rect::new(2., 4., 32., 44.));
+        assert!(state.set_scene_overlay(Some(Arc::new(overlay))));
+        state.zoom(2.);
+        state.pan([15., -5.]);
+        let mut text = crate::TextContext::new();
+        let mut paint = PaintContext::new(200., 400., 2., &mut text);
+        widget.paint(&mut paint);
+        let scene = paint.finish();
+        let transforms: Vec<_> = scene
+            .commands
+            .iter()
+            .filter_map(|command| {
+                if let crate::PaintCommand::Fill { transform, .. } = command {
+                    Some(*transform)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(transforms.len(), 2);
+        assert_eq!(transforms[0], transforms[1]);
+        assert_eq!(transforms[1].as_coeffs()[0], 4.);
+        state.set_document(None, vec![]);
+        assert!(state.0.lock().unwrap().overlay.is_none());
+    }
+
+    #[test]
+    fn actual_size_can_be_requested_before_viewport_layout() {
+        let state = ImageCanvasState::default();
+        state.set_document(
+            Some(Arc::new(RasterImage::from_rgba(image::RgbaImage::new(
+                100, 200,
+            )))),
+            Vec::new(),
+        );
+        state.actual_size();
+        let mut widget = ImageCanvas::new(state.clone());
+        widget.layout_changed(WidgetGeometry {
+            content_size: [300., 600.],
+            device_scale: 2.,
+            local_to_window: Affine::IDENTITY.as_coeffs(),
+            window_to_local: Affine::IDENTITY.as_coeffs(),
+        });
+        assert_eq!(state.scale(), 1.);
+        state.fit();
+        assert_eq!(state.scale(), 3.);
+    }
+    #[test]
+    fn draws_original_pixel_rect_with_reverse_drag_and_outside_release() {
+        let (state, mut widget) = fixture();
+        pointer(&mut widget, PointerPhase::Down, 160., 360.);
+        pointer(&mut widget, PointerPhase::Up, -10., 40.);
+        assert_eq!(
+            state.take_event(),
+            Some(CanvasEvent::Added([0., 20., 80., 180.]))
+        );
+        assert!(state.take_event().is_none());
+    }
+    #[test]
+    fn zoom_anchor_and_idle_resource_reuse() {
+        let (state, mut widget) = fixture();
+        let image = state.0.lock().unwrap().image.clone().unwrap();
+        {
+            let mut s = state.0.lock().unwrap();
+            let p = [43., 123.];
+            let before = image_point(&s, p);
+            zoom_at(&mut s, p, 2.);
+            assert_eq!(before, image_point(&s, p));
+        }
+        widget.poll_async_changes();
+        assert!(widget.poll_async_changes().is_empty());
+        let mut text = crate::TextContext::new();
+        let mut cx = PaintContext::new(200., 400., 2., &mut text);
+        widget.paint(&mut cx);
+        assert!(!cx.finish().commands.is_empty());
+        assert!(Arc::ptr_eq(
+            &image,
+            state.0.lock().unwrap().image.as_ref().unwrap()
+        ));
+    }
+    #[test]
+    fn identical_overlay_snapshot_preserves_drag_without_waking_or_dirtying() {
+        let (state, mut widget) = fixture();
+        widget.poll_async_changes();
+        pointer(&mut widget, PointerPhase::Down, 20., 20.);
+        let before = {
+            let shared = state.0.lock().unwrap();
+            (shared.document, shared.revision)
+        };
+        let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = wakes.clone();
+        state.0.lock().unwrap().wake = Arc::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        });
+        state.set_regions(vec![], None);
+        {
+            let shared = state.0.lock().unwrap();
+            assert_eq!((shared.document, shared.revision), before);
+        }
+        assert_eq!(wakes.load(std::sync::atomic::Ordering::Relaxed), 0);
+        pointer(&mut widget, PointerPhase::Up, 100., 100.);
+        assert_eq!(
+            state.take_event(),
+            Some(CanvasEvent::Added([10., 10., 50., 50.]))
+        );
+        pointer(&mut widget, PointerPhase::Down, 20., 20.);
+        let before_change = wakes.load(std::sync::atomic::Ordering::Relaxed);
+        state.set_regions(
+            vec![CanvasRegion {
+                id: 7,
+                rect: [60., 80., 90., 120.],
+            }],
+            Some(7),
+        );
+        assert_eq!(
+            wakes.load(std::sync::atomic::Ordering::Relaxed),
+            before_change + 1
+        );
+        pointer(&mut widget, PointerPhase::Up, 100., 100.);
+        assert!(
+            state.take_event().is_none(),
+            "a genuinely changed overlay must cancel the drag"
+        );
+    }
+    #[test]
+    fn document_replacement_and_focus_loss_cancel_uncommitted_drag() {
+        let (state, mut widget) = fixture();
+        pointer(&mut widget, PointerPhase::Down, 20., 20.);
+        widget.focus_changed(false);
+        pointer(&mut widget, PointerPhase::Up, 100., 100.);
+        assert!(state.take_event().is_none());
+        pointer(&mut widget, PointerPhase::Down, 20., 20.);
+        state.set_document(None, vec![]);
+        pointer(&mut widget, PointerPhase::Up, 100., 100.);
+        assert!(state.take_event().is_none());
+    }
+    #[test]
+    fn zoom_pan_and_viewport_resize_keep_rectangles_in_image_coordinates() {
+        let (state, mut widget) = fixture();
+        let region = CanvasRegion {
+            id: 7,
+            rect: [10., 20., 60., 80.],
+        };
+        state.set_regions(vec![region], Some(7));
+        state.zoom(1.5);
+        state.pan([12., -7.]);
+        let corners = {
+            let s = state.0.lock().unwrap();
+            let (scale, origin) = transform(&s);
+            assert_eq!(scale, 3.);
+            assert_eq!(s.regions[0], region);
+            let screen = |x, y| [origin[0] + x * scale, origin[1] + y * scale];
+            (screen(60., 80.), screen(70., 90.))
+        };
+        state.set_tool(CanvasTool::Select);
+        pointer(&mut widget, PointerPhase::Down, corners.0[0], corners.0[1]);
+        pointer(&mut widget, PointerPhase::Up, corners.1[0], corners.1[1]);
+        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
+        assert_eq!(
+            state.take_event(),
+            Some(CanvasEvent::Edited(CanvasRegion {
+                id: 7,
+                rect: [10., 20., 70., 90.]
+            }))
+        );
+        widget.layout_changed(WidgetGeometry {
+            content_size: [300., 600.],
+            device_scale: 1.25,
+            local_to_window: Affine::IDENTITY.as_coeffs(),
+            window_to_local: Affine::IDENTITY.as_coeffs(),
+        });
+        assert_eq!(state.scale(), 4.5);
+        assert_eq!(state.0.lock().unwrap().regions[0], region);
+    }
+    #[test]
+    fn preview_swap_preserves_view_and_selection_and_rejects_different_size() {
+        let (state, _) = fixture();
+        let region = CanvasRegion {
+            id: 7,
+            rect: [10., 20., 60., 80.],
+        };
+        state.set_regions(vec![region], Some(7));
+        state.zoom(2.);
+        state.pan([12., -7.]);
+        let before = transform(&state.0.lock().unwrap());
+        let image = Arc::new(RasterImage::from_rgba(image::RgbaImage::from_pixel(
+            100,
+            200,
+            image::Rgba([128; 4]),
+        )));
+        assert!(state.replace_image(image));
+        {
+            let s = state.0.lock().unwrap();
+            assert_eq!(transform(&s), before);
+            assert_eq!(s.selected, Some(7));
+            assert_eq!(s.regions, vec![region]);
+        }
+        let other = Arc::new(RasterImage::from_rgba(image::RgbaImage::from_pixel(
+            10,
+            20,
+            image::Rgba([128; 4]),
+        )));
+        assert!(!state.replace_image(other));
+        assert_eq!(transform(&state.0.lock().unwrap()), before);
+    }
+    #[test]
+    fn clicking_a_region_does_not_commit_a_geometry_change() {
+        let (state, mut widget) = fixture();
+        state.set_regions(
+            vec![CanvasRegion {
+                id: 7,
+                rect: [10., 20., 60., 80.],
+            }],
+            Some(7),
+        );
+        state.set_tool(CanvasTool::Select);
+        for point in [[70., 100.], [119., 159.]] {
+            pointer(&mut widget, PointerPhase::Down, point[0], point[1]);
+            pointer(&mut widget, PointerPhase::Up, point[0], point[1]);
+            assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
+            assert!(state.take_event().is_none());
+        }
+    }
+    #[test]
+    fn select_move_resize_and_escape() {
+        let (state, mut widget) = fixture();
+        let r = CanvasRegion {
+            id: 7,
+            rect: [10., 20., 60., 80.],
+        };
+        state.set_regions(vec![r], Some(7));
+        state.set_tool(CanvasTool::Select);
+        pointer(&mut widget, PointerPhase::Down, 70., 100.);
+        pointer(&mut widget, PointerPhase::Up, 90., 120.);
+        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
+        assert_eq!(
+            state.take_event(),
+            Some(CanvasEvent::Edited(CanvasRegion {
+                id: 7,
+                rect: [20., 30., 70., 90.]
+            }))
+        );
+        pointer(&mut widget, PointerPhase::Down, 120., 160.);
+        pointer(&mut widget, PointerPhase::Up, 160., 200.);
+        assert_eq!(state.take_event(), Some(CanvasEvent::Selected(Some(7))));
+        assert_eq!(
+            state.take_event(),
+            Some(CanvasEvent::Edited(CanvasRegion {
+                id: 7,
+                rect: [10., 20., 80., 100.]
+            }))
+        );
     }
 }
