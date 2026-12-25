@@ -6,12 +6,12 @@ use std::cell::Cell;
 mod counted_allocator;
 
 #[global_allocator]
-static ALLOCATOR: counted_allocator::Counted<true> = counted_allocator::Counted;
+static ALLOCATOR: counted_allocator::Counted<true, true> = counted_allocator::Counted;
 
 const COUNT: usize = 10_000;
 
 fn declare(tree: &mut Tree, view: impl FnOnce(&mut Ui<'_>)) -> (TreeFrameStats, usize, usize) {
-    counted_allocator::measure(|| tree.declare(view))
+    counted_allocator::measure_thread(|| tree.declare(view))
 }
 
 fn rows(ui: &mut Ui<'_>, color: Color, edit: bool) {
@@ -138,4 +138,11 @@ unchanged borrowed labels: {borrowed:?}"
         "unchanged buffer: {buffered_unchanged:?}
 changed buffer (same capacity): {buffered_changed:?}"
     );
+}
+
+// Use the same workload as the standalone probe. The thread-local counter
+// excludes libtest's own allocations while the sample is active.
+#[test]
+fn retained_declarations_reuse_allocations() {
+    main();
 }

@@ -3,7 +3,7 @@ use plico_renderer::{
     FrameSource, GesturePhase, Point, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
 use plico_tree::prelude::*;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy)]
 enum Mode {
@@ -66,9 +66,25 @@ impl TreeView for List {
 }
 
 fn main() {
+    measure(
+        &[Mode::Full, Mode::Virtual, Mode::Fixed, Mode::Measured],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "run with bun run test:ui-cpu on an idle release benchmark host"]
+fn virtual_list_cpu_budget() {
+    measure(
+        &[Mode::Virtual, Mode::Fixed, Mode::Measured],
+        Some(Duration::from_millis(4)),
+    );
+}
+
+fn measure(modes: &[Mode], budget: Option<Duration>) {
     let mut text = TextContext::new();
     text.set_paragraph_engine(Box::new(plico_text::TextSystem::new().unwrap()));
-    for mode in [Mode::Full, Mode::Virtual, Mode::Fixed, Mode::Measured] {
+    for &mode in modes {
         let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         let mut mounted = 0;
         for run in 0..6 {
@@ -120,12 +136,21 @@ fn main() {
             .zip(samples)
         {
             times.sort();
+            let p95 = times[(times.len() * 95).div_ceil(100) - 1];
+            if let Some(limit) = budget
+                && name != "mount"
+            {
+                assert!(
+                    p95 <= limit,
+                    "{mode:?} {name} CPU p95 {p95:?} exceeds {limit:?}"
+                );
+            }
             print!(
                 " {name} mean/median/p95 {:.4}/{:.4}/{:.4} ms",
                 times.iter().sum::<std::time::Duration>().as_secs_f64() * 1000.
                     / times.len() as f64,
                 times[times.len() / 2].as_secs_f64() * 1000.,
-                times[times.len() * 95 / 100].as_secs_f64() * 1000.
+                p95.as_secs_f64() * 1000.
             );
         }
         println!();

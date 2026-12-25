@@ -1,12 +1,24 @@
 # 架构与后端边界
 
+
+## Rust UI 的四项设计原则
+
+1. **开发体验**。调用方用普通 Rust 表达分支和组合。复杂组件推荐用具名的 `Props<'a>` 封装当次输入，用类型化返回值表达交给调用方处理的操作。按生命周期选择 `ui.local` 或调用方持有的普通结构体，参见 [Props 与组件状态](tree.md#component-props-and-state)。组件工厂返回 `impl Component<Response = …>`，在调用处 `.show(ui)`。在接收 `&mut Ui` 的声明函数上标注 `#[component]`，列表和重排使用业务 key。参见 [Nova 组合用例](../crates/plico-ui/tests/nova.rs)。Tyle 可以驱动集成测试，普通 Rust 应用不需要脚本引擎。
+2. **运行性能**。即时声明与保留树共同承担更新。仅绘制属性变化时复用布局和未变化的 Scene 片段，静止后不持续请求帧。120 Hz 下每帧约 8.33 ms，常规交互的 CPU P95 目标为 4 ms。另看 P99、连续慢帧、GPU 和实际呈现间隔。虚拟时钟验证工作量和动画连续性，真实窗口验证帧率。
+3. **编译成本**。默认构建只编译所需的依赖。保留有助类型推导的泛型入口，将重型公共算法移入非泛型函数，必要时用函数指针或 trait 对象。分别测量全新目标目录的构建和修改一个组件后的重编，记录工具链、特性、并发数和缓存状态。新增依赖数量是预警指标，实际耗时需查看 Cargo timings。
+4. **产物体积**。构造函数和 setter 绑定需要的实现，共享路径避免强引用整套组件或解码器。桌面服务等重型依赖用 feature 隔离，控件内部能力优先[按需绑定](tree.md#on-demand-binding)。链接器能删掉未使用的机器码，相关 crate 仍可能已经编译。依赖图和独立二进制要分开检查。
+
 ## Rust UI 回归检查
 
 | 命令 | 检查范围 | 自动执行时机 |
 |---|---|---|
+| `bun run test:ui-contracts` | 组件身份、条件布局、借用 Props、类型化动作、虚拟列表、空闲帧、动画、分配 | 与桌面 CI 共用同一组选定目标，合并编译 |
 | `python3 scripts/check-ui-dependencies.py` | 默认生产依赖、构建依赖和可选能力隔离 | Linux 的 `test:core` |
 | `python3 scripts/check-widget-linkage.py` | Release 符号、去符号体积、增加调用点的边际成本 | 相关 PR 和 main 变更触发独立的 UI release linkage 工作流，也可手动运行 |
 | `python3 scripts/check-desktop-services.py` | 独立桌面应用的服务、持久化、截图和文字后端链接结果 | 变更桌面宿主和服务绑定时，在 Linux 上运行 |
+| `bun run test:ui-cpu` | 3,000 行虚拟列表的缩放、正滚和反滚，每项预热后 CPU P95 ≤ 4 ms | 在空闲的基准机上按需运行，避免共享 CI 负载干扰 |
+
+常规 CI 用确定性断言检查干净帧零布局和零重绘、动画结束停止请求帧，以及 10,000 项派生结果命中和已预热的声明路径零分配。分配探针只统计声明线程上的受测代码。CPU 探针覆盖输入、声明、布局至 Scene 生成，不含 GPU 和窗口呈现，首次挂载单独报告。全量列表和虚拟列表分别比较，参见[列表基准](tree.md#list-cost-checks)和[硬件 GPU 验证](testing.md#hardware-gpu-budgets)。
 
 ### 预算与排查
 

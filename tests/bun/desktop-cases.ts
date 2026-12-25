@@ -8,16 +8,31 @@ export function desktopPackageTests() {
 
 export const desktopFeatures = ["plico-shell/file-watch", "plico-shell/single-instance", "plico-shell/dialogs", "plico-shell/notifications"];
 
+// The focused suite and Desktop CI share both cases and the Cargo invocation.
+export const uiCases: Selection[] = [
+  {
+    title: "component composition, retained work and allocation budgets",
+    package: "plico-tree",
+    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "virtual_list" }, { example: "allocations" }],
+  },
+  {
+    title: "Desktop surfaces, Nova controls, motion and idle scheduling",
+    package: "plico-ui",
+    targets: [{ test: "desktop" }, { test: "nova" }, { test: "nova_motion" }],
+  },
+];
+
 export const desktopCases: Selection[] = [
+  ...uiCases,
   {
     title: "retained tree identity, layout, input, and rendering",
     package: "plico-tree",
-    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
+    targets: [{ test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "tree_keyboard" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
   },
   {
     title: "desktop SVG lifetimes, toggles, and native surfaces",
     package: "plico-desktop",
-    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }],
+    targets: [{ test: "virtual_list" }, { test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }, { test: "persisted_state" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",

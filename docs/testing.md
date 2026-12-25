@@ -110,6 +110,8 @@ point as Tyle component tests.
 | Command | Coverage and requirements |
 | --- | --- |
 | `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
+| `bun run test:ui-contracts` | Focused Rust composition, allocation, virtualization, idle and motion checks shared with desktop CI |
+| `bun run test:ui-cpu` | Release CPU P95 budget for virtual lists on an idle benchmark host. See [UI regression checks](architecture.md#rust-ui-回归检查) |
 | `python3 scripts/check-widget-linkage.py` | Independent release binaries for widget declaration and CPU frames on Linux. Checks opt-in capabilities and size budgets with GNU nm and strip |
 | `python3 scripts/check-desktop-services.py` | Standalone Linux desktop consumers with different feature, host service, checkpoint and screenshot configurations |
 | `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
