@@ -16,6 +16,11 @@ use super::{
 
 pub use plico::widgets::command::{CommandItem, CommandPalette};
 
+struct Props<'a> {
+    state: &'a mut CommandPalette,
+    items: &'a [CommandItem],
+}
+
 #[derive(Default)]
 struct Session {
     search: CommandSearch,
@@ -30,18 +35,14 @@ pub fn command_palette(
     items: &[CommandItem],
 ) -> Option<String> {
     ui.local(Session::default, |session, ui| {
-        session.show(ui, state, items)
+        session.show(ui, Props { state, items })
     })
 }
 
 impl Session {
     #[rustfmt::skip]
-    fn show(
-        &mut self,
-        ui: &mut Ui<'_>,
-        state: &mut CommandPalette,
-        items: &[CommandItem],
-    ) -> Option<String> {
+    fn show(&mut self, ui: &mut Ui<'_>, props: Props<'_>) -> Option<String> {
+        let Props { state, items } = props;
         if !state.open {
             if std::mem::take(&mut self.shown) {
                 state.query.clear();

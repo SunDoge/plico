@@ -291,3 +291,60 @@ fn derived_sites_keep_identity_across_conditionals_and_keyed_reordering() {
         assert_eq!(stats.duplicate_keys, 0);
     }
 }
+
+#[test]
+fn components_borrow_fresh_props_and_keep_local_state_per_site_and_key() {
+    #[derive(Clone, Copy)]
+    struct CounterProps<'a> {
+        label: &'a str,
+        step: usize,
+    }
+
+    #[derive(Default)]
+    struct Counter(usize);
+
+    impl Counter {
+        fn show(&mut self, ui: &mut Ui<'_>, props: CounterProps<'_>) -> usize {
+            text(props.label).show(ui);
+            self.0 += props.step;
+            self.0
+        }
+    }
+
+    fn counter(props: CounterProps<'_>) -> impl Component<Response = usize> + '_ {
+        component_view(move |ui| ui.local(Counter::default, |state, ui| state.show(ui, props)))
+    }
+
+    #[component]
+    fn page(ui: &mut Ui<'_>, frame: usize, owned: &mut Counter) {
+        let label = format!("Frame {frame}");
+        let props = CounterProps {
+            label: &label,
+            step: frame,
+        };
+        let total = frame * (frame + 1) / 2;
+        if frame != 2 {
+            let transient = counter(props).show(ui);
+            assert_eq!(transient, frame);
+        }
+        let current = counter(props).show(ui);
+        assert_eq!(current, total);
+        let explicit = owned.show(ui, props);
+        assert_eq!(explicit, total);
+        for id in if frame == 1 { [1, 2] } else { [2, 3] } {
+            ui.keyed(id, |ui| {
+                let value = counter(props).show(ui);
+                assert_eq!(value, if id == 3 { total - 1 } else { total });
+            });
+        }
+    }
+    let mut tree = Tree::new();
+    let mut owned = Counter::default();
+    for frame in 1..=3 {
+        assert_eq!(
+            tree.declare(|ui| page(ui, frame, &mut owned))
+                .duplicate_keys,
+            0
+        );
+    }
+}

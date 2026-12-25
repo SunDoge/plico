@@ -116,6 +116,58 @@ sensitive data. Use `ui.keyed` for multiple instances at one call site.
   resize, forward and reverse scrolling. The report measures CPU work through
   Scene construction. GPU submission and display latency are outside the probe.
 
+## Component props and state
+
+For complex components, group the inputs for one declaration in a named
+`Props<'a>` struct. Borrow labels, slices, and other data from the caller.
+Simple controls can take arguments directly. Keep interaction state in an
+ordinary Rust struct and return a typed response so the caller can handle
+navigation and service calls.
+
+```rust
+use plico_tree::prelude::*;
+
+struct DisclosureProps<'a> {
+    label: &'a str,
+    details: &'a str,
+}
+
+#[derive(Default)]
+struct Disclosure {
+    expanded: bool,
+}
+
+impl Disclosure {
+    #[component]
+    fn show(&mut self, ui: &mut Ui<'_>, props: DisclosureProps<'_>) -> bool {
+        if button(props.label).show(ui).clicked() {
+            self.expanded = !self.expanded;
+        }
+        if self.expanded {
+            text(props.details).show(ui);
+        }
+        self.expanded
+    }
+}
+
+fn disclosure(props: DisclosureProps<'_>) -> impl Component<Response = bool> + '_ {
+    component_view(move |ui| {
+        ui.local(Disclosure::default, |state, ui| state.show(ui, props))
+    })
+}
+
+#[component]
+fn details(ui: &mut Ui<'_>, message: &str) {
+    disclosure(DisclosureProps { label: "Details", details: message }).show(ui);
+}
+```
+
+Only `Disclosure` lives across declarations. The caller can pass fresh props
+on every frame. `ui.local` adds no layout node, retains state across memo hits,
+and drops it when the site disappears from a redeclared parent. Wrap repeated
+instances in `ui.keyed(item.id, |ui| ...)`. To keep the state after leaving
+the page, store `Disclosure` in the caller and call `self.disclosure.show(ui, props)`.
+
 ## Component identity
 
 Import `#[component]` from `plico_tree`. Its expansion lives in
