@@ -297,6 +297,30 @@ impl TextBuffer {
     }
 }
 
+/// UTF-8 selection offsets supplied with a committed input-method update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImeCommitSelection {
+    /// Signed UTF-8 byte offset for the fixed end of the selection.
+    pub anchor: i32,
+    /// Signed UTF-8 byte offset for the moving end of the selection.
+    pub caret: i32,
+}
+
+impl ImeCommitSelection {
+    /// Negative offsets start at the beginning of the insertion. Other offsets
+    /// start at its end. The caller verifies character boundaries in its text.
+    pub fn resolve(self, inserted: Range<usize>) -> Option<[usize; 2]> {
+        let endpoint = |offset: i32| {
+            if offset < 0 {
+                inserted.start.checked_sub(offset.unsigned_abs() as usize)
+            } else {
+                inserted.end.checked_add(offset as usize)
+            }
+        };
+        Some([endpoint(self.anchor)?, endpoint(self.caret)?])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,28 +407,5 @@ mod tests {
         assert_eq!(buffer.selection_display_bytes(), (6, 6));
         assert!(buffer.ime_snapshot().is_none());
         assert!(!buffer.can_undo());
-    }
-}
-/// UTF-8 selection offsets supplied with a committed input-method update.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ImeCommitSelection {
-    /// Signed UTF-8 byte offset for the fixed end of the selection.
-    pub anchor: i32,
-    /// Signed UTF-8 byte offset for the moving end of the selection.
-    pub caret: i32,
-}
-
-impl ImeCommitSelection {
-    /// Negative offsets start at the beginning of the insertion. Other offsets
-    /// start at its end. The caller verifies character boundaries in its text.
-    pub fn resolve(self, inserted: Range<usize>) -> Option<[usize; 2]> {
-        let endpoint = |offset: i32| {
-            if offset < 0 {
-                inserted.start.checked_sub(offset.unsigned_abs() as usize)
-            } else {
-                inserted.end.checked_add(offset as usize)
-            }
-        };
-        Some([endpoint(self.anchor)?, endpoint(self.caret)?])
     }
 }

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/SunDoge/plico/compare/v0.10.2...v0.11.0) - 2026-12-24
+
+### Added
+
+- *(tyle)* generate low-level UI bindings and reuse package syntax and SDK on reload
+- *(tyle)* integrate native widget bindings, Material components and Gallery tests
+- *(website)* redesign the component library, add guides and split WASM runtimes
+- *(desktop)* gate and register native services and use UserNotifications on macOS
+- *(ui)* add Nova controls and interruptible overlay motion
+- *(tree)* expose pointer tracking, focus updates and scroll viewport responses
+- *(tyle)* distribute Radix controls as a Git package with native primitives
+- *(website)* bring the SvelteKit component site into the Anvix workspace
+
+### Fixed
+
+- *(ci)* align WebGL blit uniforms and enable Windows single-instance checks
+- *(win32)* present resized content during maximize and restore
+- *(scroll)* keep thumb drags continuous as virtual rows are measured
+
+### Other
+
+- *(host)* [**breaking**] retire plico-dev and opt in to typed services
+- *(ui)* bind optional widget and host capabilities at construction
+- merge main into feat/plico-ui and resolve list and lockfile conflicts
+- *(widgets)* bind optional editing and image capabilities on demand
+- *(wgpu)* reuse retained frame and readback storage across small resizes
+
 ## [0.10.2](https://github.com/SunDoge/plico/compare/v0.10.1...v0.10.2) - 2026-12-21
 
 ### Added

@@ -789,8 +789,8 @@ impl Driver for WaylandLoop {
             return true;
         }
         if w.surface.role.window().is_none()
-            || !w.configure.as_ref().map_or_else(
-                || !w.options.maximized && !w.options.fullscreen,
+            || !w.configure.as_ref().map_or(
+                !w.options.maximized && !w.options.fullscreen,
                 decor::is_floating,
             )
         {
