@@ -197,19 +197,23 @@ fn password_reveal_keeps_platform_text_and_clipboard_protected() {
         }
     }
 
-    let mut tester = TreeTester::new(Password {
-        buffer: plico::TextBuffer::secret(),
-        reveal: false,
-    });
-    tester.focus_input("Password");
-    tester.dispatch_event(UiEvent::ime_commit("鍵😀"));
-    assert!(tester.view().buffer.with_value(|value| value == "鍵😀"));
     for reveal in [false, true] {
-        tester.source.update(|view| {
-            view.reveal = reveal;
-            view.buffer.edit(plico::InputEdit::SelectAll);
+        let mut tester = TreeTester::new(Password {
+            buffer: plico::TextBuffer::secret(),
+            reveal,
         });
-        tester.frame();
+        tester.focus_input("Password");
+        tester.dispatch_event(UiEvent::ime_commit("鍵😀-ab 12"));
+        assert!(
+            tester
+                .view()
+                .buffer
+                .with_value(|value| value == "鍵😀-ab 12")
+        );
+        tester.advance(std::time::Duration::from_secs(1));
+        tester.focus_input("Password");
+        tester.advance(std::time::Duration::from_millis(80));
+        tester.focus_input("Password");
         assert!(tester.source.selected_text().is_none());
         assert!(tester.source.primary_selection().unwrap().1.is_empty());
         let ime = tester.source.ime_state().unwrap();
@@ -218,6 +222,10 @@ fn password_reveal_keeps_platform_text_and_clipboard_protected() {
         let password = tester.find("Password").unwrap();
         assert_eq!(password.value, None);
         assert!(!tester.semantics().input_text.contains_key(&password.id));
+
+        // Secret buffers intentionally hide selection offsets. Verify by replacing it.
+        tester.dispatch_event(UiEvent::ime_commit("new"));
+        assert!(tester.view().buffer.with_value(|value| value == "new"));
     }
 }
 

@@ -187,6 +187,15 @@ impl TextInputWidget {
             } else {
                 hit.byte
             };
+            // Treat the entire secret as one unit, even when revealed.
+            if down
+                && self.clicks.press(event, self.now, cx.multi_click_settings) >= 2
+                && !event.modifiers.shift()
+            {
+                self.buffer.edit(InputEdit::SelectAll);
+                self.drag_selection = None;
+                return self.edit_result(revision, was_composing);
+            }
             let extend = !down || event.modifiers.shift();
             let select = if self.password_visible {
                 InputEdit::SelectValue
