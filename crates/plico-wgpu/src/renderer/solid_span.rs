@@ -117,7 +117,7 @@ impl SolidSpan {
                 && item.gradient[1] == 0.
                 && item.clip_params[0] <= 1.
                 && item.clip_params[2] == 0.
-                && scissor.bounds().is_none()
+                && scissor.is_none()
             {
                 let [cx, cy, cw, ch] = item.clip;
                 // Between the continuous corners the contour shader uses
@@ -142,7 +142,7 @@ impl SolidSpan {
                 && y + h + 1. <= base.bottom
                 && y + h > base.top
                 && Self::rectangular_samples(item)
-                && scissor.bounds().is_none()
+                && scissor.is_none()
             {
                 if y >= base.top {
                     return false;

@@ -51,29 +51,33 @@ struct PreparedInstances {
     scissors: Vec<InstanceScissor>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum InstanceScissor {
     #[default]
     None,
     Bounds([u32; 4]),
     InsideDamage(u8),
+    Visible(occlusion::Span),
 }
 
 impl InstanceScissor {
+    fn for_run(self) -> Self {
+        match self {
+            Self::InsideDamage(_) => Self::None,
+            scissor => scissor,
+        }
+    }
+
+    fn is_none(self) -> bool {
+        self == Self::None
+    }
+
     fn bounds(self) -> Option<[u32; 4]> {
         match self {
             Self::Bounds(bounds) => Some(bounds),
             _ => None,
         }
     }
-}
-
-#[derive(Clone, Copy, Default)]
-struct OcclusionInfo {
-    visible: Option<[f32; 4]>,
-    opaque: Option<[f32; 4]>,
-    barrier: bool,
-    culled: bool,
 }
 
 /// Per-corner radii as the shader draws them: nonnegative and shrunk so that
@@ -274,6 +278,10 @@ pub struct FrameBatchStats {
     /// Painter-ordered draws omitted because a later opaque rectangle covers
     /// their complete visible bounds. Scope markers are never counted.
     pub occlusion_culled_draws: u64,
+    /// Large draws split into non-overlapping visible regions before replay.
+    pub occlusion_clipped_draws: u64,
+    /// Bounding pixels excluded by partial occlusion, summed across draws.
+    pub occlusion_clipped_pixels: u64,
     /// Analytical or rasterized rings drawn as strips around a transparent center.
     pub ring_split_quads: u64,
     /// Prepared draws clipped by an analytical rounded rectangle instead of a
@@ -443,9 +451,11 @@ pub struct Renderer {
     layer_pass_scratch: Vec<PassScratch>,
     /// Reused per-layer painter-order plans. Nested isolated layers use their
     /// own depth slot, so preparing a child cannot invalidate its parent's plan.
-    occlusion_scratch: Vec<Vec<OcclusionInfo>>,
+    occlusion_scratch: Vec<occlusion::Plan>,
     /// Comparison switch matching MyGO's `NoCull`.
     force_no_occlusion_culling: bool,
+    #[cfg(test)]
+    profile_no_partial_occlusion: bool,
     /// Comparison switch matching MyGO's `NoRingSplit`.
     force_no_ring_splitting: bool,
     /// Comparison switch retaining raster masks for otherwise reducible leaf
@@ -978,7 +988,7 @@ struct RunFlush {
     erase: bool,
     texture: RunTexture,
     mask: RunMask,
-    scissor: Option<[u32; 4]>,
+    scissor: InstanceScissor,
     vertex_count: u32,
 }
 
@@ -1200,6 +1210,7 @@ mod layer_content;
 pub use gpu_timer::{ForegroundGpuTiming, GpuPassTotal, GpuStageSample};
 mod device_pipelines;
 mod layers;
+mod occlusion;
 mod render;
 mod ring;
 mod runs;

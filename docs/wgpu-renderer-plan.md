@@ -83,11 +83,14 @@ Never compensate for an unknown gamma/sampling problem by silently adding weight
    for isolated-layer children that are rebuilt every frame; a single-entry cache ping-ponged
    between the root scene and its layers, so frames containing isolated groups never hit at
    all and re-prepared the whole tree every frame. Before resource preparation, a bounded
-   reverse painter-order pass now follows MyGO `planCull`: up to eight large opaque rectangular
-   cores can remove earlier draws whose complete visible bounds they contain. Coverage masks,
-   rounded/translucent/material fills never become occluders, and backdrop readers reset the
-   cover set. Per-layer scratch is retained by nesting depth; `force_no_occlusion_culling`
-   provides a byte-exact oracle and `occlusion_culled_draws` reports actual removals.
+   reverse painter-order pass follows MyGO's `planCull`. It keeps the eight largest
+   opaque rectangular cores, including conservative interiors of rounded fills.
+   Masked, translucent and material fills cannot contribute a core. Backdrop readers
+   reset the cover set. Whole-draw culling works at every layer depth. On the root
+   target, large fills and images can also replay the same instance through disjoint
+   hardware scissors. This preserves gradients and texture coordinates without
+   duplicating instance uploads. See [partial occlusion](wgpu-profiling.md#partial-occlusion)
+   for the work limits, counters and measurement procedure.
    Large border-only analytical quads now follow MyGO's ring split: a conservative
    transparent core is omitted with up to four target-local hardware scissors,
    including damage and cropped-layer intersections. CPU-only scissor metadata

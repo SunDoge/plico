@@ -302,9 +302,7 @@ impl Renderer {
         layer.alpha != 0.
             && layer.raster_filter().is_none()
             && !layer.quad.clip.is_some_and(|r| r[2] <= 0. || r[3] <= 0.)
-            && !self.occlusion_scratch[0]
-                .get(index)
-                .is_some_and(|info| info.culled)
+            && self.occlusion_scratch[0].visibility(index) != occlusion::Visibility::Culled
             && layer.scene.is_atlas_leaf()
     }
 
@@ -624,7 +622,7 @@ impl Renderer {
                 origin,
                 encoder,
                 0,
-                false,
+                None,
             )
             .map(|prepared| {
                 self.pass_scratch.instances = prepared.instances;

@@ -17,6 +17,12 @@ export const gpuCases: Selection[] = [
     args: ["svg_visibility::", ...serial],
   },
   {
+    title: "wgpu occlusion preserves covered images, layers and backdrop reads",
+    package: "plico-wgpu",
+    targets: [{ test: "renderer_gpu" }],
+    args: ["occlusion::", ...serial],
+  },
+  {
     title: "wgpu scroll damage matches full replay",
     package: "plico-wgpu",
     targets: ["lib"],
@@ -30,7 +36,7 @@ export const gpuCases: Selection[] = [
       "opacity_only_reuses_layer",
       "overlapping_opacity_group",
       "continuous_outer_shadow",
-      "continuous_panel_culls_its_center",
+      "renderer::occlusion::tests::",
       ...serial,
     ],
   },

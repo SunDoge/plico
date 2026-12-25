@@ -1,7 +1,7 @@
 //! Sparse updates of independent box runs on full RGBA8 view redraws.
 //! The previous CPU stream lives in pass_scratch and the GPU buffer keeps
 //! the same slots. Other encodes and geometry trims invalidate this pairing.
-use super::{Renderer, batch};
+use super::{Renderer, batch, occlusion};
 use crate::scene::PreparedScene;
 use plico_renderer::{PaintCommand, Scene};
 use std::{
@@ -44,7 +44,7 @@ impl Renderer {
         let commands = &scene.commands;
         if count < MIN_INSTANCES
             || count > self.capacity
-            || u64::from(size[0]) * u64::from(size[1]) <= batch::MIN_COVER_AREA as u64
+            || u64::from(size[0]) * u64::from(size[1]) <= occlusion::MIN_COVER_AREA as u64
             || !(commands.len() == count || commands.len() == 2 * count)
             || !independent(&commands[0])
             || !independent(&commands[commands.len() - 1])
@@ -170,7 +170,7 @@ fn stable_stride(scene: &Scene, prepared: &PreparedScene) -> Option<usize> {
             || q.shadow_hole.is_some()
             || q.rect[2] <= 0.
             || q.rect[3] <= 0.
-            || q.rect[2] * q.rect[3] >= batch::MIN_COVER_AREA
+            || q.rect[2] * q.rect[3] >= occlusion::MIN_COVER_AREA
             || q.clip_radii != [0.; 4]
         {
             return None;

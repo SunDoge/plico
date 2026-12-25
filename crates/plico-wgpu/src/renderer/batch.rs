@@ -1,3 +1,4 @@
+use super::occlusion::{Visibility, intersect, rect};
 use super::ring::{coverage_ring_scissors, ring_scissors};
 use super::*;
 
@@ -50,16 +51,6 @@ fn merge_border(instance: &mut Instance, fill: &Quad, rim: &Quad) -> bool {
     true
 }
 
-fn rect(rect: [f32; 4], inset: f32) -> Option<[f32; 4]> {
-    let [x, y, width, height] = rect;
-    let out = [x + inset, y + inset, x + width - inset, y + height - inset];
-    (rect.iter().all(|value| value.is_finite())
-        && out.iter().all(|value| value.is_finite())
-        && out[2] > out[0]
-        && out[3] > out[1])
-        .then_some(out)
-}
-
 // Outside the corner reach on either axis, shadow_contour_coverage
 // only needs a straight edge. Inset the longer axis to skip more pixels.
 fn shadow_core(caster: [f32; 4], radius: f32) -> Option<[f32; 4]> {
@@ -71,79 +62,6 @@ fn shadow_core(caster: [f32; 4], radius: f32) -> Option<[f32; 4]> {
         [left + reach, top, right - reach, bottom]
     };
     (radius >= 0. && core[0] < core[2] && core[1] < core[3]).then_some(core)
-}
-
-fn intersect(a: [f32; 4], b: [f32; 4]) -> Option<[f32; 4]> {
-    let out = [
-        a[0].max(b[0]),
-        a[1].max(b[1]),
-        a[2].min(b[2]),
-        a[3].min(b[3]),
-    ];
-    (out[2] > out[0] && out[3] > out[1]).then_some(out)
-}
-
-fn clipped(
-    mut bounds: [f32; 4],
-    clip: Option<[f32; 4]>,
-    mask: Option<[f32; 4]>,
-) -> Option<[f32; 4]> {
-    if let Some(clip) = clip {
-        bounds = intersect(bounds, rect(clip, -1.)?)?;
-    }
-    if let Some(mask) = mask {
-        bounds = intersect(bounds, rect(mask, -1.)?)?;
-    }
-    Some(bounds)
-}
-
-fn quad_visible(quad: &Quad, mask: Option<[f32; 4]>) -> Option<[f32; 4]> {
-    // Rotating the shader's one-pixel fringe can project more than a pixel
-    // onto a screen axis.
-    let fringe = if matches!(quad.geometry, crate::QuadGeometry::Rotated(_)) {
-        2.
-    } else {
-        1.
-    };
-    clipped(rect(quad.rect, -fringe)?, quad.clip, mask)
-}
-
-pub(super) const MIN_COVER_AREA: f32 = 64. * 64.;
-
-/// The rectangle whose covered pixel samples are certainly opaque. One pixel
-/// of slack excludes the quad's antialiased edge and any fractional clip edge.
-fn opaque_core(quad: &Quad, masked: bool) -> Option<[f32; 4]> {
-    // As in Rune, reserve occlusion planning for substantial covers. Test
-    // the cheap upper bound before computing the inset and clipped core.
-    if quad.rect[2] * quad.rect[3] < MIN_COVER_AREA
-        || masked
-        || !matches!(quad.geometry, crate::QuadGeometry::AxisAligned)
-        || quad.material
-        || quad.shadow_hole.is_some()
-        || quad.shadow_sigma != 0.
-        || quad.border_width != 0.
-        || quad.clip_radii != [0.; 4]
-        || quad.colors[0][3] != 1.
-        || quad.colors[1][3] != 1.
-    {
-        return None;
-    }
-    // Like MyGO's occluderOf/shadowCore, inset beyond the entire corner
-    // before claiming opaque pixels. Plico's continuous contour reaches
-    // 1.528665 radii along a straight side.
-    let radius = quad.radii.into_iter().fold(0., f32::max);
-    let half_short_side = quad.rect[2].min(quad.rect[3]) * 0.5;
-    let radius = radius.min(half_short_side);
-    let extent = if quad.shadow_smoothing > 0. && radius < half_short_side {
-        radius * 1.528665
-    } else {
-        radius
-    };
-    let mut core = rect(quad.rect, extent + 1.)?;
-    if let Some(clip) = quad.clip {
-        core = intersect(core, rect(clip, 1.)?)?;
-    }
-    Some(core)
 }
 
 fn draw_clip_contour(draw: crate::Draw<'_>) -> ([f32; 4], Option<[f32; 4]>) {
@@ -175,68 +93,6 @@ fn draw_clip_contour(draw: crate::Draw<'_>) -> ([f32; 4], Option<[f32; 4]>) {
     }
 }
 
-fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>) -> OcclusionInfo {
-    let quad = |quad: &Quad| quad_visible(quad, mask);
-    match draw {
-        crate::Draw::Quad(value) => OcclusionInfo {
-            visible: quad(value),
-            opaque: opaque_core(value, mask.is_some()),
-            ..Default::default()
-        },
-        crate::Draw::Erase(value) => OcclusionInfo {
-            visible: quad(value),
-            ..Default::default()
-        },
-        crate::Draw::Image(value)
-        | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(value)) => OcclusionInfo {
-            visible: quad(&value.quad),
-            ..Default::default()
-        },
-        crate::Draw::CoveragePath(path) => OcclusionInfo {
-            visible: quad(&path.quad),
-            ..Default::default()
-        },
-        crate::Draw::ExternalImage(value) => OcclusionInfo {
-            visible: quad(&value.quad),
-            ..Default::default()
-        },
-        crate::Draw::Layer(value) => OcclusionInfo {
-            visible: if value.scene.occlusion_cullable() {
-                quad(&value.quad)
-            } else {
-                None
-            },
-            barrier: value.scene.reads_backdrop(),
-            ..Default::default()
-        },
-        // Effects may carry renderer work beyond their output rectangle. MyGO
-        // likewise never culls them; backdrop readers additionally stop covers
-        // from reaching draws before the read.
-        crate::Draw::Effect(effect, _) => OcclusionInfo {
-            barrier: effect.reads_backdrop(),
-            ..Default::default()
-        },
-        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
-            OcclusionInfo::default()
-        }
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => {
-            let visible = run.ink_bounds().and_then(|bounds| {
-                let bounds = bounds.map(|edge| edge as f32);
-                bounds.iter().all(|edge| edge.is_finite()).then_some(bounds)
-            });
-            OcclusionInfo {
-                visible: visible.and_then(|bounds| clipped(bounds, run.clip, mask)),
-                ..Default::default()
-            }
-        }
-    }
-}
-
-fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
-    outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
-}
-
 fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32; 2]) -> Result<()> {
     match draw {
         crate::Draw::Quad(quad) | crate::Draw::Erase(quad) | crate::Draw::Effect(_, quad) => {
@@ -257,84 +113,6 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         crate::Draw::Text(run) => run.validated_clip(_size).map(|_| ()),
     }
-}
-
-fn mark_occluded(plan: &mut [OcclusionInfo]) -> u64 {
-    // Keep only the eight largest later covers, bounding the reverse pass just
-    // as MyGO does. Backdrop readers are painter-order barriers.
-    let mut covers: [Option<([f32; 4], f32)>; 8] = [None; 8];
-    let mut count = 0usize;
-    let mut culled = 0u64;
-    for info in plan.iter_mut().rev() {
-        if info.barrier {
-            covers.fill(None);
-            count = 0;
-            continue;
-        }
-        if info.visible.is_some_and(|visible| {
-            covers[..count]
-                .iter()
-                .flatten()
-                .any(|(cover, _)| contains(*cover, visible))
-        }) {
-            info.culled = true;
-            culled += 1;
-            continue;
-        }
-        let Some(cover) = info.opaque else { continue };
-        let area = (cover[2] - cover[0]) * (cover[3] - cover[1]);
-        if count < covers.len() {
-            covers[count] = Some((cover, area));
-            count += 1;
-        } else {
-            let smallest = covers
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| a.unwrap().1.total_cmp(&b.unwrap().1))
-                .unwrap()
-                .0;
-            if area > covers[smallest].unwrap().1 {
-                covers[smallest] = Some((cover, area));
-            }
-        }
-    }
-    culled
-}
-
-fn plan_occlusion(items: DrawSource<'_>, plan: &mut Vec<OcclusionInfo>) -> u64 {
-    plan.clear();
-
-    // MyGO skips the bounds pass when there is no opaque fill. Also skip
-    // draws after the last cover: none of those can be occluded.
-    let mut mask = None;
-    let mut last_cover = 0;
-    for (index, draw) in items.iter().enumerate() {
-        match draw {
-            crate::Draw::SetMask(value) => mask = Some(value.rect),
-            crate::Draw::SetCoverage(value) => mask = Some(value.rect),
-            crate::Draw::ResetMask => mask = None,
-            crate::Draw::Quad(value) if opaque_core(value, mask.is_some()).is_some() => {
-                last_cover = index;
-            }
-            _ => {}
-        }
-    }
-    // A cover at the start has no earlier draw to hide.
-    if last_cover == 0 {
-        return 0;
-    }
-
-    mask = None;
-    for draw in items.iter().take(last_cover + 1) {
-        plan.push(draw_info(draw, mask));
-        match draw {
-            crate::Draw::SetMask(value) => mask = Some(value.rect),
-            crate::Draw::SetCoverage(value) => mask = Some(value.rect),
-            crate::Draw::ResetMask => mask = None,
-            _ => {}
-        }
-    }
-    mark_occluded(plan)
 }
 
 fn validate_mask_rect(rect: [f32; 4], size: [u32; 2]) -> Result<()> {
@@ -397,18 +175,11 @@ impl Renderer {
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
         background_count: usize,
-        partial_frame: bool,
+        regions: Option<&[[u32; 4]]>,
     ) -> Result<PreparedInstances> {
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         {
-            let result = self.encode_items(
-                items,
-                size,
-                origin,
-                encoder,
-                background_count,
-                partial_frame,
-            );
+            let result = self.encode_items(items, size, origin, encoder, background_count, regions);
             let result = if matches!(
                 result,
                 Err(Error::Text {
@@ -420,14 +191,7 @@ impl Renderer {
                     .expect("atlas full implies atlas exists")
                     .clear();
                 self.text_stats.recycled_frames += 1;
-                self.encode_items(
-                    items,
-                    size,
-                    origin,
-                    encoder,
-                    background_count,
-                    partial_frame,
-                )
+                self.encode_items(items, size, origin, encoder, background_count, regions)
             } else {
                 result
             };
@@ -436,14 +200,7 @@ impl Renderer {
             Ok(instances)
         }
         #[cfg(not(all(target_os = "linux", feature = "system-text")))]
-        self.encode_items(
-            items,
-            size,
-            origin,
-            encoder,
-            background_count,
-            partial_frame,
-        )
+        self.encode_items(items, size, origin, encoder, background_count, regions)
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     pub(super) fn prepare_layer_text(
@@ -648,7 +405,7 @@ impl Renderer {
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
         background_count: usize,
-        partial_frame: bool,
+        regions: Option<&[[u32; 4]]>,
     ) -> Result<PreparedInstances> {
         // A child layer may grow the shared atlas in the middle of this batch.
         // Use one denominator for the whole batch and fix up only on growth.
@@ -660,17 +417,22 @@ impl Renderer {
         scissors.clear();
         self.clear_frame_references();
         let depth = self.layer_depth as usize;
-        self.occlusion_scratch
-            .resize_with(self.occlusion_scratch.len().max(depth + 1), Vec::new);
-        let culled = if self.force_no_occlusion_culling {
-            self.occlusion_scratch[depth].clear();
-            0
+        self.occlusion_scratch.resize_with(
+            self.occlusion_scratch.len().max(depth + 1),
+            occlusion::Plan::default,
+        );
+        let plan = &mut self.occlusion_scratch[depth];
+        if self.force_no_occlusion_culling {
+            plan.clear();
         } else {
-            plan_occlusion(items, &mut self.occlusion_scratch[depth])
-        };
-        self.batch_stats.occlusion_culled_draws += culled;
+            let target = occlusion::replay_target(depth, origin, size, regions);
+            #[cfg(test)]
+            let target = target.filter(|_| !self.profile_no_partial_occlusion);
+            self.batch_stats.occlusion_culled_draws += plan.build(items, background_count, target);
+            self.batch_stats.occlusion_clipped_pixels += plan.saved_pixels;
+        }
         let mut batched_layers = if depth == 0 {
-            self.encode_atlas_layers(items, size, encoder, partial_frame)?
+            self.encode_atlas_layers(items, size, encoder, regions.is_some())?
         } else {
             super::layer_atlas::AtlasLayers::default()
         };
@@ -700,10 +462,8 @@ impl Renderer {
                     reason: "analytic rounded clip cannot share a coverage mask".into(),
                 });
             }
-            if self.occlusion_scratch[depth]
-                .get(index)
-                .is_some_and(|info| info.culled)
-            {
+            let visibility = self.occlusion_scratch[depth].visibility(index);
+            if visibility == Visibility::Culled {
                 validate_culled_draw(self, item, size)?;
                 continue;
             }
@@ -1202,6 +962,11 @@ impl Renderer {
                 }
             }
             scissors.resize(instances.len(), InstanceScissor::None);
+            if let Visibility::Clipped(span) = visibility {
+                debug_assert_eq!(instances.len(), first + 1);
+                scissors[first] = InstanceScissor::Visible(span);
+                self.batch_stats.occlusion_clipped_draws += 1;
+            }
             if !self.force_no_ring_splitting
                 && let Some(instance) = instances.get_mut(first)
                 && instance.config[2] == Instance::OUTER_SHADOW
@@ -1311,100 +1076,4 @@ fn shadow_core_preserves_corner_reach_on_the_long_axis() {
     );
     assert_eq!(shadow_core([0., 0., 20., 20.], 10.), None);
     assert_eq!(shadow_core([0., 0., 4., 100.], 2.), None);
-}
-
-#[cfg(test)]
-mod occlusion_tests {
-    use super::*;
-
-    #[test]
-    fn small_tiles_skip_planning_but_can_still_be_hidden_by_a_panel() {
-        let tile = Quad::new([8., 8., 24., 24.], [1.; 4]);
-        let panel = Quad::new([0., 0., 96., 96.], [1.; 4]);
-        let mut draws = vec![crate::Draw::Quad(&tile); 128];
-        let mut plan = Vec::new();
-        assert_eq!(plan_occlusion(DrawSource::Borrowed(&draws), &mut plan), 0);
-        assert_eq!(plan.capacity(), 0);
-        draws.push(crate::Draw::Quad(&panel));
-        assert_eq!(plan_occlusion(DrawSource::Borrowed(&draws), &mut plan), 128);
-    }
-
-    #[test]
-    fn later_opaque_rectangles_cull_only_fully_hidden_draws() {
-        let hidden = Quad::new([20., 20., 10., 10.], [1., 0., 0., 0.5]);
-        let crossing = Quad::new([95., 20., 10., 10.], [0., 1., 0., 0.5]);
-        let cover = Quad::new([0., 0., 100., 100.], [0., 0., 1., 1.]);
-        let draws = [
-            crate::Draw::Quad(&hidden),
-            crate::Draw::Quad(&crossing),
-            crate::Draw::Quad(&cover),
-            crate::Draw::Quad(&hidden),
-        ];
-        let mut plan = Vec::new();
-        assert_eq!(plan_occlusion(DrawSource::Borrowed(&draws), &mut plan), 1);
-        assert!(plan[0].culled);
-        assert!(!plan[1].culled);
-        assert!(!plan[2].culled);
-        assert_eq!(plan.len(), 3, "draws after the last cover need no plan");
-        assert_eq!(
-            plan_occlusion(DrawSource::Borrowed(&draws[2..]), &mut plan),
-            0
-        );
-        assert!(
-            plan.is_empty(),
-            "a background alone cannot occlude anything"
-        );
-    }
-
-    #[plico_test::gpu]
-    fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner() {
-        let hidden = Quad::new([36., 36., 20., 20.], [1., 0., 0., 1.]);
-        let corner = Quad::new([2., 2., 14., 14.], [0., 1., 0., 1.]);
-        let mut cover = Quad::new([4.25, 4.25, 96., 96.], [0., 0., 1., 1.]);
-        cover.radii = [18.; 4];
-        cover.shadow_smoothing = 1.;
-        let draws = [hidden, corner, cover];
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        for general in [false, true] {
-            renderer.force_general_pipelines(general);
-            renderer.force_no_occlusion_culling(true);
-            let intended = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
-            renderer.force_no_occlusion_culling(false);
-            let culled = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
-            assert!(culled == intended, "general pipelines: {general}");
-            assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
-        }
-    }
-
-    #[test]
-    fn backdrop_barriers_stop_later_covers_from_reaching_prior_draws() {
-        let mut plan = vec![
-            OcclusionInfo {
-                visible: Some([10., 10., 20., 20.]),
-                ..Default::default()
-            },
-            OcclusionInfo {
-                barrier: true,
-                ..Default::default()
-            },
-            OcclusionInfo {
-                visible: Some([0., 0., 100., 100.]),
-                opaque: Some([1., 1., 99., 99.]),
-                ..Default::default()
-            },
-        ];
-        assert_eq!(mark_occluded(&mut plan), 0);
-        assert!(!plan[0].culled);
-    }
-
-    #[test]
-    fn translucent_or_masked_fills_have_no_opaque_core() {
-        let mut rounded = Quad::new([0., 0., 100., 100.], [0.; 4]);
-        rounded.radii = [8.; 4];
-        assert!(opaque_core(&rounded, false).is_none());
-        let translucent = Quad::new([0., 0., 100., 100.], [0., 0., 0., 0.9]);
-        assert!(opaque_core(&translucent, false).is_none());
-        let opaque = Quad::new([0., 0., 100., 100.], [0., 0., 0., 1.]);
-        assert!(opaque_core(&opaque, true).is_none());
-    }
 }

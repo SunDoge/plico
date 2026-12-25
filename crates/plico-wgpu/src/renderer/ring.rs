@@ -5,7 +5,11 @@ use super::*;
 // substantial and at least a quarter of the quad it replaces.
 const RING_SPLIT_MIN_PIXELS: u64 = 4096;
 
-fn target_scissor(bounds: [f32; 4], origin: [f32; 2], size: [u32; 2]) -> Option<[u32; 4]> {
+pub(super) fn target_scissor(
+    bounds: [f32; 4],
+    origin: [f32; 2],
+    size: [u32; 2],
+) -> Option<[u32; 4]> {
     let left = (bounds[0] - origin[0]).floor().max(0.) as u32;
     let top = (bounds[1] - origin[1]).floor().max(0.) as u32;
     let right = (bounds[2] - origin[0]).ceil().max(0.).min(size[0] as f32) as u32;

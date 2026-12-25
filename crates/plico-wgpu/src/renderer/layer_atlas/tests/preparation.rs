@@ -35,7 +35,7 @@ fn committed_layer_atlas_reuses_its_placements() {
                 count
             );
             let parent = renderer
-                .encode_items(source, [192; 2], [0.; 2], &mut encoder, 0, false)
+                .encode_items(source, [192; 2], [0.; 2], &mut encoder, 0, None)
                 .unwrap();
             assert_eq!(parent.instances.len(), count);
             renderer.pass_scratch.instances = parent.instances;

@@ -3086,7 +3086,7 @@ painter order and native text coverage.
 Plico now follows MyGO's bounded reverse `planCull` before creating image
 bindings or isolated-layer targets. A later unmasked, borderless, non-material
 rectangle with opaque gradient endpoints contributes its interior core. An earlier
-draw is omitted only when its complete clip/mask-constrained visible bounds fit
+draw can be omitted when its complete clip/mask-constrained visible bounds fit
 inside one of the eight largest later cores. Circular rounded rectangles use an
 inner rectangle inset by the largest corner radius and one pixel, following
 MyGO's `occluderOf` principle (revision `2b2ff53d`). The one-pixel slack excludes
@@ -3098,18 +3098,13 @@ Invalid public quad/image input is still validated even when hidden.
 
 `Renderer::force_no_occlusion_culling(true)` and gallery
 `--no-occlusion-culling` reproduce MyGO's `NoCull` comparison. The planner keeps
-one reusable vector per isolated-layer depth, and glyph/image-only scenes first
-take a candidate fast path without computing bounds. Reproduction:
-
-The timing probe is available at commit `7d578f9c`.
+one reusable plan per isolated-layer depth. Glyph/image-only scenes skip the
+bounds pass. The original opaque stack timing probe is available at commit
+`7d578f9c`. Run current pixel and planning checks with the following command.
 
 ```sh
-cargo test --locked -p plico-wgpu --lib occlusion_tests
-cargo test --locked -p plico-wgpu --test renderer_gpu \
-  occlusion::opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels \
-  -- --ignored --test-threads=1
-PLICO_GPU_TIMER=1 cargo test --locked -p plico-wgpu --test occlusion \
-  profile_opaque_panel_stack -- --ignored --test-threads=1 --nocapture
+bun run test:rust -p plico-wgpu --lib --test renderer_gpu -- \
+  occlusion:: --include-ignored --skip profile_ --test-threads=1
 ```
 
 On 2026-11-12, Linux, Intel ARL integrated graphics and Mesa Vulkan, five runs of
@@ -3134,6 +3129,71 @@ both sizes. Draws, color passes and backdrop work matched frame by frame. GPU
 P95 stayed near 5.0 ms at 1120×820 and 9.1 ms at 1960×1435. The improvement
 applies to opaque panel stacks, while this Showcase workload still spends its
 long-frame budget elsewhere.
+
+## Partial occlusion
+
+The same reverse scan subtracts fully opaque cores from large axis-aligned
+fills, gradients and images. Bounds include the antialiasing fringe and round
+outward. The opaque cores round inward. Subtraction produces disjoint scissors
+so translucent surfaces blend once per visible pixel. Multiple cores can also
+cover a draw completely, in which case even image upload can be skipped.
+The original instance retains its geometry, UVs, border and gradient coordinates.
+
+Only the root target with a full redraw or a single damage rectangle qualifies.
+Cropped layers, multiple damage rectangles, masks, shadows and custom materials
+keep the existing whole-draw path. At least 65,536 visible bounding pixels are
+required. A split must save at least a quarter of them and average at least
+16,384 saved pixels per remaining scissor. A 256×256 panel with a small
+central cutout can otherwise cost four draws for little benefit on a discrete GPU.
+The planner permits 64 split attempts, 12 pieces per draw and 32 pieces per
+pass. An over-budget draw keeps its original coverage. Whole-draw culling
+continues even when the split budget is exhausted.
+
+`FrameBatchStats` reports `occlusion_culled_draws`, `occlusion_clipped_draws`
+and `occlusion_clipped_pixels`. The last counter sums removed bounding pixels
+for partially clipped draws. It estimates the work avoided and can count the
+same screen location once per overlapping surface.
+
+### Reproducing the comparison
+
+```sh
+WGPU_BACKEND=vulkan cargo test --locked --release -p plico-wgpu --lib \
+  profile_partial_occlusion -- --ignored --nocapture --test-threads=1
+```
+
+The ignored probe alternates whole-draw culling alone (0) and partial
+culling enabled (1) on one device, with the same scene and RGBA8 target.
+Both modes fold the page background into the clear. The probe compares the
+full RGBA bytes before timing. It warms each mode for 16 frames then measures
+100 frames per mode without readback. Each submission completes before the
+next sample. `planner_us` rows report median and P95 microseconds per scan from
+31 timed batches on prepared draws. The subsequent frame rows include GPU
+timestamp deltas, draw counts and CPU stage timings. Planning is already part
+of preparation, so do not add those two times together.
+
+On 2026-12-26, Linux Vulkan, Core Ultra 9 285K, three runs per adapter at
+3840×2096 produced the following median GPU encoder times in ms (300 frames
+per mode). Three rounded cards with borders and translucent chart images
+covered either 3,378,960 or 6,634,800 pixels of the underlying surface.
+
+| Background | Intel ARL whole → partial | RTX 5080 whole → partial |
+| --- | ---: | ---: |
+| Clear only | 2.099 → 2.097 | 0.130 → 0.130 |
+| Three already hidden fills | 2.105 → 2.105 | 0.130 → 0.130 |
+| Solid, short cards | 2.248 → 2.011 | 0.147 → 0.126 |
+| Gradient, short cards | 2.760 → 2.351 | 0.168 → 0.138 |
+| Image, short cards | 2.996 → 2.553 | 0.175 → 0.141 |
+| Solid, tall cards | 2.799 → 2.286 | 0.181 → 0.139 |
+| Gradient, tall cards | 3.144 → 2.361 | 0.202 → 0.142 |
+| Image, tall cards | 3.075 → 2.284 | 0.209 → 0.143 |
+
+For the six partial cases, CPU planning added about 0.12 µs per frame.
+Median CPU preparation plus encoding rose by 0.43–1.59 µs on Intel and
+0.33–0.49 µs on NVIDIA. The six cases used seven instances and one color pass
+in both modes, with draw calls rising from seven to twelve. The two controls
+needed no additional draws. These are offscreen measurements. Window
+presentation, refresh pacing and application frame rates require separate
+measurements.
 
 ## Border-only ring splitting
 

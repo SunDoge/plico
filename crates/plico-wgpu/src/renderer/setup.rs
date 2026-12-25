@@ -207,6 +207,8 @@ impl Renderer {
             layer_pass_scratch: Vec::new(),
             occlusion_scratch: Vec::new(),
             force_no_occlusion_culling: false,
+            #[cfg(test)]
+            profile_no_partial_occlusion: false,
             force_no_ring_splitting: false,
             force_no_analytic_clip_reduction: false,
             #[cfg(test)]

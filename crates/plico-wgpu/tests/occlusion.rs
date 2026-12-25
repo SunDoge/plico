@@ -122,3 +122,91 @@ fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
         }
     }
 }
+
+#[plico_test::gpu]
+fn clipped_image_keeps_uv_alpha_and_source_when_opaque_covers_move(mut renderer: Renderer) {
+    use crate::image_fixture::sample_image;
+    use crate::render_fixture::assert_pixels_within;
+
+    let mut photo = ImageQuad::new(
+        Quad::new([-13.25, -5.5, 870., 623.], [1.; 4]),
+        sample_image().0,
+    );
+    photo.alpha = 0.75;
+    photo.uv = [0.1, 0.17, 0.7, 0.73];
+    let size = [800, 600];
+    let background = [0.2, 0.4, 0.1, 1.];
+    for (index, x) in [44.75, 200., 520.25, 804., 30.].into_iter().enumerate() {
+        let mut cover = Quad::new([x, 37.75, 540., 520.], [0.1, 0.2, 0.6, 1.]);
+        cover.radii = [15.; 4];
+        cover.shadow_smoothing = 1.;
+        let draws = [Draw::Image(&photo), Draw::Quad(&cover)];
+        renderer.force_no_occlusion_culling(true);
+        let reference = render_draws(&mut renderer, &draws, size, background);
+        let uploads = renderer.image_cache_stats().2;
+        renderer.force_no_occlusion_culling(false);
+        let actual = render_draws(&mut renderer, &draws, size, background);
+        let stats = renderer.batch_stats();
+        assert_eq!(stats.occlusion_clipped_draws, u64::from(index != 3));
+        assert_eq!(stats.instances, 2);
+        assert_eq!(renderer.image_cache_stats().2, uploads);
+        assert_pixels_within(&actual, &reference, 0, format_args!("moving cover {x}"));
+    }
+}
+
+#[plico_test::gpu]
+fn combined_opaque_cores_can_remove_a_whole_image_before_upload(mut renderer: Renderer) {
+    let photo = ImageQuad::new(
+        Quad::new([20., 20., 550., 420.], [1.; 4]),
+        solid_pixel([175, 12, 1, 185]),
+    );
+    let left = Quad::new([0., 0., 345., 480.], [0.9, 0.2, 0.1, 1.]);
+    let right = Quad::new([280., 0., 330., 480.], [0.1, 0.8, 0.2, 1.]);
+    let draws = [Draw::Image(&photo), Draw::Quad(&left), Draw::Quad(&right)];
+    let got = render_draws(&mut renderer, &draws, [640, 480], [0.; 4]);
+    assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
+    assert_eq!(renderer.image_cache_stats().2, 0);
+    renderer.force_no_occlusion_culling(true);
+    let expected = render_draws(&mut renderer, &draws, [640, 480], [0.; 4]);
+    assert!(got == expected);
+}
+
+#[plico_test::gpu]
+fn partial_occlusion_stops_at_backdrop_reads_and_keeps_layer_plans_local(mut renderer: Renderer) {
+    use crate::render_fixture::assert_pixels_within;
+    use crate::scene_fixture::{fill_rgb, fill_rgba, shader_scene};
+    use kurbo::{Affine, Rect};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
+
+    let mut scene = Scene::new();
+    fill_rgba(&mut scene, [25, 30, 50, 203], [2., 3., 714., 508.]);
+    // Mirror the area behind the later panel into an uncovered part of the frame.
+    let mirror = ShaderEffectSource::with_backdrop(
+        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(vec2f(1. - uv.x, uv.y)); }",
+        true,
+    )
+    .unwrap();
+    scene.append_scene(
+        shader_scene(
+            &mut TextContext::new(),
+            ShaderEffectId::new(),
+            mirror,
+            [720., 512.],
+            1.,
+            0.,
+            &[],
+        ),
+        Affine::IDENTITY,
+    );
+    fill_rgba(&mut scene, [220, 85, 152, 128], [0., 0., 720., 512.]);
+    scene.push_clipped_layer(0.7, &Rect::new(24., 40., 510., 475.));
+    fill_rgb(&mut scene, [100, 30, 80], [30., 48., 498., 460.]);
+    fill_rgb(&mut scene, [6, 44, 30], [50., 85., 375., 430.]);
+    scene.pop_layer();
+    fill_rgb(&mut scene, [25, 100, 95], [360., 4., 715., 510.]);
+    let actual = render_full(&mut renderer, &scene, [720, 512]);
+    assert_eq!(renderer.batch_stats().occlusion_clipped_draws, 1);
+    renderer.force_no_occlusion_culling(true);
+    let expected = render_full(&mut renderer, &scene, [720, 512]);
+    assert_pixels_within(&actual, &expected, 0, format_args!("backdrop read"));
+}

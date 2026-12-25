@@ -57,7 +57,7 @@ impl OrderedRun {
         force_general: bool,
     ) -> Self {
         let instance = &instances[start];
-        let scissor = scissors[start].bounds();
+        let scissor = scissors[start].for_run();
         let texture = RunTexture::for_instance(instance);
         let mask = RunMask::of(instance);
         let erase = instance.erases();
@@ -81,7 +81,7 @@ impl OrderedRun {
                 || RunMask::of(other) != mask
                 || additive(other) != plus
                 || pipeline_class(other, force_general) != class
-                || scissors[end].bounds() != scissor
+                || scissors[end].for_run() != scissor
             {
                 break;
             }
