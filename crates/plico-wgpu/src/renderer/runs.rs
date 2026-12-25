@@ -33,7 +33,10 @@ impl OrderedRun {
         };
         let mut pending = None;
         std::iter::from_fn(move || {
-            let mut run = pending.take().or_else(&mut next_run)?;
+            let mut run = match pending.take() {
+                Some(run) => run,
+                None => next_run()?,
+            };
             if run.backdrop.is_none() {
                 while let Some(next) = next_run() {
                     if !run.try_join(&next) {

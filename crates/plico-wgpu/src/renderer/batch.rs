@@ -1058,7 +1058,7 @@ impl Renderer {
                             config: [image.mip_lod(mip_levels), 0., 4., slot as f32],
                             uv: image
                                 .uv_transform
-                                .map_or_else(|| image.uv, |m| [m[0], m[1], m[2], m[3]]),
+                                .map_or(image.uv, |m| [m[0], m[1], m[2], m[3]]),
                             gradient: {
                                 let mode = |v| match v {
                                     peniko::Extend::Pad => 0.,
