@@ -428,7 +428,8 @@ impl Renderer {
             let target = occlusion::replay_target(depth, origin, size, regions);
             #[cfg(test)]
             let target = target.filter(|_| !self.profile_no_partial_occlusion);
-            self.batch_stats.occlusion_culled_draws += plan.build(items, background_count, target);
+            self.batch_stats.occlusion_culled_draws +=
+                plan.build_regions(items, background_count, target, regions);
             self.batch_stats.occlusion_clipped_pixels += plan.saved_pixels;
         }
         let mut batched_layers = if depth == 0 {

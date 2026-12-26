@@ -74,7 +74,7 @@ mod window;
 pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
 pub use window::with_private_gpu_queue;
 #[cfg(feature = "surface")]
 pub use window::{SurfaceHost, WgpuWindow};

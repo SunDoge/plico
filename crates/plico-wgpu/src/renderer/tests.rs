@@ -2240,3 +2240,72 @@ fn direct_bgra_matches_rgba_for_moving_bitmap_and_contours(mut renderer: Rendere
         None
     );
 }
+
+#[plico_test::gpu]
+fn preserved_bgra_damage_keeps_gaps_and_replaces_transparent_pixels(mut renderer: Renderer) {
+    let size = [1024, 512];
+    let texture = crate::texture::create_2d(
+        &renderer.device,
+        None,
+        crate::texture::extent_2d(size),
+        1,
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let view = texture.create_view(&Default::default());
+    let target = Drawable {
+        view: &view,
+        updates: None,
+        preserved: true,
+    };
+    let previous = [1., 0., 0., 1.];
+    let first = renderer
+        .encode_prepared_regions(
+            DrawSource::Borrowed(&[]),
+            size,
+            previous,
+            0.,
+            None,
+            Some(target),
+        )
+        .unwrap();
+    renderer.submit_frame_commands(first).unwrap();
+    let panel = Quad::new([20., 0., 980., 512.], [0., 0., 1., 1.]);
+    let picture = crate::image::ImageQuad::new(
+        Quad::new([50., 10., 920., 490.], [1.; 4]),
+        premultiplied_rgba([1, 1], vec![0, 255, 0, 255]),
+    );
+    let draws = [crate::Draw::Quad(&panel), crate::Draw::Image(&picture)];
+    let regions = [[0, 0, 1024, 200], [0, 300, 1024, 212]];
+    let encoder = renderer
+        .encode_prepared_regions(
+            DrawSource::Borrowed(&draws),
+            size,
+            [0.; 4],
+            0.,
+            Some(&regions),
+            Some(target),
+        )
+        .unwrap();
+    assert!(renderer.batch_stats.occlusion_clipped_pixels > 300_000);
+    renderer.target = Some(Target {
+        texture,
+        view,
+        readback: None,
+        size,
+    });
+    let pixels = renderer.read_frame(encoder, size).unwrap();
+    for (index, &pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (index % 1024, index / 1024);
+        let expected = if (200..300).contains(&y) {
+            [0, 0, 255, 255]
+        } else if (50..970).contains(&x) && (10..500).contains(&y) {
+            [0, 255, 0, 255]
+        } else if (20..1000).contains(&x) {
+            [255, 0, 0, 255]
+        } else {
+            [0; 4]
+        };
+        assert_eq!(pixel, expected, "BGRA at {x},{y}");
+    }
+}

@@ -42,7 +42,7 @@ impl WindowGpuPool {
         }
     }
 
-    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     pub(super) fn with_private_queue<T>(run: impl FnOnce() -> T) -> T {
         struct Restore(Weak<WindowGpuPool>);
         impl Drop for Restore {

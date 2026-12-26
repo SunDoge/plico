@@ -81,7 +81,7 @@ fn backdrop_barriers_stop_later_covers_from_reaching_prior_draws() {
         ],
         ..Default::default()
     };
-    assert_eq!(plan.mark_occluded(0, None), 0);
+    assert_eq!(plan.mark_occluded(0, None, None), 0);
     assert_ne!(plan.visibility(0), Visibility::Culled);
 }
 
@@ -259,7 +259,7 @@ fn partial_occlusion_respects_damage_and_never_draws_in_gaps(mut renderer: Rende
     renderer.force_no_occlusion_culling(false);
     for (regions, clipped) in [
         (&[[32, 41, 624, 389]][..], 1),
-        (&[[32, 41, 300, 389], [380, 41, 276, 389]][..], 0),
+        (&[[32, 41, 300, 389], [380, 41, 276, 389]][..], 1),
         (&[[96, 64, 192, 64]][..], 0),
     ] {
         let mut expected = render_draws(&mut renderer, &[], size, [0., 0., 1., 1.]);

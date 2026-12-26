@@ -26,6 +26,7 @@ pub(crate) struct DevicePipelines {
     pub(super) atlas_layout: wgpu::BindGroupLayout,
     pub(super) layout: wgpu::PipelineLayout,
     bgra: [OnceCell<wgpu::RenderPipeline>; PipelineClass::COUNT + 1],
+    bgra_clear: OnceCell<wgpu::RenderPipeline>,
     pub(super) clear_pipeline: wgpu::RenderPipeline,
     pub(super) default_module: wgpu::ShaderModule,
     pub(super) default_pipeline: wgpu::RenderPipeline,
@@ -55,26 +56,8 @@ impl DevicePipelines {
                 bindings::uniform_slot(wgpu::BufferSize::new(FrameUniform::SIZE)),
             )],
         );
-        let clear_shader = crate::pipeline::shader_module(
-            device,
-            "Plico damaged region replacement",
-            include_str!("../clear.wgsl").into(),
-        );
-        let clear_layout = crate::pipeline::layout(device, None, &[Some(&frame_layout)]);
-        #[cfg(all(feature = "profiling", feature = "surface"))]
-        let _timer = crate::window_profile::PipelineTimer::start();
-        let clear_pipeline = crate::pipeline::color_pipeline(
-            device,
-            "Plico replace background",
-            &clear_layout,
-            &clear_shader,
-            (wgpu::TextureFormat::Rgba8Unorm, None),
-            ("vs", "fs"),
-            &[],
-            &[Some(instance_layout(
-                &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
-            ))],
-        );
+        let clear_pipeline =
+            Self::replacement(device, &frame_layout, wgpu::TextureFormat::Rgba8Unorm);
 
         let atlas_layout = crate::texture::AtlasTexture::binding_layout(device);
         let layout = crate::pipeline::layout(
@@ -100,6 +83,7 @@ impl DevicePipelines {
             frame_layout,
             atlas_layout,
             layout,
+            bgra_clear: Default::default(),
             bgra: Default::default(),
             clear_pipeline,
             default_module,
@@ -283,6 +267,44 @@ impl DevicePipelines {
         )
     }
 
+    fn replacement(
+        device: &wgpu::Device,
+        frame_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        let clear_shader = crate::pipeline::shader_module(
+            device,
+            "Plico damaged region replacement",
+            include_str!("../clear.wgsl").into(),
+        );
+        let clear_layout = crate::pipeline::layout(device, None, &[Some(frame_layout)]);
+        #[cfg(all(feature = "profiling", feature = "surface"))]
+        let _timer = crate::window_profile::PipelineTimer::start();
+        crate::pipeline::color_pipeline(
+            device,
+            "Plico replace background",
+            &clear_layout,
+            &clear_shader,
+            (format, None),
+            ("vs", "fs"),
+            &[],
+            &[Some(instance_layout(
+                &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+            ))],
+        )
+    }
+    pub(super) fn clear_for(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> &wgpu::RenderPipeline {
+        if format == wgpu::TextureFormat::Bgra8Unorm {
+            self.bgra_clear
+                .get_or_init(|| Self::replacement(device, &self.frame_layout, format))
+        } else {
+            &self.clear_pipeline
+        }
+    }
     // X11 Vulkan surfaces often expose only BGRA. Compile only classes
     // actually used by self-contained frames sent directly to that view.
     pub(super) fn bgra_pipeline(

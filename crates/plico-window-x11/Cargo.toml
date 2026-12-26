@@ -8,7 +8,7 @@ publish = false
 [target.'cfg(target_os = "linux")'.dependencies]
 plico-window = {path="../plico-window"}
 plico-renderer.workspace = true
-plico-wgpu = { path = "../plico-wgpu", features = ["surface"] }
+plico-wgpu = { path = "../plico-wgpu", features = ["vulkan-presentation"] }
 dpi = "0.1"
 raw-window-handle = "0.6"
 rustix = {version="1", features=["event","pipe"]}

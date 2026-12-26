@@ -1,4 +1,4 @@
-//! Preserved images for private Wayland Vulkan windows. Like GDK 4.18.6
+//! Preserved images for private Linux Vulkan windows. Like GDK 4.18.6
 //! (gdkvulkancontext.c), disable clipping and repair each image separately.
 //! wgpu owns rendering and transitions, but never configures this surface
 //! while the native swapchain is live.
@@ -43,6 +43,7 @@ struct SwapImage {
 
 pub(super) struct Swap {
     history: ImageHistory,
+    policy: crate::scene::image_history::RedrawPolicy,
     incremental_present: bool,
     #[cfg(test)]
     pub(super) capture: Option<(crate::readback::Layout, wgpu::Buffer)>,
@@ -76,11 +77,23 @@ impl Swap {
         cfg: &wgpu::SurfaceConfiguration,
         old: Option<&Self>,
     ) -> Option<Self> {
-        if cfg.format != wgpu::TextureFormat::Rgba8Unorm
-            || !cfg.usage.contains(wgpu::TextureUsages::COPY_DST)
-        {
-            return None;
-        }
+        let format = match cfg.format {
+            wgpu::TextureFormat::Rgba8Unorm
+                if cfg.usage.contains(wgpu::TextureUsages::COPY_DST) =>
+            {
+                vk::Format::R8G8B8A8_UNORM
+            }
+            wgpu::TextureFormat::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
+            _ => return None,
+        };
+        let alpha = match cfg.alpha_mode {
+            wgpu::CompositeAlphaMode::Auto | wgpu::CompositeAlphaMode::Opaque => {
+                vk::CompositeAlphaFlagsKHR::OPAQUE
+            }
+            wgpu::CompositeAlphaMode::PreMultiplied => vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED,
+            wgpu::CompositeAlphaMode::Inherit => vk::CompositeAlphaFlagsKHR::INHERIT,
+            _ => return None,
+        };
         let dev = &gpu.device;
         // SAFETY: the pool chose a presentation-capable device from this
         // instance. No wgpu acquisition, configuration or exported queue can
@@ -103,7 +116,7 @@ impl Swap {
             let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_DST;
             #[cfg(test)]
             let usage = usage | vk::ImageUsageFlags::TRANSFER_SRC;
-            let format = vk::Format::R8G8B8A8_UNORM;
+
             let space = vk::ColorSpaceKHR::SRGB_NONLINEAR;
             let present_mode = match cfg.present_mode {
                 wgpu::PresentMode::Mailbox => vk::PresentModeKHR::MAILBOX,
@@ -111,9 +124,7 @@ impl Swap {
                 _ => return None,
             };
             if !caps.supported_usage_flags.contains(usage)
-                || !caps
-                    .supported_composite_alpha
-                    .contains(vk::CompositeAlphaFlagsKHR::OPAQUE)
+                || !caps.supported_composite_alpha.contains(alpha)
                 || (caps.current_extent.width != u32::MAX && extent != caps.current_extent)
                 || !(caps.min_image_extent.width..=caps.max_image_extent.width).contains(&cfg.width)
                 || !(caps.min_image_extent.height..=caps.max_image_extent.height)
@@ -140,7 +151,7 @@ impl Swap {
                 .image_array_layers(1)
                 .image_usage(usage)
                 .pre_transform(caps.current_transform)
-                .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
+                .composite_alpha(alpha)
                 .present_mode(present_mode)
                 .clipped(false);
             let swap = loader.create_swapchain(&create, None).ok()?;
@@ -168,7 +179,7 @@ impl Swap {
             #[cfg(test)]
             let image_usage = image_usage | wgpu::TextureUsages::COPY_SRC;
             let desc = wgpu::TextureDescriptor {
-                label: Some("Plico preserved Wayland image"),
+                label: Some("Plico preserved Vulkan image"),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
@@ -226,9 +237,10 @@ impl Swap {
                     ),
                 })
                 .collect();
-            tracing::debug!("using preserved Wayland Vulkan images");
+            tracing::debug!("using preserved Vulkan images");
             Some(Self {
                 history: Default::default(),
+                policy: Default::default(),
                 incremental_present,
                 #[cfg(test)]
                 capture: None,
@@ -369,9 +381,13 @@ impl WgpuWindow {
         let slot = index as usize;
         let image = &mut swap.images[slot];
         let texture = &image.texture;
-        let direct = !initial && plan.supports_preserved_target();
+        let bgra = texture.format() == wgpu::TextureFormat::Bgra8Unorm;
+        let direct = !initial
+            && plan.supports_preserved_target()
+            && (!bgra || (self.renderer.default_material_active() && plan.supports_bgra()));
         let mut encoder = if direct {
-            let repaired = swap.history.repair(slot, &plan);
+            let mut repaired = swap.history.repair(slot, &plan);
+            swap.policy.choose(&mut repaired);
             let view = image
                 .view
                 .get_or_insert_with(|| texture.create_view(&Default::default()));
@@ -395,7 +411,14 @@ impl WgpuWindow {
                 }
                 self.renderer.encode_scene_target(&plan, None)?
             };
-            self.renderer.encode_present_copy(&mut encoder, texture);
+            if bgra {
+                let view = image
+                    .view
+                    .get_or_insert_with(|| texture.create_view(&Default::default()));
+                self.renderer.encode_present_blit(&mut encoder, view);
+            } else {
+                self.renderer.encode_present_copy(&mut encoder, texture);
+            }
             encoder
         };
         // Unlike read_retained_rgba, sample the actual acquired image
@@ -432,7 +455,9 @@ impl WgpuWindow {
         drop(pending);
         swap.consumed[swap.frame] = submitted;
         swap.frame = (swap.frame + 1) % swap.consumed.len();
+        #[cfg(feature = "wayland-presentation")]
         self.flights.submitted(&self.device.queue);
+        #[cfg(feature = "wayland-presentation")]
         if let Some(feedback) = &mut self.feedback {
             feedback.request(
                 #[cfg(feature = "profiling")]

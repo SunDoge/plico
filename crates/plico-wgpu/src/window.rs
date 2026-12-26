@@ -173,15 +173,15 @@ mod feedback;
 #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
 #[path = "window_flights.rs"]
 mod flights;
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
 #[path = "window_vulkan.rs"]
 mod vulkan;
 
 /// Run a Linux event loop without exporting devices or queues to widgets.
-/// Enables preserved swapchain images on eligible opaque Wayland Vulkan
+/// Enables preserved swapchain images on eligible Wayland and X11 Vulkan
 /// windows. Do not use for external GPU content. Custom factories and
 /// recording use the ordinary window path.
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
 pub fn with_private_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
     WindowGpuPool::with_private_queue(run)
 }
@@ -192,7 +192,7 @@ pub struct WgpuWindow {
     probe: Option<crate::FrameProbe>,
     #[cfg(all(feature = "profiling", feature = "surface"))]
     timings: crate::SurfaceTimings,
-    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     swap: Option<vulkan::Swap>,
     renderer: Renderer,
     surface: Arc<wgpu::Surface<'static>>,
@@ -314,13 +314,23 @@ impl WgpuWindow {
                 .entered();
         let config =
             Self::surface_configuration(&renderer, &surface, window.as_ref(), transparent)?;
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
-        let swap = (gpu_pool.private && wayland_clock && !transparent)
-            .then(|| vulkan::Swap::new(&device, &surface, &config, None))
-            .flatten();
-        #[cfg(not(all(target_os = "linux", feature = "wayland-presentation")))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        #[cfg(not(feature = "wayland-presentation"))]
+        let wayland_clock = false;
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        let swap = (gpu_pool.private
+            && ((wayland_clock && !transparent)
+                || window.display_handle().is_ok_and(|h| {
+                    matches!(
+                        h.as_raw(),
+                        RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)
+                    )
+                })))
+        .then(|| vulkan::Swap::new(&device, &surface, &config, None))
+        .flatten();
+        #[cfg(not(all(target_os = "linux", feature = "vulkan-presentation")))]
         let managed = true;
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
         let managed = swap.is_none();
         window.set_opaque(!transparent);
         if managed {
@@ -341,7 +351,7 @@ impl WgpuWindow {
             .as_ref()
             .and_then(|_| crate::macos_transaction::NativeTransaction::new(&surface));
         Ok(Self {
-            #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+            #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
             swap,
             #[cfg(all(feature = "profiling", feature = "surface"))]
             probe: None,
@@ -485,7 +495,7 @@ impl WgpuWindow {
             // Drop any prefetched drawable before wgpu unconfigures the old device.
             self.surface_acquire = None;
         }
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
         {
             self.swap = None;
         }
@@ -803,7 +813,7 @@ impl WgpuWindow {
 
     fn configure_window_surface(&mut self) -> Result<()> {
         self.buffer_extent = [self.config.width, self.config.height];
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
         if let Some(old) = self.swap.take() {
             self.swap = vulkan::Swap::new(&self.device, &self.surface, &self.config, Some(&old));
             if self.swap.is_some() {
@@ -1035,9 +1045,13 @@ impl WgpuWindow {
         let plan = if self.pending_frame.is_some() {
             None
         } else {
+            #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+            let preserved = self.swap.is_some();
+            #[cfg(not(all(target_os = "linux", feature = "vulkan-presentation")))]
+            let preserved = false;
             Some(
                 self.renderer
-                    .plan_prepared_frame(prepared, self.damage_enabled),
+                    .plan_window_frame(prepared, self.damage_enabled, preserved),
             )
         };
         if plan.as_ref().is_some_and(|plan| plan.unchanged()) {
@@ -1091,7 +1105,7 @@ impl WgpuWindow {
             self.retained_size = None;
             self.direct_frame = None;
         }
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
         if self.swap.is_some() {
             let plan = plan.expect("private presentation never prefetches");
             let result = self.present_preserved(plan, initial);

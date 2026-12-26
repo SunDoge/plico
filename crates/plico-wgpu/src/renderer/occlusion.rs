@@ -132,11 +132,21 @@ impl Plan {
         opaque.then_some(core)
     }
 
-    pub(super) fn build(
+    #[cfg(test)]
+    fn build(
         &mut self,
         items: DrawSource<'_>,
         background_count: usize,
         target: Option<[u32; 4]>,
+    ) -> u64 {
+        self.build_regions(items, background_count, target, None)
+    }
+    pub(super) fn build_regions(
+        &mut self,
+        items: DrawSource<'_>,
+        background_count: usize,
+        target: Option<[u32; 4]>,
+        regions: Option<&[[u32; 4]]>,
     ) -> u64 {
         self.clear();
 
@@ -183,10 +193,15 @@ impl Plan {
                 _ => {}
             }
         }
-        self.mark_occluded(background_count, target)
+        self.mark_occluded(background_count, target, regions)
     }
 
-    fn mark_occluded(&mut self, background_count: usize, target: Option<[u32; 4]>) -> u64 {
+    fn mark_occluded(
+        &mut self,
+        background_count: usize,
+        target: Option<[u32; 4]>,
+        regions: Option<&[[u32; 4]]>,
+    ) -> u64 {
         // Keep only the eight largest later covers, bounding the reverse pass just
         // as MyGO does. Backdrop readers are painter-order barriers.
         let mut covers = [Cover::default(); 8];
@@ -209,12 +224,13 @@ impl Plan {
                     && let Some(target) = target
                 {
                     attempts += 1;
-                    info.visibility = split(
+                    info.visibility = split_regions(
                         &mut self.areas,
                         &mut self.saved_pixels,
                         visible,
                         target,
                         later,
+                        regions,
                     );
                 }
                 if info.visibility == Visibility::Culled {
@@ -241,7 +257,7 @@ impl Plan {
     }
 }
 
-// Multiple dirty regions would multiply the replay budget. Nested render
+// Seed the bounded split with the dirty regions themselves. Nested render
 // targets and atlas tiles also have independent viewport origins.
 pub(super) fn replay_target(
     depth: usize,
@@ -254,6 +270,12 @@ pub(super) fn replay_target(
     }
     let area = match regions {
         None => [0, 0, size[0], size[1]],
+        Some(areas)
+            if (2..=4).contains(&areas.len())
+                && areas.iter().any(|&a| pixels(a) >= u64::from(MIN_AREA)) =>
+        {
+            [0, 0, size[0], size[1]]
+        }
         Some([area]) => intersect_scissor(*area, [0, 0, size[0], size[1]])?,
         _ => return None,
     };
@@ -420,12 +442,23 @@ fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
     outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
 }
 
+#[cfg(test)]
 fn split(
     areas: &mut Vec<[u32; 4]>,
     saved_pixels: &mut u64,
     visible: [f32; 4],
     target: [u32; 4],
     covers: &[Cover],
+) -> Visibility {
+    split_regions(areas, saved_pixels, visible, target, covers, None)
+}
+fn split_regions(
+    areas: &mut Vec<[u32; 4]>,
+    saved_pixels: &mut u64,
+    visible: [f32; 4],
+    target: [u32; 4],
+    covers: &[Cover],
+    regions: Option<&[[u32; 4]]>,
 ) -> Visibility {
     let start = areas.len();
     if start >= MAX_PASS_PIECES {
@@ -437,16 +470,21 @@ fn split(
     else {
         return Visibility::Visible;
     };
-    let total = pixels(whole);
+    let mut pieces = [[0; 4]; MAX_PIECES];
+    let mut len = 0;
+    for &area in regions.unwrap_or(&[whole]) {
+        if let Some(piece) = intersect_scissor(whole, area) {
+            pieces[len] = piece;
+            len += 1;
+        }
+    }
+    let total: u64 = pieces[..len].iter().copied().map(pixels).sum();
     // The sum is an upper bound even if the cores overlap or lie offscreen.
     if total < u64::from(MIN_AREA) || covers.iter().map(|c| c.area).sum::<f32>() * 4. < total as f32
     {
         return Visibility::Visible;
     }
 
-    let mut pieces = [[0; 4]; MAX_PIECES];
-    pieces[0] = whole;
-    let mut len = 1;
     let mut saved = 0;
     // Spend the bounded scissor budget on large covers first. Keep a
     // profitable partial solution if another cut would fragment it too far.

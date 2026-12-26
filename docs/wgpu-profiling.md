@@ -3139,8 +3139,10 @@ so translucent surfaces blend once per visible pixel. Multiple cores can also
 cover a draw completely, in which case even image upload can be skipped.
 The original instance retains its geometry, UVs, border and gradient coordinates.
 
-Only the root target with a full redraw or a single damage rectangle qualifies.
-Cropped layers, multiple damage rectangles, masks, shadows and custom materials
+Root targets qualify on a full redraw or up to four disjoint damage rectangles.
+For partial redraws the planner starts with intersections of the visible bounds
+and damage rectangles. All pieces share the same per-draw and per-pass budgets.
+Cropped layers, larger damage sets, masks, shadows and custom materials
 keep the existing whole-draw path. At least 65,536 visible bounding pixels are
 required. A split must save at least a quarter of them and average at least
 16,384 saved pixels per remaining scissor. A 256×256 panel with a small
@@ -3155,7 +3157,7 @@ covers. Each plan remembers the last 16 immutable image IDs and opacity
 results. At most 32 MiB of new source pixels can be checked per plan.
 If the scan budget runs out, the image is drawn without claiming coverage.
 
-On Linux Vulkan, self-contained source-over scenes can draw directly to
+On ordinary Linux Vulkan surfaces, self-contained source-over scenes can draw directly to
 BGRA8 Unorm swapchain images on full redraws and updates covering at least
 40% of the window. The renderer draws the entire image in that case.
 The first frame, recording, custom materials, layers, external surfaces,

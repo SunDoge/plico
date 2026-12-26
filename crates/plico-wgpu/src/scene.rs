@@ -2907,20 +2907,16 @@ pub(crate) struct SceneFramePlan {
 impl SceneFramePlan {
     const VIEWPORT_REDRAW_CUTOFF: f64 = 0.8;
 
-    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     pub(crate) fn supports_preserved_target(&self) -> bool {
         self.prepared.reusable_raster()
     }
     #[cfg(feature = "surface")]
-    pub(crate) fn can_draw_bgra(&self) -> bool {
+    pub(crate) fn supports_bgra(&self) -> bool {
         // The alternate pipelines support source-over only. Effects, layers
         // and erase still use the canonical RGBA offscreen target.
         self.prepared.is_atlas_leaf()
             && self.prepared.reusable_raster()
-            && self.regions.as_ref().is_none_or(|rs| {
-                let area: u64 = rs.iter().map(|r| u64::from(r[2]) * u64::from(r[3])).sum();
-                area * 5 >= u64::from(self.size[0]) * u64::from(self.size[1]) * 2
-            })
             && !self
                 .prepared
                 .draws
@@ -2928,6 +2924,13 @@ impl SceneFramePlan {
                 .any(|draw| matches!(draw, PreparedDraw::Erase(_)))
     }
 
+    #[cfg(feature = "surface")]
+    pub(crate) fn can_draw_bgra(&self) -> bool {
+        self.regions.as_ref().is_none_or(|rs| {
+            let area: u64 = rs.iter().map(|r| u64::from(r[2]) * u64::from(r[3])).sum();
+            area * 5 >= u64::from(self.size[0]) * u64::from(self.size[1]) * 2
+        }) && self.supports_bgra()
+    }
     #[cfg(feature = "surface")]
     pub(crate) fn can_draw_direct(&self, previous: Option<&Self>) -> bool {
         // Never read a swapchain image as a backdrop. Require a self-contained
@@ -3008,6 +3011,7 @@ impl Renderer {
         size: [u32; 2],
         background: [f32; 4],
         damage: bool,
+        preserved: bool,
     ) -> Option<Vec<[u32; 4]>> {
         let started = tracing::enabled!(target: "plico::perf::damage", tracing::Level::TRACE)
             .then(std::time::Instant::now);
@@ -3062,7 +3066,9 @@ impl Renderer {
         // stationary sidebar still pays off at three quarters of the frame.
         let damage = self.scene_damage.damage_rects();
         let coverage = damage.coverage(size[0], size[1]);
-        let cutoff = if cfg!(target_os = "linux")
+        let cutoff = if preserved {
+            1.
+        } else if cfg!(target_os = "linux")
             && damage.rects().len() == 1
             && self.adapter_info().backend == wgpu::Backend::Vulkan
             && self.adapter_info().device_type == wgpu::DeviceType::IntegratedGpu
@@ -3235,12 +3241,20 @@ impl Renderer {
         frame: PreparedFrame,
         damage: bool,
     ) -> SceneFramePlan {
+        self.plan_window_frame(frame, damage, false)
+    }
+    pub(crate) fn plan_window_frame(
+        &mut self,
+        frame: PreparedFrame,
+        damage: bool,
+        preserved: bool,
+    ) -> SceneFramePlan {
         let PreparedFrame {
             prepared,
             size,
             background,
         } = frame;
-        let regions = self.scene_regions(&prepared, size, background, damage);
+        let regions = self.scene_regions(&prepared, size, background, damage, preserved);
         SceneFramePlan {
             prepared,
             size,
@@ -3523,12 +3537,12 @@ mod storage_profile {
         assert_eq!(prepared.flattened.len(), 257);
         assert!(
             renderer
-                .scene_regions(&prepared, size, [1.; 4], true)
+                .scene_regions(&prepared, size, [1.; 4], true, false)
                 .is_none()
         );
         assert!(
             renderer
-                .scene_regions(&prepared, size, [1.; 4], true)
+                .scene_regions(&prepared, size, [1.; 4], true, false)
                 .unwrap()
                 .is_empty()
         );

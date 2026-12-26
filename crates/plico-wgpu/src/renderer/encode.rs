@@ -799,7 +799,10 @@ impl Renderer {
                 );
                 if !clear_regions.is_empty() && segment_start == 0 {
                     // One replacement draw clears all disjoint rectangles.
-                    pass.set_pipeline(&self.pipelines.clear_pipeline);
+                    pass.set_pipeline(
+                        self.pipelines
+                            .clear_for(&self.device, view.texture().format()),
+                    );
                     pass.draw(0..6, draw_count as u32..upload_count as u32);
                     self.batch_stats.clears += clear_regions.len() as u64;
                     self.batch_stats.clear_draw_calls += 1;
@@ -1095,9 +1098,7 @@ impl Renderer {
         // and leave the analytic shader in charge of the original edges.
         let strips;
         let areas = if let InstanceScissor::Visible(span) = run.scissor {
-            // The planner already intersected these pieces with the only
-            // replay region. Never apply them to another layer or damage run.
-            debug_assert_eq!(areas.len(), 1);
+            // The planner already intersected the pieces with every dirty region.
             debug_assert_eq!(viewport_origin, [0, 0]);
             self.occlusion_scratch[self.layer_depth as usize].scissors(span)
         } else if specialized

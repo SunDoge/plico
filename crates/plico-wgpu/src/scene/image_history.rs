@@ -9,6 +9,36 @@ use std::{borrow::Cow, collections::VecDeque};
 
 const HISTORY: usize = 6;
 
+// A preserved target trades a load and scissored replacement draws for
+// skipping static pixels. Charge extra scissors a fixed setup cost plus
+// a fraction of the target. Keep the previous choice near the crossover.
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+#[derive(Default)]
+pub(crate) struct RedrawPolicy {
+    partial: bool,
+}
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+impl RedrawPolicy {
+    fn use_partial(&mut self, size: [u32; 2], regions: &[[u32; 4]]) -> bool {
+        let pixels = u64::from(size[0]) * u64::from(size[1]);
+        let dirty: u64 = regions
+            .iter()
+            .map(|r| u64::from(r[2]) * u64::from(r[3]))
+            .sum();
+        let extra = regions.len().saturating_sub(1) as u64;
+        let cost = dirty + extra * (pixels / 64 + 8192);
+        self.partial = cost * 100 < pixels * if self.partial { 80 } else { 77 };
+        self.partial
+    }
+    pub(crate) fn choose(&mut self, plan: &mut Cow<'_, SceneFramePlan>) {
+        if let Some(regions) = plan.regions.as_deref()
+            && !self.use_partial(plan.size, regions)
+        {
+            plan.to_mut().require_full_redraw();
+        }
+    }
+}
+
 struct Update {
     image: usize,
     regions: Option<Vec<[u32; 4]>>,
@@ -26,7 +56,7 @@ impl ImageHistory {
         self.recent.clear();
     }
 
-    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     pub(crate) fn has_baseline(&self) -> bool {
         !self.recent.is_empty()
     }
@@ -198,6 +228,24 @@ mod tests {
     use kurbo::{Affine, Rect};
     use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
+
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+    #[test]
+    fn redraw_policy_charges_fragments_and_holds_near_crossover() {
+        let size = [1000, 1000];
+        let mut policy = RedrawPolicy::default();
+        assert!(!policy.use_partial(size, &[[0, 0, 1000, 780]]));
+        assert!(policy.use_partial(size, &[[0, 0, 1000, 760]]));
+        assert!(policy.use_partial(size, &[[0, 0, 1000, 780]]));
+        assert!(!policy.use_partial(
+            size,
+            &[[0, 0, 1000, 260], [0, 300, 1000, 260], [0, 600, 1000, 260]]
+        ));
+        assert!(policy.use_partial(
+            size,
+            &[[0, 0, 1000, 200], [0, 300, 1000, 200], [0, 600, 1000, 200]]
+        ));
+    }
 
     #[plico_test::gpu]
     fn damage_history_reuses_partial_frame_storage(mut renderer: Renderer) {

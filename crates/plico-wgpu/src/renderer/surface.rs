@@ -154,16 +154,24 @@ impl Renderer {
     ) -> Result<()> {
         self.prepare_present(format)?;
         let submit_started = Instant::now();
+        self.encode_present_blit(&mut encoder, destination);
+        self.submit_present_commands(encoder, submit_started)
+            .map(drop)
+    }
+
+    pub(crate) fn encode_present_blit(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        destination: &wgpu::TextureView,
+    ) {
         let view = &self.target.as_ref().unwrap().view;
         self.blitter.as_mut().unwrap().encode(
             &self.device,
-            &mut encoder,
+            encoder,
             view,
             destination,
             &self.frame.buffer,
         );
-        self.submit_present_commands(encoder, submit_started)
-            .map(drop)
     }
 
     #[cfg(any(feature = "surface", test))]
