@@ -252,38 +252,12 @@ impl Renderer {
         let counters = (self.layer_allocations, self.layer_reuses);
         if !unchanged {
             let sources_unchanged = self.begin_image_frame(items);
-            let texture_limit = self.layer_texture_limit();
-            if let Some(height) = self
-                .positioned_glyph_atlas
-                .as_mut()
-                .and_then(|atlas| atlas.begin_frame(texture_limit))
-            {
-                self.positioned_glyph_atlas = None;
-                self.positioned_glyph_atlas_height = height;
-            }
-            if let Some(masks) = &mut self.path_masks {
-                if masks.full || masks.unsubmitted {
-                    self.path_masks = None;
-                } else {
-                    masks.begin_frame(sources_unchanged, |id| self.images.retains_source(id));
-                }
-            }
+            self.begin_atlas_frame(sources_unchanged);
             self.prepare_effect_frame(items)?;
         }
         let result = self.encode_frame_at(items, size, background, time, regions, drawable);
-        if result.is_ok()
-            && let Some(masks) = &mut self.path_masks
-        {
-            let (copies, bytes) = masks.upload(&self.queue);
-            self.images.uploads += copies;
-            self.images.upload_bytes += bytes;
-        }
-        if result.is_ok()
-            && let Some(glyphs) = &mut self.positioned_glyph_atlas
-        {
-            let (copies, bytes) = glyphs.upload(&self.queue);
-            self.images.uploads += copies;
-            self.images.upload_bytes += bytes;
+        if result.is_ok() {
+            self.upload_atlas_pages();
         }
         if result.is_ok()
             && let Some(mips) = self.images.pending_mip_commands(&self.device)

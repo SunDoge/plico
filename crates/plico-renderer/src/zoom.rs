@@ -325,12 +325,6 @@ impl FrameSource for ZoomSource {
         }
         Some(state)
     }
-    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.ime_query_text(range).map(|result| result.value)
-    }
-    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
-        self.ime_query_bounds(range).map(|result| result.value)
-    }
     fn ime_query_text(
         &self,
         range: std::ops::Range<usize>,

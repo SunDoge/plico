@@ -133,8 +133,7 @@ impl Renderer {
     /// Drop native positioned-font and bitmap caches; retained scenes can still
     /// own already prepared bitmap resources.
     pub fn trim_positioned_glyph_cache(&mut self) {
-        self.positioned_glyph_atlas = None;
-        self.positioned_glyph_atlas_height = crate::positioned_glyph_atlas::INITIAL_HEIGHT;
+        self.release_glyph_atlas();
         #[cfg(not(target_arch = "wasm32"))]
         {
             *self.glyphs.borrow_mut() = Default::default();

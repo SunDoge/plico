@@ -7,7 +7,7 @@ use std::time::Duration;
 use plico::{Align, CalendarDate, CalendarState, Color, Justify, TimeOfDay};
 use plico_renderer::{KeyPhase, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
-use super::spring::{AxisDrag, DragSpring, primary_or_touch};
+use super::spring::{AxisDrag, DragMode, DragSpring, DragStep};
 use super::{Look, is_cupertino};
 use crate::style::FlexDirection;
 use crate::widgets::{calendar, column, row, text};
@@ -112,7 +112,7 @@ pub fn wheel<S: AsRef<str>>(
             let start = center_index.saturating_sub(2);
             let end = (center_index + 2).min(count - 1);
 
-            let (owner, ()) = ui.widget(WheelSpec {
+            let (owner, ()) = ui.widget(WheelWidget {
                 label: label.to_owned(),
                 count,
                 value: *selected,
@@ -259,13 +259,6 @@ pub fn wheel_time_picker(ui: &mut Ui<'_>, time: &mut TimeOfDay, use_12_hour: boo
     changed
 }
 
-struct WheelSpec {
-    label: String,
-    count: usize,
-    value: usize,
-    physics: Rc<RefCell<WheelPhysics>>,
-}
-
 struct WheelWidget {
     label: String,
     count: usize,
@@ -273,21 +266,8 @@ struct WheelWidget {
     physics: Rc<RefCell<WheelPhysics>>,
 }
 
-impl WidgetSpec for WheelSpec {
-    type Widget = WheelWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            WheelWidget {
-                label: self.label,
-                count: self.count,
-                value: self.value,
-                physics: self.physics,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for WheelWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
@@ -343,41 +323,27 @@ impl Widget for WheelWidget {
                 let now = cx.now();
                 let max_offset = (self.count.saturating_sub(1) as f32) * ROW_HEIGHT;
                 let phys = &mut *self.physics.borrow_mut();
-                match ev.phase {
-                    PointerPhase::Down if primary_or_touch(ev) => {
-                        cx.focus_self();
-                        phys.drag
-                            .begin(ev, now, &mut phys.spring, ev.position.y as f32, true);
-                        EventResult::HANDLED
-                    }
-                    PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                        let y = ev.position.y as f32;
-                        if let Some(velocity) = phys.drag.sample(now, y, -1.) {
-                            phys.spring.velocity = velocity;
+                match phys
+                    .drag
+                    .pointer_step(ev, now, &mut phys.spring, -1., DragMode::Wheel)
+                {
+                    DragStep::Respond(reply) => {
+                        if ev.phase == PointerPhase::Down && reply.handled {
+                            cx.focus_self();
                         }
-                        let dy = y - phys.drag.start[1];
-                        phys.spring.position =
-                            (phys.drag.start_position - dy).clamp(0., max_offset);
-                        EventResult::REBUILD
+                        return reply;
                     }
-                    PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
-                        phys.drag.end();
-                        let v = phys.drag.release_velocity(now, phys.spring.velocity);
+                    DragStep::Move(offset) => phys.spring.position = offset.clamp(0., max_offset),
+                    DragStep::Release(v) => {
                         let projected = (phys.spring.position + v * 0.25).clamp(0., max_offset);
-                        let target = ((projected / ROW_HEIGHT).round() as usize)
+                        phys.target_index = ((projected / ROW_HEIGHT).round() as usize)
                             .min(self.count.saturating_sub(1));
-                        phys.target_index = target;
                         phys.commit_pending = true;
-                        phys.spring.start_settle(now, v);
-                        EventResult::REBUILD
                     }
-                    PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
-                        phys.drag.end();
-                        phys.spring.start_settle(now, 0.);
-                        EventResult::REBUILD
-                    }
-                    _ => EventResult::IGNORED,
+                    DragStep::Cancel => {}
+                    DragStep::Tap => return EventResult::IGNORED,
                 }
+                EventResult::REBUILD
             }
             UiEvent::Key(ev)
                 if cx.focused() && ev.phase == KeyPhase::Down && ev.modifiers.is_empty() =>

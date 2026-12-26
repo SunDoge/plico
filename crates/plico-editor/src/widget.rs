@@ -1319,9 +1319,6 @@ impl Widget for CodeEditor {
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
         self.query_bounds(range)
     }
-    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f32; 4]> {
-        self.query_bounds(range).map(|result| result.value)
-    }
     fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
         self.query_point(point)
     }
@@ -1330,8 +1327,5 @@ impl Widget for CodeEditor {
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<String>> {
         self.query_document(range)
-    }
-    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.query_document(range).map(|result| result.value)
     }
 }

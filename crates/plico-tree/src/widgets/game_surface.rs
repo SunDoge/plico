@@ -25,21 +25,13 @@ pub fn game_surface(
     on_input: impl Fn(ViewInput) -> bool + 'static,
     draw: impl Fn(&mut Drawing, Rect) + 'static,
 ) {
-    ui.widget(GameSurfaceSpec {
+    ui.widget(GameSurfaceWidget {
         label: label.to_owned(),
         width,
         height,
         on_input: Rc::new(on_input),
         draw: Rc::new(draw),
     });
-}
-
-struct GameSurfaceSpec {
-    label: String,
-    width: f32,
-    height: f32,
-    on_input: InputHandler,
-    draw: DrawHandler,
 }
 
 struct GameSurfaceWidget {
@@ -50,22 +42,8 @@ struct GameSurfaceWidget {
     draw: DrawHandler,
 }
 
-impl WidgetSpec for GameSurfaceSpec {
-    type Widget = GameSurfaceWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            GameSurfaceWidget {
-                label: self.label,
-                width: self.width,
-                height: self.height,
-                on_input: self.on_input,
-                draw: self.draw,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for GameSurfaceWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::PAINT;

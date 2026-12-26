@@ -722,6 +722,7 @@ impl Renderer {
                                 .positioned_glyph_atlas
                                 .as_ref()
                                 .unwrap()
+                                .page
                                 .binding
                                 .clone();
                             self.intern_frame_image(binding)
@@ -754,7 +755,7 @@ impl Renderer {
                             self.pack_mask(&image.image, path_tint)?.map(|tile| {
                                 atlas_tile = Some(tile);
                                 coverage_channel = 3.;
-                                self.path_masks.as_ref().unwrap().binding.clone()
+                                self.path_masks.as_ref().unwrap().page.binding.clone()
                             })
                         } else {
                             None
@@ -864,7 +865,7 @@ impl Renderer {
                     };
                     let tile = self.pack_coverage(&path.image, retain);
                     let resource = if tile.is_some() {
-                        self.path_masks.as_ref().unwrap().binding.clone()
+                        self.path_masks.as_ref().unwrap().page.binding.clone()
                     } else {
                         self.images.get_coverage(
                             &self.device,

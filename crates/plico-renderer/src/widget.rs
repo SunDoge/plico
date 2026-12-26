@@ -893,37 +893,32 @@ pub trait Widget {
     }
 
     /// Return text in a JavaScript-compatible UTF-16 range.
-    fn ime_text_for_range(&self, _range_utf16: std::ops::Range<usize>) -> Option<String> {
-        None
+    fn ime_text_for_range(&self, range_utf16: std::ops::Range<usize>) -> Option<String> {
+        self.ime_query_text(range_utf16).map(|result| result.value)
     }
 
     /// Return the local visual bounds of a UTF-16 text range.
-    fn ime_bounds_for_range(&self, _range_utf16: std::ops::Range<usize>) -> Option<[f32; 4]> {
-        None
+    fn ime_bounds_for_range(&self, range_utf16: std::ops::Range<usize>) -> Option<[f32; 4]> {
+        self.ime_query_bounds(range_utf16)
+            .map(|result| result.value)
     }
 
     /// Query text together with the UTF-16 range actually represented.
+    /// Override this method to supply both the ranged and value-only queries.
     fn ime_query_text(
         &self,
-        range: std::ops::Range<usize>,
+        _range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<String>> {
-        self.ime_text_for_range(range)
-            .map(|value| plico::ImeRangeResult {
-                value,
-                actual_range: None,
-            })
+        None
     }
 
     /// Query geometry together with the UTF-16 range actually represented.
+    /// Override this method to supply both the ranged and value-only queries.
     fn ime_query_bounds(
         &self,
-        range: std::ops::Range<usize>,
+        _range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
-        self.ime_bounds_for_range(range)
-            .map(|value| plico::ImeRangeResult {
-                value,
-                actual_range: None,
-            })
+        None
     }
 
     /// Resolve a widget-local point to a UTF-16 text offset.

@@ -176,7 +176,7 @@ pub fn action_sheet(
     let (overlay_id, dismissed_by_overlay) =
         ui.widget(ModalOverlay::new([vw, vh], 0.4, false, SheetOrigin));
     ui.with_parent(overlay_id, |ui| {
-        let (panel_id, ()) = ui.widget(ActionSheetPanelSpec {
+        let (panel_id, ()) = ui.widget(ActionSheetPanelWidget {
             label: title.to_owned(),
             width: vw,
             vh,
@@ -306,13 +306,6 @@ impl SheetPanel {
     }
 }
 
-struct ActionSheetPanelSpec {
-    label: String,
-    width: f32,
-    vh: f32,
-    bottom_inset: f32,
-}
-
 struct ActionSheetPanelWidget {
     label: String,
     width: f32,
@@ -329,21 +322,8 @@ impl ActionSheetPanelWidget {
     }
 }
 
-impl WidgetSpec for ActionSheetPanelSpec {
-    type Widget = ActionSheetPanelWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            ActionSheetPanelWidget {
-                label: self.label,
-                width: self.width,
-                vh: self.vh,
-                bottom_inset: self.bottom_inset,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for ActionSheetPanelWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();

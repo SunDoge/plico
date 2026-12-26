@@ -555,14 +555,8 @@ impl Widget for RichTextEditor {
     fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
         self.query_document(range)
     }
-    fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
-        self.query_document(range).map(|result| result.value)
-    }
     fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f32; 4]>> {
         self.query_bounds(range)
-    }
-    fn ime_bounds_for_range(&self, range: Range<usize>) -> Option<[f32; 4]> {
-        self.query_bounds(range).map(|result| result.value)
     }
     fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
         let text = self.query_layout()?;

@@ -1000,14 +1000,6 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         })
     }
 
-    fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
-        self.ime_query_text(range).map(|result| result.value)
-    }
-
-    fn ime_bounds_for_range(&self, range: Range<usize>) -> Option<[f64; 4]> {
-        self.ime_query_bounds(range).map(|result| result.value)
-    }
-
     fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
         let widget = self.tree.inner.focused_widget()?.as_widget()?;
         widget.ime_query_text(range.start.min(range.end)..range.start.max(range.end))

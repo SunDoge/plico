@@ -1026,7 +1026,7 @@ impl RunMask {
     ) -> &'a wgpu::BindGroup {
         match self {
             Self::None => fallback,
-            Self::Atlas => &atlas.expect("packed clip mask").binding.bind,
+            Self::Atlas => &atlas.expect("packed clip mask").page.binding.bind,
             Self::Image(slot) => &images[slot].bind,
         }
     }

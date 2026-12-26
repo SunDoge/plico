@@ -5,9 +5,8 @@
 //! non-Linux backends raster the retained run directly from its font
 //! bytes. This is also independent of fonts installed on the host machine.
 
-use crate::byte_lru::ByteLru;
 use crate::glyph_raster::{
-    MAX_RASTER_BYTES, Raster, RasterKey, position_glyphs, raster_origin, translated_bounds,
+    MAX_RASTER_BYTES, RasterCache, RasterKey, position_glyphs, raster_origin, translated_bounds,
     unsupported,
 };
 use crate::{Error, Result};
@@ -39,7 +38,7 @@ type Key<'a> = RasterKey<'a, f32, f32, Glyph>;
 
 pub(crate) struct GlyphCache {
     context: ScaleContext,
-    rasters: ByteLru<u64, Raster<Key<'static>>>,
+    rasters: RasterCache<Key<'static>>,
     glyph_scratch: Vec<Glyph>,
     #[cfg(any(
         test,
@@ -56,7 +55,7 @@ impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             context: ScaleContext::new(),
-            rasters: ByteLru::sparse(crate::POSITIONED_GLYPH_RASTERS),
+            rasters: RasterCache::sparse(crate::POSITIONED_GLYPH_RASTERS),
             glyph_scratch: Vec::new(),
             #[cfg(any(
                 test,
@@ -306,9 +305,7 @@ impl GlyphCache {
                 }
             }
         }
-        let raster = Raster::new(key.into_owned(), origin, [width, height], rgba);
-        let image = raster.image.clone();
-        self.rasters.put(id, raster, bytes, MAX_RASTER_BYTES);
+        let image = key.store(&mut self.rasters, id, origin, [width, height], rgba);
         Ok(Some((Some(image), ink)))
     }
 }

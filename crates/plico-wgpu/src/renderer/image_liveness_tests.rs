@@ -234,7 +234,7 @@ fn unchanged_mask_liveness_keeps_all_cached_masks() {
         for mask in &masks {
             assert!(!atlas.place(mask, false).unwrap().1);
         }
-        atlas.upload(&renderer.queue);
+        atlas.page.upload(&renderer.queue);
         atlas.unsubmitted = false;
         atlas.begin_frame(false, |id| live.contains(&id));
         atlas.begin_frame(true, |id| live.contains(&id));
@@ -252,7 +252,7 @@ fn transient_masks_recheck_liveness_when_sources_or_tiles_change(renderer: Rende
     let kept_id = kept.data.id();
     assert!(!atlas.place(&kept, false).unwrap().1);
     assert!(!atlas.place(&removed, false).unwrap().1);
-    atlas.upload(&renderer.queue);
+    atlas.page.upload(&renderer.queue);
     atlas.unsubmitted = false;
     atlas.begin_frame(false, |_| true);
     atlas.begin_frame(true, |_| panic!("retained masks were already checked"));
@@ -261,7 +261,7 @@ fn transient_masks_recheck_liveness_when_sources_or_tiles_change(renderer: Rende
     assert!(atlas.place(&kept, false).unwrap().1);
     let (replacement, hit) = atlas.place(&added, false).unwrap();
     assert!(!hit);
-    atlas.upload(&renderer.queue);
+    atlas.page.upload(&renderer.queue);
     atlas.unsubmitted = false;
     atlas.begin_frame(true, |id| id == kept_id);
     assert!(atlas.place(&kept, false).unwrap().1);

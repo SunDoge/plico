@@ -84,7 +84,7 @@ pub fn page_view(
             let start = active.saturating_sub(1);
             let end = (active + 1).min(count - 1);
 
-            let (pager_id, ()) = ui.widget(PagerSpec {
+            let (pager_id, ()) = ui.widget(PagerWidget {
                 label: label.to_owned(),
                 count,
                 physics: Rc::clone(phys_rc),
@@ -94,7 +94,7 @@ pub fn page_view(
                 for i in start..=end {
                     let page_left = i as f32 * page_w + offset;
                     ui.keyed(i, |ui| {
-                        let (slot_id, ()) = ui.widget(PagerPageSpec { width: page_w });
+                        let (slot_id, ()) = ui.widget(PagerPageWidget { width: page_w });
                         let pres = Presentation::default().translated(page_left, 0.);
                         if ui.tree.pod(slot_id).presentation != pres {
                             ui.tree.pod_mut(slot_id).presentation = pres;
@@ -120,32 +120,14 @@ pub fn page_dots(ui: &mut Ui<'_>, selected: usize, count: usize) {
     });
 }
 
-struct PagerSpec {
-    label: String,
-    count: usize,
-    physics: Rc<RefCell<PagerPhysics>>,
-}
-
 struct PagerWidget {
     label: String,
     count: usize,
     physics: Rc<RefCell<PagerPhysics>>,
 }
 
-impl WidgetSpec for PagerSpec {
-    type Widget = PagerWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            PagerWidget {
-                label: self.label,
-                count: self.count,
-                physics: self.physics,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for PagerWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
@@ -247,21 +229,12 @@ impl Widget for PagerWidget {
     }
 }
 
-struct PagerPageSpec {
-    width: f32,
-}
-
 struct PagerPageWidget {
     width: f32,
 }
 
-impl WidgetSpec for PagerPageSpec {
-    type Widget = PagerPageWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (PagerPageWidget { width: self.width }, ())
-    }
+impl WidgetSpec for PagerPageWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let dirty = if (w.width - self.width).abs() > 0.5 {

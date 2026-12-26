@@ -148,7 +148,7 @@ pub fn swipe_row(
                 }
 
                 // Sliding face.
-                let (face_id, ()) = ui.widget(SwipeFaceSpec {
+                let (face_id, ()) = ui.widget(SwipeFaceWidget {
                     physics: Rc::clone(phys_rc),
                     offset_x: shown,
                     min_x,
@@ -175,14 +175,6 @@ pub fn swipe_row(
     )
 }
 
-struct SwipeFaceSpec {
-    physics: Rc<RefCell<SwipePhysics>>,
-    offset_x: f32,
-    min_x: f32,
-    max_x: f32,
-    snaps: [f32; 3],
-}
-
 struct SwipeFaceWidget {
     physics: Rc<RefCell<SwipePhysics>>,
     offset_x: f32,
@@ -201,22 +193,8 @@ impl SwipeFaceWidget {
     }
 }
 
-impl WidgetSpec for SwipeFaceSpec {
-    type Widget = SwipeFaceWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            SwipeFaceWidget {
-                physics: self.physics,
-                offset_x: self.offset_x,
-                min_x: self.min_x,
-                max_x: self.max_x,
-                snaps: self.snaps,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for SwipeFaceWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let moved = (w.offset_x - self.offset_x).abs() > 1e-3;

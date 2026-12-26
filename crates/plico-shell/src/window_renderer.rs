@@ -9,8 +9,31 @@ pub(crate) struct WindowRenderer {
     surface: Box<plico_wgpu::WgpuWindow>,
 }
 
+// Only forward operations whose argument and result types are backend-independent.
+// Keep conversion, error handling and frame scheduling explicit below.
+macro_rules! surface_queries {
+    ($($name:ident -> $ret:ty = $fallback:expr;)*) => {$(
+        pub(crate) fn $name(&self) -> $ret {
+            #[cfg(feature = "wgpu")]
+            {self.surface.$name()}
+            #[cfg(not(feature = "wgpu"))]
+            {$fallback}
+        }
+    )*};
+}
+
 #[cfg_attr(not(feature = "wgpu"), allow(unused_variables))]
 impl WindowRenderer {
+    surface_queries! {
+        supports_transparency -> bool = false;
+        gpu_context -> Option<GpuContext> = None;
+        device_lost -> bool = false;
+        presentation_deferred -> bool = false;
+        presentation_deadline -> Option<Instant> = None;
+        surface_acquire_pending -> bool = false;
+        take_surface_ready -> bool = false;
+    }
+
     pub(crate) fn new(
         window: Arc<dyn Window>,
         transparent: bool,
@@ -28,31 +51,6 @@ impl WindowRenderer {
         }
         #[cfg(not(feature = "wgpu"))]
         Err(wgpu_required())
-    }
-
-    pub(crate) fn supports_transparency(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        return self.surface.supports_transparency();
-        #[cfg(not(feature = "wgpu"))]
-        false
-    }
-
-    pub(crate) fn gpu_context(&self) -> Option<GpuContext> {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.gpu_context()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        None
-    }
-
-    pub(crate) fn device_lost(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.device_lost()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        false
     }
 
     pub(crate) fn recover_device(&mut self) -> crate::Result<bool> {
@@ -110,33 +108,6 @@ impl WindowRenderer {
         self.surface.resize(width, height);
     }
 
-    pub(crate) fn presentation_deferred(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.presentation_deferred()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        false
-    }
-
-    pub(crate) fn presentation_deadline(&self) -> Option<Instant> {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.presentation_deadline()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        None
-    }
-
-    pub(crate) fn surface_acquire_pending(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.surface_acquire_pending()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        false
-    }
-
     pub(crate) fn present_skipped(&self) -> bool {
         #[cfg(feature = "wgpu")]
         {
@@ -154,15 +125,6 @@ impl WindowRenderer {
     pub(crate) fn set_surface_wake(&mut self, wake: WakeCallback) {
         #[cfg(feature = "wgpu")]
         self.surface.set_surface_wake(wake);
-    }
-
-    pub(crate) fn take_surface_ready(&self) -> bool {
-        #[cfg(feature = "wgpu")]
-        {
-            self.surface.take_surface_ready()
-        }
-        #[cfg(not(feature = "wgpu"))]
-        false
     }
 
     pub(crate) fn prepare_hide(&mut self) {

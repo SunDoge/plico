@@ -1,8 +1,7 @@
 //! Bounded native raster fallback for externally shaped glyph runs.
 use crate::byte_lru::ByteLru;
 use crate::glyph_raster::{
-    MAX_RASTER_BYTES, Raster, RasterKey, position_glyphs, raster_origin, translated_bounds,
-    unsupported,
+    RasterCache, RasterKey, position_glyphs, raster_origin, translated_bounds, unsupported,
 };
 use crate::{Error, Result};
 use kurbo::Rect;
@@ -20,7 +19,7 @@ struct MeasuredInk {
 
 pub(crate) struct GlyphCache {
     fonts: lru::LruCache<(u64, u32, Vec<i16>), Font>,
-    rasters: ByteLru<u64, Raster<Key<'static>>>,
+    rasters: RasterCache<Key<'static>>,
     measured_ink: ByteLru<u64, MeasuredInk>,
     glyph_scratch: Vec<Glyph>,
     font_bytes: usize,
@@ -30,7 +29,7 @@ impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             fonts: lru::LruCache::new(NonZeroUsize::new(32).unwrap()),
-            rasters: ByteLru::sparse(crate::POSITIONED_GLYPH_RASTERS),
+            rasters: RasterCache::sparse(crate::POSITIONED_GLYPH_RASTERS),
             measured_ink: ByteLru::new(4096),
             glyph_scratch: Vec::new(),
             font_bytes: 0,
@@ -261,9 +260,7 @@ impl GlyphCache {
             let result =
                 clipped.map(|(origin, size)| (None, translated_bounds(shift, origin, size)));
             if clip.is_zero_area() {
-                let bytes = std::mem::size_of::<MeasuredInk>()
-                    + std::mem::size_of_val(key.glyphs.as_ref())
-                    + std::mem::size_of_val(key.coordinates.as_ref());
+                let bytes = std::mem::size_of::<MeasuredInk>() + key.payload_bytes();
                 self.measured_ink.put(
                     id,
                     MeasuredInk {
@@ -276,13 +273,14 @@ impl GlyphCache {
             }
             return Ok(result);
         };
-        let bytes = bitmap.rgba.len()
-            + std::mem::size_of_val(key.glyphs.as_ref())
-            + std::mem::size_of_val(key.coordinates.as_ref());
         let rect = translated_bounds(shift, bitmap.origin, bitmap.size);
-        let raster = Raster::new(key.into_owned(), bitmap.origin, bitmap.size, bitmap.rgba);
-        let image = raster.image.clone();
-        self.rasters.put(id, raster, bytes, MAX_RASTER_BYTES);
+        let image = key.store(
+            &mut self.rasters,
+            id,
+            bitmap.origin,
+            bitmap.size,
+            bitmap.rgba,
+        );
         Ok(Some((Some(image), rect)))
     }
 }

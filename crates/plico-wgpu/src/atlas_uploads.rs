@@ -1,25 +1,65 @@
 //! Upload plans for completed atlas writes.
 
-#[derive(Default)]
-pub(crate) struct AtlasUploads {
+/// A sampled atlas and its pending writes. Placement and eviction stay with each atlas.
+pub(crate) struct AtlasPage {
+    texture: wgpu::Texture,
+    pub(crate) binding: std::rc::Rc<crate::image::GpuImage>,
+    pub(crate) pixels: Vec<u8>,
     dirty: Vec<AtlasUpload>,
     spatial: Vec<AtlasUpload>,
 }
 
-impl AtlasUploads {
+impl AtlasPage {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        label: &str,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+        pixels: Vec<u8>,
+    ) -> Self {
+        let texture = crate::texture::create_2d(
+            device,
+            Some(label),
+            crate::texture::extent_2d(size),
+            1,
+            format,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let binding = crate::image::GpuImage::from_layer(device, layout, &texture);
+        Self {
+            texture,
+            binding,
+            pixels,
+            dirty: Vec::new(),
+            spatial: Vec::new(),
+        }
+    }
+
+    fn bytes_per_texel(&self) -> u32 {
+        self.texture
+            .format()
+            .block_copy_size(None)
+            .expect("uncompressed atlas")
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        self.texture.width() as usize
+            * self.texture.height() as usize
+            * self.bytes_per_texel() as usize
+    }
+
     pub(crate) fn push(&mut self, rect: [u32; 4]) {
         self.dirty.push(AtlasUpload::new(rect));
     }
 
     #[inline]
-    pub(crate) fn upload(
-        &mut self,
-        queue: &wgpu::Queue,
-        texture: &wgpu::Texture,
-        pixels: &[u8],
-        row_pitch: u32,
-        bytes_per_texel: u32,
-    ) -> (u64, u64) {
+    pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> (u64, u64) {
+        if self.dirty.is_empty() {
+            return (0, 0);
+        }
+        let bytes_per_texel = self.bytes_per_texel();
+        let row_pitch = self.texture.width() * bytes_per_texel;
         let plan = select_uploads(&mut self.dirty, &mut self.spatial);
         let uploads = plan.len() as u64;
         let bytes = plan
@@ -31,8 +71,8 @@ impl AtlasUploads {
             let [width, height] = [right - x, bottom - y];
             write_rect(
                 queue,
-                texture,
-                pixels,
+                &self.texture,
+                &self.pixels,
                 row_pitch,
                 bytes_per_texel,
                 [x, y, width, height],

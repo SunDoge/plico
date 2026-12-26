@@ -9,6 +9,7 @@ use std::{
 };
 
 pub(crate) const MAX_RASTER_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) type RasterCache<K> = crate::byte_lru::ByteLru<u64, Raster<K>>;
 
 #[derive(PartialEq)]
 pub(crate) struct RasterKey<'a, Scale, Embolden, Glyph: Clone> {
@@ -24,6 +25,38 @@ pub(crate) struct RasterKey<'a, Scale, Embolden, Glyph: Clone> {
 }
 
 impl<Scale, Embolden, Glyph: Clone> RasterKey<'_, Scale, Embolden, Glyph> {
+    pub fn payload_bytes(&self) -> usize {
+        std::mem::size_of_val(self.glyphs.as_ref())
+            + std::mem::size_of_val(self.coordinates.as_ref())
+    }
+
+    // Both rasterizers retain the glyph positions and variation axes with the bitmap.
+    pub fn store(
+        self,
+        cache: &mut RasterCache<RasterKey<'static, Scale, Embolden, Glyph>>,
+        id: u64,
+        origin: [i32; 2],
+        size: [u32; 2],
+        rgba: Vec<u8>,
+    ) -> ImageData
+    where
+        Glyph: 'static,
+    {
+        let bytes = rgba.len() + self.payload_bytes();
+        let image = premultiplied_rgba(size, rgba);
+        cache.put(
+            id,
+            Raster {
+                key: self.into_owned(),
+                origin,
+                image: image.clone(),
+            },
+            bytes,
+            MAX_RASTER_BYTES,
+        );
+        image
+    }
+
     pub fn into_owned(self) -> RasterKey<'static, Scale, Embolden, Glyph>
     where
         Glyph: 'static,
@@ -67,14 +100,6 @@ pub(crate) struct Raster<Key> {
 }
 
 impl<Key> Raster<Key> {
-    pub fn new(key: Key, origin: [i32; 2], size: [u32; 2], rgba: Vec<u8>) -> Self {
-        Self {
-            key,
-            origin,
-            image: premultiplied_rgba(size, rgba),
-        }
-    }
-
     pub fn clipped_image(&self, shift: [f64; 2], clip: Rect) -> (Option<ImageData>, Rect) {
         let ink = translated_bounds(shift, self.origin, [self.image.width, self.image.height]);
         let image = (!ink.intersect(clip).is_zero_area()).then(|| self.image.clone());

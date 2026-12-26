@@ -171,7 +171,7 @@ pub fn zoomable(
             if active {
                 ui.request_animation_frame();
             }
-            let (owner, ()) = ui.widget(ZoomSpec {
+            let (owner, ()) = ui.widget(ZoomWidget {
                 label: label.to_owned(),
                 options,
                 internal: Rc::clone(internal_rc),
@@ -184,32 +184,14 @@ pub fn zoomable(
     );
 }
 
-struct ZoomSpec {
-    label: String,
-    options: ZoomOptions,
-    internal: Rc<RefCell<ZoomInternal>>,
-}
-
 struct ZoomWidget {
     label: String,
     options: ZoomOptions,
     internal: Rc<RefCell<ZoomInternal>>,
 }
 
-impl WidgetSpec for ZoomSpec {
-    type Widget = ZoomWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            ZoomWidget {
-                label: self.label,
-                options: self.options,
-                internal: self.internal,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for ZoomWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::PAINT;
