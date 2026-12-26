@@ -1,7 +1,7 @@
 //! Place-value reels. Keep individual glyphs at their resting font size;
 //! only their presentation moves, including when the decimal point shifts.
 use crate::{
-    Ui,
+    BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Scene, Size, Ui, Widget, WidgetSpec,
     widgets::{column, row, text},
 };
 use plico::{Animation, ValueChannel};
@@ -33,6 +33,7 @@ pub fn animated_number(value: f64) -> AnimatedNumber {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Reel {
     glyph: u8,
     target: f32,
@@ -152,7 +153,7 @@ impl AnimatedNumber {
                                 let c = cells.get((place + pivot) as usize).copied();
                                 let glyph = reel.glyph;
                                 let w = width(glyph);
-                                let (alpha, fading) =
+                                let (_, fading) =
                                     reel.alpha
                                         .sample(now, f32::from(c.is_some()), fade, reduced);
                                 let digit = c.unwrap_or(b'0').saturating_sub(b'0') as f32;
@@ -162,7 +163,7 @@ impl AnimatedNumber {
                                     -(reel.target - digit).rem_euclid(10.)
                                 };
                                 reel.target += delta;
-                                let (pos, rolling) =
+                                let (_, rolling) =
                                     reel.value.sample(now, reel.target, self.timing, reduced);
                                 moving |= rolling || fading;
                                 column()
@@ -171,17 +172,21 @@ impl AnimatedNumber {
                                     .size(w, self.height)
                                     .clip(true)
                                     .show(ui, |ui| {
-                                        if alpha > 0. {
-                                            self.slot(ui, glyph, pos, alpha.clamp(0., 1.));
-                                        }
+                                        ui.widget(ReelFace {
+                                            channels: std::cell::Cell::new(*reel),
+                                            visible: c.is_some(),
+                                            timing: self.timing,
+                                            fade,
+                                            font: self.font,
+                                            weight: self.weight,
+                                            size: Size::new(w, self.height),
+                                        });
                                     });
                                 x += w;
                             }
                         });
                 });
-            if moving {
-                ui.request_animation_frame();
-            } else {
+            if !moving {
                 state.slots.retain(|&k, reel| {
                     // Bound accumulated revolutions in long-running counters.
                     if reel.target.abs() >= 1000. {
@@ -193,31 +198,96 @@ impl AnimatedNumber {
             }
         });
     }
+}
 
-    fn slot(&self, ui: &mut Ui<'_>, glyph: u8, position: f32, opacity: f32) {
-        let paint = |ui: &mut Ui<'_>, glyph: u8| {
-            text(std::str::from_utf8(&[glyph]).unwrap())
-                .wrap(false)
-                .font_size(self.font)
-                .weight(self.weight)
-                .opacity(opacity)
-                .show(ui);
-        };
-        if !glyph.is_ascii_digit() {
-            paint(ui, glyph);
+// The declaration owns retargeting. Each visible reel advances its own copy
+// from that timestamp, without changing any child geometry or semantics.
+struct ReelFace {
+    channels: std::cell::Cell<Reel>,
+    visible: bool,
+    timing: Animation,
+    fade: Animation,
+    font: f32,
+    weight: u16,
+    size: Size,
+}
+
+impl WidgetSpec for ReelFace {
+    crate::widget::mount_self!();
+
+    fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
+        let previous = widget.channels.get();
+        let next = self.channels.get();
+        let mut dirty = DirtyFlags::empty();
+        if widget.size != self.size {
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if previous.glyph != next.glyph
+            || previous.target != next.target
+            || self.visible != widget.visible
+            || self.font != widget.font
+            || self.weight != widget.weight
+            || self.timing != widget.timing
+        {
+            dirty |= DirtyFlags::PAINT;
+        }
+        *widget = self;
+        (dirty, ())
+    }
+}
+
+impl Widget for ReelFace {
+    crate::impl_widget_any!();
+
+    fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        constraints.constrain(self.size)
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        let mut reel = self.channels.get();
+        let (alpha, _) = cx.sample_animation(&mut reel.alpha, f32::from(self.visible), self.fade);
+        let (pos, _) = cx.sample_animation(&mut reel.value, reel.target, self.timing);
+        self.channels.set(reel);
+        if alpha <= 0. {
             return;
         }
-        let index = position.floor() as i32;
-        for step in 0..2 {
-            let y = ((index + step) as f32 - position) * self.height;
-            column()
-                .key(step)
-                .absolute(0., 0.)
-                .width_full()
-                .translate(0., y)
-                .show(ui, |ui| {
-                    paint(ui, b'0' + (index + step).rem_euclid(10) as u8);
-                });
+        let color = plico_renderer::text::brush_for_color(crate::style::resolve_color(
+            cx.theme(),
+            crate::Color::Foreground,
+        ));
+        let rect = cx.rect();
+        if alpha < 1. {
+            scene.push_clipped_layer(alpha, &rect);
+        }
+        let mut draw = |glyph: u8, y: f32| {
+            let label = std::str::from_utf8(&[glyph]).unwrap().into();
+            let layout = cx.text().layout_label(
+                label,
+                self.font,
+                f32::from(self.weight),
+                color,
+                None,
+                false,
+            );
+            let text = layout.scene(cx.text());
+            scene.append_cached_scene(
+                (*text).clone(),
+                kurbo::Affine::translate((0., f64::from(y))),
+            );
+        };
+        if reel.glyph.is_ascii_digit() {
+            let index = pos.floor() as i32;
+            for step in 0..2 {
+                let y = ((index + step) as f32 - pos) * self.size.height;
+                if y.abs() < self.size.height {
+                    draw(b'0' + (index + step).rem_euclid(10) as u8, y);
+                }
+            }
+        } else {
+            draw(reel.glyph, 0.);
+        }
+        if alpha < 1. {
+            scene.pop_layer();
         }
     }
 }

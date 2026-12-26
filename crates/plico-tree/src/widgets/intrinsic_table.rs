@@ -163,22 +163,14 @@ impl WidgetSpec for IntrinsicTable {
         if widget.columns != self.columns || widget.cap != self.max_column_width {
             widget.widths.clear();
         }
-        let changed = widget.style != self.style
-            || widget.columns != self.columns
+        let dirty = widget.style.update(self.style);
+        let changed = widget.columns != self.columns
             || widget.cap != self.max_column_width
             || widget.retain_widths != self.retain_widths;
-        widget.style = self.style;
         widget.columns = self.columns;
         widget.cap = self.max_column_width;
         widget.retain_widths = self.retain_widths;
-        (
-            if changed {
-                DirtyFlags::ALL
-            } else {
-                DirtyFlags::empty()
-            },
-            (),
-        )
+        (if changed { DirtyFlags::ALL } else { dirty }, ())
     }
 }
 

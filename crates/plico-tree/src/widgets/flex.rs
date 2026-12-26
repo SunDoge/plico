@@ -664,28 +664,9 @@ impl WidgetSpec for Flex {
         ) {
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if !self.animated_placement && widget.style.opacity != style.opacity {
-            dirty |= DirtyFlags::PLACEMENT;
-        }
         if widget.style != style {
             PanelGlass::update(&mut widget.glass, self.glass_program);
-            // A color change inside an existing box does not affect its size or
-            // whether the box covers an embedded view.
-            let same_background_coverage =
-                widget.style.background.is_some() == style.background.is_some();
-            let recolored = BoxStyle {
-                background: style.background,
-                hover_background: style.hover_background,
-                pressed_background: style.pressed_background,
-                border_color: style.border_color,
-                opacity: style.opacity,
-                ..widget.style
-            };
-            dirty |= DirtyFlags::PAINT;
-            if !same_background_coverage || recolored != style {
-                dirty |= DirtyFlags::LAYOUT;
-            }
-            widget.style = style;
+            dirty |= widget.style.update(style);
         }
         if !self.animated_placement
             && (widget.animated_placement || widget.presentation != presentation)

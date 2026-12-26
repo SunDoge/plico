@@ -114,9 +114,7 @@ impl WidgetSpec for Reveal {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if self.style != widget.settings.style {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.settings.style.update(self.style);
         if self.timing != widget.settings.timing || self.placeholder != widget.settings.placeholder
         {
             dirty |= DirtyFlags::PAINT;

@@ -71,9 +71,7 @@ impl WidgetSpec for InsetShadow {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if self.style != widget.style {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if self.shadow != widget.shadow {
             dirty |= DirtyFlags::PAINT;
         }

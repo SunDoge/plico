@@ -187,13 +187,12 @@ impl Widget for NumericTextWidget {
         let progress = if let Some(position) = flight.sampled {
             position
         } else {
-            let (progress, moving) = flight.channel.sample(cx.now(), 1., flight.animation, false);
+            let (progress, moving) = cx.sample_animation(&mut flight.channel, 1., flight.animation);
             if !moving {
                 *replacement = None;
                 scene.append_cached_scene((*current_scene).clone(), Affine::IDENTITY);
                 return;
             }
-            cx.repaint_next_frame();
             progress
         };
         let old = self.shape(cx.text(), Arc::clone(&flight.previous), size, color);

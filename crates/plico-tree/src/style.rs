@@ -121,8 +121,40 @@ impl BoxStyle {
         if *self == next {
             DirtyFlags::empty()
         } else {
-            *self = next;
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
+            let previous = std::mem::replace(self, next);
+            let mut dirty = DirtyFlags::PAINT;
+            if previous.disabled != next.disabled || previous.selected != next.selected {
+                dirty |= DirtyFlags::ACCESS;
+            }
+            if previous.opacity != next.opacity {
+                dirty |= DirtyFlags::PLACEMENT;
+            }
+            // Keep clipping geometry and embedded-view coverage conservative.
+            let visual = Self {
+                background: next.background,
+                hover_background: next.hover_background,
+                pressed_background: next.pressed_background,
+                border_color: next.border_color,
+                opacity: next.opacity,
+                cursor: next.cursor,
+                disabled: next.disabled,
+                selected: next.selected,
+                radius: if previous.clip {
+                    previous.radius
+                } else {
+                    next.radius
+                },
+                corner_smoothing: if previous.clip {
+                    previous.corner_smoothing
+                } else {
+                    next.corner_smoothing
+                },
+                ..previous
+            };
+            if previous.background.is_some() != next.background.is_some() || visual != next {
+                dirty |= DirtyFlags::LAYOUT;
+            }
+            dirty
         }
     }
 

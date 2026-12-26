@@ -478,6 +478,27 @@ impl<'a> PaintCx<'a> {
         self.schedule_paint(at, false);
     }
 
+    /// Sample a visual channel and schedule only this node until it settles.
+    /// The second result indicates whether the animation is still running.
+    /// Use declaration-time animation instead when the value changes layout.
+    pub fn sample_animation(
+        &mut self,
+        channel: &mut plico::ValueChannel,
+        target: f32,
+        timing: plico::Animation,
+    ) -> (f32, bool) {
+        let sample = channel.sample(
+            self.now(),
+            target,
+            timing,
+            self.display_preferences().reduce_motion,
+        );
+        if sample.1 {
+            self.repaint_next_frame();
+        }
+        sample
+    }
+
     /// Request a display frame without rebuilding the view. Use for running
     /// transitions that can settle, rather than timers such as a blinking caret.
     pub fn repaint_next_frame(&mut self) {

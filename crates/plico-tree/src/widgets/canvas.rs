@@ -94,13 +94,10 @@ impl<T: PartialEq + 'static> WidgetSpec for Canvas<T> {
     crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let mut dirty = if self.style != widget.style {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        } else if self.state != widget.state || !std::ptr::fn_addr_eq(self.paint, widget.paint) {
-            DirtyFlags::PAINT
-        } else {
-            DirtyFlags::empty()
-        };
+        let mut dirty = widget.style.update(self.style);
+        if self.state != widget.state || !std::ptr::fn_addr_eq(self.paint, widget.paint) {
+            dirty |= DirtyFlags::PAINT;
+        }
         if self.semantics != widget.semantics {
             dirty |= DirtyFlags::ACCESS;
         }

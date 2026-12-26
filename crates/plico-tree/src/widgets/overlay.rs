@@ -383,16 +383,17 @@ impl WidgetSpec for Modal<'_> {
             widget.backdrop_alpha = self.backdrop_alpha;
             dirty |= DirtyFlags::PAINT;
         }
+        if self.open {
+            dirty |= widget.style.update(self.style);
+        }
         if self.open
             && (widget.title.as_str() != self.title.as_ref()
-                || widget.style != self.style
                 || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
                 || widget.dismiss_on_escape != self.dismiss_on_escape
                 || widget.alert != self.alert)
         {
             widget.title.clear();
             widget.title.push_str(&self.title);
-            widget.style = self.style;
             widget.dismiss_on_backdrop = self.dismiss_on_backdrop;
             widget.dismiss_on_escape = self.dismiss_on_escape;
             widget.alert = self.alert;

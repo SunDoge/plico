@@ -186,13 +186,12 @@ impl WidgetSpec for RangeSpec<'_> {
         {
             endpoint.apply(&mut self.range, value);
         }
-        let dirty = if widget.range != self.range || widget.style != self.style {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        } else {
-            DirtyFlags::empty()
-        };
-        widget.range = self.range;
-        widget.style = self.style;
+        let mut dirty = widget.style.update(self.style);
+        dirty.update(
+            &mut widget.range,
+            self.range,
+            DirtyFlags::LAYOUT | DirtyFlags::PAINT,
+        );
         if widget.label != self.label {
             self.label.clone_into(&mut widget.label);
         }

@@ -1195,17 +1195,7 @@ impl WidgetSpec for Button<'_> {
             } else {
                 widget.glass_motion = None;
             }
-            if widget.style.clip != self.style.clip
-                || widget.style.to_taffy_flex(crate::style::FlexDirection::Row)
-                    != self.style.to_taffy_flex(crate::style::FlexDirection::Row)
-            {
-                dirty |= DirtyFlags::LAYOUT;
-            }
-            if widget.style.disabled != self.style.disabled {
-                dirty |= DirtyFlags::ACCESS;
-            }
-            widget.style = self.style;
-            dirty |= DirtyFlags::PAINT;
+            dirty |= widget.style.update(self.style);
         }
         let animate = self.variant != ButtonVariant::CustomBase || self.semantics.press_feedback;
         if animate != widget.face_motion.is_some() {

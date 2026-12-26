@@ -67,7 +67,8 @@ impl WidgetSpec for ExternalSurfaceView {
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if self.style != widget.style || self.surface.dimensions() != widget.surface.dimensions() {
+        dirty |= widget.style.update(self.style);
+        if self.surface.dimensions() != widget.surface.dimensions() {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if self.surface != widget.surface {

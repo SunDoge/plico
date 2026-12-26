@@ -1,0 +1,31 @@
+--- a/crates/plico-wgpu/src/renderer/encode.rs
++++ b/crates/plico-wgpu/src/renderer/encode.rs
+@@ -647,6 +647,28 @@
+                             bytemuck::cast_slice(&instance_data[range.clone()]),
+                         );
+                     }
++                } else if self.layer_depth == 0 {
++                    // Experiment limited to the single-window probe with one persistent root buffer.
++                    thread_local! {
++                        static LAST: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
++                    }
++                    LAST.with_borrow_mut(|last| {
++                        if last.len() != bytes.len() || last.chunks_exact(std::mem::size_of::<Instance>()).next() != bytes.chunks_exact(std::mem::size_of::<Instance>()).next() {
++                            self.queue.write_buffer(&self.instances, 0, bytes);
++                            last.clear();
++                            last.extend_from_slice(bytes);
++                        } else {
++                            uploaded = 0;
++                            let stride = std::mem::size_of::<Instance>();
++                            for (i, (old, new)) in last.chunks_exact_mut(stride).zip(bytes.chunks_exact(stride)).enumerate() {
++                                if old != new {
++                                    self.queue.write_buffer(&self.instances, (i * stride) as u64, new);
++                                    old.copy_from_slice(new);
++                                    uploaded += stride;
++                                }
++                            }
++                        }
++                    });
+                 } else {
+                     self.queue.write_buffer(&self.instances, 0, bytes);
+                 }

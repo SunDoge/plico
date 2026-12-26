@@ -161,15 +161,15 @@ impl WidgetSpec for Grid {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style
-            || widget.template != self.template
+        let mut dirty = widget.style.update(self.style);
+        if !dirty.is_empty() {
+            PanelGlass::update(&mut widget.glass, self.glass_program);
+        }
+        if widget.template != self.template
             || widget.flow != self.flow
             || widget.column_gap != self.column_gap
             || widget.row_gap != self.row_gap
         {
-            PanelGlass::update(&mut widget.glass, self.glass_program);
-            widget.style = self.style;
             if widget.template != self.template {
                 widget.named_areas = grid_areas(&self.template);
                 widget.template = self.template;
@@ -177,7 +177,7 @@ impl WidgetSpec for Grid {
             widget.flow = self.flow;
             widget.column_gap = self.column_gap;
             widget.row_gap = self.row_gap;
-            dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (dirty, Response::idle(!self.style.disabled))
     }

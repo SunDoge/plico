@@ -10,11 +10,8 @@ use plico::{
     widgets::{NetImageOptions, NetImageSource, image_fade_opacity},
 };
 use plico_renderer::{
-    PictureSource, Scene, SemanticNode, SemanticRole,
-    corner_shape::corner_shape,
-    image::{DecodeLimits, RasterImage},
-    style::CornerRadii,
-    svg::SvgImage,
+    PictureSource, Scene, SemanticNode, SemanticRole, corner_shape::corner_shape,
+    style::CornerRadii, svg::SvgImage,
 };
 
 use super::{image_flight::SharedImage, picture_motion::PictureMotion};
@@ -171,12 +168,7 @@ fn update_raster_style(
     style: &mut BoxStyle,
     next_style: BoxStyle,
 ) -> DirtyFlags {
-    let mut dirty = update_picture_label(label, next_label);
-    if *style != next_style {
-        *style = next_style;
-        dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-    }
-    dirty
+    update_picture_label(label, next_label) | style.update(next_style)
 }
 
 pub struct BitmapWidget {
@@ -290,6 +282,7 @@ fn same_source(a: &ImageAsset, b: &ImageAsset) -> bool {
 pub struct ImageAssetWidget {
     asset: ImageAsset,
     image_data: Option<ImageData>,
+    pending_decode: bool,
     motion: PictureMotion<ImageData>,
     shared: Option<SharedImage>,
     shared_revision: u64,
@@ -298,13 +291,8 @@ pub struct ImageAssetWidget {
     placement: ImagePlacement,
 }
 
-impl ImageAssetWidget {
-    fn decode_asset(asset: &ImageAsset) -> Option<ImageData> {
-        RasterImage::decode(asset.data())
-            .ok()
-            .map(|img| img.brush().image.clone())
-    }
-}
+mod decode_cache;
+pub(crate) use decode_cache::DecodeCache;
 
 impl Widget for ImageAssetWidget {
     crate::widget::impl_taffy_box_style!(Column);
@@ -313,7 +301,10 @@ impl Widget for ImageAssetWidget {
         self.shared.is_some()
     }
 
-    fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        if std::mem::take(&mut self.pending_decode) {
+            self.image_data = cx.tree.image_cache.decode(&self.asset, 0);
+        }
         let (iw, ih) = self
             .image_data
             .as_ref()
@@ -404,7 +395,8 @@ impl WidgetSpec for ImageView<'_> {
         (
             ImageAssetWidget {
                 asset: self.asset.clone(),
-                image_data: ImageAssetWidget::decode_asset(self.asset),
+                image_data: None,
+                pending_decode: true,
                 motion: PictureMotion::default(),
                 shared_revision: self.shared.as_ref().map_or(0, SharedImage::revision),
                 shared: self.shared,
@@ -420,10 +412,8 @@ impl WidgetSpec for ImageView<'_> {
         let mut dirty = DirtyFlags::empty();
         if !same_source(&widget.asset, self.asset) {
             widget.asset = self.asset.clone();
-            let old = std::mem::replace(
-                &mut widget.image_data,
-                ImageAssetWidget::decode_asset(self.asset),
-            );
+            widget.pending_decode = true;
+            let old = widget.image_data.take();
             widget.motion.replace(old, self.animate.then_some(self.now));
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
@@ -460,26 +450,16 @@ enum DecodedNetImage {
 }
 
 impl DecodedNetImage {
-    fn decode(asset: &ImageAsset, max_side: u32) -> Option<Self> {
-        let bytes = asset.data();
-        if let Ok(text) = std::str::from_utf8(bytes) {
-            let trimmed = text.trim_start();
-            if (trimmed.starts_with("<svg") || trimmed.starts_with("<?xml"))
-                && let Ok(svg) = SvgImage::parse(text)
-            {
-                return Some(Self::Svg(svg));
-            }
-        }
+    fn decode(
+        tree: &mut crate::tree::TreeInner,
+        asset: &ImageAsset,
+        max_side: u32,
+    ) -> Option<Self> {
         let max_side = if max_side == 0 { 2048 } else { max_side };
-        if let Ok(raster) =
-            RasterImage::decode_scaled_with_limits(bytes, DecodeLimits::default(), max_side)
-        {
-            return Some(Self::Raster(raster.brush().image.clone()));
+        if let Some(data) = tree.image_cache.decode(asset, max_side) {
+            return Some(Self::Raster(data));
         }
-        std::str::from_utf8(bytes)
-            .ok()
-            .and_then(|text| SvgImage::parse(text).ok())
-            .map(Self::Svg)
+        tree.image_cache.network_svg(asset).map(Self::Svg)
     }
 
     fn size(&self) -> (f32, f32) {
@@ -496,8 +476,9 @@ impl DecodedNetImage {
 pub struct NetImageWidget {
     asset: Option<ImageAsset>,
     decoded: Option<DecodedNetImage>,
+    pending_decode: bool,
     options: NetImageOptions,
-    opacity: f32,
+    arrival: Option<Duration>,
     label: Option<String>,
     style: BoxStyle,
 }
@@ -505,7 +486,13 @@ pub struct NetImageWidget {
 impl Widget for NetImageWidget {
     crate::widget::impl_taffy_box_style!(Column);
 
-    fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        if std::mem::take(&mut self.pending_decode) {
+            self.decoded = self
+                .asset
+                .as_ref()
+                .and_then(|asset| DecodedNetImage::decode(cx.tree, asset, self.options.max_side));
+        }
         let (iw, ih) = self
             .decoded
             .as_ref()
@@ -537,9 +524,18 @@ impl Widget for NetImageWidget {
             fit: self.options.fit,
             ..ImagePlacement::default()
         };
+        let opacity = self
+            .arrival
+            .filter(|_| !cx.display_preferences().reduce_motion)
+            .map_or(1., |start| {
+                image_fade_opacity(cx.now().saturating_sub(start))
+            });
+        if opacity < 1. {
+            cx.repaint_next_frame();
+        }
         match decoded {
             DecodedNetImage::Raster(data) => {
-                paint_image_data(scene, data, &self.style, placement, rect, self.opacity);
+                paint_image_data(scene, data, &self.style, placement, rect, opacity);
             }
             DecodedNetImage::Svg(svg) => {
                 let size = svg.size();
@@ -552,8 +548,8 @@ impl Widget for NetImageWidget {
                     self.style.corner_smoothing,
                 );
                 scene.push_clip(&clip);
-                if self.opacity < 1. {
-                    scene.push_clipped_layer(self.opacity, &rect);
+                if opacity < 1. {
+                    scene.push_clipped_layer(opacity, &rect);
                 }
                 let transform = Affine::translate(content.origin().to_vec2())
                     * Affine::scale_non_uniform(
@@ -561,7 +557,7 @@ impl Widget for NetImageWidget {
                         content.height() / f64::from(size[1]),
                     );
                 scene.draw_svg(svg.document().clone(), transform);
-                if self.opacity < 1. {
+                if opacity < 1. {
                     scene.pop_layer();
                 }
                 scene.pop_layer();
@@ -586,7 +582,6 @@ pub struct NetImage<'a> {
     key: Option<Key>,
     source: Option<NetImageSource<'a>>,
     options: NetImageOptions,
-    opacity: f32,
     label: Option<String>,
     style: BoxStyle,
 }
@@ -596,19 +591,11 @@ impl<'a> NetImage<'a> {
 
     picture_identity_methods!();
 
-    pub fn show(mut self, ui: &mut Ui<'_>) {
-        let opacity = self
-            .source
-            .and_then(|loaded| loaded.arrived_at)
-            .filter(|_| !self.options.no_fade)
-            .map_or(1., |start| {
-                let age = ui.now().saturating_sub(start);
-                image_fade_opacity(age)
-            });
-        if opacity < 1. {
-            ui.request_animation_frame();
-        }
-        self.opacity = opacity;
+    fn arrival(&self) -> Option<Duration> {
+        self.source?.arrived_at.filter(|_| !self.options.no_fade)
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>) {
         let _ = ui.widget(self);
     }
 }
@@ -621,9 +608,10 @@ impl WidgetSpec for NetImage<'_> {
         (
             NetImageWidget {
                 asset: asset.cloned(),
-                decoded: asset.and_then(|a| DecodedNetImage::decode(a, self.options.max_side)),
+                decoded: None,
+                pending_decode: true,
                 options: self.options,
-                opacity: self.opacity,
+                arrival: self.arrival(),
                 label: self.label,
                 style: self.style,
             },
@@ -643,7 +631,8 @@ impl WidgetSpec for NetImage<'_> {
         };
         if !cached {
             widget.asset = asset.cloned();
-            widget.decoded = asset.and_then(|a| DecodedNetImage::decode(a, self.options.max_side));
+            widget.decoded = None;
+            widget.pending_decode = true;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.options.placeholder != self.options.placeholder
@@ -654,10 +643,7 @@ impl WidgetSpec for NetImage<'_> {
             widget.options = self.options;
             dirty |= DirtyFlags::PAINT;
         }
-        if (widget.opacity - self.opacity).abs() > f32::EPSILON {
-            widget.opacity = self.opacity;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.arrival, self.arrival(), DirtyFlags::PAINT);
         dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
         (dirty, ())
     }
@@ -670,7 +656,6 @@ pub fn net_image<'a>(source: Option<NetImageSource<'a>>, options: NetImageOption
         key: None,
         source,
         options,
-        opacity: 1.,
         label: None,
         style: BoxStyle::default(),
     }

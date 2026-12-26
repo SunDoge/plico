@@ -526,6 +526,11 @@ impl Widget for ScrollWidget {
             cx.tree.defer_intrinsic_placement();
             return axis.size(viewport);
         }
+        // A wheel jump can land on the estimated end before the last rows
+        // have been measured. Keep the trailing edge anchored through reflow.
+        let at_end = measured
+            && self.max_scroll() > Self::OFFSET_EPSILON
+            && (self.primary.offset - self.max_scroll()).abs() <= Self::OFFSET_EPSILON;
         self.primary.content = content_extent;
         if let Some(position) = &mut self.secondary {
             let initialize = position.viewport <= 0.;
@@ -550,6 +555,7 @@ impl Widget for ScrollWidget {
             {
                 end - self.primary.viewport
             }
+            None if at_end => self.max_scroll(),
             _ => self.primary.offset,
         };
         self.primary.offset = self.primary.offset.clamp(0., self.max_scroll());
@@ -1034,13 +1040,12 @@ impl WidgetSpec for Scroll {
             widget.wheel_motion = None;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.style != self.style
-            || widget.fit_content != self.fit_content
+        dirty |= widget.style.update(self.style);
+        if widget.fit_content != self.fit_content
             || widget.fit_cross != self.fit_cross
             || widget.zoomed_content != self.zoomed_content
             || widget.virtual_fill_fallback != self.virtual_fill_fallback
         {
-            widget.style = self.style;
             widget.fit_content = self.fit_content;
             widget.fit_cross = self.fit_cross;
             widget.virtual_fill_fallback = self.virtual_fill_fallback;

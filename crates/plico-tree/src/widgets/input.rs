@@ -788,12 +788,11 @@ impl WidgetSpec for TextInput<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         let font_size = self.font_size.unwrap_or(14.);
-        if widget.style != self.style
-            || widget.font_size != font_size
+        dirty |= widget.style.update(self.style);
+        if widget.font_size != font_size
             || widget.navigation != self.navigation
             || widget.multiline != self.multiline
         {
-            widget.style = self.style;
             widget.font_size = font_size;
             widget.navigation = self.navigation;
             widget.multiline = self.multiline;

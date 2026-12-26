@@ -169,9 +169,7 @@ impl WidgetSpec for Indicator {
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= widget.style.update(self.style);
         if widget.face != self.face {
             dirty |= DirtyFlags::PAINT;
         }

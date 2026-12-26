@@ -19,7 +19,7 @@ use crate::{
     AccessCx, Align, Color, DirtyFlags, Edges, EventCx, EventResult, Key, Length, NodeId, Ui,
     Widget, WidgetSpec,
     style::BoxStyle,
-    widgets::{Flex, column, row, scroll, text},
+    widgets::{Flex, column, each, row, text},
 };
 
 #[derive(Clone, Copy)]
@@ -57,9 +57,10 @@ enum CollectionKey {
 #[derive(Default)]
 pub(super) struct CollectionController {
     actions: Vec<CollectionAction>,
-    row_heights: Vec<f32>,
+    row_heights: Option<(f32, plico::VariableHeights)>,
     body_height: f32,
-    scroll_offset: f32,
+    scroll_by: f32,
+    reveal: Option<usize>,
     pivot: Option<usize>,
     cursor: Option<usize>,
     span: RowSpan,
@@ -71,45 +72,35 @@ impl CollectionController {
         self.actions.push(CollectionAction::ToggleDisclosure(index));
     }
 
-    fn set_body(&mut self, height: f32, count: usize) {
+    fn set_body(&mut self, height: f32, count: usize, estimate: f32) {
         self.body_height = height;
-        if self.row_heights.len() < count {
-            self.row_heights.resize(count, 0.);
-        }
-    }
-
-    fn outline_items<K>(&self, count: usize, item: impl FnMut(usize) -> Option<K>) -> Vec<K> {
-        if self.actions.is_empty() {
-            Vec::new()
+        self.cursor = self.cursor.filter(|&i| i < count);
+        self.pivot = self.pivot.filter(|&i| i < count);
+        if let Some((previous, heights)) = &mut self.row_heights
+            && *previous == estimate
+        {
+            heights.resize(count);
         } else {
-            (0..count).filter_map(item).collect()
+            self.row_heights = Some((
+                estimate,
+                plico::VariableHeights::with_estimate(count, estimate),
+            ));
         }
     }
 
     fn record_row_heights(&mut self, ui: &Ui<'_>, measured: Vec<(usize, NodeId)>) {
+        let Some((_, heights)) = &mut self.row_heights else {
+            return;
+        };
         for (index, id) in measured {
-            if let Some(rect) = ui.rect_of(id)
-                && let Some(height) = self.row_heights.get_mut(index)
-            {
-                *height = rect.height() as f32;
+            if let Some(rect) = ui.rect_of(id) {
+                heights.set(index, rect.height() as f32);
             }
         }
     }
 
-    fn row_height(&self, index: usize, default_h: f32) -> f32 {
-        self.row_heights
-            .get(index)
-            .copied()
-            .filter(|&h| h > 0.)
-            .unwrap_or(default_h)
-    }
-
-    fn row_top(&self, index: usize, default_h: f32) -> f32 {
-        (0..index).map(|i| self.row_height(i, default_h)).sum()
-    }
-
     fn page_target(
-        &self,
+        &mut self,
         from: usize,
         down: bool,
         count: usize,
@@ -120,19 +111,10 @@ impl CollectionController {
             return None;
         }
         let page = self.body_height.max(default_h);
+        let (_, heights) = self.row_heights.as_mut()?;
         if down {
-            let start_top = self.row_top(from, default_h);
-            let target_y = start_top + page;
-            let mut y = 0.;
-            let mut landed = count - 1;
-            for i in 0..count {
-                let h = self.row_height(i, default_h);
-                if y + h > target_y {
-                    landed = i;
-                    break;
-                }
-                y += h;
-            }
+            let y = heights.top(from) + f64::from(page);
+            let mut landed = heights.row_at(y).min(count - 1);
             if landed <= from {
                 landed = (from + 1).min(count - 1);
             }
@@ -141,18 +123,8 @@ impl CollectionController {
                 .find(|&i| is_selectable(i))
                 .or_else(|| (from..=landed).rev().find(|&i| is_selectable(i)))
         } else {
-            let start_bottom = self.row_top(from, default_h) + self.row_height(from, default_h);
-            let target_y = (start_bottom - page).max(0.);
-            let mut y = 0.;
-            let mut landed = 0;
-            for i in 0..count {
-                let h = self.row_height(i, default_h);
-                if y + h > target_y {
-                    landed = i;
-                    break;
-                }
-                y += h;
-            }
+            let y = (heights.top(from + 1) - f64::from(page)).max(0.);
+            let mut landed = heights.row_at(y).min(count - 1);
             if landed >= from && from > 0 {
                 landed = from - 1;
             }
@@ -413,7 +385,7 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
                     } else {
                         -ctrl.body_height.max(default_row_h)
                     };
-                    ctrl.scroll_offset = (ctrl.scroll_offset + delta).max(0.);
+                    ctrl.scroll_by += delta;
                     changed = true;
                 }
                 CollectionKey::Down
@@ -440,6 +412,7 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
                         continue;
                     };
                     ctrl.cursor = Some(next);
+                    ctrl.reveal = Some(next);
                     if ctrl_key && !shift && !mac {
                         changed = true;
                         continue;
@@ -481,6 +454,7 @@ fn process_collection_actions<K: Clone + Eq + Hash>(
                         })
                 {
                     ctrl.cursor = Some(found);
+                    ctrl.reveal = Some(found);
                     ctrl.pivot = Some(found);
                     ctrl.span = RowSpan::between(found, found);
                     if let Some(key) = key_at(found) {
@@ -606,7 +580,11 @@ impl DataTable {
 
         {
             let mut ctrl = body.controller.borrow_mut();
-            ctrl.set_body(body.height, count);
+            ctrl.set_body(
+                body.height,
+                count,
+                f32::from(ui.theme().metrics.collection_row_height),
+            );
             if process_collection_actions(
                 &mut ctrl,
                 count,
@@ -622,61 +600,48 @@ impl DataTable {
             }
         }
 
-        let reveal_row = body.controller.borrow().cursor;
-        body.show(ui, |ui, measured| {
-            // Render up to a reasonable window (all rows when count <= 40, or virtualized window)
-            let render_limit = count.min(40);
-            let mut start = 0usize;
-            let mut end = render_limit;
-            if count > 40 {
-                let c = reveal_row.unwrap_or(0);
-                start = c.saturating_sub(10);
-                end = (start + 30).min(count);
-            }
-            for i in start..end {
-                let key = key_fn(i);
-                let header = is_header(i);
-                let is_selected = !header && row_selected(&state.selected, &state.selection, &key);
-                let mut row_style = collection_row_style(
-                    Length::Auto,
-                    Edges::new(4., 8., 4., 8.),
-                    8.,
-                    is_selected,
-                    header,
-                );
-                row_style.min_height =
-                    Length::Px(f32::from(ui.theme().metrics.collection_row_height));
-                let (row_id, (), ()) = ui.container(
-                    CollectionRowSpec {
-                        key: Key::of(key),
-                        owner: body.owner,
-                        index: i,
-                        selectable: !header,
-                        role: SemanticRole::Row,
-                        label: label_fn(i),
-                        selected: is_selected,
-                        expanded: None,
-                        controller: Rc::clone(&body.controller),
-                        style: row_style,
-                    },
-                    |ui| {
-                        for (ci, col) in columns.iter().enumerate() {
-                            table_cell(ci, col).show(ui, |ui| {
-                                cell_fn(ui, i, ci);
-                            });
-                        }
-                    },
-                );
-                measured.push((i, row_id));
-            }
+        body.show(ui, count, &key_fn, false, |ui, i, measured| {
+            let key = key_fn(i);
+            let header = is_header(i);
+            let is_selected = !header && row_selected(&state.selected, &state.selection, &key);
+            let mut row_style = collection_row_style(
+                Length::Auto,
+                Edges::new(4., 8., 4., 8.),
+                8.,
+                is_selected,
+                header,
+            );
+            row_style.min_height = Length::Px(f32::from(ui.theme().metrics.collection_row_height));
+            let (row_id, (), ()) = ui.container(
+                CollectionRowSpec {
+                    key: Key::of(key),
+                    owner: body.owner,
+                    index: i,
+                    selectable: !header,
+                    role: SemanticRole::Row,
+                    label: label_fn(i),
+                    selected: is_selected,
+                    expanded: None,
+                    controller: Rc::clone(&body.controller),
+                    style: row_style,
+                },
+                |ui| {
+                    for (ci, col) in columns.iter().enumerate() {
+                        table_cell(ci, col).show(ui, |ui| {
+                            cell_fn(ui, i, ci);
+                        });
+                    }
+                },
+            );
+            measured.push((i, row_id));
         });
     }
 }
 
-fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
+fn outline_actions<K: Clone + Eq + Hash, S: Clone + Eq + Hash>(
     ui: &mut Ui<'_>,
     controller: &mut CollectionController,
-    items: &[K],
+    items: &OutlineState<K>,
     selected: &mut Option<S>,
     selection: &mut Option<HashSet<S>>,
     key: impl Fn(&K) -> S,
@@ -685,15 +650,15 @@ fn outline_actions<K: Clone, S: Clone + Eq + Hash>(
     let mut request = None;
     if process_collection_actions(
         controller,
-        items.len(),
+        items.row_count(),
         f32::from(ui.theme().metrics.collection_row_height),
         selected,
         selection,
         |_| true,
-        |i| items.get(i).map(&key),
-        |i| items.get(i).map_or_else(String::new, &label),
+        |i| items.item(i).map(&key),
+        |i| items.item(i).map_or_else(String::new, &label),
         |i, force| {
-            if let Some(item) = items.get(i) {
+            if let Some(item) = items.item(i) {
                 request = Some((item.clone(), force));
             }
         },
@@ -794,15 +759,35 @@ impl<'a> CollectionBody<'a> {
         }
     }
 
-    fn show(&self, ui: &mut Ui<'_>, rows: impl FnOnce(&mut Ui<'_>, &mut Vec<(usize, NodeId)>)) {
+    fn show(
+        &self,
+        ui: &mut Ui<'_>,
+        count: usize,
+        key: &dyn Fn(usize) -> PlicoKey,
+        fixed: bool,
+        mut row: impl FnMut(&mut Ui<'_>, usize, &mut Vec<(usize, NodeId)>),
+    ) {
+        let (reveal, delta) = {
+            let mut ctrl = self.controller.borrow_mut();
+            (ctrl.reveal.take(), std::mem::take(&mut ctrl.scroll_by))
+        };
         let mut measured = Vec::new();
         ui.with_parent(self.owner, |ui| {
             if let Some(columns) = self.columns {
                 table_header(ui, columns);
             }
-            scroll().width_full().height(self.height).show(ui, |ui| {
-                rows(ui, &mut measured);
-            });
+            let height = f32::from(ui.theme().metrics.collection_row_height);
+            let rows = each(0..count)
+                .key(key)
+                .height(self.height)
+                .reveal(reveal)
+                .scroll_by(delta);
+            let rows = if fixed {
+                rows.item_height(height)
+            } else {
+                rows.estimated_item_height(height)
+            };
+            rows.show(ui, |ui, index| row(ui, index, &mut measured));
         });
         self.controller
             .borrow_mut()
@@ -821,11 +806,13 @@ impl<'a> CollectionBody<'a> {
         let owner = self.owner;
         let controller = &self.controller;
         let columns = self.columns;
-        self.show(ui, |ui, measured| {
-            for i in 0..state.row_count() {
-                let Some(item) = state.item(i) else {
-                    continue;
-                };
+        self.show(
+            ui,
+            state.row_count(),
+            &|i| key(state.item(i).expect("visible outline row")),
+            true,
+            |ui, i, measured| {
+                let item = state.item(i).expect("visible outline row");
                 let item_key = key(item);
                 let is_open = state.is_branch(i).then(|| state.is_expanded(item));
                 let selected = selected(item, item_key);
@@ -875,8 +862,8 @@ impl<'a> CollectionBody<'a> {
                     },
                 );
                 measured.push((i, id));
-            }
-        });
+            },
+        );
     }
 }
 
@@ -924,17 +911,25 @@ impl Outline {
         let request = {
             let mut ctrl = body.controller.borrow_mut();
             let count = state.row_count();
-            ctrl.set_body(body.height, count);
-            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
-            outline_actions(
+            ctrl.set_body(
+                body.height,
+                count,
+                f32::from(ui.theme().metrics.collection_row_height),
+            );
+            let mut selected = state.selected.take();
+            let mut selection = state.selection.take();
+            let request = outline_actions(
                 ui,
                 &mut ctrl,
-                &items,
-                &mut state.selected,
-                &mut state.selection,
+                state,
+                &mut selected,
+                &mut selection,
                 K::clone,
                 |item| label_fn(item).to_owned(),
-            )
+            );
+            state.selected = selected;
+            state.selection = selection;
+            request
         };
         apply_outline_disclosure(ui, state, request, roots, &children, self.generation);
         body.show_outline(
@@ -1000,17 +995,25 @@ impl OutlineTable {
         let request = {
             let mut ctrl = body.controller.borrow_mut();
             let count = state.row_count();
-            ctrl.set_body(body.height, count);
-            let items: Vec<_> = ctrl.outline_items(count, |i| state.item(i).cloned());
-            outline_actions(
+            ctrl.set_body(
+                body.height,
+                count,
+                f32::from(ui.theme().metrics.collection_row_height),
+            );
+            let mut selected = state.table.selected.take();
+            let mut selection = state.table.selection.take();
+            let request = outline_actions(
                 ui,
                 &mut ctrl,
-                &items,
-                &mut state.table.selected,
-                &mut state.table.selection,
+                state.tree(),
+                &mut selected,
+                &mut selection,
                 &key_fn,
                 |item| label_fn(item).to_owned(),
-            )
+            );
+            state.table.selected = selected;
+            state.table.selection = selection;
+            request
         };
         apply_outline_disclosure(
             ui,
