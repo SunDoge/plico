@@ -91,9 +91,11 @@ impl TreeView for Fixture {
     fn theme(&self) -> Theme {
         match self {
             Self::Gallery(gallery) => gallery.0.theme(),
-            Self::Preview(_, true) => {
-                let mut theme = Theme::light();
-                theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
+            Self::Preview(preview, large) => {
+                let mut theme = preview.theme(Theme::light());
+                if *large {
+                    theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
+                }
                 theme
             }
             _ => Theme::light(),

@@ -1,11 +1,13 @@
 <script>
   import ComponentCode from '../../../lib/ComponentCode.svelte';
   import ComponentExample from '../../../lib/ComponentExample.svelte';
+  import { examplesFor } from '../../../lib/catalog.js';
 
   let { data } = $props();
   const component = $derived(data.component);
-  let selection = $state(null);
-  const active = $derived(component.variants.find(({ slug }) => slug === selection) ?? component);
+  const active = $derived(data.active);
+  const isVariant = $derived(active.slug !== component.slug);
+  let dark = $state(false);
   const sections = $derived([
     ...(component.platform === 'desktop' ? [] : [['example', 'Example']]),
     ...(active.imports ? [['import', 'Import']] : []),
@@ -15,8 +17,8 @@
 </script>
 
 <svelte:head>
-  <title>{component.name} · Plico components</title>
-  <meta name="description" content={component.description}>
+  <title>{component.name}{isVariant ? ' · ' + active.name : ''} · Plico components</title>
+  <meta name="description" content={active.description ?? component.description}>
 </svelte:head>
 
 <div class="grid items-start gap-9 xl:grid-cols-[minmax(0,1fr)_10rem] xl:gap-10">
@@ -45,18 +47,17 @@
         <section id="example" aria-labelledby="example-heading" class="scroll-mt-5">
           <h2 id="example-heading" class="mb-3 text-xl font-semibold tracking-tight">Example</h2>
           {#if component.variants.length}
-            <fieldset class="mb-3 flex flex-wrap gap-2">
-              <legend class="sr-only">Example variant</legend>
-              {#each [{ slug: component.slug, name: 'Default' }, ...component.variants] as variant (variant.slug)}
-                <label class="relative cursor-pointer">
-                  <input class="peer sr-only" type="radio" name="preview-variant" value={variant.slug} checked={active.slug === variant.slug} onchange={() => { selection = variant.slug; }}>
-                  <span class="block rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-muted hover:text-action peer-checked:border-action/40 peer-checked:bg-plate peer-checked:text-action peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-action">{variant.name}</span>
-                </label>
+            <nav aria-label="Example variants" class="mb-3 flex flex-wrap gap-2" data-sveltekit-noscroll data-sveltekit-keepfocus>
+              {#each examplesFor(component) as variant (variant.slug)}
+                <a href={'/components/' + variant.slug + '/'} aria-current={active.slug === variant.slug ? 'page' : undefined}
+                  class="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-muted hover:text-action aria-[current=page]:border-action/40 aria-[current=page]:bg-plate aria-[current=page]:text-action">
+                  {variant.name}
+                </a>
               {/each}
-            </fieldset>
+            </nav>
           {/if}
           {#key active.slug}
-            <ComponentExample component={{ slug: active.slug, name: component.name, tallPreview: active.tallPreview || component.tallPreview }} />
+            <ComponentExample bind:dark component={{ slug: active.slug, name: component.name, tallPreview: active.tallPreview || component.tallPreview }} />
           {/key}
         </section>
       {/if}
@@ -71,7 +72,7 @@
 
         <section id="usage" aria-labelledby="usage-heading" class="scroll-mt-5">
           <h2 id="usage-heading" class="mb-3 text-xl font-semibold tracking-tight">Usage</h2>
-          {#if active.slug !== component.slug && active.description}
+          {#if isVariant && active.description}
             <p class="mb-4 max-w-prose text-sm leading-relaxed text-muted">{active.description}</p>
           {:else if component.usage}
             <p class="mb-4 max-w-prose text-sm leading-relaxed text-muted">{component.usage}</p>

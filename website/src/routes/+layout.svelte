@@ -1,9 +1,9 @@
 <script>
   import '../lib/site.css';
   import { page } from '$app/state';
+  import { repository as repo, release, releaseUrl } from '../lib/release.js';
   let { children } = $props();
   const links = [['Docs', '/docs/'], ['Components', '/components/'], ['Showcase', '/showcase/']];
-  const repo = 'https://github.com/SunDoge/plico';
 </script>
 
 <svelte:head>
@@ -30,6 +30,7 @@
   {@render children()}
   <footer class="wrap-site flex min-h-20 items-center justify-between gap-4 border-t border-line text-sm text-muted">
     <span class="flex items-center gap-2"><img src="/assets/plico.svg" alt="" width="21" height="21">Plico</span>
-    <a href={repo} class="hover:text-action">Source on GitHub ↗</a>
+    <a href={releaseUrl} class="ml-auto hover:text-action">{release} release notes ↗</a>
+    <a href={repo} class="hidden hover:text-action sm:block">Source on GitHub ↗</a>
   </footer>
 </div>

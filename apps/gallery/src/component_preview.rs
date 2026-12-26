@@ -53,6 +53,16 @@ impl ComponentPreview {
         }
     }
 
+    /// Keep the host's appearance while applying the example's design system.
+    pub fn theme(self, base: Theme) -> Theme {
+        let slug = self.slug();
+        if slug == "nova" || slug.starts_with("nova--") {
+            plico_ui::nova::theme(base.is_dark())
+        } else {
+            base
+        }
+    }
+
     pub fn show(self, ui: &mut plico_tree::Ui<'_>) {
         use plico_tree::prelude::*;
         column()
@@ -77,7 +87,7 @@ impl PreviewView {
 
 impl plico_tree::TreeView for PreviewView {
     fn theme(&self) -> Theme {
-        self.theme
+        self.preview.theme(self.theme)
     }
 
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {

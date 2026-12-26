@@ -39,6 +39,28 @@ const { chromium } = require("playwright");
     await page.waitForFunction(() => window.plico?.state?.page === "ComponentBrowser");
     await page.waitForFunction(() => window.plico?.semantics().some(n =>
       n.label === "Component browser" && n.value === "Loading indicators"));
+    // Palette changes must keep the same retained controls and editor contents.
+    url.searchParams.set("component", "nova");
+    await page.goto(url.href);
+    await click("Notifications");
+    await click("Workspace name");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" 2");
+    await page.waitForFunction(() => window.plico.semantics().some(n =>
+      n.label === "Workspace name" && n.value === "Design studio 2"));
+    const field = await find("Workspace name");
+    for (const dark of [true, false]) {
+      const before = await page.evaluate(dark => {
+        const frames = window.plico.frames;
+        window.plico.setPreviewDark(dark);
+        return frames;
+      }, dark);
+      await page.waitForFunction(before => window.plico.frames > before &&
+        window.plico.semantics().some(n => n.label === "Workspace name"), before);
+      assert.equal((await find("Workspace name")).id, field.id);
+      assert.equal((await find("Workspace name")).value, field.value);
+      assert.equal((await find("Notifications")).checked, "false");
+    }
     url.searchParams.set("component", "video");
     await page.goto(url.href);
     await page.waitForFunction(() => !document.querySelector("#error").hidden

@@ -3,6 +3,21 @@ const documentedFamilies = [
     name: 'Controls', slug: 'controls', description: 'Buttons, selection and value input.',
     components: [
       {
+        slug: 'nova', name: 'Nova', defaultName: 'Settings',
+        description: 'Compact desktop controls from plico-ui, styled after shadcn/ui Nova.',
+        usage: 'Edit the workspace name or toggle notifications. Save a new baseline, then make another change and reset it. The draft and saved values live only in this example.',
+        api: [
+          ['nova::theme(dark)', 'Return this palette from TreeView::theme. Switch between light and dark without replacing the view.'],
+          ['nova::card()', 'Group related controls with a 12 px corner radius and 16 px insets.'],
+          ['nova::field(input)', 'Apply Nova sizing to an existing text input.'],
+          ['nova::button(label)', 'Use a 32 px outline button, or select .primary() or .ghost().'],
+          ['nova::switch(label, &mut value)', 'Toggle a boolean and report whether the user changed it.'],
+          ['nova::dialog(title, open)', 'Keep the dialog mounted during closing so the exit animation can finish.'],
+          ['nova::sidebar_item(label, state, depth)', 'Separate the selected row from the pane’s focus and nesting depth.'],
+          ['nova::toast_region(next, label, icon)', 'Mount one region. Pass Some only when a new notification arrives.'],
+        ],
+      },
+      {
         slug: 'button', name: 'Button', description: 'Trigger an action with a standard, primary or ghost button.', usage: 'Read clicked() in the frame that declares the button. Set disabled(true) when the action is unavailable.',
         api: [
           ['button(label).show(ui)', 'Declare a button with a text label.'],
@@ -78,6 +93,53 @@ const documentedFamilies = [
         slug: 'date-input', name: 'Date Input', tallPreview: true, description: "Edit an ISO date or pick it from a calendar.", usage: "Keep the selected date in application state.",
         api: [
           ["date_input(label, &mut date).show(ui)", "Bind the field and calendar popover to the same date."],
+        ],
+      },
+      {
+        slug: 'date-range-input', name: 'Date Range Input', tallPreview: true,
+        description: 'Pick start and end dates in a calendar popover.',
+        usage: 'Keep an Option<DateRange> for the selection. The trigger shows a localized summary once both dates are set.',
+        api: [
+          ['date_range_input(label, &mut range, initial).show(ui)', 'Use a CalendarDate for the month to display when the range is empty.'],
+          ['.width(length)', 'Set the width of the trigger.'],
+        ],
+      },
+      {
+        slug: 'range-calendar', name: 'Range Calendar', tallPreview: true,
+        description: 'Select a date range across one or more months.',
+        usage: 'Pick the first day, then choose the other end of the range. The calendar keeps the first choice as a draft until you confirm the second.',
+        api: [
+          ['range_calendar(&mut range, initial).show(ui)', 'Return true when the second date is confirmed, even if the range is unchanged.'],
+          ['.months(count)', 'Show one to three consecutive months side by side.'],
+        ],
+      },
+      {
+        slug: 'one-time-code-input', name: 'One-Time Code Input',
+        description: 'Type or paste a verification code into separate slots.',
+        usage: 'Bind one String to the entire field. The default accepts six digits. A single input handles selection, paste and IME composition across all slots.',
+        api: [
+          ['one_time_code_input(label, &mut code).show(ui)', 'Read the completed flag when an edit fills the last slot or replaces the code.'],
+          ['.length(count).group_size(size)', 'Set the number of slots and the spacing between groups.'],
+          ['.alphanumeric(true)', 'Accept ASCII letters as well as digits.'],
+        ],
+      },
+      {
+        slug: 'scrub-area', name: 'Scrub Area',
+        description: 'Drag a label to adjust a numeric value.',
+        usage: 'Drag horizontally to change the opacity in the example. The committed field reports the old and new values together for a single undo step.',
+        api: [
+          ['scrub_area(&mut value, range, step).show(ui, children)', 'Wrap the drag target and bind it to a bounded f64 value.'],
+          ['.pixels_per_step(distance)', 'Set the drag distance per step. The default is two pixels.'],
+          ['.vertical(true)', 'Track vertical movement instead.'],
+        ],
+      },
+      {
+        slug: 'shortcut-recorder', name: 'Shortcut Recorder',
+        description: 'Capture a keyboard shortcut for a command.',
+        usage: 'Click the recorder, then press a key combination. Press Escape to cancel or Delete to clear the binding.',
+        api: [
+          ['shortcut_recorder(label, &mut binding).show(ui)', 'Store an Option<Shortcut> and read recording and changed on the response.'],
+          ['.validate(check)', 'Reject a conflicting shortcut with a message.'],
         ],
       },
       {
@@ -205,6 +267,16 @@ const documentedFamilies = [
     name: 'Overlays', slug: 'overlays', description: 'Show content near an anchor.',
     components: [
       {
+        slug: 'preview-card', name: 'Preview Card',
+        description: 'Show interactive details on hover or keyboard focus.',
+        usage: 'Hover over Project summary, then move into the card to pin the project. The card waits 600 ms before opening and 300 ms before closing.',
+        api: [
+          ['button(label).show_id(ui)', 'Use the returned node ID to anchor the card.'],
+          ['preview_card(title, id).show(ui, body)', 'Build the contents while the preview is open.'],
+          ['.delay(duration) / .close_delay(duration)', 'Adjust how long the card waits to open or close.'],
+        ],
+      },
+      {
         slug: 'popover', name: 'Popover', description: "Open an interactive surface anchored to a control.", usage: "Keep a boolean for the open state and declare the contents with the trigger.",
         api: [
           ["anchored_popover(label, &mut open).show(ui, content)", "Build a trigger and anchored content surface."],
@@ -260,7 +332,7 @@ const grouped = new Map(documentedFamilies.map((family) => [family.name, {
     const example = examples.get(item.slug);
     examples.delete(item.slug);
     if (item.platform === 'desktop') return [item];
-    if (!example) return [];
+    if (!example) throw new Error('Missing Gallery preview for ' + item.slug);
     return [{ ...example, ...item }];
   }),
 }]));
@@ -274,3 +346,8 @@ for (const { family = 'More components', ...item } of examples.values()) {
 
 export const families = [...grouped.values()].filter(({ components }) => components.length);
 export const components = families.flatMap((family) => family.components);
+
+export function examplesFor(component) {
+  if (component.platform === 'desktop') return [];
+  return [{ name: component.defaultName ?? 'Default', slug: component.slug }, ...component.variants];
+}

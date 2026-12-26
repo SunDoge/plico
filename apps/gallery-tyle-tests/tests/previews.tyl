@@ -45,6 +45,47 @@ fn counter_ignores_disabled_button() -> bool {
 }
 
 #[test]
+fn nova_settings_keep_the_saved_value() -> bool {
+    if !mount_preview("nova") || !control("button", "Reset").disabled { return false; }
+    click("switch", "Notifications");
+    if control("button", "Reset").disabled { return false; }
+    button_at("Save changes");
+    if !control("button", "Reset").disabled { return false; }
+    click("switch", "Notifications");
+    button_at("Reset");
+    !control("switch", "Notifications").checked.unwrap_or(true)
+}
+
+#[test]
+fn nova_dialog_cancel_and_confirm() -> bool {
+    if !mount_preview("nova--dialog") { return false; }
+    button_at("Archive project");
+    advance(120000000);
+    key("Escape");
+    advance(120000000);
+    if visible("button", "Archive") { return false; }
+    button_at("Archive project");
+    advance(120000000);
+    button_at("Archive");
+    advance(120000000);
+    visible("button", "Restore project")
+}
+
+#[test]
+fn nova_toast_restarts_and_closes_at_phone_width() -> bool {
+    if !mount_preview("nova--toast") { return false; }
+    resize(322, 280);
+    button_at("Save project");
+    advance(3000000000);
+    button_at("Save project");
+    advance(1500000000);
+    if !visible("button", "Close notification") { return false; }
+    button_at("Close notification");
+    advance(250000000);
+    !visible("button", "Close notification")
+}
+
+#[test]
 fn filtered_ime_commit_completes_code() -> bool {
     if !mount_preview("one-time-code-input") { return false; }
     focus("textbox", "One-time code");
