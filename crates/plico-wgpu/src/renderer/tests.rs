@@ -2121,32 +2121,67 @@ fn direct_viewport_restores_static_strips_and_clears_old_content(mut renderer: R
     let fresh = Quad::new([32., 20., 45., 30.], [0.2, 0.8, 0.1, 0.7]);
     let updated = [crate::Draw::Quad(&edge), crate::Draw::Quad(&fresh)];
     let expected = render_draws(&mut renderer, &updated, size, bg);
-    // Recycle the oracle's texture as a drawable with deliberately wrong
-    // initial pixels. Keep the retained target separate across presents.
-    renderer.render(&[], size, [1., 0., 1., 1.], 0.).unwrap();
-    let mut surface = renderer.target.take().unwrap();
-    let retained = renderer.render(&[edge, stale], size, bg, 0.).unwrap();
-    for dirty in [[12, 9, 100, 80], [0, 0, 129, 80], [0, 15, 129, 82]] {
-        let encoder = renderer
-            .encode_prepared_regions(
-                DrawSource::Borrowed(&updated),
-                size,
-                bg,
-                0.,
-                Some(&[dirty]),
-                Some(Drawable {
-                    view: &surface.view,
-                    updates: None,
-                    preserved: false,
-                }),
-            )
-            .unwrap();
-        assert_eq!(renderer.batch_stats.passes, 1);
-        std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
-        let actual = renderer.read_frame(encoder, size).unwrap();
-        std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
-        assert!(actual == expected, "viewport {dirty:?}");
-        assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == retained);
+    for format in [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Bgra8Unorm,
+    ] {
+        let texture = crate::texture::create_2d(
+            &renderer.device,
+            None,
+            crate::texture::extent_2d(size),
+            1,
+            format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let mut surface = Target {
+            view: texture.create_view(&Default::default()),
+            texture,
+            size,
+            readback: None,
+        };
+        let retained = renderer.render(&[edge, stale], size, bg, 0.).unwrap();
+        for dirty in [[12, 9, 100, 80], [0, 0, 129, 80], [0, 15, 129, 82]] {
+            // Poison each new drawable, including strips restored on a previous frame.
+            let mut poison = renderer.device.create_command_encoder(&Default::default());
+            drop(poison.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(crate::pass::color_attachment(
+                    &surface.view,
+                    wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 1.,
+                        g: 0.,
+                        b: 1.,
+                        a: 1.,
+                    }),
+                ))],
+                ..Default::default()
+            }));
+            renderer.queue.submit([poison.finish()]);
+            let encoder = renderer
+                .encode_prepared_regions(
+                    DrawSource::Borrowed(&updated),
+                    size,
+                    bg,
+                    0.,
+                    Some(&[dirty]),
+                    Some(Drawable {
+                        view: &surface.view,
+                        updates: None,
+                        preserved: false,
+                    }),
+                )
+                .unwrap();
+            assert_eq!(renderer.batch_stats.passes, 1);
+            std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
+            let mut actual = renderer.read_frame(encoder, size).unwrap();
+            if format == wgpu::TextureFormat::Bgra8Unorm {
+                for pixel in actual.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+            }
+            std::mem::swap(&mut surface, renderer.target.as_mut().unwrap());
+            assert!(actual == expected, "viewport {dirty:?}");
+            assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == retained);
+        }
     }
 }
 

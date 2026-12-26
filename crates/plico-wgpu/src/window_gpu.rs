@@ -19,8 +19,10 @@ pub type WindowDeviceFactory = dyn Fn(
     -> Result<Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)>>;
 
 const DEFAULT_PRIVATE: bool = cfg!(all(
-    target_os = "linux",
-    feature = "vulkan-presentation",
+    any(
+        target_os = "windows",
+        all(target_os = "linux", feature = "vulkan-presentation")
+    ),
     not(feature = "recording")
 ));
 

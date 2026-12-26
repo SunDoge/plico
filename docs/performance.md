@@ -656,9 +656,29 @@ GPU 忙碌率为 7.02–7.05%，原型仅一轮有效为 2.77%，NSH-rs 为 2.67
 每帧 CPU 分别为 1.037–1.040、1.017、0.911–0.926 ms，均为 144 FPS。
 原型样本偏少，不足以评价小幅差异或断言帧率稳定性。
 
-### Linux Vulkan 私有队列与交换链图像复用
+### 窗口呈现策略
 
-Linux 桌面窗口默认尝试 Buffer Age，无需应用声明。启用 Vulkan 呈现支持时，
+`plico-wgpu/src/presentation` 将目标能力（`Target`）和逐帧决策（`Strategy`）分开。
+普通 drawable 默认走离屏路径。确认格式、材质和场景支持后，后端可选择仅全量直绘
+或允许从保留纹理恢复静止区。只有能提供稳定图像槽位并保证内容保留的交换链才可使用
+`Images`。它负责历史修复、自适应重绘、编码与提交前的纹理状态转换。后端负责获取、
+同步和呈现，只有呈现成功后才能推进历史。重建或丢失图像时须丢弃旧历史。
+平台的脏区提示与图像是否保留是独立的能力。
+
+Android 和 iOS 通过 `WgpuWindow` 使用相同的决策入口，当前保持离屏呈现。
+接入新路径时先验证 drawable 的内容保证，不能只凭 Vulkan 或 Metal 后端名称推断。
+
+### macOS Metal 直绘与静止区域恢复
+
+默认材质的 BGRA8 窗口可以把自包含的全帧直接绘制到 drawable。单个大视口
+连续滚动时，若保留纹理中的外围像素仍有效，在同一渲染通道恢复外围并绘制
+变化的视口。视口改变或返回小范围更新时，先补齐保留纹理中失效的区域。
+这条路径不依赖 Core Animation 回收的 drawable 保存旧像素，也不估算其年龄。
+小范围更新仍要把保留纹理呈现到整个窗口。首帧、录制和依赖背板的效果走离屏路径。
+
+### Linux Vulkan 和 Windows DX12 私有队列与交换链图像复用
+
+Linux（启用 Vulkan 呈现支持）和 Windows 桌面默认尝试 Buffer Age，无需应用声明。
 默认设备池独占队列，`WgpuWindow::gpu_context()` 返回 `None`。即使单个窗口
 退回普通交换链，同池其他窗口仍可能使用私有交换链，因此不导出队列。
 
@@ -666,6 +686,16 @@ Linux 桌面窗口默认尝试 Buffer Age，无需应用声明。启用 Vulkan �
 窗口前用 `plico_desktop::with_external_gpu_queue(run)` 包住事件循环。该作用域
 使用独立设备池和普通交换链，嵌套调用复用同一池，返回时恢复外层配置。
 自定义设备工厂和录制构建自动使用普通交换链。其他平台可使用相同入口。
+
+Windows DX12 对普通 HWND 和透明 DirectComposition 窗口使用
+`FLIP_SEQUENTIAL` 双缓冲。通过 `GetCurrentBackBufferIndex` 确定当前图像，
+在同一条渲染队列上提交绘制和呈现。局部绘制用 `Present1` 提交实际修复区域，
+全绘用 `Present`。缩放时释放导入的图像并清空历史，交换链创建或重设失败
+则回退到 wgpu。Windows 桌面可运行以下测试，逐帧读回交换链像素并检查回退。
+
+```sh
+cargo test --locked -p plico-wgpu --features surface --lib dxgi_buffer_age -- --ignored --nocapture
+```
 
 Wayland 要求不透明窗口和帧时钟。X11 支持 Xlib 和 XCB，包括使用预乘透明度或
 继承窗口透明度的窗口。仅当 Vulkan 支持所选格式、透明度和用途时才创建私有

@@ -12,12 +12,18 @@ const HISTORY: usize = 6;
 // A preserved target trades a load and scissored replacement draws for
 // skipping static pixels. Charge extra scissors a fixed setup cost plus
 // a fraction of the target. Keep the previous choice near the crossover.
-#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+#[cfg(any(
+    target_os = "windows",
+    all(target_os = "linux", feature = "vulkan-presentation")
+))]
 #[derive(Default)]
 pub(crate) struct RedrawPolicy {
     partial: bool,
 }
-#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+#[cfg(any(
+    target_os = "windows",
+    all(target_os = "linux", feature = "vulkan-presentation")
+))]
 impl RedrawPolicy {
     fn use_partial(&mut self, size: [u32; 2], regions: &[[u32; 4]]) -> bool {
         let pixels = u64::from(size[0]) * u64::from(size[1]);
@@ -229,7 +235,10 @@ mod tests {
     use peniko::Color;
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
 
-    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+    #[cfg(any(
+        target_os = "windows",
+        all(target_os = "linux", feature = "vulkan-presentation")
+    ))]
     #[test]
     fn redraw_policy_charges_fragments_and_holds_near_crossover() {
         let size = [1000, 1000];

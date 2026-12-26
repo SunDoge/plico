@@ -672,7 +672,7 @@ impl Renderer {
         let view = if let Some(Drawable { view, .. }) = drawable {
             debug_assert!(self.layer_depth == 0);
             if restore.is_some() {
-                self.prepare_present(wgpu::TextureFormat::Rgba8Unorm)?;
+                self.prepare_present(view.texture().format())?;
             }
             view.clone()
         } else {

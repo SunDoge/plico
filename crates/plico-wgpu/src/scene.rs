@@ -2902,12 +2902,16 @@ pub(crate) struct SceneFramePlan {
     prepared: std::rc::Rc<PreparedScene>,
     size: [u32; 2],
     background: [f32; 4],
-    regions: Option<Vec<[u32; 4]>>,
+    pub(crate) regions: Option<Vec<[u32; 4]>>,
 }
 impl SceneFramePlan {
     const VIEWPORT_REDRAW_CUTOFF: f64 = 0.8;
 
-    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+    #[cfg(any(
+        all(test, feature = "surface"),
+        all(target_os = "windows", feature = "surface"),
+        all(target_os = "linux", feature = "vulkan-presentation")
+    ))]
     pub(crate) fn supports_preserved_target(&self) -> bool {
         self.prepared.reusable_raster()
     }
@@ -2925,11 +2929,11 @@ impl SceneFramePlan {
     }
 
     #[cfg(feature = "surface")]
-    pub(crate) fn can_draw_bgra(&self) -> bool {
+    pub(crate) fn prefers_full_draw(&self) -> bool {
         self.regions.as_ref().is_none_or(|rs| {
             let area: u64 = rs.iter().map(|r| u64::from(r[2]) * u64::from(r[3])).sum();
             area * 5 >= u64::from(self.size[0]) * u64::from(self.size[1]) * 2
-        }) && self.supports_bgra()
+        })
     }
     #[cfg(feature = "surface")]
     pub(crate) fn can_draw_direct(&self, previous: Option<&Self>) -> bool {
@@ -3068,10 +3072,12 @@ impl Renderer {
         let coverage = damage.coverage(size[0], size[1]);
         let cutoff = if preserved {
             1.
-        } else if cfg!(target_os = "linux")
-            && damage.rects().len() == 1
-            && self.adapter_info().backend == wgpu::Backend::Vulkan
-            && self.adapter_info().device_type == wgpu::DeviceType::IntegratedGpu
+        } else if damage.rects().len() == 1
+            && ((cfg!(target_os = "linux")
+                && self.adapter_info().backend == wgpu::Backend::Vulkan
+                && self.adapter_info().device_type == wgpu::DeviceType::IntegratedGpu)
+                || (cfg!(target_os = "macos")
+                    && self.adapter_info().backend == wgpu::Backend::Metal))
         {
             SceneFramePlan::VIEWPORT_REDRAW_CUTOFF
         } else {
@@ -3403,13 +3409,13 @@ mod storage_profile {
             .plan_scene_frame(&make(peniko::Color::WHITE, 50.), size, background, true)
             .unwrap();
         direct.regions = Some(vec![[0, 0, 256, 50], [0, 100, 256, 50]]);
-        assert!(direct.can_draw_bgra());
+        assert!(direct.prefers_full_draw());
         direct.require_full_redraw();
         let moved = make(peniko::Color::WHITE, 65.);
         let mut next = renderer
             .plan_scene_frame(&moved, size, background, true)
             .unwrap();
-        assert!(!next.can_draw_bgra());
+        assert!(!next.prefers_full_draw());
         next.repair_after_direct(&direct);
         assert!(next.regions.is_none());
         let repaired = next.read_pixels(&mut renderer).unwrap();

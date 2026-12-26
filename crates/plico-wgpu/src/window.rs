@@ -1,8 +1,11 @@
 //! GPU-only consumer for the shared Plico shell; window events and input stay in the host.
+#[path = "presentation/mod.rs"]
+mod presentation;
 use crate::texture::buffer_dimension;
 use crate::{Error, Renderer, Result};
 use peniko::Color;
 use plico_renderer::{Scene, TextContext};
+use presentation::{Strategy, Target};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
 };
@@ -12,6 +15,9 @@ mod gpu;
 pub use gpu::WindowDeviceFactory;
 use gpu::{LossWatch, WindowDevice, WindowGpuPool};
 use std::rc::Rc;
+#[cfg(target_os = "windows")]
+#[path = "window_dxgi.rs"]
+mod dxgi;
 #[cfg(target_os = "windows")]
 #[path = "windows_composition.rs"]
 mod windows_composition;
@@ -178,8 +184,7 @@ mod flights;
 mod vulkan;
 
 /// Wrap the event loop when hosted widgets need the window device and queue.
-/// On Linux this opts out of preserved Vulkan images, whose acquire and present
-/// semaphores require exclusive queue submissions. Other backends are unchanged.
+/// Opts out of private Vulkan (Linux) and DXGI (Windows) presentation.
 pub fn with_external_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
     WindowGpuPool::with_external_queue(run)
 }
@@ -192,6 +197,8 @@ pub struct WgpuWindow {
     timings: crate::SurfaceTimings,
     #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     swap: Option<vulkan::Swap>,
+    #[cfg(target_os = "windows")]
+    swap: Option<dxgi::Swap>,
     renderer: Renderer,
     surface: Arc<wgpu::Surface<'static>>,
     gpu_pool: Rc<WindowGpuPool>,
@@ -326,9 +333,21 @@ impl WgpuWindow {
                 })))
         .then(|| vulkan::Swap::new(&device, &surface, &config, None))
         .flatten();
-        #[cfg(not(all(target_os = "linux", feature = "vulkan-presentation")))]
+        #[cfg(not(any(
+            target_os = "windows",
+            all(target_os = "linux", feature = "vulkan-presentation")
+        )))]
         let managed = true;
-        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        #[cfg(target_os = "windows")]
+        let swap = if gpu_pool.private && (!transparent || composition.is_some()) {
+            dxgi::Swap::new(&device, window.as_ref(), composition.as_ref(), &config)
+        } else {
+            None
+        };
+        #[cfg(any(
+            target_os = "windows",
+            all(target_os = "linux", feature = "vulkan-presentation")
+        ))]
         let managed = swap.is_none();
         window.set_opaque(!transparent);
         if managed {
@@ -349,7 +368,10 @@ impl WgpuWindow {
             .as_ref()
             .and_then(|_| crate::macos_transaction::NativeTransaction::new(&surface));
         Ok(Self {
-            #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+            #[cfg(any(
+                target_os = "windows",
+                all(target_os = "linux", feature = "vulkan-presentation")
+            ))]
             swap,
             #[cfg(all(feature = "profiling", feature = "surface"))]
             probe: None,
@@ -493,7 +515,10 @@ impl WgpuWindow {
             // Drop any prefetched drawable before wgpu unconfigures the old device.
             self.surface_acquire = None;
         }
-        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        #[cfg(any(
+            target_os = "windows",
+            all(target_os = "linux", feature = "vulkan-presentation")
+        ))]
         {
             self.swap = None;
         }
@@ -818,6 +843,17 @@ impl WgpuWindow {
                 return Ok(());
             }
         }
+        #[cfg(target_os = "windows")]
+        if let Some(swap) = &mut self.swap {
+            match swap.resize(&self.config) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    tracing::warn!(%error,"retiring DXGI buffers after failed resize");
+                    self.swap = None;
+                    self.invalidate_presentation();
+                }
+            }
+        }
         self.renderer.configure_surface(&self.surface, &self.config);
         #[cfg(target_os = "windows")]
         if let Some(composition) = &self.composition {
@@ -1043,9 +1079,15 @@ impl WgpuWindow {
         let plan = if self.pending_frame.is_some() {
             None
         } else {
-            #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+            #[cfg(any(
+                target_os = "windows",
+                all(target_os = "linux", feature = "vulkan-presentation")
+            ))]
             let preserved = self.swap.is_some();
-            #[cfg(not(all(target_os = "linux", feature = "vulkan-presentation")))]
+            #[cfg(not(any(
+                target_os = "windows",
+                all(target_os = "linux", feature = "vulkan-presentation")
+            )))]
             let preserved = false;
             Some(
                 self.renderer
@@ -1103,31 +1145,35 @@ impl WgpuWindow {
             self.retained_size = None;
             self.direct_frame = None;
         }
-        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        #[cfg(any(
+            target_os = "windows",
+            all(target_os = "linux", feature = "vulkan-presentation")
+        ))]
         if self.swap.is_some() {
             let plan = plan.expect("private presentation never prefetches");
             let result = self.present_preserved(plan, initial);
             if result.is_err() {
                 // An acquired image without a matching present cannot
                 // re-enter the rotation. Retire the entire generation.
+                #[cfg(target_os = "linux")]
                 self.retire_preserved(None)?;
+                #[cfg(target_os = "windows")]
+                self.fallback_dxgi()?;
             }
             return result;
         }
-        // Direct draws initialize the entire surface, restoring stationary
-        // strips for large partial updates. Recording requires a current
-        // offscreen target immediately after every present.
-        let bgra = cfg!(target_os = "linux")
-            && self.config.format == wgpu::TextureFormat::Bgra8Unorm
-            && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan
-            && self.renderer.default_material_active()
-            && plan.as_ref().is_some_and(|p| p.can_draw_bgra());
-        let direct = (copy_present || bgra)
-            && !cfg!(feature = "recording")
-            && !initial
-            && plan
-                .as_ref()
-                .is_some_and(|p| bgra || p.can_draw_direct(self.direct_frame.as_ref()));
+        let strategy = match plan.as_ref() {
+            Some(plan) if !initial && !cfg!(feature = "recording") => {
+                Target::managed(self.renderer.adapter_info().backend, &self.config).choose(
+                    self.config.format,
+                    self.renderer.default_material_active(),
+                    plan,
+                    self.direct_frame.as_ref(),
+                )
+            }
+            _ => Strategy::Offscreen,
+        };
+        let direct = strategy != Strategy::Offscreen;
         #[cfg(target_arch = "wasm32")]
         let prefetched = None;
         let mut prefetched = prefetched;
@@ -1165,17 +1211,10 @@ impl WgpuWindow {
             )) = &early
             {
                 let view = frame.texture.create_view(&Default::default());
-                if bgra {
+                if strategy == Strategy::Full {
                     plan.require_full_redraw();
                 }
-                let encoder = self.renderer.encode_scene_target(
-                    &plan,
-                    Some(crate::renderer::Drawable {
-                        view: &view,
-                        updates: None,
-                        preserved: false,
-                    }),
-                )?;
+                let encoder = strategy.encode(&mut self.renderer, &plan, &view)?;
                 direct_frame = Some(plan);
                 encoder
             } else {

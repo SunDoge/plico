@@ -248,7 +248,7 @@ fn wayland_private_swapchains_retire_independently() {
             pitch: (size[0] * 4).div_ceil(256) * 256,
         };
         let buffer = layout.allocate(&b.device.device, "Wayland presented pixels");
-        b.swap.as_mut().unwrap().capture = Some((layout, buffer.clone()));
+        b.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         let verify = |gpu: &mut WgpuWindow| {
             let rx = layout.map(&buffer);
             gpu.device
@@ -271,7 +271,7 @@ fn wayland_private_swapchains_retire_independently() {
         // Exercise the same swapchain handoff as a resize, without
         // relying on the compositor accepting a requested window size.
         b.configure_window_surface().unwrap();
-        b.swap.as_mut().unwrap().capture = Some((layout, buffer.clone()));
+        b.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         draw(&mut b, 23.);
         verify(&mut b);
         let views: Vec<_> = a.swap.as_ref().unwrap().cached_views().cloned().collect();
@@ -288,9 +288,9 @@ fn wayland_private_swapchains_retire_independently() {
         let mut scene = Scene::new();
         scene.append_scene(paint.finish(), Affine::IDENTITY);
         assert_eq!(a.configured_size, size);
-        a.swap.as_mut().unwrap().capture = Some((layout, buffer.clone()));
+        a.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         assert!((0..8).any(|_| a.present(&scene, Color::WHITE).unwrap()));
-        assert!(a.swap.as_ref().unwrap().capture.is_some());
+        assert!(a.swap.as_ref().unwrap().images.capture.is_some());
         assert!(a.direct_frame.is_none());
         verify(&mut a);
         let (_, pixels) = a.read_retained_rgba().unwrap().unwrap();

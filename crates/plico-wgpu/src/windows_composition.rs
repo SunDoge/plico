@@ -26,7 +26,7 @@ pub struct WindowsUnderlay {
 
 pub(super) struct Composition {
     underlay: WindowsUnderlay,
-    swapchain: IDCompositionVisual,
+    pub(super) swapchain: IDCompositionVisual,
     _target: IDCompositionTarget,
 }
 
