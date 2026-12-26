@@ -288,3 +288,49 @@ fn partial_occlusion_respects_damage_and_never_draws_in_gaps(mut renderer: Rende
         );
     }
 }
+
+#[test]
+fn later_small_covers_do_not_discard_large_savings() {
+    let mut covers = [Cover::default(); 8];
+    for (i, cover) in covers.iter_mut().enumerate() {
+        let y = 10. + i as f32 * 120.;
+        *cover = Cover::new([10., y, 990., y + if i >= 5 { 110. } else { 10. }]);
+    }
+    covers[5] = Cover::new([10., 220., 990., 710.]);
+    let mut areas = Vec::new();
+    let mut saved = 0;
+    let result = split(
+        &mut areas,
+        &mut saved,
+        [0., 0., 1000., 1000.],
+        [0, 0, 1000, 1000],
+        &covers,
+    );
+    assert!(matches!(result, Visibility::Clipped(_)));
+    assert!(saved > 600_000);
+    assert_eq!(
+        areas.iter().copied().map(pixels).sum::<u64>() + saved,
+        1_000_000
+    );
+}
+
+#[test]
+fn only_fully_opaque_bitmap_frames_can_hide_earlier_draws() {
+    let mut plan = Plan::default();
+    let image = |alpha| {
+        crate::image::ImageQuad::new(
+            Quad::new([0., 0., 512., 512.], [1.; 4]),
+            crate::image::premultiplied_rgba([1, 1], vec![0, 0, 0, alpha]),
+        )
+    };
+    let mut frame = image(255);
+    assert!(plan.image_cover(&frame, false).is_some());
+    assert!(plan.image_cover(&frame, true).is_none());
+    frame.alpha = 0.5;
+    assert!(plan.image_cover(&frame, false).is_none());
+    assert!(plan.image_cover(&image(254), false).is_none());
+    for _ in 0..32 {
+        assert!(plan.image_cover(&image(255), false).is_some());
+    }
+    assert_eq!(plan.opacity.len(), 16);
+}

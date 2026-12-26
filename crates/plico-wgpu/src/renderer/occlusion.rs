@@ -59,6 +59,8 @@ struct DrawInfo {
 #[derive(Default)]
 pub(super) struct Plan {
     draws: Vec<DrawInfo>,
+    opacity: Vec<(u64, bool)>,
+    scanned_bytes: usize,
     areas: Vec<[u32; 4]>,
     pub(super) saved_pixels: u64,
 }
@@ -70,6 +72,7 @@ fn pixels(area: [u32; 4]) -> u64 {
 impl Plan {
     pub(super) fn clear(&mut self) {
         self.draws.clear();
+        self.scanned_bytes = 0;
         self.areas.clear();
         self.saved_pixels = 0;
     }
@@ -82,6 +85,51 @@ impl Plan {
 
     pub(super) fn scissors(&self, span: Span) -> &[[u32; 4]] {
         &self.areas[span.start as usize..span.end as usize]
+    }
+
+    // Only scan substantial, immutable RGBA pictures. Keep the metadata bounded
+    // independently of texture residency and never hold a pixel buffer alive.
+    fn image_cover(&mut self, image: &crate::image::ImageQuad, masked: bool) -> Option<[f32; 4]> {
+        let mut q = image.quad;
+        if masked
+            || q.rect[2] * q.rect[3] < MIN_AREA as f32
+            || image.alpha != 1.
+            || image.tint.is_some()
+            || image.uv_transform.is_some()
+            || image.image.format != peniko::ImageFormat::Rgba8
+            || image.image.data.len() as u64
+                != (u64::from(image.image.width) * u64::from(image.image.height)).saturating_mul(4)
+            || image.image.data.is_empty()
+        {
+            return None;
+        }
+        q.colors = [[1.; 4]; 2];
+        let core = opaque_core(&q, false)?;
+        let id = image.image.data.id();
+        let opaque = if let Some((_, opaque)) = self.opacity.iter().find(|(key, _)| *key == id) {
+            *opaque
+        } else {
+            // A sequence of distinct streaming images must not trigger an unbounded scan.
+            let bytes = self.scanned_bytes.checked_add(image.image.data.len())?;
+            if bytes > 32 * 1024 * 1024 {
+                return None;
+            }
+            self.scanned_bytes = bytes;
+            let opaque = image
+                .image
+                .data
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 255);
+            if self.opacity.len() == 16 {
+                self.opacity.remove(0);
+            }
+            self.opacity.push((id, opaque));
+            opaque
+        };
+        opaque.then_some(core)
     }
 
     pub(super) fn build(
@@ -101,6 +149,13 @@ impl Plan {
                 crate::Draw::SetMask(value) => mask = Some(value.rect),
                 crate::Draw::SetCoverage(value) => mask = Some(value.rect),
                 crate::Draw::ResetMask => mask = None,
+                crate::Draw::Image(image)
+                    if index > background_count
+                        && target.is_some()
+                        && self.image_cover(image, mask.is_some()).is_some() =>
+                {
+                    last_cover = index;
+                }
                 crate::Draw::Quad(value) if opaque_core(value, mask.is_some()).is_some() => {
                     last_cover = index;
                 }
@@ -114,7 +169,13 @@ impl Plan {
 
         mask = None;
         for draw in items.iter().take(last_cover + 1) {
-            self.draws.push(draw_info(draw, mask, target.is_some()));
+            let mut info = draw_info(draw, mask, target.is_some());
+            if target.is_some()
+                && let crate::Draw::Image(image) = draw
+            {
+                info.opaque = self.image_cover(image, mask.is_some());
+            }
+            self.draws.push(info);
             match draw {
                 crate::Draw::SetMask(value) => mask = Some(value.rect),
                 crate::Draw::SetCoverage(value) => mask = Some(value.rect),
@@ -387,7 +448,16 @@ fn split(
     pieces[0] = whole;
     let mut len = 1;
     let mut saved = 0;
-    for cover in covers {
+    // Spend the bounded scissor budget on large covers first. Keep a
+    // profitable partial solution if another cut would fragment it too far.
+    let mut ordered = [Cover::default(); 8];
+    let ordered = &mut ordered[..covers.len()];
+    ordered.copy_from_slice(covers);
+    ordered.sort_unstable_by(|a, b| b.area.total_cmp(&a.area));
+    for cover in ordered {
+        if len + 3 > MAX_PIECES && saved * 2 >= total {
+            break;
+        }
         let [left, top, right, bottom] = cover.bounds;
         // Round visible bounds out, but only whole pixels inside the
         // guaranteed opaque core may be subtracted.

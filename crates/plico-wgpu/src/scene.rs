@@ -2912,6 +2912,23 @@ impl SceneFramePlan {
         self.prepared.reusable_raster()
     }
     #[cfg(feature = "surface")]
+    pub(crate) fn can_draw_bgra(&self) -> bool {
+        // The alternate pipelines support source-over only. Effects, layers
+        // and erase still use the canonical RGBA offscreen target.
+        self.prepared.is_atlas_leaf()
+            && self.prepared.reusable_raster()
+            && self.regions.as_ref().is_none_or(|rs| {
+                let area: u64 = rs.iter().map(|r| u64::from(r[2]) * u64::from(r[3])).sum();
+                area * 5 >= u64::from(self.size[0]) * u64::from(self.size[1]) * 2
+            })
+            && !self
+                .prepared
+                .draws
+                .iter()
+                .any(|draw| matches!(draw, PreparedDraw::Erase(_)))
+    }
+
+    #[cfg(feature = "surface")]
     pub(crate) fn can_draw_direct(&self, previous: Option<&Self>) -> bool {
         // Never read a swapchain image as a backdrop. Require a self-contained
         // snapshot so a later readback can reproduce the submitted pixels.
@@ -3347,6 +3364,42 @@ mod storage_profile {
             let full = render_against(&mut renderer, &updated, size, background);
             assert!(actual == full, "x={x}");
         }
+    }
+
+    #[cfg(feature = "surface")]
+    #[plico_test::gpu]
+    fn direct_bgra_repairs_whole_stale_target_on_return_to_small_damage(mut renderer: Renderer) {
+        let size = [256, 200];
+        let background = [0.; 4];
+        let make = |color, x: f64| {
+            let mut scene = Scene::new();
+            for y in [0., 100.] {
+                scene.fill_shape(color, &Rect::new(0., y, 256., y + 50.));
+            }
+            scene.fill_shape(peniko::Color::WHITE, &Rect::new(x, 70., x + 10., 80.));
+            scene
+        };
+        render_against(
+            &mut renderer,
+            &make(peniko::Color::BLACK, 50.),
+            size,
+            background,
+        );
+        let mut direct = renderer
+            .plan_scene_frame(&make(peniko::Color::WHITE, 50.), size, background, true)
+            .unwrap();
+        direct.regions = Some(vec![[0, 0, 256, 50], [0, 100, 256, 50]]);
+        assert!(direct.can_draw_bgra());
+        direct.require_full_redraw();
+        let moved = make(peniko::Color::WHITE, 65.);
+        let mut next = renderer
+            .plan_scene_frame(&moved, size, background, true)
+            .unwrap();
+        assert!(!next.can_draw_bgra());
+        next.repair_after_direct(&direct);
+        assert!(next.regions.is_none());
+        let repaired = next.read_pixels(&mut renderer).unwrap();
+        assert!(repaired == render_against(&mut renderer, &moved, size, background));
     }
 
     #[cfg(feature = "surface")]

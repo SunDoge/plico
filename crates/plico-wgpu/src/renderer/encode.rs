@@ -129,6 +129,10 @@ fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> 
 }
 
 impl Renderer {
+    #[cfg(feature = "surface")]
+    pub(crate) fn default_material_active(&self) -> bool {
+        self.source == DEFAULT_MATERIAL
+    }
     pub(super) fn specialized_quad_pipeline(
         &self,
         class: PipelineClass,
@@ -813,6 +817,7 @@ impl Renderer {
                     let Some(effect_index) = planned.backdrop else {
                         self.flush_run(
                             &mut pass,
+                            view.texture().format() == wgpu::TextureFormat::Bgra8Unorm,
                             run,
                             instances,
                             &scissors,
@@ -1013,6 +1018,7 @@ impl Renderer {
     pub(super) fn flush_run(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        bgra: bool,
         run: RunFlush,
         instances: &[Instance],
         scissors: &[InstanceScissor],
@@ -1050,7 +1056,9 @@ impl Renderer {
                 },
             )
         });
-        let (pipeline, specialized) = if matches!(run.texture, RunTexture::Video(_)) {
+        let (pipeline, specialized) = if bgra {
+            (self.pipelines.bgra_pipeline(&self.device, run.class), false)
+        } else if matches!(run.texture, RunTexture::Video(_)) {
             (&self.pipelines.video(&self.device).pipeline, false)
         } else if run.erase {
             (

@@ -1105,12 +1105,17 @@ impl WgpuWindow {
         // Direct draws initialize the entire surface, restoring stationary
         // strips for large partial updates. Recording requires a current
         // offscreen target immediately after every present.
-        let direct = copy_present
+        let bgra = cfg!(target_os = "linux")
+            && self.config.format == wgpu::TextureFormat::Bgra8Unorm
+            && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan
+            && self.renderer.default_material_active()
+            && plan.as_ref().is_some_and(|p| p.can_draw_bgra());
+        let direct = (copy_present || bgra)
             && !cfg!(feature = "recording")
             && !initial
             && plan
                 .as_ref()
-                .is_some_and(|p| p.can_draw_direct(self.direct_frame.as_ref()));
+                .is_some_and(|p| bgra || p.can_draw_direct(self.direct_frame.as_ref()));
         #[cfg(target_arch = "wasm32")]
         let prefetched = None;
         let mut prefetched = prefetched;
@@ -1148,6 +1153,9 @@ impl WgpuWindow {
             )) = &early
             {
                 let view = frame.texture.create_view(&Default::default());
+                if bgra {
+                    plan.require_full_redraw();
+                }
                 let encoder = self.renderer.encode_scene_target(
                     &plan,
                     Some(crate::renderer::Drawable {

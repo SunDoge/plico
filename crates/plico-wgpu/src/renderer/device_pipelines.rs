@@ -25,6 +25,7 @@ pub(crate) struct DevicePipelines {
     pub(super) frame_layout: wgpu::BindGroupLayout,
     pub(super) atlas_layout: wgpu::BindGroupLayout,
     pub(super) layout: wgpu::PipelineLayout,
+    bgra: [OnceCell<wgpu::RenderPipeline>; PipelineClass::COUNT + 1],
     pub(super) clear_pipeline: wgpu::RenderPipeline,
     pub(super) default_module: wgpu::ShaderModule,
     pub(super) default_pipeline: wgpu::RenderPipeline,
@@ -99,6 +100,7 @@ impl DevicePipelines {
             frame_layout,
             atlas_layout,
             layout,
+            bgra: Default::default(),
             clear_pipeline,
             default_module,
             default_pipeline,
@@ -270,6 +272,63 @@ impl DevicePipelines {
         blend: &wgpu::BlendState,
         label: &str,
     ) -> wgpu::RenderPipeline {
+        Self::formatted_quad(
+            device,
+            layout,
+            shader,
+            entry_points,
+            blend,
+            label,
+            wgpu::TextureFormat::Rgba8Unorm,
+        )
+    }
+
+    // X11 Vulkan surfaces often expose only BGRA. Compile only classes
+    // actually used by self-contained frames sent directly to that view.
+    pub(super) fn bgra_pipeline(
+        &self,
+        device: &wgpu::Device,
+        class: PipelineClass,
+    ) -> &wgpu::RenderPipeline {
+        let slot = class.slot().unwrap_or(PipelineClass::COUNT);
+        self.bgra[slot].get_or_init(|| {
+            let module;
+            let (shader, entry, label) = if class == PipelineClass::General {
+                (&self.default_module, ("vs_main", "fs_main"), "Plico BGRA")
+            } else {
+                let (_, body, entry, label) = Self::class_pipeline_specs()
+                    .into_iter()
+                    .find(|spec| spec.0 == class)
+                    .unwrap();
+                let common = QUAD_WGSL.rsplit_once("@fragment").unwrap().0;
+                module = crate::pipeline::shader_module(
+                    device,
+                    label,
+                    format!("{common}\n{body}").into(),
+                );
+                (&module, entry, label)
+            };
+            Self::formatted_quad(
+                device,
+                &self.layout,
+                shader,
+                entry,
+                &wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                label,
+                wgpu::TextureFormat::Bgra8Unorm,
+            )
+        })
+    }
+
+    fn formatted_quad(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        shader: &wgpu::ShaderModule,
+        entry_points: (&str, &str),
+        blend: &wgpu::BlendState,
+        label: &str,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
         let attributes = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4,9=>Float32x4,10=>Float32x4];
         #[cfg(all(feature = "profiling", feature = "surface"))]
         let _timer = crate::window_profile::PipelineTimer::start();
@@ -278,7 +337,7 @@ impl DevicePipelines {
             label,
             layout,
             shader,
-            (wgpu::TextureFormat::Rgba8Unorm, Some(*blend)),
+            (format, Some(*blend)),
             entry_points,
             &[],
             &[Some(instance_layout(&attributes))],
@@ -316,6 +375,12 @@ impl DevicePipelines {
                 GLYPH_CLASS_SHADER,
                 ("vs_glyph", "fs_main"),
                 "Plico glyph quads",
+            ),
+            (
+                PipelineClass::Bitmap,
+                IMAGE_CLASS_SHADER,
+                ("vs_image", "fs_bitmap"),
+                "Plico linear bitmaps",
             ),
             (
                 PipelineClass::Image,

@@ -819,6 +819,7 @@ impl Renderer {
                     for &run in &atlas.runs[tile.runs] {
                         self.flush_run(
                             &mut pass,
+                            false,
                             run,
                             &scratch.instances,
                             &scratch.scissors,

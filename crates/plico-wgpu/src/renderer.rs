@@ -951,6 +951,13 @@ struct ImageVertex {
     let pixel=image_color(sampled,input.color2,input.color);
     return pixel*coverage(input.local,input.size,input.radii)*clip_alpha;
 }
+@fragment fn fs_bitmap(input: ImageVertex) -> @location(0) vec4f {
+    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
+    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
+    if clip_alpha<=0. { discard; }
+    let pixel=textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,input.lod)*input.color.a;
+    return pixel*coverage(input.local,input.size,vec4f(0.))*clip_alpha;
+}
 @fragment fn fs_path_gradient(input: ImageVertex) -> @location(0) vec4f {
     let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
     let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
@@ -1068,6 +1075,7 @@ enum PipelineClass {
     Glyph,
     ColorGlyph,
     Image,
+    Bitmap,
     PathGradient,
     PlainGlyph,
 }
@@ -1079,7 +1087,7 @@ type ClassPipelineSpec = (
 );
 
 impl PipelineClass {
-    const COUNT: usize = 9;
+    const COUNT: usize = 10;
 
     const fn slot(self) -> Option<usize> {
         match self {
@@ -1093,6 +1101,7 @@ impl PipelineClass {
             Self::Contour => Some(6),
             Self::PathGradient => Some(7),
             Self::PlainGlyph => Some(8),
+            Self::Bitmap => Some(9),
         }
     }
 }
@@ -1106,7 +1115,7 @@ impl FrameBatchStats {
         self.shadow_draw_calls += count(Shadow);
         self.glyph_draw_calls += count(Glyph) + count(PlainGlyph);
         self.color_glyph_draw_calls += count(ColorGlyph);
-        self.image_draw_calls += count(Image) + count(PathGradient);
+        self.image_draw_calls += count(Image) + count(Bitmap) + count(PathGradient);
     }
 }
 
@@ -1147,7 +1156,17 @@ fn pipeline_class(instance: &Instance, force_general: bool) -> PipelineClass {
     } else if instance.config[2] == 4. && instance.config[0] < 0. {
         PipelineClass::PathGradient
     } else if instance.config[2] == 4. {
-        PipelineClass::Image
+        if instance.clip_params[3] == 0.
+            && instance.border == [0.; 4]
+            && instance.gradient[..2] == [0.; 2]
+            && instance.color2[1..3] == [0.; 2]
+            && instance.radii == [0.; 4]
+            && instance.config[1] == 0.
+        {
+            PipelineClass::Bitmap
+        } else {
+            PipelineClass::Image
+        }
     } else {
         PipelineClass::General
     }

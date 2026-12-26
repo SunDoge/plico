@@ -3146,8 +3146,22 @@ required. A split must save at least a quarter of them and average at least
 16,384 saved pixels per remaining scissor. A 256×256 panel with a small
 central cutout can otherwise cost four draws for little benefit on a discrete GPU.
 The planner permits 64 split attempts, 12 pieces per draw and 32 pieces per
-pass. An over-budget draw keeps its original coverage. Whole-draw culling
-continues even when the split budget is exhausted.
+pass. Large covers are considered first. Once half the draw is covered,
+the planner can keep that result instead of risking overflow on another cut.
+Whole-draw culling continues even when the split budget is exhausted.
+
+Large unmasked RGBA8 images with no tint or UV transform can also supply
+covers. Each plan remembers the last 16 immutable image IDs and opacity
+results. At most 32 MiB of new source pixels can be checked per plan.
+If the scan budget runs out, the image is drawn without claiming coverage.
+
+On Linux Vulkan, self-contained source-over scenes can draw directly to
+BGRA8 Unorm swapchain images on full redraws and updates covering at least
+40% of the window. The renderer draws the entire image in that case.
+The first frame, recording, custom materials, layers, external surfaces,
+erase and backdrop effects retain the existing presentation path. Switching
+back from direct presentation repairs stale retained pixels before reuse.
+Present damage still describes the logical changes independently of redraw.
 
 `FrameBatchStats` reports `occlusion_culled_draws`, `occlusion_clipped_draws`
 and `occlusion_clipped_pixels`. The last counter sums removed bounding pixels

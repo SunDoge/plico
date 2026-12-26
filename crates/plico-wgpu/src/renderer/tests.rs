@@ -2178,3 +2178,65 @@ fn direct_scene_view_discards_stale_retained_pixels(mut renderer: Renderer) {
     );
     assert!(renderer.read_retained_rgba().unwrap().unwrap().1 == expected);
 }
+
+#[plico_test::gpu]
+fn direct_bgra_matches_rgba_for_moving_bitmap_and_contours(mut renderer: Renderer) {
+    let size = [640, 480];
+    let background = [0.; 4];
+    let mut card = Quad::new([1., 2., 638., 472.], [0.1, 0.3, 0.8, 1.]);
+    card.radii = [10.; 4];
+    card.shadow_smoothing = 1.;
+    let mut image = crate::image::ImageQuad::new(
+        Quad::new([13.25, 17.5, 600., 410.], [1.; 4]),
+        premultiplied_rgba([2, 1], vec![241, 6, 44, 255, 2, 77, 180, 255]),
+    );
+    image.quad.clip = Some([24., 25., 560., 390.]);
+    let draws = [crate::Draw::Quad(&card), crate::Draw::Image(&image)];
+    renderer.force_no_occlusion_culling(true);
+    renderer.force_general_pipelines(true);
+    let expected = render_draws(&mut renderer, &draws, size, background);
+    renderer.force_general_pipelines(false);
+    renderer.force_no_occlusion_culling(false);
+    let texture = crate::texture::create_2d(
+        &renderer.device,
+        None,
+        crate::texture::extent_2d(size),
+        1,
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let view = texture.create_view(&Default::default());
+    let encoder = renderer
+        .encode_prepared_regions(
+            DrawSource::Borrowed(&draws),
+            size,
+            background,
+            0.,
+            None,
+            Some(Drawable {
+                view: &view,
+                updates: None,
+                preserved: false,
+            }),
+        )
+        .unwrap();
+    assert_eq!(renderer.batch_stats.passes, 1);
+    assert!(renderer.batch_stats.occlusion_clipped_pixels > 200_000);
+    renderer.target = Some(Target {
+        texture,
+        view,
+        readback: None,
+        size,
+    });
+    let mut actual = renderer.read_frame(encoder, size).unwrap();
+    for pixel in actual.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    assert_eq!(
+        actual
+            .iter()
+            .zip(expected)
+            .position(|(a, b)| a.abs_diff(b) > 1),
+        None
+    );
+}
