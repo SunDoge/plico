@@ -103,14 +103,16 @@ impl WaterDemo {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    plico_desktop::run_tree_with_services(
-        WaterDemo::new(),
-        WindowOptions::new()
-            .title("Plico GPU Water")
-            .initial_inner_size(960, 680)
-            .min_inner_size(640, 480),
-        plico_desktop::DesktopServices::interactive(),
-    )?;
+    plico_desktop::with_external_gpu_queue(|| {
+        plico_desktop::run_tree_with_services(
+            WaterDemo::new(),
+            WindowOptions::new()
+                .title("Plico GPU Water")
+                .initial_inner_size(960, 680)
+                .min_inner_size(640, 480),
+            plico_desktop::DesktopServices::interactive(),
+        )
+    })?;
     Ok(())
 }
 

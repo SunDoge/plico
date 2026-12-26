@@ -177,13 +177,11 @@ mod flights;
 #[path = "window_vulkan.rs"]
 mod vulkan;
 
-/// Run a Linux event loop without exporting devices or queues to widgets.
-/// Enables preserved swapchain images on eligible Wayland and X11 Vulkan
-/// windows. Do not use for external GPU content. Custom factories and
-/// recording use the ordinary window path.
-#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
-pub fn with_private_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
-    WindowGpuPool::with_private_queue(run)
+/// Wrap the event loop when hosted widgets need the window device and queue.
+/// On Linux this opts out of preserved Vulkan images, whose acquire and present
+/// semaphores require exclusive queue submissions. Other backends are unchanged.
+pub fn with_external_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
+    WindowGpuPool::with_external_queue(run)
 }
 
 /// Window renderer without its own event loop or application state.

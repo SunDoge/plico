@@ -6,6 +6,10 @@ use plico_window::Driver;
 #[test]
 #[ignore = "requires X11 and a working wgpu adapter; run separately from other event-loop tests"]
 fn redraw_republishes_gpu_context_before_building_the_recovered_frame() {
+    plico_wgpu::with_external_gpu_queue(verify_external_recovery);
+}
+
+fn verify_external_recovery() {
     #[derive(Default)]
     struct Seen {
         contexts: Vec<wgpu::Device>,

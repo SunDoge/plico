@@ -74,10 +74,8 @@ mod window;
 pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
-#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
-pub use window::with_private_gpu_queue;
 #[cfg(feature = "surface")]
-pub use window::{SurfaceHost, WgpuWindow};
+pub use window::{SurfaceHost, WgpuWindow, with_external_gpu_queue};
 /// An observed host display-link callback, in the host's monotonic clock domain.
 #[cfg(any(feature = "surface", test))]
 #[derive(Clone, Copy, Debug)]

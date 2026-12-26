@@ -56,7 +56,9 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         window.hide();
         window.show();
         let actual = window.surface_size();
-        let mut gpu = WgpuWindow::from_host(window, false).unwrap();
+        // This fixture exercises the managed swapchain's asynchronous acquire worker.
+        let mut gpu =
+            crate::with_external_gpu_queue(|| WgpuWindow::from_host(window, false)).unwrap();
         gpu.damage_enabled = true;
         // Put the real surface into the same 1x1 configuration as
         // macOS idle trim, without relying on a mocked configure call.

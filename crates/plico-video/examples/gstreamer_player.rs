@@ -86,7 +86,7 @@ mod app {
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    app::run(std::env::args_os().nth(1))
+    plico_desktop::with_external_gpu_queue(|| app::run(std::env::args_os().nth(1)))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]

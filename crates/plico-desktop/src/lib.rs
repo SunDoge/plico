@@ -6,8 +6,8 @@ pub use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView,
 pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_renderer::zoom::{ZoomController, ZoomSource};
-#[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
-pub use plico_wgpu::with_private_gpu_queue;
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
+pub use plico_wgpu::with_external_gpu_queue;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 mod capture;

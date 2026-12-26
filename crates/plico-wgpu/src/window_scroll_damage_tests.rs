@@ -16,7 +16,9 @@ fn native_window_scroll_damage_matches_full_pixels() {
     window.show();
     let actual = window.surface_size();
     let size = [actual.width, actual.height];
-    let mut gpu = WgpuWindow::from_host(window.clone(), false).unwrap();
+    // This fixture exercises the managed swapchain's asynchronous acquire worker.
+    let mut gpu =
+        crate::with_external_gpu_queue(|| WgpuWindow::from_host(window.clone(), false)).unwrap();
     gpu.damage_enabled = true;
     let mut submitted = Vec::new();
     let mut content = Scene::new();
@@ -73,7 +75,15 @@ fn native_window_scroll_damage_matches_full_pixels() {
     verify_pending_cancel(&mut gpu, size);
     let resized = [size[0] + 48, size[1] + 32];
     window.resize(resized);
-    let actual = window.surface_size();
+    // XWayland forwards ConfigureWindow to the WM asynchronously.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let actual = loop {
+        let actual = window.surface_size();
+        if [actual.width, actual.height] == resized || std::time::Instant::now() >= deadline {
+            break actual;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
     assert_eq!([actual.width, actual.height], resized);
     verify_resize(&mut gpu, resized);
 }

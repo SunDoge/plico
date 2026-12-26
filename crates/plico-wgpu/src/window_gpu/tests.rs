@@ -185,21 +185,34 @@ fn windows_share_one_device_and_keep_independent_frames() {
 fn private_windows_never_export_the_shared_queue() {
     {
         let open = || WgpuWindow::from_host(Drawable::open(96, 64), false).unwrap();
-        let public = open();
-        let private = crate::with_private_gpu_queue(|| {
-            let mut a = open();
-            let b = open();
+        let mut private = open();
+        assert!(private.gpu_context().is_none());
+        assert!(
+            private
+                .present_initial(&Scene::new(), Color::BLACK)
+                .unwrap()
+        );
+        let public = crate::with_external_gpu_queue(|| {
+            let a = open();
+            let b = crate::with_external_gpu_queue(open);
             assert!(Rc::ptr_eq(&a.device, &b.device));
-            assert!(!Rc::ptr_eq(&a.device, &public.device));
-            assert!(b.gpu_context().is_none());
-            drop(b);
-            assert!(a.present_initial(&Scene::new(), Color::BLACK).unwrap());
+            assert!(!Rc::ptr_eq(&a.device, &private.device));
+            assert!(b.gpu_context().is_some());
+            assert!(b.swap.is_none());
             a
         });
-        assert!(private.gpu_context().is_none());
+        assert!(public.gpu_context().is_some());
+        let factory: Rc<WindowDeviceFactory> = Rc::new(|_, _| Ok(None));
+        WgpuWindow::with_device_factory(factory.clone(), || {
+            crate::with_external_gpu_queue(|| {
+                let pool = WindowGpuPool::current();
+                assert!(!pool.private);
+                assert!(Rc::ptr_eq(pool.factory.as_ref().unwrap(), &factory));
+            });
+        });
         let next = open();
-        assert!(next.gpu_context().is_some());
-        assert!(Rc::ptr_eq(&next.device, &public.device));
+        assert!(next.gpu_context().is_none());
+        assert!(Rc::ptr_eq(&next.device, &private.device));
     }
 }
 
@@ -210,7 +223,7 @@ fn wayland_private_swapchains_retire_independently() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
     let mut wayland = wayland_fixture::Fixture::connect();
-    crate::with_private_gpu_queue(|| {
+    {
         let mut open = || {
             let mut gpu = WgpuWindow::from_host_with_clock(wayland.open(), false, true).unwrap();
             assert!(gpu.swap.is_some());
@@ -298,5 +311,5 @@ fn wayland_private_swapchains_retire_independently() {
         b.trim_gpu_cache();
         draw(&mut b, 30.);
         verify(&mut b);
-    });
+    }
 }

@@ -18,8 +18,22 @@ pub type WindowDeviceFactory = dyn Fn(
 )
     -> Result<Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)>>;
 
+const DEFAULT_PRIVATE: bool = cfg!(all(
+    target_os = "linux",
+    feature = "vulkan-presentation",
+    not(feature = "recording")
+));
+
+#[derive(Default)]
+enum QueuePolicy {
+    #[default]
+    Automatic,
+    External,
+    Factory(Rc<WindowDeviceFactory>),
+}
+
 thread_local! {
-    static DEVICE_FACTORY: RefCell<Option<Rc<WindowDeviceFactory>>> = const { RefCell::new(None) };
+    static QUEUE_POLICY: RefCell<QueuePolicy> = const { RefCell::new(QueuePolicy::Automatic) };
     static WINDOW_GPU: RefCell<Weak<WindowGpuPool>> = const { RefCell::new(Weak::new()) };
 }
 
@@ -34,32 +48,28 @@ impl WindowGpuPool {
     pub(super) fn new() -> Self {
         let _span =
             tracing::trace_span!(target: "plico::perf::startup", "startup.wgpu_instance").entered();
+        let (private, factory) = QUEUE_POLICY.with(|slot| match &*slot.borrow() {
+            QueuePolicy::Automatic => (DEFAULT_PRIVATE, None),
+            QueuePolicy::External => (false, None),
+            // A custom factory may retain a queue even when no widgets request it.
+            QueuePolicy::Factory(factory) => (false, Some(factory.clone())),
+        });
         Self {
-            private: false,
+            private,
             instance: wgpu::Instance::new(crate::instance_descriptor()),
             devices: RefCell::new(Vec::new()),
-            factory: DEVICE_FACTORY.with(|factory| factory.borrow().clone()),
+            factory,
         }
     }
 
-    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
-    pub(super) fn with_private_queue<T>(run: impl FnOnce() -> T) -> T {
-        struct Restore(Weak<WindowGpuPool>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                WINDOW_GPU.with(|slot| slot.replace(std::mem::take(&mut self.0)));
-            }
-        }
-        // A custom factory can keep queue handles outside this thread.
-        if DEVICE_FACTORY.with(|factory| factory.borrow().is_some()) || cfg!(feature = "recording")
+    pub(super) fn with_external_queue<T>(run: impl FnOnce() -> T) -> T {
+        if DEFAULT_PRIVATE
+            && QUEUE_POLICY.with(|slot| matches!(*slot.borrow(), QueuePolicy::Automatic))
         {
-            return run();
+            Self::with_policy(QueuePolicy::External, run)
+        } else {
+            run()
         }
-        let mut pool = Self::new();
-        pool.private = true;
-        let pool = Rc::new(pool);
-        let _restore = Restore(WINDOW_GPU.with(|slot| slot.replace(Rc::downgrade(&pool))));
-        run()
     }
 
     pub(super) fn current() -> Rc<Self> {
@@ -75,16 +85,20 @@ impl WindowGpuPool {
     }
 
     pub(super) fn with_factory<T>(factory: Rc<WindowDeviceFactory>, run: impl FnOnce() -> T) -> T {
-        struct Restore(Option<Rc<WindowDeviceFactory>>, Weak<WindowGpuPool>);
+        Self::with_policy(QueuePolicy::Factory(factory), run)
+    }
+
+    fn with_policy<T>(policy: QueuePolicy, run: impl FnOnce() -> T) -> T {
+        struct Restore(QueuePolicy, Weak<WindowGpuPool>);
         impl Drop for Restore {
             fn drop(&mut self) {
-                DEVICE_FACTORY.with(|slot| slot.replace(self.0.take()));
+                QUEUE_POLICY.with(|slot| slot.replace(std::mem::take(&mut self.0)));
                 WINDOW_GPU.with(|slot| slot.replace(std::mem::take(&mut self.1)));
             }
         }
 
         let _restore = Restore(
-            DEVICE_FACTORY.with(|slot| slot.replace(Some(factory))),
+            QUEUE_POLICY.with(|slot| slot.replace(policy)),
             WINDOW_GPU.with(|slot| slot.take()),
         );
         run()
