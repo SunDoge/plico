@@ -189,3 +189,44 @@ cp target/release/examples/instance-window /tmp/plico-incremental
 git apply -R scripts/experiments/instance-window.patch
 for run in 1 2 3; do /tmp/plico-base && /tmp/plico-incremental; done
 ```
+
+## Spatial damage and opaque coverage
+
+The damage tracker shares a frame-local index between occlusion and atomic
+replay expansion. Groups of 32 entries carry union bounds and a bit mask
+of opaque covers. The allocation is reused. There is no persistent tile
+hash or assumed identity across frames. GPU draw selection retains its own
+prepared-draw index because its entries are not scene command indices.
+
+Only unchanged, root-level, axis-aligned opaque solid rectangles following
+the last edit can remove a whole damage rectangle. Exclude the AA fringe,
+clip-strip repairs and backdrop readers. An insertion or deletion requires
+a matched suffix. A new or resized target always redraws. Keep the original
+fixed point for intersecting text, strokes, fragments and effect dependencies.
+
+Linux Vulkan on RTX 5080, Release, 1280×800, offscreen, baseline 1a3d7664.
+Run the system-monitor 7dc09d0 dashboard with deterministic resource history
+(60 points, advance once per 12 ticks), and the Plicowarden 469369b
+memory_probe preview vault with its repeated items and 60 DIP wheel sequence.
+Use the app's own settings overlay for Settings. Cover is a separate stress
+control with a final opaque rectangle extending four pixels past the screen,
+removed at frame 40. Render 48 ticks of 16 ms per case at 1×, with damage
+enabled and PLICO_GPU_TIMER=1. Compare five alternating pairs of runs.
+All 1,440 pairs of readback hashes matched.
+
+| Case | Damage CPU µs, before → after | Mean damage %, before → after | GPU µs, before → after |
+| --- | ---: | ---: | ---: |
+| Monitor charts | 2.72 → 2.68 | 30.94 → 30.94 | 8.18 → 8.19 |
+| Monitor settings | 8.70 → 5.45 | 62.05 → 62.05 | 34.87 → 34.80 |
+| Monitor cover | 2.75 → 2.64 | 30.94 → 0 | 7.90 → 5.39 |
+| Vault scroll | 11.88 → 12.28 | 64.27 → 64.27 | 36.97 → 36.79 |
+| Vault settings | 12.97 → 13.15 | 47.70 → 47.70 | 36.23 → 36.22 |
+| Vault cover | 12.05 → 12.11 | 64.27 → 0 | 18.76 → 5.34 |
+
+CPU measures PreparedScene::update_damage in isolation, replaying the 48
+prepared frames eight times per batch, taking the median of 14 batches
+after two warmups, then the median across runs. GPU timestamps and damage
+use the median of run means over frames 1–39. These are not FPS or device
+utilization figures. Normal scrolling showed a small CPU cost and no clear
+GPU benefit. A second variant excluding atomic ink contained in a single
+scissor at index build time did not consistently recover this cost.

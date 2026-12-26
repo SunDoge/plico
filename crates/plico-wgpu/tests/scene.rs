@@ -369,6 +369,35 @@ fn implicit_root_quad_order_preserves_partial_replay(
 }
 
 #[plico_test::gpu]
+fn hidden_damage_is_skipped_and_revealed_pixels_match_full_redraw(mut renderer: Renderer) {
+    let size = [180, 92];
+    let stage = |offset: f64, covered: bool| {
+        let mut scene = Scene::new();
+        scene.fill_shape(
+            PaintColor::BLACK,
+            &Rect::new(10. + offset, 10., 20. + offset, 20.),
+        );
+        if covered {
+            scene.fill_shape(PaintColor::WHITE, &Rect::new(0., 0., 80., 60.));
+        }
+        scene
+    };
+    let bg = [0.2, 0.4, 0.5, 1.];
+    let first = renderer
+        .render_scene(&stage(0., true), size, bg, true)
+        .unwrap();
+    let hidden = renderer
+        .render_scene(&stage(25., true), size, bg, true)
+        .unwrap();
+    assert_eq!(renderer.scene_damage_coverage(size), 0.);
+    assert!(first == hidden);
+    let visible = stage(25., false);
+    let revealed = renderer.render_scene(&visible, size, bg, true).unwrap();
+    assert!(revealed != hidden);
+    assert!(revealed == render_against(&mut renderer, &visible, size, bg));
+}
+
+#[plico_test::gpu]
 fn disjoint_damage_shares_a_draw_without_repainting_the_gap(mut renderer: Renderer) {
     let size = [180, 92];
     let stage = |offset| {
