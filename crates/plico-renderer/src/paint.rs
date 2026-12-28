@@ -104,9 +104,20 @@ type SvgRasterizer =
     fn(&usvg::Tree, resvg::tiny_skia::Transform, &mut resvg::tiny_skia::PixmapMut<'_>);
 
 impl SvgDocument {
-    /// Bind rasterization at document creation so replaying a generic scene
-    /// does not link SVG filters and embedded image decoders by itself.
+    /// Choose a rasterizer from the normalized filter graph at construction.
+    /// Generic scene replay only invokes the bound function on cache misses.
     pub fn new(tree: Arc<usvg::Tree>) -> Self {
+        #[cfg(feature = "svg-raster")]
+        if crate::svg::raster::supports(&tree) {
+            return Self(tree, crate::svg::raster::render);
+        }
+        Self::unfiltered(tree)
+    }
+
+    /// For generators known to emit filter-free artwork. Bypassing filter
+    /// analysis lets the linker discard the coverage rasterizer. Use
+    /// [Self::new] for arbitrary SVG.
+    pub fn unfiltered(tree: Arc<usvg::Tree>) -> Self {
         Self(
             tree,
             #[cfg(feature = "svg-raster")]

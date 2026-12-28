@@ -5,6 +5,8 @@
 
 mod cache;
 mod network;
+#[cfg(feature = "svg-raster")]
+pub(crate) mod raster;
 pub use cache::SvgCache;
 pub use network::NetworkSvgError;
 
