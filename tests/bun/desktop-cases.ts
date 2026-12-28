@@ -16,6 +16,11 @@ export const uiCases: Selection[] = [
     targets: [{ test: "closed_loop" }, { test: "component" }, { test: "virtual_list" }, { example: "allocations" }],
   },
   {
+    title: "Sakuga controlled values, sibling identity and custom triggers",
+    package: "plico-sakuga",
+    targets: [{ test: "controls" }],
+  },
+  {
     title: "Desktop surfaces, Nova controls, motion and idle scheduling",
     package: "plico-ui",
     targets: [{ test: "desktop" }, { test: "nova" }, { test: "nova_motion" }],

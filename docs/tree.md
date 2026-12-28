@@ -209,6 +209,9 @@ For a small `Copy` value, `ui.local_value(false, |checked, ui| checkbox("Enabled
 uses the same slot and lifetime. Choose `ui.local` if initialization allocates
 or should run only on mount.
 
+[Sakuga controls](../crates/plico-sakuga/README.md) are an optional example of this pattern.
+They borrow application state and retain their own motion at each mount.
+
 ## Component identity
 
 Import `#[component]` from `plico_tree`. Its expansion lives in

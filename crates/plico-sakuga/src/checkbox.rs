@@ -1,7 +1,7 @@
 //! Checkbox timing and impact geometry from Sakuga VFX's checkbox.js and core.js.
 mod effects;
 mod retained;
-pub(crate) use retained::preview;
+pub use retained::slash_checkbox;
 
 use super::{
     INK, LAVENDER, PAPER, PINK,
@@ -10,10 +10,12 @@ use super::{
 use plico::drawing::{Affine, BezPath, Drawing, Point, Rect, Shape};
 use std::time::Duration;
 
-static DOTTED_ZUZA: plico::SvgAsset = plico::svg_asset!("../../assets/sakuga/zuza-dotted.svg");
+#[cfg(feature = "lettering")]
+static DOTTED_ZUZA: plico::SvgAsset = plico::svg_asset!("../assets/zuza-dotted.svg");
 
 const CENTER: Point = Point::new(67., 116.);
 const FACE_SPRING: [f64; 2] = [600., 13.];
+#[cfg(feature = "lettering")]
 const WORD_SPRING: [f64; 2] = [520., 17.];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -155,6 +157,7 @@ fn check_reveal(change: Change, age: f64) -> f64 {
     change.previous_reveal + (f64::from(change.checked) - change.previous_reveal) * progress
 }
 
+#[cfg(feature = "lettering")]
 fn word_pose(t: f64) -> [f32; 5] {
     let (scale, _) = sample_spring([0.2, 0.], WORD_SPRING, 1., t);
     let fade = 1. - ((t / 0.95 - 0.86) / 0.14).clamp(0., 1.).powi(3);

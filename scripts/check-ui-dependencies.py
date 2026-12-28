@@ -10,6 +10,7 @@ LINUX = "x86_64-unknown-linux-gnu"
 # Each invocation selects one consumer. Selecting several would unify features.
 BUDGETS = {
     ("plico-ui", LINUX): 172,
+    ("plico-sakuga", LINUX): 172,
     ("plico-desktop", LINUX): 370,
     ("plico-desktop", "x86_64-pc-windows-msvc"): 273,
     ("plico-desktop", "aarch64-apple-darwin"): 255,
@@ -72,7 +73,11 @@ def main():
         label = f"{root}/{target}"
         required = {root, "plico-tree", "plico-renderer"}
         denied = OPTIONAL.copy()
-        if root == "plico-ui":
+        if root != "plico-sakuga":
+            denied.add("plico-sakuga")
+        else:
+            denied.add("plico-ui")
+        if root in {"plico-ui", "plico-sakuga"}:
             denied.update(HOST)
             _, layout = deps
             unused = layout & UNUSED_LAYOUT_FEATURES

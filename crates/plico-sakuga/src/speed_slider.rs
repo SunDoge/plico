@@ -3,12 +3,13 @@ use super::{
     effects::{burst, ease_out, ellipse, line, puff},
 };
 use plico::{
-    ImageAsset, ValueChannel,
+    ValueChannel,
     drawing::{BezPath, Drawing, Point},
 };
 use plico_tree::prelude::*;
 
-static SHU: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/shu.webp"));
+#[cfg(feature = "lettering")]
+static SHU: plico::ImageAsset = plico::ImageAsset::new(include_bytes!("../assets/shu.webp"));
 const LEFT: f64 = 30.;
 const RIGHT: f64 = 234.;
 const TRACK_Y: f64 = 124.;
@@ -120,52 +121,60 @@ struct Track {
     trail: Trail,
 }
 
+/// Percentage slider with a 0–100 range and unit steps.
 #[rustfmt::skip]
-pub(crate) fn preview(ui: &mut Ui<'_>) {
-    let now = ui.now();
-    ui.local(
-        || (30., Trail::default(), ValueChannel::new(0.3)),
-        |(value, trail, motion), ui| {
-            column().size(264., 218.).background(PAPER).radius(14.).clip(true).show(ui, |ui| {
-                let response = slider("Volume", value, 0. ..=100.).step(1.).unstyled().channel_inset(14.)
-                    .absolute(16., 97.).size(232., 54.).show(ui);
-                let calm = ui.reduced_motion();
-                let animation = Animation::spring(SpringOptions::physical(420., 30.));
-                let (position, moving) =
-                    motion.sample(now, (*value / 100.) as f32, animation, calm);
-                let speed = f64::from(motion.velocity());
-                let x = LEFT + (RIGHT - LEFT) * f64::from(position.clamp(0., 1.));
-                if calm {
-                    *trail = Trail::default();
-                } else {
-                    trail.sample(now, x, speed, response.pressed());
-                }
-                ui.request_animation_frame_if(moving || !trail.clouds.is_empty() || trail.swipe.is_some());
-
-                canvas(
-                    Track {
-                        x,
-                        speed,
-                        focused: response.focused(),
-                        trail: trail.clone(),
-                    },
-                    paint_track,
-                ).absolute(0., 0.).size(264., 218.).show(ui);
-
-                column().absolute(-24., 68.).translate(x as f32, 0.).size(48., 25.).radius(9.).background(PAPER)
-                    .border(2.4, if response.focused() { PINK } else { INK }).center()
-                    .child(fmt!("{:.0}%", *value).font_size(13.).weight(800).color(INK)).show(ui);
-                if let Some(swipe) = trail.swipe {
-                    let age = now.saturating_sub(swipe.start).as_secs_f64();
-                    let w = (101. * ease_out(age * 19.) * (1. - (age / 0.53).powi(3))) as f32;
-                    if w > 1. {
-                        let left = (swipe.x as f32 - w / 2.).clamp(0., 264. - w);
-                        image(&SHU).absolute(left, 13.).size(w, w * 266. / 520.).show(ui);
+pub fn speed_slider<'a>(label: &'a str, value: &'a mut f64) -> impl Component<Response = bool> + 'a {
+    component_view(move |ui| {
+        let mut changed = false;
+        let now = ui.now();
+        let initial = (*value / 100.).clamp(0., 1.) as f32;
+        ui.local(
+            || (Trail::default(), ValueChannel::new(initial)),
+            |(trail, motion), ui| {
+                crate::artwork(ui, [16., 68., 232., 83.], |ui| {
+                    let response = slider(label, value, 0. ..=100.).step(1.).unstyled().channel_inset(14.)
+                        .absolute(16., 97.).size(232., 54.).show(ui);
+                    changed = response.changed();
+                    let calm = ui.reduced_motion();
+                    let animation = Animation::spring(SpringOptions::physical(420., 30.));
+                    let (position, moving) =
+                        motion.sample(now, (*value / 100.) as f32, animation, calm);
+                    let speed = f64::from(motion.velocity());
+                    let x = LEFT + (RIGHT - LEFT) * f64::from(position.clamp(0., 1.));
+                    if calm {
+                        *trail = Trail::default();
+                    } else {
+                        trail.sample(now, x, speed, response.pressed());
                     }
-                }
-            });
-        },
-    );
+                    ui.request_animation_frame_if(moving || !trail.clouds.is_empty() || trail.swipe.is_some());
+
+                    canvas(
+                        Track {
+                            x,
+                            speed,
+                            focused: response.focused(),
+                            trail: trail.clone(),
+                        },
+                        paint_track,
+                    ).absolute(0., 0.).size(264., 218.).show(ui);
+
+                    column().absolute(-24., 68.).translate(x as f32, 0.).size(48., 25.).radius(9.).background(PAPER)
+                        .border(2.4, if response.focused() { PINK } else { INK }).center()
+                        .child(fmt!("{:.0}%", *value).font_size(13.).weight(800).color(INK)).show(ui);
+                    #[cfg(feature = "lettering")]
+                    if let Some(swipe) = trail.swipe {
+                        let age = now.saturating_sub(swipe.start).as_secs_f64();
+                        let w = (101. * ease_out(age * 19.) * (1. - (age / 0.53).powi(3))) as f32;
+                        if w > 1. {
+                            let left = (swipe.x as f32 - w / 2.).clamp(0., 264. - w);
+                            image(&SHU).absolute(left, 13.).size(w, w * 266. / 520.).show(ui);
+                        }
+                    }
+                });
+            },
+        );
+        changed
+    })
 }
 
 #[rustfmt::skip]

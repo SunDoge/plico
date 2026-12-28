@@ -1,6 +1,8 @@
 use super::{LAVENDER, PAPER, PINK, VIOLET};
+#[cfg(feature = "lettering")]
+use plico::ImageAsset;
 use plico::{
-    Color, ImageAsset,
+    Color,
     drawing::{Affine, BezPath, Drawing, Point},
 };
 use plico_tree::Ui;
@@ -134,12 +136,14 @@ pub(super) fn ease_out(t: f64) -> f64 {
     1. - (1. - t.clamp(0., 1.)).powi(3)
 }
 
-pub(super) static ZUZA: ImageAsset =
-    ImageAsset::new(include_bytes!("../../assets/sakuga/zuza.webp"));
-pub(super) static PON: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/pon.webp"));
-pub(super) static GOGO: ImageAsset =
-    ImageAsset::new(include_bytes!("../../assets/sakuga/gogo.webp"));
-pub(super) static DON: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/don.webp"));
+#[cfg(feature = "lettering")]
+pub(super) static ZUZA: ImageAsset = ImageAsset::new(include_bytes!("../assets/zuza.webp"));
+#[cfg(feature = "lettering")]
+pub(super) static PON: ImageAsset = ImageAsset::new(include_bytes!("../assets/pon.webp"));
+#[cfg(feature = "lettering")]
+pub(super) static GOGO: ImageAsset = ImageAsset::new(include_bytes!("../assets/gogo.webp"));
+#[cfg(feature = "lettering")]
+pub(super) static DON: ImageAsset = ImageAsset::new(include_bytes!("../assets/don.webp"));
 
 pub(super) fn age(ui: &mut Ui<'_>, start: Option<Duration>, length: f64) -> Option<f64> {
     if ui.reduced_motion() {

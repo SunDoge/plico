@@ -6,48 +6,69 @@ use super::{
 use plico::drawing::{Affine, Drawing, Point, Rect, Shape};
 use plico_tree::prelude::*;
 
-const TIP: &str = "Helpful hint!";
 const WIDTH: f64 = 135.;
 const HEIGHT: f64 = 50.;
 const SIZE: f64 = 42.;
 const GAP: f64 = 16.;
-const HELP_X: f64 = 111.;
-const HELP_Y: f64 = 130.;
 const PRESS_SPRING: SpringOptions = SpringOptions::physical(520., 15.);
-static KACHI: plico::SvgAsset = plico::svg_asset!("../../assets/sakuga/kachi-hollow.svg");
+#[cfg(feature = "lettering")]
+static KACHI: plico::SvgAsset = plico::svg_asset!("../assets/kachi-hollow.svg");
 
+/// Focusable help trigger with a short speech bubble. Returns true on click.
 #[rustfmt::skip]
-pub(crate) fn speech_tooltip(ui: &mut Ui<'_>) {
-    ui.local(BubbleMotion::default, |motion, ui| {
-        column().size(264., 218.).position(Position::Relative).background(PAPER).radius(14.).show(ui, |ui| {
-            let offset = (SIZE - WIDTH) / 2.;
-            let bounds = Rect::new(offset, -HEIGHT - GAP, offset + WIDTH, -GAP);
-            let (help, _) = button_base("Help").absolute(HELP_X as f32, HELP_Y as f32)
-                .size(SIZE as f32, SIZE as f32).center().focus_ring_color(PINK).focus_ring_offset(3.25)
-                .track_press().custom_tooltip(TIP, bounds).show_children_id(ui, |ui| {
-                let pressed = ui.current_pressed();
-                let y = ui.animate_to(if pressed { 0.78 } else { 1. }, Animation::spring(PRESS_SPRING));
-                let x = 1. + (1. - y) * 0.3;
-                let pulse = if motion.active && !ui.reduced_motion() {
-                    let t = ui.now().saturating_sub(motion.start).as_secs_f64();
-                    if t < 0.76 {
-                        ui.request_animation_frame();
-                        PRESS_SPRING.physics().sample(0., 2., t).0 as f32
-                    } else {
-                        0.
-                    }
+pub fn speech_tooltip<'a>(label: &'a str, tip: &'a str) -> impl Component<Response = bool> + 'a {
+    component_view(move |ui| {
+        let trigger = button_base(label).size(SIZE as f32, SIZE as f32).center().focus_ring_color(PINK)
+            .focus_ring_offset(3.25).track_press();
+        with_bubble(ui, trigger, SIZE, tip, |ui, motion| {
+            let pressed = ui.current_pressed();
+            let y = ui.animate_to(if pressed { 0.78 } else { 1. }, Animation::spring(PRESS_SPRING));
+            let x = 1. + (1. - y) * 0.3;
+            let pulse = if motion.active && !ui.reduced_motion() {
+                let t = ui.now().saturating_sub(motion.start).as_secs_f64();
+                if t < 0.76 {
+                    ui.request_animation_frame();
+                    PRESS_SPRING.physics().sample(0., 2., t).0 as f32
                 } else {
                     0.
-                };
-                canvas([x - pulse * 0.3, y + pulse], help_face).absolute(0., 0.).size(SIZE as f32, SIZE as f32)
-                    .show(ui);
-                column().scale(y).show(ui, |ui| {
-                    text("?").font_size(15.).weight(900).color(INK).semantic_hidden().show(ui);
-                });
+                }
+            } else {
+                0.
+            };
+            canvas([x - pulse * 0.3, y + pulse], help_face).absolute(0., 0.).size(SIZE as f32, SIZE as f32).show(ui);
+            column().scale(y).show(ui, |ui| {
+                text("?").font_size(15.).weight(900).color(INK).semantic_hidden().show(ui);
             });
-            speech_bubble(ui, help, motion);
-        });
-    });
+        })
+    })
+}
+
+/// Attach the same bubble to a custom button, preserving its hit area and disabled state.
+pub fn speech_tooltip_for<'a>(
+    trigger: plico_tree::widgets::Button<'a>,
+    width: f32,
+    tip: &'a str,
+    content: impl FnOnce(&mut Ui<'_>) + 'a,
+) -> impl Component<Response = bool> + 'a {
+    component_view(move |ui| with_bubble(ui, trigger, f64::from(width), tip, |ui, _| content(ui)))
+}
+
+fn with_bubble(
+    ui: &mut Ui<'_>,
+    trigger: plico_tree::widgets::Button<'_>,
+    width: f64,
+    tip: &str,
+    content: impl FnOnce(&mut Ui<'_>, &BubbleMotion),
+) -> bool {
+    ui.local(BubbleMotion::default, |motion, ui| {
+        let offset = (width - WIDTH) / 2.;
+        let bounds = Rect::new(offset, -HEIGHT - GAP, offset + WIDTH, -GAP);
+        let (anchor, response) = trigger
+            .custom_tooltip(tip, bounds)
+            .show_children_id(ui, |ui| content(ui, motion));
+        speech_bubble(ui, anchor, motion, tip);
+        response.clicked()
+    })
 }
 
 fn help_face(&[x, y]: &[f32; 2], _: CanvasFrame, art: &mut Drawing) -> bool {
@@ -84,7 +105,12 @@ impl BubbleMotion {
 }
 
 #[rustfmt::skip]
-fn speech_bubble(ui: &mut Ui<'_>, anchor: plico_tree::NodeId, motion: &mut BubbleMotion) {
+fn speech_bubble(
+    ui: &mut Ui<'_>,
+    anchor: plico_tree::NodeId,
+    motion: &mut BubbleMotion,
+    tip: &str,
+) {
     let open = ui.tooltip_open(anchor);
     let now = ui.now();
     let calm = ui.reduced_motion();
@@ -128,7 +154,7 @@ fn speech_bubble(ui: &mut Ui<'_>, anchor: plico_tree::NodeId, motion: &mut Bubbl
                         (label.x - WIDTH / 2.) as f32,
                         (label.y - HEIGHT / 2.) as f32,
                     ).size(WIDTH as f32, HEIGHT as f32).scale(scale as f32).center().child(
-                            text(TIP).wrap(false).font_size(16.).weight(800).color(INK).semantic_hidden()).show(ui);
+                            text(tip).wrap(false).font_size(16.).weight(800).color(INK).semantic_hidden()).show(ui);
                 }
                 if let Some((age, launch_scale)) = effect {
                     bubble_effects(ui, age, launch_scale);
@@ -230,6 +256,13 @@ fn paint_effects(&(t, launch_scale): &(f64, f64), _: CanvasFrame, art: &mut Draw
 #[rustfmt::skip]
 fn bubble_effects(ui: &mut Ui<'_>, t: f64, launch_scale: f64) {
     canvas((t, launch_scale), paint_effects).absolute(0., 0.).size(WIDTH as f32, HEIGHT as f32).show(ui);
+    #[cfg(feature = "lettering")]
+    lettering(ui, t, launch_scale);
+}
+
+#[cfg(feature = "lettering")]
+#[rustfmt::skip]
+fn lettering(ui: &mut Ui<'_>, t: f64, launch_scale: f64) {
     let center = bubble_pose(launch_scale).transform_rect_bbox(Rect::new(0., 0., WIDTH, HEIGHT)).center();
     let (scale, _) = sample_spring([0.2, 0.], [520., 17.], 1., t);
     let factor = 96. / 520. * scale * (1. - ((t / 0.8 - 0.86) / 0.14).clamp(0., 1.).powi(3));

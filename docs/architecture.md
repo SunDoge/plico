@@ -22,9 +22,10 @@
 
 ### 预算与排查
 
-- 在 Linux 宿主上分别运行四次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。当前基线与上限分别为 Linux 的 `plico-ui` 164 / 172，`plico-desktop` 的 Linux 351 / 370、Windows MSVC 258 / 273、macOS arm64 241 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
+- 在 Linux 宿主上分别运行五次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。当前基线与上限分别为 Linux 的 `plico-ui` 和 `plico-sakuga` 各 165 / 172，`plico-desktop` 的 Linux 351 / 370、Windows MSVC 258 / 273、macOS arm64 241 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
 - 依赖变化查 `reports/ui-dependencies.json` 和相同目标下的 `cargo tree -p 包名 --target 目标 -e normal,build -i 依赖名`。用 `cargo build --locked --timings` 配合具体包和构建配置定位耗时。不要把热缓存命中当作冷编译改善。
 - Linux x86-64 的普通控件、容器、分段选择、Nova、纯文字侧栏分组、树叶节点、数据表和固定行高列表探针各限制在 3 MiB，增加 15 个列表调用点最多增长 128 KiB。探针分别链接，覆盖声明和完整 CPU 帧。用 GNU nm 检查 SVG、WebP、列表动画、WGSL 解析、玻璃绘制、行内链接和状态编解码符号，显式启用的对照用例也必须检出。结果写入 `reports/widget-linkage.json`。
+- [Sakuga](../crates/plico-sakuga/README.md) 独立于 `plico-ui`。链接检查分别构建默认和启用 `lettering` 的单控件程序，逐个验证 SVG、WebP 解码符号与内嵌资源。只有开关需要动画图集。
 - 桌面宿主在类型擦除前选择可选能力。默认的 `TreeSource::new` 和 `with_clock` 支持持久化扩展。没有扩展的 `run_tree` 和 `run_tree_with_services` 使用临时帧源，保留树内命名状态，省去保存和恢复快照的入口。自定义帧源默认支持截图，多窗口入口也会保留截图处理。
 - 预算变更需要说明新增能力，提交同工具链、同目标和同特性下的对照数据。若只是多出依赖，先检查默认 feature、共享代码中的强引用和重复单态化。不得用减少样本或删除正向用例来换取通过。
 

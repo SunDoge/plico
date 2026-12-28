@@ -28,6 +28,7 @@ plico-markdown = { path = "../../crates/plico-markdown" }
 plico-node-editor.workspace = true
 plico-tree.workspace = true
 plico-ui.workspace = true
+plico-sakuga = { workspace = true, features = ["lettering"] }
 # GPU probes run only with the wgpu feature. Unconditional dev-dependencies
 # would compile the native GPU stack for the headless test suite too.
 plico-shell = { workspace = true, optional = true }

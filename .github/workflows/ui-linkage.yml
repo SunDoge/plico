@@ -12,6 +12,7 @@ on:
       - 'crates/plico/**'
       - 'crates/plico-tree/**'
       - 'crates/plico-ui/**'
+      - 'crates/plico-sakuga/**'
       - 'crates/plico-material/**'
       - 'crates/plico-renderer/**'
       - 'crates/plico-text-core/**'

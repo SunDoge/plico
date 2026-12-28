@@ -3703,6 +3703,7 @@ dependencies = [
  "plico-node-editor",
  "plico-permissionflow",
  "plico-renderer",
+ "plico-sakuga",
  "plico-sf-symbols",
  "plico-shell",
  "plico-test",
@@ -7694,6 +7695,14 @@ dependencies = [
  "unicode-segmentation",
  "usvg",
  "web-time",
+]
+
+[[package]]
+name = "plico-sakuga"
+version = "0.10.2"
+dependencies = [
+ "plico",
+ "plico-tree",
 ]
 
 [[package]]
