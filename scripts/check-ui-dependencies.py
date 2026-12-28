@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard production Cargo graphs independently of dev features and linker pruning."""
+"""Guard production and headless test graphs independently of linker pruning."""
 import json
 from pathlib import Path
 import subprocess
@@ -20,38 +20,68 @@ OPTIONAL = {
     "plico-app-host", "plico-tyle", "tyle", "tyle-compiler", "winit",
 }
 HOST = {"plico-shell", "plico-desktop", "plico-wgpu", "wgpu"}
+UNUSED_LAYOUT_FEATURES = {
+    "taffy_tree", "block_layout", "float_layout", "flexbox_balance", "content_size",
+}
 
 
-def packages(root, target):
+def packages(root, target, *, headless_tests=False):
+    edges = "normal,build,dev" if headless_tests else "normal,build"
     tree = subprocess.check_output([
         "cargo", "tree", "--locked", "--color", "never", "--target", target,
-        "-p", root, "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
+        "-p", root, "--edges", edges, "--prefix", "none", "--format", "{p}|{f}",
+        *(["--no-default-features"] if headless_tests else []),
     ], cwd=ROOT, text=True)
-    # Ignore Cargo's path, proc-macro and repeated-subtree annotations.
-    return {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+    graph = set()
+    layout_features = set()
+    for line in tree.splitlines():
+        package, features = line.removesuffix(" (*)").rsplit("|", 1)
+        name, version = package.split()[:2]
+        graph.add((name, version))
+        if name == "taffy" and features:
+            layout_features.update(features.split(","))
+    return graph, layout_features
+
+
+def graph_report(graph, layout):
+    return {
+        "packages": sorted(" ".join(p) for p in graph),
+        "taffy_features": sorted(layout),
+    }
 
 
 def main():
     failures = []
     report = {}
     for (root, target), limit in BUDGETS.items():
-        graph = packages(root, target)
+        graph, layout = packages(root, target)
         names = {name for name, _ in graph}
         label = f"{root}/{target}"
         required = {root, "plico-tree", "plico-renderer"}
         denied = OPTIONAL.copy()
         if root == "plico-ui":
             denied.update(HOST)
+            unused = layout & UNUSED_LAYOUT_FEATURES
+            if unused:
+                failures.append(f"{label} enabled unused Taffy features {sorted(unused)}")
         else:
             required.update(HOST)
         print(f"{label}: {len(graph)}/{limit} packages")
-        report[label] = {"limit": limit, "packages": sorted(" ".join(p) for p in graph)}
+        report[label] = {"limit": limit, **graph_report(graph, layout)}
         if required - names:
             failures.append(f"{label} missing expected packages {sorted(required - names)}")
         if denied & names:
             failures.append(f"{label} pulled in optional packages {sorted(denied & names)}")
         if len(graph) > limit:
             failures.append(f"{label} has {len(graph)} packages, budget {limit}")
+    # A dev-dependency is compiled even when its only user is a gated example.
+    graph, layout = packages("gallery", LINUX, headless_tests=True)
+    report["gallery/headless-tests"] = graph_report(graph, layout)
+    forbidden = HOST | {"pollster", "tracing-subscriber", "usage-rs"}
+    leaked = forbidden & {name for name, _ in graph}
+    print(f"gallery/headless-tests: {len(graph)} packages")
+    if leaked:
+        failures.append(f"headless Gallery tests pulled in host or probe packages {sorted(leaked)}")
     output = ROOT / "reports/ui-dependencies.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")

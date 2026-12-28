@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 peniko.workspace = true
 kurbo.workspace = true
+plico-platform = { path = "../plico-platform" }
 plico-renderer.workspace = true
 futures-util = "0.3"
 image = { workspace = true, features = ["ico", "jpeg", "png", "webp"] }
@@ -130,7 +131,7 @@ x11rb = { optional = true, version = "0.13", features = ["shape", "res"] }
 futures-lite = "2"
 accesskit = { version = "0.24.1", optional = true }
 accesskit_xplat = { version = "=0.1.1", optional = true }
-zbus = { optional = true, version = "=5.19.0", features = ["blocking-api"] }
+zbus = { optional = true, version = "5.19.1", features = ["blocking-api"] }
 libloading = { version = "0.8.9", optional = true }
 ashpd = { version = "0.13.13", default-features = false, features = ["tokio", "file_chooser"], optional = true }
 tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time"], optional = true }

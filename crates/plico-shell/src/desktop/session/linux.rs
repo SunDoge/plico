@@ -116,10 +116,11 @@ mod tests {
                 .unwrap()
                 .build()
                 .unwrap();
-            let client = zbus::blocking::Connection::session().unwrap();
+            // Like the monitor, create the client outside Tokio. A blocking
+            // connection's stream needs its Tokio runtime even on drop.
+            let client = futures_lite::future::block_on(Connection::session()).unwrap();
             let stream =
-                futures_lite::future::block_on(screen_saver_signals(client.inner(), service))
-                    .unwrap();
+                futures_lite::future::block_on(screen_saver_signals(&client, service)).unwrap();
             let (tx, rx) = mpsc::channel();
             let emit: Emit = Arc::new(move |event| {
                 let _ = tx.send(event);

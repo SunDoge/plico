@@ -281,8 +281,14 @@ pub fn bitmap(frame: &Bitmap) -> BitmapView<'_> {
     }
 }
 
+// Hold the source as long as its decoded pixels are cached. Comparing two live
+// slices is constant time and prevents allocator address reuse across frames.
+fn same_source(a: &ImageAsset, b: &ImageAsset) -> bool {
+    std::ptr::eq(a.data(), b.data())
+}
+
 pub struct ImageAssetWidget {
-    identity: (usize, usize),
+    asset: ImageAsset,
     image_data: Option<ImageData>,
     motion: PictureMotion<ImageData>,
     shared: Option<SharedImage>,
@@ -355,7 +361,7 @@ impl Widget for ImageAssetWidget {
     crate::impl_widget_any!();
 }
 
-/// Owned encoded image asset builder (decodes & caches once per asset).
+/// Borrow an image for declaration. The mounted widget shares its source bytes.
 #[must_use = "call .show(ui) to render"]
 pub struct ImageView<'a> {
     key: Option<Key>,
@@ -395,10 +401,9 @@ impl WidgetSpec for ImageView<'_> {
     crate::widget::keyed_spec!(ImageAssetWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let data = self.asset.data();
         (
             ImageAssetWidget {
-                identity: (data.as_ptr() as usize, data.len()),
+                asset: self.asset.clone(),
                 image_data: ImageAssetWidget::decode_asset(self.asset),
                 motion: PictureMotion::default(),
                 shared_revision: self.shared.as_ref().map_or(0, SharedImage::revision),
@@ -413,10 +418,8 @@ impl WidgetSpec for ImageView<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let data = self.asset.data();
-        let id = (data.as_ptr() as usize, data.len());
-        if widget.identity != id {
-            widget.identity = id;
+        if !same_source(&widget.asset, self.asset) {
+            widget.asset = self.asset.clone();
             let old = std::mem::replace(
                 &mut widget.image_data,
                 ImageAssetWidget::decode_asset(self.asset),
@@ -491,7 +494,7 @@ impl DecodedNetImage {
 }
 
 pub struct NetImageWidget {
-    source_key: Option<(usize, usize, u32)>,
+    asset: Option<ImageAsset>,
     decoded: Option<DecodedNetImage>,
     options: NetImageOptions,
     opacity: f32,
@@ -614,17 +617,11 @@ impl WidgetSpec for NetImage<'_> {
     crate::widget::keyed_spec!(NetImageWidget => ());
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let source_key = self.source.map(|s| {
-            let bytes = s.asset.data();
-            (bytes.as_ptr() as usize, bytes.len(), self.options.max_side)
-        });
-        let decoded = self
-            .source
-            .and_then(|s| DecodedNetImage::decode(s.asset, self.options.max_side));
+        let asset = self.source.map(|s| s.asset);
         (
             NetImageWidget {
-                source_key,
-                decoded,
+                asset: asset.cloned(),
+                decoded: asset.and_then(|a| DecodedNetImage::decode(a, self.options.max_side)),
                 options: self.options,
                 opacity: self.opacity,
                 label: self.label,
@@ -636,15 +633,17 @@ impl WidgetSpec for NetImage<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let source_key = self.source.map(|s| {
-            let bytes = s.asset.data();
-            (bytes.as_ptr() as usize, bytes.len(), self.options.max_side)
-        });
-        if widget.source_key != source_key {
-            widget.source_key = source_key;
-            widget.decoded = self
-                .source
-                .and_then(|s| DecodedNetImage::decode(s.asset, self.options.max_side));
+        let asset = self.source.map(|s| s.asset);
+        let cached = match (&widget.asset, asset) {
+            (Some(old), Some(new)) => {
+                same_source(old, new) && widget.options.max_side == self.options.max_side
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !cached {
+            widget.asset = asset.cloned();
+            widget.decoded = asset.and_then(|a| DecodedNetImage::decode(a, self.options.max_side));
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.options.placeholder != self.options.placeholder

@@ -4,7 +4,7 @@ use std::time::Duration;
 use super::support::center;
 
 use gallery::retained_gallery::RetainedGallery;
-use plico_renderer::{FrameSource, PaintCommand, Point, Scene, SemanticNode, SemanticRole};
+use plico_renderer::{PaintCommand, Point, Scene, SemanticNode, SemanticRole};
 use plico_tree::{Size, TreeTester};
 
 const ACTIONS: [&str; 3] = ["Save changes", "Reset changes", "Archive project"];
@@ -91,8 +91,11 @@ fn pointer_sweep_keeps_workspace_actions_in_the_presented_scene() {
     }
 }
 
+#[cfg(feature = "wgpu")]
 #[test]
 fn incremental_workspace_scene_matches_a_cold_tree_on_hover() {
+    use plico_renderer::FrameSource;
+
     let mut ui = workspace(true);
     let image = |ui: &TreeTester<RetainedGallery>| {
         plico_shell::renderer::render_to_image(&ui.scene, 1120, 820, ui.source.base_color())

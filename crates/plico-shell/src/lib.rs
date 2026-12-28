@@ -36,11 +36,8 @@ pub mod telemetry;
 pub mod accessibility;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod app;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod app_dirs;
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop-integration"))]
 pub mod desktop;
-pub mod effect;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod error;
 mod persisted_state;
@@ -97,8 +94,6 @@ pub use app::{
     DesktopServices, EmbeddedViewHost, EventLoopOptions, ExtensionContext, FrameSourceFactory,
     RunOutcome, ShellExtension, run_window, run_windows,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use app_dirs::{AppDirectories, AppDirectoryConfig};
 pub use effect::{
     CapabilityId, ClipboardContent, ClipboardImage, ContextMenuItem, ContextMenuRequest,
     DialogFilter, EFFECT_PROTOCOL_VERSION, EffectCompletion, EffectDispatch, EffectErrorCode,
@@ -110,6 +105,9 @@ pub use effect::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use error::{Error, Result};
+#[cfg(not(target_arch = "wasm32"))]
+pub use plico_platform::app_dirs::{self, AppDirectories, AppDirectoryConfig};
+pub use plico_platform::effect;
 #[cfg(not(target_arch = "wasm32"))]
 pub use raw_window_handle;
 #[cfg(not(target_arch = "wasm32"))]

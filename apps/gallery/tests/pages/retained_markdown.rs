@@ -142,7 +142,6 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
 }
 
 #[test]
-#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 fn inline_anchor_and_email_activate_at_their_glyph_positions() {
     let mut test = chat();
     test.resize(1120, 2400);
@@ -174,7 +173,7 @@ fn inline_anchor_and_email_activate_at_their_glyph_positions() {
     test.click_point((links.x0 + last_link_pixel as f64) as f32, y as f32);
     assert!(
         matches!(test.source.take_effect().map(|effect| effect.payload),
-        Some(plico_desktop::EffectPayload::OpenUrl { url }) if url == "mailto:hello@example.org?subject=Markdown")
+        Some(plico_renderer::platform::EffectPayload::OpenUrl { url }) if url == "mailto:hello@example.org?subject=Markdown")
     );
 }
 

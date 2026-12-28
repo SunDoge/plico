@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 metadata = json.loads(subprocess.check_output(
@@ -20,13 +19,6 @@ manifests = sorted(
 )
 if not manifests:
     sys.exit("No workspace members found")
-
-
-def production_dependencies(manifest):
-    dependencies = set(manifest.get("dependencies", {}))
-    for target in manifest.get("target", {}).values():
-        dependencies.update(target.get("dependencies", {}))
-    return dependencies
 
 
 # Keep the portable declaration stack and backend contracts below hosts. Cargo
@@ -49,13 +41,17 @@ forbidden = {
     "plico-wgpu": {"plico-app-host", "plico-shell", "plico-desktop"},
     "plico-shell": {"plico-app-host", "plico-desktop"},
 }
-packages = {package["name"]: package for package in metadata["packages"]}
 violations = []
-for package, denied in forbidden.items():
-    manifest_path = Path(packages[package]["manifest_path"])
-    direct = production_dependencies(tomllib.loads(manifest_path.read_text()))
-    for dependency in sorted(direct & denied):
-        violations.append(f"{package} must not depend on higher layer {dependency}")
+for package in metadata["packages"]:
+    name = package["name"]
+    dependencies = package["dependencies"]
+    for dep in dependencies:
+        # Metadata resolves aliases and inherited workspace settings. Keep dev
+        # dependencies that add features or need a different target or source.
+        if dep["kind"] == "dev" and {**dep, "kind": None} in dependencies:
+            violations.append(f"{name} repeats normal dependency {dep['name']} in dev-dependencies")
+        if dep["kind"] is None and dep["name"] in forbidden.get(name, ()):
+            violations.append(f"{name} must not depend on higher layer {dep['name']}")
 if sys.platform.startswith("linux"):
     # Bevy's example host is external. Check the Plico desktop runtime itself.
     for platform, target in [("Linux", []), ("Windows", ["--target", "x86_64-pc-windows-msvc"])]:

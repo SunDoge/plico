@@ -61,6 +61,57 @@ fn embedded_image_reaches_offscreen_pixels() {
 }
 
 #[test]
+fn equal_length_replacements_after_source_drop_invalidate_both_image_widgets() {
+    use plico::widgets::{NetImageOptions, NetImageSource};
+    use plico_tree::{DirtyFlags, WidgetSpec, widgets::net_image};
+
+    fn pixel(rgb: [u8; 3]) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        ::image::RgbImage::from_pixel(1, 1, ::image::Rgb(rgb))
+            .write_to(&mut bytes, ::image::ImageFormat::Bmp)
+            .unwrap();
+        bytes.into_inner()
+    }
+    fn source(asset: &ImageAsset) -> NetImageSource<'_> {
+        NetImageSource {
+            asset,
+            arrived_at: None,
+        }
+    }
+
+    let red = pixel([255, 0, 0]);
+    let blue = pixel([0, 0, 255]);
+    assert_eq!(red.len(), blue.len());
+    let invalidate = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+
+    // Drop the caller's last handle before allocating the new bytes. The
+    // allocator can otherwise reuse the previous image's address immediately.
+    let old = ImageAsset::from_bytes(&red);
+    let (mut local, _) = image(&old).mount();
+    assert!(image(&old.clone()).update(&mut local).0.is_empty());
+    drop(old);
+    let new = ImageAsset::from_bytes(&blue);
+    assert!(image(&new).update(&mut local).0.contains(invalidate));
+
+    let options = NetImageOptions::default();
+    let old = ImageAsset::from_bytes(&red);
+    let (mut remote, _) = net_image(Some(source(&old)), options).mount();
+    drop(old);
+    let new = ImageAsset::from_bytes(&blue);
+    let mut update = |asset, options| net_image(asset, options).update(&mut remote).0;
+    let loaded = Some(source(&new));
+    assert!(update(loaded, options).contains(invalidate));
+    assert!(update(loaded, options).is_empty());
+    let smaller = NetImageOptions {
+        max_side: 64,
+        ..options
+    };
+    assert!(update(loaded, smaller).contains(invalidate));
+    assert!(update(None, smaller).contains(invalidate));
+    assert!(update(None, smaller).is_empty());
+}
+
+#[test]
 fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
     struct App(ImageAsset);
     impl TreeView for App {
