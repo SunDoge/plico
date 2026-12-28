@@ -28,9 +28,7 @@ pub fn read_peaks(
     frames_per_peak: usize,
 ) -> Result<(Vec<Peak>, u64)> {
     if frames_per_peak == 0 {
-        return Err(Error::Invalid {
-            reason: "zero frames per peak",
-        });
+        return Err(Error::invalid("zero frames per peak"));
     }
     let ch = usize::from(decoder.channels());
     let mut peaks = Vec::new();

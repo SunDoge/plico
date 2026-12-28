@@ -1,10 +1,7 @@
 //! Full scene encoding and cache-reuse costs. CPU only; no GPU or window.
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext, testing::draw_frame};
 use plico_tree::prelude::*;
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
+use std::{hint::black_box, time::Instant};
 
 #[path = "../../../tests/support/counted_allocator.rs"]
 mod counted_allocator;
@@ -74,9 +71,7 @@ impl TreeView for App {
                 } else {
                     "Retained row A"
                 };
-                row().key(index).width(width).height(24.).shrink(0.).background(fill).show(ui, |ui| {
-                    text(label).show(ui);
-                });
+                row().key(index).size(width, 24.).shrink(0.).background(fill).child(text(label)).show(ui);
             }
             if self.flip && matches!(self.case, Case::Structure) {
                 text("Conditional child").show(ui);
@@ -105,9 +100,7 @@ fn run(rows: usize, case: Case, options: &Options) {
     );
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (800, height), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (800, height), 1.);
     let mut total = Vec::with_capacity(options.samples);
     let mut encode = Vec::with_capacity(options.samples);
     let mut allocs = 0;
@@ -185,9 +178,7 @@ fn run(rows: usize, case: Case, options: &Options) {
                 clock.clone(),
             );
             let mut full = Scene::new();
-            fresh
-                .render_frame(&mut full, &mut text, (800, height), 1.)
-                .unwrap();
+            draw_frame(&mut fresh, &mut full, &mut text, (800, height), 1.);
             assert_eq!(
                 scene.flattened().commands,
                 full.flattened().commands,

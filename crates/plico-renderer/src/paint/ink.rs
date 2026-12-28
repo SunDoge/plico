@@ -70,17 +70,19 @@ fn measure(ops: &[Op], mut last_text: Option<Rect>) -> Option<Rect> {
                 (transform, shape.bounding_box().inflate(pad, pad))
             }
             Op::BoxShadow {
-                rect,
-                std_dev,
                 transform,
+                rect,
+                profile,
+                kind,
                 ..
             } => {
-                let pad = 4. * std_dev;
+                let pad = if matches!(kind, crate::ShadowKind::Inset { .. }) {
+                    0.
+                } else {
+                    4. * profile.std_dev
+                };
                 (transform, rect.inflate(pad, pad))
             }
-            Op::InsetBoxShadow {
-                bounds, transform, ..
-            } => (transform, *bounds),
             Op::Svg {
                 document,
                 transform,
@@ -167,9 +169,7 @@ mod tests {
         for x in [0., 2560., 5120., 0.] {
             let replay = visible(&strip, x);
             assert_eq!(replay.len(), 3);
-            assert!(
-                matches!(replay.get(1), Some(Op::Fill { transform, .. }) if *transform == Affine::IDENTITY)
-            );
+            std::assert_matches!(replay.get(1), Some(Op::Fill { transform, .. }) if *transform == Affine::IDENTITY);
         }
         let old = strip.clone();
         strip.commands[0] = strip.commands[256].clone();
@@ -188,13 +188,12 @@ mod tests {
             Affine::IDENTITY,
             Rect::new(-20., 0., -10., 10.),
             Color::BLACK,
-            2.,
-            4.,
+            crate::ShadowProfile::new(2., 4.),
         );
         assert_eq!(visible(&shadow, 0.).len(), 3);
         assert_eq!(visible(&shadow, 50.).len(), 2);
         let mut layer = Scene::new();
-        layer.push_opacity_layer(0.5);
+        layer.push_layer(0.5);
         layer.append_cached_scene(tile(), Affine::IDENTITY);
         layer.pop_layer();
         assert_eq!(visible(&layer, 50.).len(), 5);

@@ -1,6 +1,8 @@
 use super::*;
 use std::{collections::VecDeque, thread};
 
+#[derive(plico::Defaults)]
+#[required(frames)]
 struct Queue<T> {
     frames: VecDeque<Packet<T>>,
     context: DecodeContext,
@@ -21,15 +23,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, FramePlayerError> {
         let shared = Arc::new((
-            Mutex::new(Queue {
-                frames: VecDeque::with_capacity(AHEAD),
-                context: DecodeContext::default(),
-                seek: None,
-                active: false,
-                looping: false,
-                done: false,
-                closed: false,
-            }),
+            Mutex::new(Queue::with_defaults(VecDeque::with_capacity(AHEAD))),
             Condvar::new(),
         ));
         let thread_queue = shared.clone();

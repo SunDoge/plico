@@ -13,13 +13,22 @@ mod windows;
 #[cfg(any(target_os = "windows", test))]
 mod windows_image;
 
+#[cfg(any(
+    test,
+    target_os = "windows",
+    all(target_os = "linux", feature = "wgpu")
+))]
+fn encode_png(image: &crate::ClipboardImage) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    crate::renderer::write_rgba8_png(&mut png, [image.width, image.height], &image.rgba)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
+}
+
 impl App {
     #[cfg(all(target_os = "linux", not(feature = "clipboard")))]
     pub(super) fn clipboard_unavailable() -> crate::EffectResult {
-        crate::EffectResult::Error {
-            code: crate::EffectErrorCode::Unsupported,
-            message: "window has no native clipboard".into(),
-        }
+        crate::EffectErrorCode::Unsupported.with_message("window has no native clipboard")
     }
 
     pub(super) fn clear_owned_clipboard(&self) -> crate::EffectResult {
@@ -38,18 +47,13 @@ impl App {
         {
             match windows::clear() {
                 Ok(()) => crate::EffectResult::Unit,
-                Err(message) => crate::EffectResult::Error {
-                    code: crate::EffectErrorCode::PlatformFailure,
-                    message,
-                },
+                Err(message) => crate::EffectErrorCode::PlatformFailure.with_message(message),
             }
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            crate::EffectResult::Error {
-                code: crate::EffectErrorCode::Unsupported,
-                message: "conditional clipboard clear is unavailable on this platform".into(),
-            }
+            crate::EffectErrorCode::Unsupported
+                .with_message("conditional clipboard clear is unavailable on this platform")
         }
     }
 
@@ -80,10 +84,7 @@ impl App {
         #[cfg(feature = "clipboard")]
         match self.write_representations(content) {
             Ok(()) => crate::EffectResult::Unit,
-            Err(message) => crate::EffectResult::Error {
-                code: crate::EffectErrorCode::PlatformFailure,
-                message,
-            },
+            Err(message) => crate::EffectErrorCode::PlatformFailure.with_message(message),
         }
     }
 }

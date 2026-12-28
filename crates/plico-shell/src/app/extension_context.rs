@@ -1,19 +1,17 @@
 use super::*;
+use plico_renderer::testing::Target;
 
 // Select the host representation at compile time. Keep both expressions in
 // the caller's scope so early returns and borrowed window references work.
 macro_rules! dispatch_host {
     ($cx:ident, $native:expr, $winit:expr $(,)?) => {{
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        #[cfg(desktop_gpu)]
         {
-            #[cfg(feature = "wgpu")]
-            {
-                $native
-            }
-            #[cfg(not(feature = "wgpu"))]
-            match *$cx.host {}
+            $native
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(all(desktop_target, not(feature = "wgpu")))]
+        match *$cx.host {}
+        #[cfg(not(desktop_target))]
         {
             $winit
         }
@@ -21,19 +19,17 @@ macro_rules! dispatch_host {
 }
 
 impl ExtensionContext<'_> {
-    #[cfg(all(target_os = "macos", feature = "macos-webview"))]
+    #[cfg(all(native_webview, not(target_os = "linux")))]
     pub(super) fn webview_redraw(&self, key: WindowResourceKey) -> Option<Rc<dyn Fn()>> {
-        #[cfg(not(feature = "wgpu"))]
-        match *self.host {}
-        #[cfg(feature = "wgpu")]
-        {
-            let redraw = self.visible_app(key)?.native_host.as_ref()?.redraw.clone();
-            let wake = self.host.driver.window_wake(key);
-            Some(Rc::new(move || {
-                redraw.set(true);
-                wake();
-            }))
-        }
+        let redraw = self.visible_app(key)?.native_host.as_ref()?.redraw.clone();
+        let wake = cfg_select! {
+            target_os = "windows" => self.host.driver.wake(),
+            _ => self.host.driver.window_wake(key),
+        };
+        Some(Rc::new(move || {
+            redraw.set(true);
+            wake();
+        }))
     }
     #[cfg(all(target_os = "linux", feature = "wgpu", feature = "global-hotkeys"))]
     pub(crate) fn wayland_dialog_parent(&self) -> Option<plico_window::DialogParent> {
@@ -76,11 +72,7 @@ impl ExtensionContext<'_> {
             self.host.windows.values_mut().next()
         )
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    fn active_loop(&self) -> Option<&dyn ActiveEventLoop> {
-        Some(self.host.event_loop)
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn visible_shell(&self, window_key: WindowResourceKey) -> Option<&Shell> {
         self.visible_app(window_key)?.state.as_ref()
     }
@@ -92,10 +84,7 @@ impl ExtensionContext<'_> {
     }
     /// Replace the primary window's persisted state before the first frame.
     pub fn restore_persisted(&mut self, bytes: &[u8]) -> bool {
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "wgpu"
-        ))]
+        #[cfg(desktop_gpu)]
         {
             let d = &mut *self.host;
             d.driver
@@ -137,37 +126,30 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         host: Box<dyn EmbeddedViewHost>,
     ) -> bool {
-        dispatch_host!(
-            self,
-            {
-                let d = &mut *self.host;
-                let Some(app) = d.apps.get_mut(&window_key) else {
-                    return false;
-                };
-                if app.embedded_views.is_some()
-                    || (!host.composited() && !d.driver.supports_transparency(window_key))
-                {
-                    return false;
-                }
-                app.embedded_views = Some(embedded_views::EmbeddedViews::new(host));
-                d.driver.request_redraw(window_key);
-                true
-            },
-            {
-                let Some(app) = self.visible_mut(window_key) else {
-                    return false;
-                };
-                let Some(shell) = app.state.as_ref() else {
-                    return false;
-                };
-                if app.embedded_views.is_some() || !shell.renderer.supports_transparency() {
-                    return false;
-                }
-                app.embedded_views = Some(embedded_views::EmbeddedViews::new(host));
-                shell.window().request_redraw();
-                true
-            }
-        )
+        #[cfg(desktop_gpu)]
+        if !host.composited() && !self.host.driver.supports_transparency(window_key) {
+            return false;
+        }
+        let Some(app) = self.visible_mut(window_key) else {
+            return false;
+        };
+        if app.embedded_views.is_some() {
+            return false;
+        }
+        #[cfg(not(desktop_target))]
+        let Some(shell) = app.state.as_ref() else {
+            return false;
+        };
+        #[cfg(not(desktop_target))]
+        if !shell.renderer.supports_transparency() {
+            return false;
+        }
+        app.embedded_views = Some(embedded_views::EmbeddedViews::new(host));
+        #[cfg(not(desktop_target))]
+        shell.window().request_redraw();
+        #[cfg(desktop_gpu)]
+        self.host.driver.request_redraw(window_key);
+        true
     }
 
     /// Return the latest logical and physical metrics for a visible window.
@@ -257,10 +239,9 @@ impl ExtensionContext<'_> {
             if shell.window().outer_position().is_err() {
                 return false;
             }
-            let Some(active) = self.active_loop() else {
-                return false;
-            };
-            let monitors: Vec<_> = active
+            let monitors: Vec<_> = self
+                .host
+                .event_loop
                 .available_monitors()
                 .filter_map(|monitor| {
                     Some((monitor.position()?, monitor.current_video_mode()?.size()))
@@ -307,7 +288,7 @@ impl ExtensionContext<'_> {
                 let Some(monitor) = shell
                     .window()
                     .current_monitor()
-                    .or_else(|| self.active_loop()?.primary_monitor())
+                    .or_else(|| self.host.event_loop.primary_monitor())
                 else {
                     return false;
                 };
@@ -338,40 +319,19 @@ impl ExtensionContext<'_> {
         self.visible_mut(window_key)?.source.semantic_snapshot()
     }
 
-    /// Return the unique matching semantic node from the latest retained snapshot.
-    ///
-    /// Callers that dispatch interaction must reject disabled nodes. Snapshot
-    /// queries intentionally retain them so test assertions can inspect the
-    /// disabled state. Ambiguous matches return `None` rather than implicitly
-    /// selecting whichever node happens to appear first.
-    pub fn semantic_node_by_role(
+    /// Inspect a control, including disabled controls. The selector must
+    /// identify a unique node or specify an explicit zero-based occurrence.
+    pub fn semantic_node(
         &mut self,
-        window_key: WindowResourceKey,
-        role: &str,
-        label: &str,
+        key: WindowResourceKey,
+        target: &Target,
     ) -> Option<crate::SemanticNode> {
-        let snapshot = self.semantic_snapshot(window_key)?;
-        let role = SemanticRole::from_name(role)?;
-        snapshot.node_by_role(role, label, None).cloned()
-    }
-
-    /// Return one explicit zero-based occurrence in semantic source order.
-    pub fn semantic_node_by_role_at(
-        &mut self,
-        window_key: WindowResourceKey,
-        role: &str,
-        label: &str,
-        index: usize,
-    ) -> Option<crate::SemanticNode> {
-        let snapshot = self.semantic_snapshot(window_key)?;
-        let role = SemanticRole::from_name(role)?;
-        snapshot.node_by_role(role, label, Some(index)).cloned()
+        target.resolve(&*self.semantic_snapshot(key)?).ok().cloned()
     }
 
     /// Return whether the latest semantic snapshot focuses `node_id`.
     pub fn semantic_node_focused(&mut self, window_key: WindowResourceKey, node_id: u64) -> bool {
-        self.visible_mut(window_key)
-            .and_then(|app| app.source.semantic_snapshot())
+        self.semantic_snapshot(window_key)
             .is_some_and(|snapshot| snapshot.focus == Some(node_id))
     }
 
@@ -418,10 +378,7 @@ impl ExtensionContext<'_> {
         window_key: WindowResourceKey,
         action: SemanticAction,
     ) -> bool {
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "wgpu"
-        ))]
+        #[cfg(desktop_gpu)]
         {
             let d = &mut *self.host;
             let Some(app) = d.apps.get_mut(&window_key) else {
@@ -437,7 +394,7 @@ impl ExtensionContext<'_> {
         let Some(app) = self.visible_mut(window_key) else {
             return false;
         };
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         if let Some(shell) = app.state.as_mut()
             && let Err(source) = app.source.prepare_for_event(&mut shell.tcx)
         {
@@ -454,62 +411,18 @@ impl ExtensionContext<'_> {
         )
     }
 
-    /// Find one uniquely matching enabled semantic node and activate it through
-    /// the normal pointer hit-test and event-dispatch path.
-    pub fn click_by_role(
-        &mut self,
-        window_key: WindowResourceKey,
-        role: &str,
-        label: &str,
-    ) -> bool {
-        self.click_by_role_occurrence(window_key, role, label, None)
-    }
-
-    /// Activate one explicit zero-based occurrence in semantic source order.
-    pub fn click_by_role_at(
-        &mut self,
-        window_key: WindowResourceKey,
-        role: &str,
-        label: &str,
-        index: usize,
-    ) -> bool {
-        self.click_by_role_occurrence(window_key, role, label, Some(index))
-    }
-
-    fn click_by_role_occurrence(
-        &mut self,
-        window_key: WindowResourceKey,
-        role: &str,
-        label: &str,
-        index: Option<usize>,
-    ) -> bool {
-        let Some(app) = self.visible_mut(window_key) else {
+    /// Activate an enabled control through the normal pointer hit-test and dispatch path.
+    pub fn click(&mut self, window_key: WindowResourceKey, target: &Target) -> bool {
+        let Some(snapshot) = self.semantic_snapshot(window_key) else {
             return false;
         };
-        let Some(snapshot) = app.source.semantic_snapshot() else {
+        let Ok(node) = target.resolve(&snapshot) else {
             return false;
         };
-        let Some(node) = SemanticRole::from_name(role)
-            .and_then(|role| snapshot.node_by_role(role, label, index))
-        else {
-            return false;
-        };
-        if node.disabled {
-            return false;
-        }
-        let position = Point::center_of(node.bounds);
-        let click = |phase, buttons| {
-            UiEvent::Pointer(PointerEvent {
-                phase,
-                position,
-                button: Some(PointerButton::Primary),
-                buttons,
-                modifiers: Modifiers::default(),
-                properties: PointerProperties::default(),
-            })
-        };
-        self.dispatch_event(window_key, click(PointerPhase::Down, 1))
-            && self.dispatch_event(window_key, click(PointerPhase::Up, 0))
+        !node.disabled
+            && UiEvent::click(Point::center_of(node.bounds))
+                .into_iter()
+                .all(|event| self.dispatch_event(window_key, event))
     }
 
     /// Route an asynchronous effect completion to a visible window's source.
@@ -522,10 +435,7 @@ impl ExtensionContext<'_> {
             return false;
         };
         app.source.complete_effect(completion);
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "wgpu"
-        ))]
+        #[cfg(desktop_gpu)]
         self.host.driver.request_redraw(window_key);
         true
     }
@@ -541,12 +451,12 @@ impl ExtensionContext<'_> {
 
     /// Return a visible window's physical-pixels-per-logical-pixel scale.
     pub fn window_scale_factor(&self, window_key: WindowResourceKey) -> Option<f64> {
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        #[cfg(desktop_target)]
         {
             self.visible_app(window_key)
                 .map(|a| a.window_metrics.scale_factor)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         {
             self.visible_app(window_key).map(|a| {
                 a.state

@@ -68,41 +68,34 @@ where
 
     pub(super) fn validate(&self) -> Result<plico_desktop::CaptureViewport, Error> {
         if self.width == 0 || self.height == 0 || self.width > 16_384 || self.height > 16_384 {
-            return Err(Error::InvalidComposition {
-                message: "dimensions must be in 1..=16384 physical pixels".into(),
-            });
+            return Err(Error::composition(
+                "dimensions must be in 1..=16384 physical pixels",
+            ));
         }
         if self.frame_count == 0 {
-            return Err(Error::InvalidComposition {
-                message: "a composition needs at least one frame".into(),
-            });
+            return Err(Error::composition("a composition needs at least one frame"));
         }
         if self.fps != 0. && !(0.01..=1000.).contains(&self.fps) {
-            return Err(Error::InvalidComposition {
-                message: "fps must be finite and in 0.01..=1000".into(),
-            });
+            return Err(Error::composition("fps must be finite and in 0.01..=1000"));
         }
         let (num, den) = frame_rate(self.fps);
         if frame_nanos(self.frame_count, num, den) > u128::from(u64::MAX) {
-            return Err(Error::InvalidComposition {
-                message: "composition duration exceeds the virtual clock range".into(),
-            });
+            return Err(Error::composition(
+                "composition duration exceeds the virtual clock range",
+            ));
         }
         let scale = if self.scale == 0. { 1. } else { self.scale };
         if !scale.is_finite() || scale < 0. {
-            return Err(Error::InvalidComposition {
-                message: "scale must be finite and positive".into(),
-            });
+            return Err(Error::composition("scale must be finite and positive"));
         }
         self.motion_blur
             .validate()
-            .map_err(|error| Error::InvalidComposition {
-                message: error.to_string(),
-            })?;
+            .map_err(|error| Error::composition(error.to_string()))?;
         plico_desktop::CaptureViewport::from_physical(self.width, self.height, scale, 0).map_err(
-            |_| Error::InvalidComposition {
-                message: "physical size and scale must produce a representable logical viewport"
-                    .into(),
+            |_| {
+                Error::composition(
+                    "physical size and scale must produce a representable logical viewport",
+                )
             },
         )
     }

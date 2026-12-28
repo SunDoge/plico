@@ -1,18 +1,14 @@
 //! The thumb is the only drag origin. Visual motion stays inside the track.
 
+use plico::materials::GlassFace;
 use std::cell::RefCell;
 
-use kurbo::{Affine, BezPath, Rect, Stroke};
-use plico_renderer::{PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
+use kurbo::{BezPath, Stroke};
 
 use super::{ActionState, PRESS_SPRING, spring};
 use crate::widgets::panel_glass::{GlassProgram, PanelGlass, paint_panel};
-use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, LayoutCx,
-    Length, LiquidGlass, PaintCx, Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection, resolve_color},
-    widgets::text,
-};
+use crate::{LiquidGlass, style::FlexDirection, widgets::text};
 
 const HEIGHT: f32 = 44.;
 const LARGE_HEIGHT: f32 = 96.;
@@ -36,26 +32,17 @@ struct SlideToConfirmWidget {
 
 impl SlideToConfirmWidget {
     fn box_style(&self) -> BoxStyle {
-        BoxStyle {
-            width: Length::Px(self.width),
-            height: Length::Px(self.height),
-            radius: self.height * 0.5,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            material: Some(LiquidGlass::regular()),
-            ..BoxStyle::default()
-        }
+        BoxStyle::default()
+            .size(self.width, self.height)
+            .center()
+            .radius(self.height * 0.5)
+            .material(LiquidGlass::regular())
     }
 }
 
 impl Widget for SlideToConfirmWidget {
     fn taffy_style(&self) -> taffy::Style {
         self.box_style().to_taffy_flex(FlexDirection::Row)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.taffy_style();
-        cx.layout_children(root_style, constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -69,7 +56,6 @@ impl Widget for SlideToConfirmWidget {
         let rect = cx.rect();
         let diameter = (rect.height() - if xl { 8. } else { 4. }).max(0.);
         let travel = (rect.width() - rect.height()).max(0.);
-        let now = cx.now();
         let reduced = cx.display_preferences().reduce_motion;
         let target = if self.disabled { 1. } else { self.progress };
         let animation = if self.dragging {
@@ -80,15 +66,13 @@ impl Widget for SlideToConfirmWidget {
             spring(22., 0.75)
         };
         let mut motion = self.motion.borrow_mut();
-        let (shown, moving) = motion.sample(now, target, animation, reduced);
+        let (shown, _) = cx.sample_animation(&mut motion, target, animation);
         let engaged = self.dragging || f64::from((shown - target).abs()) * travel > diameter * 0.06;
-        let (press, swelling) =
-            self.press
-                .borrow_mut()
-                .sample(now, f32::from(engaged), PRESS_SPRING, reduced);
-        if moving || swelling {
-            cx.repaint_next_frame();
-        }
+        let (press, _) = cx.sample_animation(
+            &mut self.press.borrow_mut(),
+            f32::from(engaged),
+            PRESS_SPRING,
+        );
         let progress = f64::from(shown.clamp(0., 1.));
         paint_panel(Some(&self.track), style, cx, scene);
         if xl {
@@ -105,7 +89,7 @@ impl Widget for SlideToConfirmWidget {
                     rect.height(),
                 ));
                 scene.fill_shape(
-                    resolve_color(cx.theme(), Color::Selection),
+                    cx.color(Color::Selection),
                     &fill.to_rounded_rect(rect.height() * 0.5),
                 );
             }
@@ -142,22 +126,17 @@ impl Widget for SlideToConfirmWidget {
         }
         .follow_preferences(cx.display_preferences());
         if clear > 0. && glass.enabled {
-            let surface = glass.control_lens_shader_surface(
-                cx.theme(),
-                radius as f32,
-                (if xl { 30. } else { 14. }) * clear,
-            );
+            let bend = (if xl { 30. } else { 14. }) * clear;
+            let surface =
+                glass.resolve_face(cx.theme(), radius as f32, GlassFace::ControlLens(bend));
             self.lens.paint_surface(surface, thumb, cx, scene);
         } else {
-            scene.fill_shape(
-                resolve_color(cx.theme(), fill),
-                &thumb.to_rounded_rect(radius),
-            );
+            scene.fill_shape(cx.color(fill), &thumb.to_rounded_rect(radius));
         }
         let center = thumb.center();
         if xl && !self.success {
             let stop = Rect::from_center_size(center, (28., 28.));
-            scene.fill_shape(resolve_color(cx.theme(), ink), &stop.to_rounded_rect(6.));
+            scene.fill_shape(cx.color(ink), &stop.to_rounded_rect(6.));
             return;
         }
         let mut arrow = BezPath::new();
@@ -172,7 +151,7 @@ impl Widget for SlideToConfirmWidget {
         }
         scene.stroke_shape(
             &Stroke::new(1.6).with_caps(kurbo::Cap::Round),
-            resolve_color(cx.theme(), ink),
+            cx.color(ink),
             &arrow,
         );
     }
@@ -229,7 +208,7 @@ impl Widget for SlideToConfirmWidget {
             },
             UiEvent::Key(ev)
                 if cx.focused()
-                    && ev.phase == plico_renderer::KeyPhase::Down
+                    && ev.phase == KeyPhase::Down
                     && matches!(ev.key.as_str(), "Enter" | " ") =>
             {
                 self.activate()
@@ -239,12 +218,9 @@ impl Widget for SlideToConfirmWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Button;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Button, &self.label);
         node.disabled = self.disabled;
     }
-
-    crate::impl_widget_any!();
 }
 
 struct SlideToConfirmSpec<'a> {
@@ -253,7 +229,6 @@ struct SlideToConfirmSpec<'a> {
     height: f32,
     disabled: bool,
     success: bool,
-    now: std::time::Duration,
 }
 
 impl WidgetSpec for SlideToConfirmSpec<'_> {
@@ -272,8 +247,8 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
                 progress: 0.,
                 confirmed: false,
                 success: self.success,
-                motion: RefCell::new(plico::ValueChannel::new(f32::from(self.disabled), self.now)),
-                press: RefCell::new(plico::ValueChannel::new(0., self.now)),
+                motion: RefCell::new(plico::ValueChannel::new(f32::from(self.disabled))),
+                press: RefCell::new(plico::ValueChannel::new(0.)),
                 track: PanelGlass::new(GlassProgram::bind()),
                 lens: PanelGlass::new(GlassProgram::bind()),
             },
@@ -293,10 +268,8 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::ACCESS;
         }
-        if crate::widget::update_fields!(widget, self, width, height) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        dirty.update(&mut widget.success, self.success, DirtyFlags::PAINT);
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => width, height);
+        dirty |= update_fields!(widget, self, PAINT => success);
         let confirmed = std::mem::take(&mut widget.confirmed);
         (dirty, confirmed)
     }
@@ -312,8 +285,8 @@ pub fn slide_to_confirm_xl(ui: &mut Ui<'_>, label: &str, state: ActionState, wid
     slide(ui, label, state, width, LARGE_HEIGHT)
 }
 
+#[rustfmt::skip]
 fn slide(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32, height: f32) -> bool {
-    let now = ui.now();
     let (_, confirmed, ()) = ui.container(
         SlideToConfirmSpec {
             label,
@@ -321,16 +294,10 @@ fn slide(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32, height: f
             height,
             disabled: state != ActionState::Idle,
             success: state == ActionState::Success,
-            now,
         },
         |ui| {
-            text(label)
-                .font_size(if height == LARGE_HEIGHT { 20. } else { 14. })
-                .wrap(false)
-                .weight(600)
-                .color(Color::Muted)
-                .semantic_hidden()
-                .show(ui);
+            text(label).font_size(if height == LARGE_HEIGHT { 20. } else { 14. }).wrap(false).weight(600)
+                .color(Color::Muted).semantic_hidden().show(ui);
         },
     );
     confirmed

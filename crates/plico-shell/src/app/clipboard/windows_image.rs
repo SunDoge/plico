@@ -1,21 +1,13 @@
 //! CF_DIBV5 and PNG for native Windows paste targets, matching arboard's Windows image writer.
-use image::ImageEncoder;
 
 pub(super) fn encode(image: crate::ClipboardImage) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let size = u32::try_from(image.rgba.len()).map_err(|_| "invalid clipboard image dimensions")?;
+    let png = super::encode_png(&image)?;
     let crate::ClipboardImage {
         width,
         height,
         rgba,
     } = image;
-    let size = width
-        .checked_mul(height)
-        .and_then(|v| v.checked_mul(4))
-        .filter(|&v| v != 0 && v as usize == rgba.len())
-        .ok_or("invalid clipboard image dimensions")?;
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
-        .map_err(|e| e.to_string())?;
     // BITMAPV5HEADER with BI_BITFIELDS and explicit sRGB alpha. Rows run bottom-up.
     let mut dib = vec![0; 124];
     for (offset, value) in [

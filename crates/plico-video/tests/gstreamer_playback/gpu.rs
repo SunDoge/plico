@@ -6,9 +6,7 @@ use plico_wgpu::Renderer;
 fn options() -> GstreamerOptions {
     GstreamerOptions {
         prefer_nv12: true,
-        autoplay: false,
-        audio_output: false,
-        ..Default::default()
+        ..paused()
     }
 }
 
@@ -26,11 +24,8 @@ fn render(renderer: &mut Renderer, surface: &mut GstreamerSurface, size: [u32; 2
 #[ignore = "requires a wgpu adapter and GStreamer WebM, VP9 and Opus plugins"]
 fn gstreamer_gpu_decodes_and_seeks_nv12_in_the_scene() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let (wake, wakes) = mpsc::sync_channel(1);
-    let player = GstreamerPlayer::open_bytes(CLIP, options(), move || {
-        let _ = wake.try_send(());
-    })
-    .unwrap();
+    let (wake, wakes) = notifications();
+    let player = GstreamerPlayer::open_bytes(CLIP, options(), wake).unwrap();
     let mut surface = player.surface();
     surface.set_gpu_context(Some(GpuContext::new(
         "wgpu",
@@ -75,11 +70,9 @@ fn gstreamer_gpu_preserves_alpha_via_rgba_fallback() {
     let input = dir.path().join("rgba.raw");
     let clip = dir.path().join("alpha.mov");
     std::fs::write(&input, [220, 30, 40, 128].repeat(4 * 4 * 3)).unwrap();
-    let encoded = std::process::Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
+    transcode(
+        &input,
+        &[
             "-f",
             "rawvideo",
             "-pixel_format",
@@ -88,24 +81,13 @@ fn gstreamer_gpu_preserves_alpha_via_rgba_fallback() {
             "4x4",
             "-framerate",
             "2",
-            "-i",
-        ])
-        .arg(&input)
-        .args(["-pix_fmt", "argb", "-c:v", "qtrle"])
-        .arg(&clip)
-        .output()
-        .unwrap();
-    assert!(
-        encoded.status.success(),
-        "{}",
-        String::from_utf8_lossy(&encoded.stderr)
+        ],
+        &clip,
+        &["-pix_fmt", "argb", "-c:v", "qtrle"],
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let (wake, wakes) = mpsc::sync_channel(1);
-    let player = GstreamerPlayer::open_path(clip, options(), move || {
-        let _ = wake.try_send(());
-    })
-    .unwrap();
+    let (wake, wakes) = notifications();
+    let player = GstreamerPlayer::open_path(clip, options(), wake).unwrap();
     let mut surface = player.surface();
     surface.set_gpu_context(Some(GpuContext::new(
         "wgpu",

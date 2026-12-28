@@ -1,8 +1,6 @@
 use crate::selection::{caret, copy_all};
 use plico_markdown::{AlertKind, BlockKind, Document, Stream};
-use plico_renderer::{FrameSource, PaintCommand, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 #[test]
 fn only_top_level_quotes_with_a_recognized_marker_and_body_become_alerts() {
@@ -73,7 +71,7 @@ fn preview(input: &str, finished: bool) -> TreeTester<Preview> {
             stream,
             theme: Theme::default(),
         },
-        Size::new(500., 350.),
+        (500., 350.),
     )
 }
 
@@ -85,19 +83,15 @@ fn has_text(ui: &TreeTester<Preview>, text: &str) -> bool {
 fn streamed_marker_previews_alert_until_body_arrives_or_stream_finishes() {
     let mut ui = preview("> [!CAUT", false);
     assert!(!has_text(&ui, "Caution"));
-    ui.source.update(|view| view.stream.push("ION]"));
-    ui.frame();
+    ui.update(|view| view.stream.push("ION]"));
     assert!(has_text(&ui, "Caution"));
     assert!(!has_text(&ui, "[!CAUTION]"));
-    ui.source.update(|view| view.stream.finish());
-    ui.frame();
+    ui.update(|view| view.stream.finish());
     assert!(!has_text(&ui, "Caution"));
     assert!(has_text(&ui, "[!CAUTION]"));
 
     let mut ui = preview("> [!WARNING]", false);
-    ui.source
-        .update(|view| view.stream.push("\n> Watch the **gap**."));
-    ui.frame();
+    ui.update(|view| view.stream.push("\n> Watch the **gap**."));
     assert!(has_text(&ui, "Warning"));
     assert!(has_text(&ui, "Watch the gap."));
     assert!(!has_text(&ui, "[!WARNING]"));
@@ -108,7 +102,7 @@ fn alert_copy_keeps_its_semantics_and_omits_the_generated_title_from_plain_text(
     let input = "> [!NOTE]\n>\n> Save **first**.\n\n> [!TIP]\n> - Continue\n\nTail.";
     let mut ui = preview(input, true);
     for event in UiEvent::click(caret(&ui, "Save first.", 2)) {
-        ui.source.handle_event(event);
+        ui.handle_event(event);
     }
     let data = copy_all(&mut ui.source);
     assert_eq!(data.formats["text/markdown"], input.as_bytes());
@@ -158,17 +152,16 @@ fn five_alerts_color_the_marker_and_title_in_both_themes() {
     );
     for (theme, colors) in [
         (
-            plico::Theme::default(),
+            Theme::default(),
             [0x0969da, 0x1a7f37, 0x8250df, 0x9a6700, 0xd1242f],
         ),
         (
-            plico::Theme::dark(),
+            Theme::dark(),
             [0x4493f8, 0x3fb950, 0xab7df8, 0xd29922, 0xf85149],
         ),
     ] {
         let mut ui = preview(input, true);
-        ui.source.update(|view| view.theme = theme);
-        ui.frame();
+        ui.update(|view| view.theme = theme);
         let scene = ui.scene.flattened();
         for (name, color) in ["Note", "Tip", "Important", "Warning", "Caution"]
             .into_iter()

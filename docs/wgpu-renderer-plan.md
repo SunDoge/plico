@@ -65,7 +65,7 @@ Never compensate for an unknown gamma/sampling problem by silently adding weight
    instance kind. Native class pipelines warm sequentially on a worker; an early frame preserves
    identical pixels through the general pipeline for each class that has not arrived yet.
    WebAssembly keeps synchronous creation because browser threads are not assumed.
-   `Renderer::force_general_pipelines` reproduces mygo's NoClasses for pixel-identity
+   `RenderOverrides::general_pipelines` reproduces mygo's NoClasses for pixel-identity
    comparison; `FrameBatchStats` reports actual specialized draws for every class. mygo's
    joinLast is
    applied: adjacent runs that differ only in their class and each cover at most 128x128 pixels
@@ -94,7 +94,7 @@ Never compensate for an unknown gamma/sampling problem by silently adding weight
    Large border-only analytical quads now follow MyGO's ring split: a conservative
    transparent core is omitted with up to four target-local hardware scissors,
    including damage and cropped-layer intersections. CPU-only scissor metadata
-   keeps the GPU instance ABI compact; `force_no_ring_splitting` provides the
+   keeps the GPU instance ABI compact; `RenderOverrides::no_ring_splitting` provides the
    unsplit pixel/performance oracle and `ring_split_quads` reports source splits.
 3. **Resource coverage:** RGBA/BGRA images and cached resvg SVG rasterization are
    implemented. Image upload handles straight/premultiplied alpha before filtering; sampling

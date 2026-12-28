@@ -35,12 +35,8 @@ impl ShaderAsset {
     }
     pub const fn module(source: &'static str) -> Self {
         Self {
-            source,
-            source_path: None,
             module: true,
-            reads_backdrop: false,
-            prefilter_backdrop: None,
-            builtin: None,
+            ..Self::new(source)
         }
     }
     /// Declare that the effect's `plico_effect` calls `plico.backdrop_at(uv)`.
@@ -65,11 +61,10 @@ impl ShaderAsset {
         self.builtin = Some(builtin);
         self
     }
-    pub const fn builtin_kind(self) -> Option<ShaderBuiltin> {
-        self.builtin
-    }
-    pub const fn reads_backdrop(self) -> bool {
-        self.reads_backdrop
+    crate::field_getters! {
+        const (self);
+        builtin_kind: Option<ShaderBuiltin> => self.builtin,
+        reads_backdrop: bool,
     }
     /// Attach the authored resource path for tooling and diagnostics.
     /// This is metadata only; it does not read or watch the file at runtime.
@@ -77,11 +72,10 @@ impl ShaderAsset {
         self.source_path = Some(path);
         self
     }
-    pub const fn source_path(self) -> Option<&'static str> {
-        self.source_path
-    }
-    pub const fn source(self) -> &'static str {
-        self.source
+    crate::field_getters! {
+        const (self);
+        source_path: Option<&'static str>,
+        source: &'static str,
     }
     pub const fn is_module(self) -> bool {
         self.module

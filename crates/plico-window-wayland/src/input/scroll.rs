@@ -127,22 +127,37 @@ mod tests {
         );
     }
 
-    #[test]
-    fn diagonal_precision_scroll_ends_after_both_axes_stop() {
-        for source in [AxisSource::Finger, AxisSource::Continuous] {
-            diagonal_scroll(source);
-        }
-    }
+    const ORIGIN: Point = Point::new(12., 14.);
+    const MOVED: Point = Point::new(70., 24.);
 
-    fn diagonal_scroll(source: AxisSource) {
+    // Only the first packet announces a source. Later packets arrive at the
+    // moved pointer, but a precision gesture must retain its original target.
+    fn replay(
+        source: AxisSource,
+        samples: impl IntoIterator<Item = (AxisScroll, AxisScroll)>,
+    ) -> Vec<(Point, [f64; 2], WheelDeltaMode, GesturePhase)> {
         let mut scroll = ScrollGesture::default();
         let mut events = Vec::new();
-        let origin = Point { x: 12., y: 14. };
-        let moved = Point { x: 70., y: 24. };
-        let mut emit = |position, delta, mode, phase| {
-            assert_eq!(position, origin);
-            events.push((delta, mode, phase));
-        };
+        for (i, (x, y)) in samples.into_iter().enumerate() {
+            let position = if i == 0 { ORIGIN } else { MOVED };
+            scroll.axis(
+                x,
+                y,
+                (i == 0).then_some(source),
+                position,
+                |p, d, mode, phase| {
+                    events.push((p, d, mode, phase));
+                },
+            );
+        }
+        assert_eq!(scroll.cancel(), None);
+        events
+    }
+
+    #[test]
+    fn diagonal_precision_scroll_ends_after_both_axes_stop() {
+        use GesturePhase::{Changed, Ended, Started};
+        use WheelDeltaMode::Pixel;
         let empty = AxisScroll::default();
         let motion = AxisScroll {
             absolute: 10.,
@@ -152,39 +167,27 @@ mod tests {
             stop: true,
             ..empty
         };
-        scroll.axis(motion, motion, Some(source), origin, &mut emit);
-        scroll.axis(stop, motion, None, moved, &mut emit);
-        scroll.axis(
-            empty,
-            AxisScroll {
-                stop: true,
-                ..motion
-            },
-            None,
-            moved,
-            &mut emit,
-        );
-        assert_eq!(
-            events,
-            [
-                ([10., 10.], WheelDeltaMode::Pixel, GesturePhase::Started),
-                ([0., 10.], WheelDeltaMode::Pixel, GesturePhase::Changed),
-                ([0., 10.], WheelDeltaMode::Pixel, GesturePhase::Changed),
-                ([0., 0.], WheelDeltaMode::Pixel, GesturePhase::Ended),
-            ]
-        );
-        assert_eq!(scroll.cancel(), None);
+        let last = AxisScroll {
+            stop: true,
+            ..motion
+        };
+        for source in [AxisSource::Finger, AxisSource::Continuous] {
+            assert_eq!(
+                replay(source, [(motion, motion), (stop, motion), (empty, last)]),
+                [
+                    (ORIGIN, [10., 10.], Pixel, Started),
+                    (ORIGIN, [0., 10.], Pixel, Changed),
+                    (ORIGIN, [0., 10.], Pixel, Changed),
+                    (ORIGIN, [0., 0.], Pixel, Ended),
+                ]
+            );
+        }
     }
 
     #[test]
     fn a_wheel_notch_cancels_continuous_motion_even_without_a_source_event() {
-        let mut scroll = ScrollGesture::default();
-        let mut events = Vec::new();
-        let origin = Point { x: 12., y: 14. };
-        let moved = Point { x: 70., y: 24. };
-        let mut emit = |position, delta, mode, phase| {
-            events.push((position, delta, mode, phase));
-        };
+        use GesturePhase::{Cancelled, Changed, Started};
+        use WheelDeltaMode::{Line, Pixel};
         let empty = AxisScroll::default();
         let motion = AxisScroll {
             absolute: 10.,
@@ -194,44 +197,18 @@ mod tests {
             value120: 60,
             ..motion
         };
-        scroll.axis(
-            empty,
-            motion,
-            Some(AxisSource::Continuous),
-            origin,
-            &mut emit,
+        let events = replay(
+            AxisSource::Continuous,
+            [(empty, motion), (empty, motion), (empty, notch)],
         );
-        scroll.axis(empty, motion, None, moved, &mut emit);
-        scroll.axis(empty, notch, None, moved, &mut emit);
         assert_eq!(
             events,
             [
-                (
-                    origin,
-                    [0., 10.],
-                    WheelDeltaMode::Pixel,
-                    GesturePhase::Started
-                ),
-                (
-                    origin,
-                    [0., 10.],
-                    WheelDeltaMode::Pixel,
-                    GesturePhase::Changed
-                ),
-                (
-                    origin,
-                    [0.; 2],
-                    WheelDeltaMode::Pixel,
-                    GesturePhase::Cancelled
-                ),
-                (
-                    moved,
-                    [0., WHEEL_LINE_DELTA / 2.],
-                    WheelDeltaMode::Line,
-                    GesturePhase::Changed
-                ),
+                (ORIGIN, [0., 10.], Pixel, Started),
+                (ORIGIN, [0., 10.], Pixel, Changed),
+                (ORIGIN, [0.; 2], Pixel, Cancelled),
+                (MOVED, [0., WHEEL_LINE_DELTA / 2.], Line, Changed),
             ]
         );
-        assert_eq!(scroll.cancel(), None);
     }
 }

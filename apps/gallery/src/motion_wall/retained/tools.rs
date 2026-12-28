@@ -1,52 +1,30 @@
 use super::*;
 
+#[rustfmt::skip]
 pub(super) fn command(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let full = &mut state.command;
     let selected = frame.time.map_or(*full, |_| frame.show(2.0, 4.));
-    let lift = cx
-        .animate_to(f32::from(selected), Animation::SNAPPY)
-        .clamp(0., 1.);
-    row()
-        .height(32.)
-        .gap(4.)
-        .align(Align::Center)
-        .show(cx, |cx| {
-            column().height(24.).width(139.).clip(true).show(cx, |cx| {
-                for (i, label) in ["plico dev", "plico dev --release"].into_iter().enumerate() {
-                    let offset = (i as f32 - lift) * 24.;
-                    column()
-                        .key(i)
-                        .absolute(0., 3.)
-                        .translate(0., offset)
-                        .show(cx, |cx| {
-                            text(label)
-                                .font_size(11.)
-                                .font_family(MONO.clone())
-                                .color(frame.look.ink)
-                                .show(cx);
-                        });
-                }
-            });
-            if button(if selected { "Release" } else { "Debug" })
-                .height(30.)
-                .radius(15.)
-                .show(cx)
-                .clicked()
-            {
-                update_state(cx, full, !selected);
+    let lift = cx.animate_to(f32::from(selected), Animation::SNAPPY).clamp(0., 1.);
+    control_row(4.).height(32.).show(cx, |cx| {
+        column().height(24.).width(139.).clip(true).show(cx, |cx| {
+            for (i, label) in ["plico dev", "plico dev --release"].into_iter().enumerate() {
+                let offset = (i as f32 - lift) * 24.;
+                column().key(i).absolute(0., 3.).translate(0., offset).child(
+                    text(label).font_size(11.).font_family(MONO.clone()).color(frame.look.ink)).show(cx);
             }
         });
+        if button(if selected { "Release" } else { "Debug" }).height(30.).radius(15.).show(cx).clicked() {
+            update_state(cx, full, !selected);
+        }
+    });
 }
 
+#[rustfmt::skip]
 pub(super) fn export(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let started = &mut state.export;
     let now = cx.now();
     let elapsed = started.map(|start| now.saturating_sub(start).as_secs_f32());
-    let phase = frame
-        .phase(0.2, 4.)
-        .map(|p| p * 4.)
-        .or(elapsed)
-        .unwrap_or(0.);
+    let phase = frame.phase(0.2, 4.).map(|p| p * 4.).or(elapsed).unwrap_or(0.);
     let start_pending = if frame.time.is_some() { 1.1 } else { 0.2 };
     let pending = (start_pending..2.2).contains(&phase);
     let complete = (2.2..3.4).contains(&phase);
@@ -65,93 +43,47 @@ pub(super) fn export(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSt
             }
         }
     }
-    if capsule_button("Export frames", 42.)
-        .width(width.max(42.))
-        .clip(true)
-        .background(frame.look.ink)
-        .justify(Justify::Center)
-        .disabled(pending || complete)
-        .show_children(cx, |cx| {
+    if capsule_button("Export frames", 42.).width(width.max(42.)).clip(true).background(frame.look.ink)
+        .justify(Justify::Center).disabled(pending || complete).show_children(cx, |cx| {
             let foreground = frame.look.card;
             if pending {
-                progress_ring_sized(
-                    cx,
-                    (phase - start_pending) / (2.2 - start_pending),
-                    19.,
-                    2.,
-                    foreground,
-                    frame.look.muted,
-                );
+                progress_ring((phase - start_pending) / (2.2 - start_pending), 19.).stroke(2.)
+                    .colors(foreground, frame.look.muted).show(cx);
             } else {
-                text(if complete {
-                    "Exported ✓"
-                } else {
-                    "Export frames"
-                })
-                .font_size(14.)
-                .weight(650)
-                .color(foreground)
-                .show(cx);
+                text(if complete { "Exported ✓" } else { "Export frames" }).font_size(14.).weight(650).color(foreground)
+                    .show(cx);
             }
-        })
-        .response
-        .clicked()
+        }).clicked()
     {
         update_state(cx, started, Some(now));
     }
 }
 
+#[rustfmt::skip]
 pub(super) fn reaction(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let liked = &mut state.reaction;
     let on = frame.time.map_or(*liked, |_| frame.show(1.2, 3.));
     let scale = cx.animate_to(if on { 1.16 } else { 1. }, Animation::BOUNCY);
-    let color = if on {
-        frame.look.coral
-    } else {
-        frame.look.muted
-    };
-    if capsule_button("Like preview", 36.)
-        .padding_x(12.)
-        .background(frame.look.soft)
-        .gap(8.)
-        .show_children(cx, |cx| {
-            column().scale(scale).show(cx, |cx| {
-                text(if on { "♥" } else { "♡" })
-                    .font_size(22.)
-                    .color(color)
-                    .show(cx);
-            });
-            fmt!("{}", if on { "1,285" } else { "1,284" })
-                .font_size(17.)
-                .weight(600)
-                .color(frame.look.ink)
-                .show(cx);
-        })
-        .response
-        .clicked()
+    let color = if on { frame.look.coral } else { frame.look.muted };
+    if capsule_button("Like preview", 36.).padding_x(12.).background(frame.look.soft).gap(8.).show_children(cx, |cx| {
+        column().scale(scale).child(text(if on { "♥" } else { "♡" }).font_size(22.).color(color)).show(cx);
+        fmt!("{}", if on { "1,285" } else { "1,284" }).font_size(17.).weight(600).color(frame.look.ink).show(cx);
+    }).clicked()
     {
         update_state(cx, liked, !on);
     }
 }
 
 #[component]
+#[rustfmt::skip]
 pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let count = &mut state.seats;
-    let value = frame
-        .phase(0.8, 4.)
-        .map_or(*count, |p| 3 + (swell(p) * 3.).round() as i32);
-    row().align(Align::Center).gap(10.).show(cx, |cx| {
-        if component_view(|cx| seat_button(cx, "Remove seat", "−", value == 1, frame.look)).show(cx)
-        {
+    let value = frame.phase(0.8, 4.).map_or(*count, |p| 3 + (swell(p) * 3.).round() as i32);
+    control_row(10.).show(cx, |cx| {
+        if component_view(|cx| seat_button(cx, "Remove seat", "−", value == 1, frame.look)).show(cx) {
             update_state(cx, count, value - 1);
         }
-        column().width(18.).show(cx, |cx| {
-            fmt!("{value}")
-                .font_size(20.)
-                .weight(700)
-                .color(frame.look.ink)
-                .show(cx);
-        });
+        column().width(18.).child(fmt!("{value}").font_size(20.).weight(700).color(frame.look.ink)).show(cx);
         if component_view(|cx| seat_button(cx, "Add seat", "+", value == 8, frame.look)).show(cx) {
             update_state(cx, count, value + 1);
         }
@@ -159,6 +91,7 @@ pub(super) fn seats(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionSta
     });
 }
 
+#[rustfmt::skip]
 pub(super) fn seat_button(
     cx: &mut Ui<'_>,
     label: &str,
@@ -166,19 +99,8 @@ pub(super) fn seat_button(
     disabled: bool,
     look: Look,
 ) -> bool {
-    capsule_button(label, 34.)
-        .width(34.)
-        .background(look.soft)
-        .disabled(disabled)
-        .justify(Justify::Center)
-        .show_children(cx, |cx| {
-            text(symbol)
-                .font_size(19.)
-                .color(if disabled { look.muted } else { look.ink })
-                .show(cx);
-        })
-        .response
-        .clicked()
+    capsule_button(label, 34.).width(34.).background(look.soft).disabled(disabled).justify(Justify::Center).child(
+        text(symbol).font_size(19.).color(if disabled { look.muted } else { look.ink })).show(cx).clicked()
 }
 
 pub(super) fn checklist(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
@@ -200,6 +122,7 @@ pub(super) fn checklist(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut Motio
     update_state(cx, levels, checks);
 }
 
+#[rustfmt::skip]
 pub(super) fn view(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let saved = &mut state.view;
     let selected = frame.phase(0.4, 6.).map_or(*saved, |p| (p * 4.) as usize);
@@ -209,34 +132,16 @@ pub(super) fn view(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionStat
         ("Notes", &icons::MESSAGE_SQUARE),
         ("Tools", &icons::SLIDERS_HORIZONTAL),
     ];
-    row().align(Align::Center).gap(2.).show(cx, |cx| {
+    control_row(2.).show(cx, |cx| {
         for (i, (label, asset)) in entries.into_iter().enumerate() {
-            let p = cx
-                .animate_to_keyed(i, f32::from(i == selected), Animation::SNAPPY)
-                .clamp(0., 1.);
-            if capsule_button(label, 35.)
-                .key(i)
-                .width(29. + p * 47.)
-                .clip(true)
-                .padding_x(7.)
-                .gap(5.)
-                .background(cx.theme().with_alpha(frame.look.soft, p))
-                .show_children(cx, |cx| {
-                    column().size(15., 15.).shrink(0.).show(cx, |cx| {
-                        svg(asset).size(15., 15.).show(cx);
-                    });
+            let p = cx.animate_to_keyed(i, f32::from(i == selected), Animation::SNAPPY).clamp(0., 1.);
+            if capsule_button(label, 35.).key(i).width(29. + p * 47.).clip(true).padding_x(7.).gap(5.)
+                .background(cx.theme().with_alpha(frame.look.soft, p)).show_children(cx, |cx| {
+                    column().square(15.).shrink(0.).child(svg(asset).square(15.)).show(cx);
                     if p > 0.01 {
-                        column().shrink(0.).show(cx, |cx| {
-                            text(label)
-                                .font_size(11.)
-                                .color(frame.look.ink)
-                                .opacity(p)
-                                .show(cx);
-                        });
+                        column().shrink(0.).child(text(label).font_size(11.).color(frame.look.ink).opacity(p)).show(cx);
                     }
-                })
-                .response
-                .clicked()
+                }).clicked()
             {
                 update_state(cx, saved, i);
             }

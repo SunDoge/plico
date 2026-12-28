@@ -17,20 +17,21 @@ impl TreeView for Photo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size(300., 200.).show(ui, |ui| {
             zoomable(ui, "Photo", &mut self.zoom, Default::default(), |ui| {
-                if button("Overlay").size(300., 200.).show(ui).clicked() {
-                    self.clicks += 1;
-                }
+                button("Overlay")
+                    .size(300., 200.)
+                    .on_click(|| self.clicks += 1)
+                    .show(ui);
             });
         });
     }
 }
 fn touch(ui: &mut TreeTester<Photo>, phase: PointerPhase, id: u32, x: f64) {
-    ui.dispatch_event(UiEvent::touch(phase, Point { x, y: 100. }, id, id == 1));
+    ui.dispatch_event(UiEvent::touch(phase, Point::new(x, 100.), id, id == 1));
 }
 
 #[test]
 fn pinch_cancels_child_and_keeps_the_remaining_contact() {
-    let mut ui = TreeTester::with_viewport(Photo::default(), plico_tree::Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(Photo::default(), (300., 200.));
     touch(&mut ui, Down, 1, 100.);
     touch(&mut ui, Move, 1, 110.);
     touch(&mut ui, Down, 2, 150.);
@@ -50,7 +51,7 @@ fn pinch_cancels_child_and_keeps_the_remaining_contact() {
 
 #[test]
 fn focus_loss_cancels_both_contacts() {
-    let mut ui = TreeTester::with_viewport(Photo::default(), plico_tree::Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(Photo::default(), (300., 200.));
     touch(&mut ui, Down, 1, 100.);
     touch(&mut ui, Down, 2, 140.);
     for focused in [false, true] {
@@ -66,9 +67,9 @@ fn focus_loss_cancels_both_contacts() {
 
 #[test]
 fn native_pinch_reaches_parent_with_explicit_focal_point() {
-    let mut ui = TreeTester::with_viewport(Photo::default(), plico_tree::Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(Photo::default(), (300., 200.));
     let pinch = UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
-        position: Some(Point { x: 180., y: 100. }),
+        position: Some(Point::new(180., 100.)),
         delta: 1.,
         phase: plico_renderer::GesturePhase::Changed,
     });
@@ -83,31 +84,26 @@ fn native_pinch_reaches_parent_with_explicit_focal_point() {
 
 #[test]
 fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
-    struct Panes([ZoomState; 2]);
-    impl TreeView for Panes {
-        fn show(&mut self, ui: &mut Ui<'_>) {
+    let mut ui = TreeTester::render_with(
+        (400., 160.),
+        [ZoomState {
+            scale: 2.,
+            ..Default::default()
+        }; 2],
+        |state: &mut [ZoomState; 2], ui| {
             row().size(400., 160.).show(ui, |ui| {
-                for (label, pane) in ["Left", "Right"].into_iter().zip(&mut self.0) {
+                for (label, pane) in ["Left", "Right"].into_iter().zip(state) {
                     zoomable(ui, label, pane, Default::default(), |ui| {
                         button("Photo").size(200., 160.).show(ui);
                     });
                 }
             });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(
-        Panes(
-            [ZoomState {
-                scale: 2.,
-                ..Default::default()
-            }; 2],
-        ),
-        plico_tree::Size::new(400., 160.),
+        },
     );
     let mut dispatch = |event| {
         ui.dispatch_event(event);
     };
-    let point = Point { x: 100., y: 70. };
+    let point = Point::new(100., 70.);
     let pan = |phase, delta_x| {
         UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
             position: Some(point),
@@ -119,8 +115,8 @@ fn trackpad_pan_uses_the_original_pane_after_mouse_moves() {
     use plico_renderer::GesturePhase::{Changed, Ended, Started};
     dispatch(UiEvent::mouse_move(point));
     dispatch(pan(Started, 0.));
-    dispatch(UiEvent::mouse_move(Point { x: 300., y: 70. }));
+    dispatch(UiEvent::mouse_move(Point::new(300., 70.)));
     dispatch(pan(Changed, 20.));
     dispatch(pan(Ended, 0.));
-    assert_eq!(ui.view().0.map(|pane| pane.x), [20., 0.]);
+    assert_eq!(ui.view().model.map(|pane| pane.x), [20., 0.]);
 }

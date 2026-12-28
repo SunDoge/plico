@@ -1,6 +1,6 @@
 //! Retained 2D operations replayed by the renderer.
 
-use std::sync::Arc;
+use std::{borrow::Cow, ops::ControlFlow, sync::Arc};
 
 use kurbo::{Affine, Rect, Shape, Stroke, Vec2};
 use peniko::{BlendMode, Brush, BrushRef, Color, Fill, FontData, ImageBrushRef, Style, StyleRef};
@@ -39,21 +39,16 @@ impl ExternalSurface {
         }
     }
 
-    /// Returns the stable identity assigned by the producer.
-    pub const fn id(&self) -> u64 {
-        self.id
-    }
-    /// Returns the producer-defined content revision.
-    pub const fn revision(&self) -> u64 {
-        self.revision
-    }
-    /// Returns the surface dimensions in physical pixels.
-    pub const fn dimensions(&self) -> [u32; 2] {
-        self.dimensions
-    }
-    /// Returns the renderer backend that owns this surface.
-    pub const fn backend(&self) -> &'static str {
-        self.backend
+    plico::field_getters! {
+        const (&self);
+        /// Returns the stable identity assigned by the producer.
+        id: u64,
+        /// Returns the producer-defined content revision.
+        revision: u64,
+        /// Returns the surface dimensions in physical pixels.
+        dimensions: [u32; 2],
+        /// Returns the renderer backend that owns this surface.
+        backend: &'static str,
     }
     /// Borrows the renderer-specific resource when its concrete type matches.
     pub fn downcast_ref<T: std::any::Any>(&self) -> Option<&T> {
@@ -230,28 +225,13 @@ pub enum PaintCommand {
         glyph_transform: Option<Affine>,
         glyphs: Arc<[Glyph]>,
     },
-    /// Draw a blurred rounded rectangle.
+    /// Blur a rounded caster, or paint the complement of a blurred hole.
     BoxShadow {
         transform: Affine,
         rect: Rect,
         brush: Color,
-        radius: f64,
-        std_dev: f64,
-        corner_smoothing: f32,
-        /// Snap in device space if the source edges were not already aligned.
-        snap_to_pixels: bool,
-        /// Face and radius removed from an outer shadow, in local coordinates.
-        cast: Option<(Rect, f64)>,
-    },
-    /// Paint the complement of a blurred rounded hole within bounds.
-    InsetBoxShadow {
-        transform: Affine,
-        bounds: Rect,
-        hole: Rect,
-        brush: Color,
-        radius: f64,
-        std_dev: f64,
-        corner_smoothing: f32,
+        profile: ShadowProfile,
+        kind: ShadowKind,
     },
     /// Apply per-instance color operations after sampling the source.
     FilteredPicture {
@@ -279,14 +259,40 @@ pub enum PaintCommand {
 }
 
 impl PaintCommand {
+    /// Compare recorded output without descending into shared fragments.
+    /// Flattening tolerance only affects recording, not already recorded shapes.
+    pub(crate) fn matches_retained(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Fragment {
+                    scene: a,
+                    transform: ta,
+                },
+                Self::Fragment {
+                    scene: b,
+                    transform: tb,
+                },
+            ) => ta == tb && a.matches_retained_commands(b),
+            _ => self == other,
+        }
+    }
+
     fn transformed(mut self, parent: Affine) -> Self {
         self.apply_transform(parent);
         self
     }
 
-    fn transformed_with_text_motion(self, parent: Affine, motion: kurbo::Vec2) -> Self {
+    fn projected(&self, transform: Affine, motion: Vec2) -> Cow<'_, Self> {
+        if transform == Affine::IDENTITY && motion == Vec2::ZERO {
+            Cow::Borrowed(self)
+        } else {
+            Cow::Owned(self.clone().transformed_with_text_motion(transform, motion))
+        }
+    }
+
+    fn transformed_with_text_motion(self, parent: Affine, motion: Vec2) -> Self {
         let mut command = self.transformed(parent);
-        if motion != kurbo::Vec2::ZERO {
+        if motion != Vec2::ZERO {
             match command {
                 Self::Paragraph { request, transform } if !request.raster_unhinted => {
                     command = Self::MovingParagraph {
@@ -313,6 +319,12 @@ impl PaintCommand {
             *offset = [a * x + c * y, b * x + d * y];
         }
         let transform = match self {
+            Self::PushLayer {
+                clip: None,
+                filter: None,
+                ..
+            }
+            | Self::PopLayer => return,
             Self::Fragment { transform, .. }
             | Self::PushClip { transform, .. }
             | Self::Stroke { transform, .. }
@@ -320,20 +332,13 @@ impl PaintCommand {
             | Self::Erase { transform, .. }
             | Self::GlyphRun { transform, .. }
             | Self::BoxShadow { transform, .. }
-            | Self::InsetBoxShadow { transform, .. }
             | Self::FilteredPicture { transform, .. }
             | Self::Svg { transform, .. }
             | Self::Shader { transform, .. }
             | Self::ExternalSurface { transform, .. }
             | Self::Paragraph { transform, .. }
-            | Self::MovingParagraph { transform, .. } => transform,
-            Self::PushLayer {
-                clip: None,
-                filter: None,
-                ..
-            }
-            | Self::PopLayer => return,
-            Self::PushLayer { transform, .. } => transform,
+            | Self::MovingParagraph { transform, .. }
+            | Self::PushLayer { transform, .. } => transform,
         };
         *transform = parent * *transform;
     }
@@ -361,6 +366,12 @@ mod ink;
 pub mod prepared;
 
 impl CommandBuffer {
+    /// Match a top-level command without entering nested scenes. For expanded
+    /// traversal, use [`Scene::any_command`].
+    pub fn any_command(&self, matches: impl FnMut(&PaintCommand) -> bool) -> bool {
+        self.iter().any(matches)
+    }
+
     /// Discard shared commands without copying them first. Unique buffers keep capacity.
     pub fn clear(&mut self) {
         if let Some(storage) = Arc::get_mut(&mut self.0) {
@@ -449,20 +460,7 @@ impl CommandBuffer {
     /// Compare a flattened scope before allocating a separate command buffer.
     #[doc(hidden)]
     pub fn matches_retained_slice(&self, other: &[PaintCommand]) -> bool {
-        self.len() == other.len()
-            && self.iter().zip(other).all(|(a, b)| match (a, b) {
-                (
-                    PaintCommand::Fragment {
-                        scene: a,
-                        transform: ta,
-                    },
-                    PaintCommand::Fragment {
-                        scene: b,
-                        transform: tb,
-                    },
-                ) => ta == tb && a.matches_retained_commands(b),
-                _ => a == b,
-            })
+        self.len() == other.len() && self.iter().zip(other).all(|(a, b)| a.matches_retained(b))
     }
 }
 
@@ -482,8 +480,7 @@ impl From<Vec<PaintCommand>> for CommandBuffer {
     fn from(commands: Vec<PaintCommand>) -> Self {
         Self(Arc::new(CommandStorage {
             commands,
-            expanded: Default::default(),
-            ink: Default::default(),
+            ..Default::default()
         }))
     }
 }
@@ -506,8 +503,10 @@ impl IntoIterator for CommandBuffer {
     type IntoIter = std::vec::IntoIter<PaintCommand>;
     fn into_iter(self) -> Self::IntoIter {
         Arc::try_unwrap(self.0)
-            .map(|storage| storage.commands)
-            .unwrap_or_else(|storage| storage.commands.clone())
+            .map_or_else(
+                |storage| storage.commands.clone(),
+                |storage| storage.commands,
+            )
             .into_iter()
     }
 }
@@ -519,11 +518,49 @@ impl<'a> IntoIterator for &'a CommandBuffer {
     }
 }
 
-/// Cloneable, backend-specific retained scene fragment used by Wabou widgets.
+/// Compositing properties shared by clipped and inherited-clip layers.
+/// Passing a bare opacity to either push method uses source-over blending.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Layer {
+    alpha: f32,
+    blend: BlendMode,
+    transform: Affine,
+    filter: Option<crate::filter::GaussianBlur>,
+}
+
+impl Layer {
+    /// Composite at the given opacity in scene coordinates.
+    pub fn new(alpha: f32) -> Self {
+        Self {
+            alpha,
+            blend: BlendMode::default(),
+            transform: Affine::IDENTITY,
+            filter: None,
+        }
+    }
+
+    plico::builder_setters! {
+        /// How the isolated result is combined with the background.
+        blend(mode: impl Into<BlendMode>) => blend = mode.into();
+        /// The coordinate space of the clip and filter. Children keep their own transforms.
+        transform(transform: Affine);
+        /// Blur the isolated result before compositing it.
+        blur(filter: impl Into<Option<crate::filter::GaussianBlur>>) => filter = filter.into();
+    }
+}
+
+impl From<f32> for Layer {
+    fn from(alpha: f32) -> Self {
+        Self::new(alpha)
+    }
+}
+
+/// Cloneable retained scene fragment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     tolerance: f64,
-    text_motion: kurbo::Vec2,
+    text_motion: Vec2,
     /// Recorded paint commands.
     pub commands: CommandBuffer,
 }
@@ -532,7 +569,7 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             tolerance: 0.1,
-            text_motion: kurbo::Vec2::ZERO,
+            text_motion: Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
     }
@@ -542,18 +579,18 @@ impl Scene {
     /// Translate a retained fragment's native text while sampling glyph coverage
     /// at the original position. The displacement is in fragment-local pixels.
     #[doc(hidden)]
-    pub fn with_text_motion(mut self, offset: kurbo::Vec2) -> Self {
+    pub fn with_text_motion(mut self, offset: Vec2) -> Self {
         self.text_motion = offset;
         self
     }
 
-    fn accumulated_text_motion(&self, output: Affine, inherited: kurbo::Vec2) -> kurbo::Vec2 {
-        if self.text_motion == kurbo::Vec2::ZERO {
+    fn accumulated_text_motion(&self, output: Affine, inherited: Vec2) -> Vec2 {
+        if self.text_motion == Vec2::ZERO {
             return inherited;
         }
         let [a, b, c, d, _, _] = output.as_coeffs();
         inherited
-            + kurbo::Vec2::new(
+            + Vec2::new(
                 a * self.text_motion.x + c * self.text_motion.y,
                 b * self.text_motion.x + d * self.text_motion.y,
             )
@@ -658,46 +695,129 @@ impl Scene {
     /// Expand retained subtree references into the ordinary flat command stream.
     pub fn flattened(&self) -> Self {
         let mut commands = Vec::with_capacity(self.commands.expanded_size().commands);
-        self.expand_commands(&mut commands, Affine::IDENTITY, kurbo::Vec2::ZERO);
+        self.expand_commands(&mut commands, Affine::IDENTITY, &mut 0);
         Self {
             tolerance: self.tolerance,
             commands: commands.into(),
-            text_motion: kurbo::Vec2::ZERO,
+            text_motion: Vec2::ZERO,
         }
     }
 
-    fn expand_commands(
+    /// Direct retained children in paint order, in their own coordinate systems.
+    /// Use [`Self::find_command_map`] to inspect transformed commands recursively.
+    pub fn fragments(&self) -> impl DoubleEndedIterator<Item = &Scene> {
+        self.commands.iter().filter_map(|command| match command {
+            PaintCommand::Fragment { scene, .. } => Some(scene),
+            _ => None,
+        })
+    }
+
+    /// Inspect commands in paint order with fragment transforms and text motion
+    /// applied. Stops on the first match without allocating a flattened scene.
+    pub fn find_command_map<T>(
         &self,
-        output: &mut Vec<PaintCommand>,
+        mut select: impl FnMut(&PaintCommand) -> Option<T>,
+    ) -> Option<T> {
+        let mut result = None;
+        self.any_command(|command| {
+            result = select(command);
+            result.is_some()
+        });
+        result
+    }
+
+    /// Whether a command in the expanded scene matches the predicate.
+    pub fn any_command(&self, mut matches: impl FnMut(&PaintCommand) -> bool) -> bool {
+        self.query_commands(&mut |command| {
+            if matches(command) {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .is_break()
+    }
+
+    /// Project the matching commands in paint order without copying unrelated
+    /// geometry, image resources or text runs into a temporary flat scene.
+    pub fn collect_commands<T>(
+        &self,
+        mut select: impl FnMut(&PaintCommand) -> Option<T>,
+    ) -> Vec<T> {
+        let mut selected = Vec::new();
+        self.for_each_command(|c| selected.extend(select(c)));
+        selected
+    }
+
+    /// Count matching commands across all retained fragments without collecting them.
+    pub fn count_commands(&self, mut matches: impl FnMut(&PaintCommand) -> bool) -> usize {
+        let mut count = 0;
+        self.for_each_command(|c| count += usize::from(matches(c)));
+        count
+    }
+
+    /// Visit the flat paint stream in order, including fragment transforms and text
+    /// motion. The visitor borrows each command only for the duration of the call.
+    pub fn for_each_command(&self, mut visit: impl FnMut(&PaintCommand)) {
+        let _ = self.query_commands(&mut |command| {
+            visit(command);
+            ControlFlow::Continue(())
+        });
+    }
+
+    fn query_commands(
+        &self,
+        visit: &mut dyn FnMut(&PaintCommand) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
+        self.visit_expanded(Affine::IDENTITY, Vec2::ZERO, &mut 0, &mut |command| {
+            visit(&command)
+        })
+    }
+
+    fn expand_commands(&self, output: &mut Vec<PaintCommand>, transform: Affine, skip: &mut usize) {
+        let _ = self.visit_expanded(transform, Vec2::ZERO, skip, &mut |command| {
+            output.push(command.into_owned());
+            ControlFlow::Continue(())
+        });
+    }
+
+    // A retained prefix counts expanded commands. Skip entire fragments without
+    // projecting their children, then resume at the same position as full replay.
+    fn visit_expanded(
+        &self,
         transform: Affine,
-        inherited_motion: kurbo::Vec2,
-    ) {
+        inherited_motion: Vec2,
+        skip: &mut usize,
+        visit: &mut impl FnMut(Cow<'_, PaintCommand>) -> ControlFlow<()>,
+    ) -> ControlFlow<()> {
         let motion = self.accumulated_text_motion(transform, inherited_motion);
         for command in &self.commands {
             match command {
                 PaintCommand::Fragment {
                     scene,
                     transform: local,
-                } => scene.expand_commands(output, transform * *local, motion),
-                command if transform == Affine::IDENTITY && motion == kurbo::Vec2::ZERO => {
-                    output.push(command.clone());
+                } => {
+                    if *skip > 0 {
+                        let count = scene.commands.expanded_size().commands;
+                        if count <= *skip {
+                            *skip -= count;
+                            continue;
+                        }
+                    }
+                    scene.visit_expanded(transform * *local, motion, skip, visit)?;
                 }
-                command => {
-                    output.push(
-                        command
-                            .clone()
-                            .transformed_with_text_motion(transform, motion),
-                    );
-                }
+                _ if *skip > 0 => *skip -= 1,
+                command => visit(command.projected(transform, motion))?,
             }
         }
+        ControlFlow::Continue(())
     }
 
     /// Create an empty scene with a path flattening tolerance.
     pub fn with_tolerance(tolerance: f64) -> Self {
         Self {
             tolerance,
-            text_motion: kurbo::Vec2::ZERO,
+            text_motion: Vec2::ZERO,
             commands: CommandBuffer::default(),
         }
     }
@@ -831,19 +951,33 @@ impl Scene {
         rect: Rect,
         brush: Color,
         profile: ShadowProfile,
-        snap_to_pixels: bool,
+        kind: ShadowKind,
     ) {
         self.commands.push(PaintCommand::BoxShadow {
             transform,
             rect,
             brush,
-            radius: profile.radius,
-            std_dev: profile.std_dev,
-            corner_smoothing: profile.corner_smoothing,
-            snap_to_pixels,
-            cast: None,
+            profile,
+            kind,
         });
     }
+}
+
+/// Which side of a shadow to draw and how to align its caster.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShadowKind {
+    /// Snap the caster in device space before blurring it.
+    Drop,
+    /// Already aligned caster. Exclude the local rounded face unless clipped separately.
+    Outer {
+        /// Local face and radius to exclude, if the clip does not already exclude it.
+        cutout: Option<(Rect, f64)>,
+    },
+    /// Paint the complement of a blurred rounded hole within the command bounds.
+    Inset {
+        /// Caster bounds before blurring and inverting coverage.
+        hole: Rect,
+    },
 }
 
 /// Geometry shared by outer and inset shadow replay.
@@ -857,6 +991,21 @@ pub struct ShadowProfile {
     pub corner_smoothing: f32,
 }
 
+impl ShadowProfile {
+    /// Continuous corners by default, like box fills and clips.
+    pub const fn new(radius: f64, std_dev: f64) -> Self {
+        Self {
+            radius,
+            std_dev,
+            corner_smoothing: 1.,
+        }
+    }
+    plico::builder_setters! {
+        /// Blend circular and continuous corners.
+        smoothing(value:f32) => corner_smoothing=value;
+    }
+}
+
 fn own_brush(brush: BrushRef<'_>) -> Brush {
     match brush {
         BrushRef::Solid(color) => Brush::Solid(color),
@@ -866,50 +1015,6 @@ fn own_brush(brush: BrushRef<'_>) -> Brush {
 }
 
 impl Scene {
-    /// Draw a continuous-corner blurred box shadow.
-    pub fn draw_box_shadow(
-        &mut self,
-        transform: Affine,
-        rect: Rect,
-        brush: Color,
-        radius: f64,
-        std_dev: f64,
-    ) {
-        self.draw_box_shadow_profile(
-            transform,
-            rect,
-            brush,
-            ShadowProfile {
-                radius,
-                std_dev,
-                corner_smoothing: 1.,
-            },
-        );
-    }
-
-    /// Paint the blurred complement of a continuous rounded hole inside bounds.
-    pub fn draw_inset_box_shadow(
-        &mut self,
-        transform: Affine,
-        bounds: Rect,
-        hole: Rect,
-        brush: Color,
-        radius: f64,
-        std_dev: f64,
-    ) {
-        self.draw_inset_box_shadow_profile(
-            transform,
-            bounds,
-            hole,
-            brush,
-            ShadowProfile {
-                radius,
-                std_dev,
-                corner_smoothing: 1.,
-            },
-        );
-    }
-
     /// Draw an image or SVG with grayscale sampling.
     pub fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
         self.draw_filtered_picture(source, transform, None, true);
@@ -952,52 +1057,44 @@ impl Scene {
     /// Remove every recorded operation.
     pub fn reset(&mut self) {
         self.commands.clear();
-        self.text_motion = kurbo::Vec2::ZERO;
+        self.text_motion = Vec2::ZERO;
     }
 
-    /// Push an isolated clipped layer.
-    pub fn push_layer(
-        &mut self,
-        blend: impl Into<BlendMode>,
-        alpha: f32,
-        transform: Affine,
-        clip: &impl Shape,
-        filter: Option<crate::filter::GaussianBlur>,
-    ) {
+    /// Isolate a group within the current output clip. End with [`Self::pop_layer`].
+    pub fn push_layer(&mut self, layer: impl Into<Layer>) {
+        self.record_layer(layer.into(), None);
+    }
+
+    /// Isolate a group and intersect its output with a shape in layer coordinates.
+    pub fn push_clipped_layer(&mut self, layer: impl Into<Layer>, clip: &impl Shape) {
+        self.record_layer(layer.into(), Some(PaintShape::record(clip, self.tolerance)));
+    }
+
+    fn record_layer(&mut self, layer: Layer, clip: Option<PaintShape>) {
         self.commands.push(PaintCommand::PushLayer {
-            blend: blend.into(),
-            alpha,
-            transform,
-            clip: Some(PaintShape::record(clip, self.tolerance)),
-            filter,
+            blend: layer.blend,
+            alpha: layer.alpha,
+            transform: layer.transform,
+            clip,
+            filter: layer.filter,
         });
     }
 
-    /// Composite a group at the given opacity using the current output clip.
-    pub fn push_opacity_layer(&mut self, alpha: f32) {
-        self.commands.push(PaintCommand::PushLayer {
-            blend: BlendMode::default(),
-            alpha,
-            transform: Affine::IDENTITY,
-            clip: None,
-            filter: None,
-        });
-    }
-
-    /// Composite a filtered group using the inherited output clip.
-    pub fn push_filtered_layer(
-        &mut self,
-        alpha: f32,
-        transform: Affine,
-        filter: crate::filter::GaussianBlur,
-    ) {
-        self.commands.push(PaintCommand::PushLayer {
-            blend: BlendMode::default(),
-            alpha,
-            transform,
-            clip: None,
-            filter: Some(filter),
-        });
+    /// Fade a group as one unit. Opaque content draws directly, without isolation.
+    /// `bounds` limits the intermediate layer only while fading. Use an explicit
+    /// clip for content that must stay clipped even at full opacity.
+    #[inline]
+    pub fn fade(&mut self, opacity: f32, bounds: Option<Rect>, paint: impl FnOnce(&mut Scene)) {
+        if opacity < 1. {
+            match bounds {
+                Some(rect) => self.push_clipped_layer(opacity, &rect),
+                None => self.push_layer(opacity),
+            }
+            paint(self);
+            self.pop_layer();
+        } else {
+            paint(self);
+        }
     }
 
     /// Intersect the current clip with a shape in scene coordinates.
@@ -1047,7 +1144,19 @@ impl Scene {
         brush: impl Into<BrushRef<'a>>,
         shape: &impl Shape,
     ) {
-        self.stroke(style, Affine::IDENTITY, brush, None, shape);
+        self.stroke_transformed(style, Affine::IDENTITY, brush, shape);
+    }
+
+    /// Stroke with the brush aligned to the transformed shape.
+    #[inline]
+    pub fn stroke_transformed<'a>(
+        &mut self,
+        style: &Stroke,
+        transform: Affine,
+        brush: impl Into<BrushRef<'a>>,
+        shape: &impl Shape,
+    ) {
+        self.stroke(style, transform, brush, None, shape);
     }
 
     /// Transform the shape and brush together, using the nonzero winding rule.
@@ -1065,12 +1174,6 @@ impl Scene {
     #[inline]
     pub fn fill_shape<'a>(&mut self, brush: impl Into<BrushRef<'a>>, shape: &impl Shape) {
         self.fill_transformed(Affine::IDENTITY, brush, shape);
-    }
-
-    /// Composite a group at the given opacity within a scene-space clip.
-    #[inline]
-    pub fn push_clipped_layer(&mut self, alpha: f32, clip: &impl Shape) {
-        self.push_layer(BlendMode::default(), alpha, Affine::IDENTITY, clip, None);
     }
 
     /// Fill a shape.
@@ -1091,10 +1194,10 @@ impl Scene {
         });
     }
 
-    /// Draw positioned glyphs.
+    /// Record positioned glyphs from a vector or iterator directly into the retained run.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_glyphs<'a, 's: 'a>(
-        &'s mut self,
+    pub fn draw_glyphs<'a>(
+        &mut self,
         font: &'a FontData,
         font_size: f32,
         hint: bool,
@@ -1105,37 +1208,7 @@ impl Scene {
         brush_alpha: f32,
         transform: Affine,
         glyph_transform: Option<Affine>,
-        glyphs: impl Iterator<Item = Glyph> + Clone,
-    ) {
-        self.draw_glyphs_vec(
-            font,
-            font_size,
-            hint,
-            normalized_coords,
-            embolden,
-            style,
-            brush,
-            brush_alpha,
-            transform,
-            glyph_transform,
-            glyphs.collect(),
-        );
-    }
-    /// Record positioned glyphs without collecting them a second time.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_glyphs_vec<'a, 's: 'a>(
-        &'s mut self,
-        font: &'a FontData,
-        font_size: f32,
-        hint: bool,
-        normalized_coords: &'a [NormalizedCoord],
-        embolden: Vec2,
-        style: impl Into<StyleRef<'a>>,
-        brush: impl Into<BrushRef<'a>>,
-        brush_alpha: f32,
-        transform: Affine,
-        glyph_transform: Option<Affine>,
-        glyphs: Vec<Glyph>,
+        glyphs: impl IntoIterator<Item = Glyph>,
     ) {
         self.commands.push(PaintCommand::GlyphRun {
             offset: [0.; 2],
@@ -1149,22 +1222,22 @@ impl Scene {
             brush_alpha,
             transform,
             glyph_transform,
-            glyphs: glyphs.into(),
+            glyphs: glyphs.into_iter().collect(),
         });
     }
 
     /// Draw a shadow using the authored continuous-corner profile.
-    pub fn draw_box_shadow_profile(
+    pub fn draw_box_shadow(
         &mut self,
         transform: Affine,
         rect: Rect,
         brush: Color,
         profile: ShadowProfile,
     ) {
-        self.box_shadow(transform, rect, brush, profile, true);
+        self.box_shadow(transform, rect, brush, profile, ShadowKind::Drop);
     }
     /// Draw a clipped hole complement using the authored corner profile.
-    pub fn draw_inset_box_shadow_profile(
+    pub fn draw_inset_box_shadow(
         &mut self,
         transform: Affine,
         bounds: Rect,
@@ -1172,15 +1245,13 @@ impl Scene {
         brush: Color,
         profile: ShadowProfile,
     ) {
-        self.commands.push(PaintCommand::InsetBoxShadow {
+        self.box_shadow(
             transform,
             bounds,
-            hole,
             brush,
-            radius: profile.radius,
-            std_dev: profile.std_dev,
-            corner_smoothing: profile.corner_smoothing,
-        });
+            profile,
+            ShadowKind::Inset { hole },
+        );
     }
 
     /// Use the source alpha as a tint mask, optionally desaturating the result.
@@ -1207,10 +1278,15 @@ impl Scene {
         });
     }
 
+    /// Append the commands of a scene in the current coordinate system.
+    pub fn append(&mut self, scene: Scene) {
+        self.append_scene(scene, Affine::IDENTITY);
+    }
+
     /// Append a retained fragment under `transform`.
     pub fn append_scene(&mut self, scene: Scene, transform: Affine) {
-        if scene.text_motion != kurbo::Vec2::ZERO || Arc::strong_count(&scene.commands.0) != 1 {
-            scene.expand_commands(&mut self.commands, transform, kurbo::Vec2::ZERO);
+        if scene.text_motion != Vec2::ZERO || Arc::strong_count(&scene.commands.0) != 1 {
+            scene.expand_commands(&mut self.commands, transform, &mut 0);
             return;
         }
         for command in scene.commands {
@@ -1230,7 +1306,7 @@ impl Scene {
         let start = self.commands.len();
         // Resolve child transforms before applying the animation. Dividing
         // the composed scale back out would introduce noisy cache keys.
-        self.append_scene(scene, Affine::IDENTITY);
+        self.append(scene);
         for command in &mut self.commands[start..] {
             match command {
                 PaintCommand::Paragraph { request, transform }
@@ -1259,10 +1335,21 @@ impl Scene {
         }
     }
 
-    /// Draw a retained custom WGSL effect.
+    /// Draw a retained custom WGSL effect. Empty surfaces emit no commands.
     pub fn draw_shader_effect(&mut self, effect: ShaderEffect, transform: Affine) {
+        if effect.logical_size.iter().any(|side| *side <= 0.) {
+            return;
+        }
         self.commands
             .push(PaintCommand::Shader { effect, transform });
+    }
+}
+
+impl From<ShaderEffect> for Scene {
+    fn from(effect: ShaderEffect) -> Self {
+        let mut scene = Self::new();
+        scene.draw_shader_effect(effect, Affine::IDENTITY);
+        scene
     }
 }
 
@@ -1271,16 +1358,11 @@ mod snapshot_tests {
     use super::*;
     #[test]
     fn scale_animation_preserves_nested_text_density_and_resting_scene() {
-        let request = Arc::new(
-            crate::paragraph::request_from_paint(
-                &crate::style::Paint {
-                    text: Some("Remind me".into()),
-                    ..Default::default()
-                },
-                Some(264.),
-            )
-            .unwrap(),
-        );
+        let request = Arc::new(crate::testing::plain_paragraph(
+            "Remind me",
+            16.,
+            Some(264.),
+        ));
         let mut label = Scene::new();
         label.draw_paragraph(request.clone(), Affine::IDENTITY);
         let mut panel = Scene::new();
@@ -1312,31 +1394,37 @@ mod snapshot_tests {
             Affine::IDENTITY,
             Rect::new(0., 0., 40., 24.),
             Color::BLACK,
-            6.,
-            2.,
+            crate::ShadowProfile::new(6., 2.),
         );
         scene.draw_inset_box_shadow(
             Affine::IDENTITY,
             Rect::new(0., 0., 40., 24.),
             Rect::new(2., 2., 38., 22.),
             Color::BLACK,
-            4.,
-            2.,
+            crate::ShadowProfile::new(4., 2.),
         );
-        assert!(matches!(
+        std::assert_matches!(
             scene.commands[0],
             PaintCommand::BoxShadow {
-                corner_smoothing: 1.,
+                kind: crate::ShadowKind::Drop,
+                profile: crate::ShadowProfile {
+                    corner_smoothing: 1.,
+                    ..
+                },
                 ..
             }
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             scene.commands[1],
-            PaintCommand::InsetBoxShadow {
-                corner_smoothing: 1.,
+            PaintCommand::BoxShadow {
+                kind: crate::ShadowKind::Inset { .. },
+                profile: crate::ShadowProfile {
+                    corner_smoothing: 1.,
+                    ..
+                },
                 ..
             }
-        ));
+        );
     }
     #[test]
     fn cloned_scenes_share_commands_and_mutation_preserves_the_snapshot() {
@@ -1387,11 +1475,18 @@ mod snapshot_tests {
             Affine::translate((6., 8.)) * Affine::scale(2.),
             Affine::translate((7., 8.)),
         ] {
-            expected.fill(peniko::Fill::NonZero, transform, Color::WHITE, None, &rect);
+            expected.fill_transformed(transform, Color::WHITE, &rect);
         }
         assert_eq!(scene.flattened(), expected);
+        let mut visited = 0;
+        let transformed = scene.find_command_map(|command| {
+            visited += 1;
+            (command == &expected.commands[1]).then_some(visited)
+        });
+        assert_eq!(transformed, Some(2));
+        assert_eq!(visited, 2, "queries stop at the first matching command");
         let mut appended = Scene::new();
-        appended.append_scene(scene.clone(), Affine::IDENTITY);
+        appended.append(scene.clone());
         assert_eq!(appended, expected);
         assert!(
             scene
@@ -1400,7 +1495,7 @@ mod snapshot_tests {
                 .all(|op| matches!(op, PaintCommand::Fragment { .. }))
         );
         let mut owned = Scene::new();
-        owned.append_scene(scene, Affine::IDENTITY);
+        owned.append(scene);
         assert_eq!(owned, expected);
     }
 }

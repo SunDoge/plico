@@ -1,8 +1,8 @@
 //! CPU probe for pixel wheel dispatch and retained scene generation through TreeSource.
 use plico::VirtualClock;
-use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, testing::draw_frame};
 use plico_tree::{prelude::*, widgets::ScrollWidget};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const ROW_HEIGHT: f32 = 24.;
 const VIEWPORT_HEIGHT: f32 = 240.;
@@ -26,6 +26,7 @@ struct Log {
 }
 
 impl TreeView for Log {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         let mut built = 0;
@@ -35,38 +36,20 @@ impl TreeView for Log {
         };
         column().width(600.).show(ui, |ui| match self.list {
             List::Plain => {
-                scroll()
-                    .width_full()
-                    .height(VIEWPORT_HEIGHT)
-                    .show(ui, |ui| {
-                        for (index, line) in self.labels.iter().enumerate() {
-                            column().key(index).height(ROW_HEIGHT).show(ui, |ui| {
-                                text(line).show(ui);
-                            });
-                        }
-                    });
+                scroll().size(FULL, VIEWPORT_HEIGHT).show(ui, |ui| {
+                    for (index, line) in self.labels.iter().enumerate() {
+                        column().key(index).height(ROW_HEIGHT).child(text(line)).show(ui);
+                    }
+                });
             }
             List::Fixed => {
-                each(0..self.count)
-                    .item_height(ROW_HEIGHT)
-                    .height(VIEWPORT_HEIGHT)
-                    .show(ui, row_label);
+                each(0..self.count).item_height(ROW_HEIGHT).height(VIEWPORT_HEIGHT).show(ui, row_label);
             }
             List::Variable => {
-                each(0..self.count)
-                    .estimated_item_height(28.)
-                    .height(VIEWPORT_HEIGHT)
-                    .show(ui, |ui, index| {
-                        let height = if index.is_multiple_of(2) {
-                            32.
-                        } else {
-                            ROW_HEIGHT
-                        };
-                        column()
-                            .height(height)
-                            .shrink(0.)
-                            .show(ui, |ui| row_label(ui, index));
-                    });
+                each(0..self.count).estimated_item_height(28.).height(VIEWPORT_HEIGHT).show(ui, |ui, index| {
+                    let height = if index.is_multiple_of(2) { 32. } else { ROW_HEIGHT };
+                    column().height(height).shrink(0.).show(ui, |ui| row_label(ui, index));
+                });
             }
         });
         self.peak_virtual_rows = self.peak_virtual_rows.max(built);
@@ -74,7 +57,7 @@ impl TreeView for Log {
 }
 
 fn wheel(delta: f64) -> UiEvent {
-    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
+    UiEvent::scroll_pixels(Point::new(20., 20.), [0., delta])
 }
 
 fn measure_dispatch(source: &mut TreeSource<Log>, clock: &VirtualClock) {
@@ -85,7 +68,7 @@ fn measure_dispatch(source: &mut TreeSource<Log>, clock: &VirtualClock) {
         for index in 0..EVENTS {
             clock.advance(Duration::from_millis(8)).unwrap();
             let delta = if index % 2 == 0 { 24. } else { -24. };
-            assert!(source.handle_event(wheel(delta)).handled);
+            source.handle_event(wheel(delta)).assert_handled();
         }
         if batch > 0 {
             batches[batch - 1] = start.elapsed().as_secs_f64() * 1e6 / f64::from(EVENTS);
@@ -119,9 +102,7 @@ fn measure(list: List, count: usize) {
     );
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, SIZE, 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, SIZE, 1.);
     if list == List::Plain {
         measure_dispatch(&mut source, &clock);
     }
@@ -139,18 +120,10 @@ fn measure(list: List, count: usize) {
         let event = wheel(delta);
         let start = Instant::now();
         source.prepare_for_input(&mut text, &event).unwrap();
-        assert!(source.handle_event(event).handled);
-        let (nodes, _, _) = source
-            .render_frame(&mut scene, &mut text, SIZE, 1.)
-            .unwrap();
+        source.handle_event(event).assert_handled();
+        let (nodes, _, _) = draw_frame(&mut source, &mut scene, &mut text, SIZE, 1.);
         let elapsed = start.elapsed().as_nanos();
-        let scroll = source
-            .tree
-            .mounted_widget(scroll_id)
-            .unwrap()
-            .as_any()
-            .downcast_ref::<ScrollWidget>()
-            .unwrap();
+        let scroll = source.tree.get_widget::<ScrollWidget>(scroll_id).unwrap();
         assert_eq!(scroll.offset(), expected_offset, "{list:?} frame {frame}");
         if list == List::Plain {
             assert_eq!(source.tree.last_layout_runs(), 0);
@@ -176,9 +149,7 @@ fn measure(list: List, count: usize) {
     }
     let before = source.view().calls;
     clock.advance(Duration::from_secs(1)).unwrap();
-    source
-        .render_frame(&mut scene, &mut text, SIZE, 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, SIZE, 1.);
     assert_eq!(source.view().calls, before);
     assert!(!source.has_anim());
 

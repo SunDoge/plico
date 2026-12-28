@@ -1,9 +1,6 @@
 //! Virtual tree based on MyGO ui/outline.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
-mod outline_table;
-pub use outline_table::OutlineTableState;
 
-use super::collection::{PrefixSearch, RowSpan};
 use hashbrown::{HashTable, hash_table::Entry};
 use std::{
     collections::HashSet,
@@ -19,7 +16,7 @@ struct Item<K> {
 }
 
 /// Controlled outline selection and expansion, keyed by item identity.
-#[derive(Clone, Debug)]
+#[derive(crate::Defaults, Clone, Debug)]
 pub struct OutlineState<K> {
     pub selected: Option<K>,
     pub selection: Option<HashSet<K>>,
@@ -30,8 +27,6 @@ pub struct OutlineState<K> {
     cached_roots: Vec<K>,
     cached_generation: Option<u64>,
     pivot: Option<K>,
-    span: RowSpan,
-    search: PrefixSearch,
 }
 
 impl<K: Eq + Hash> PartialEq for OutlineState<K> {
@@ -40,32 +35,12 @@ impl<K: Eq + Hash> PartialEq for OutlineState<K> {
             && self.selection == other.selection
             && self.opened == other.opened
             && self.pivot == other.pivot
-            && self.span == other.span
-            && self.search == other.search
             && self.cached_generation == other.cached_generation
             && if self.cached_generation.is_some() {
                 self.cached_roots == other.cached_roots
             } else {
                 self.flattened == other.flattened
             }
-    }
-}
-
-impl<K> Default for OutlineState<K> {
-    fn default() -> Self {
-        Self {
-            selected: None,
-            selection: None,
-            opened: HashSet::new(),
-            flattened: Vec::new(),
-            indices: HashTable::new(),
-            index_hash: RandomState::new(),
-            cached_roots: Vec::new(),
-            cached_generation: None,
-            pivot: None,
-            span: RowSpan::default(),
-            search: PrefixSearch::default(),
-        }
     }
 }
 
@@ -123,20 +98,8 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
     where
         K: 'a,
     {
-        self.refresh(roots, children, generation)
-    }
-
-    fn refresh<'a>(
-        &mut self,
-        roots: &'a [K],
-        children: &impl Fn(&K) -> Option<&'a [K]>,
-        generation: Option<u64>,
-    ) -> bool
-    where
-        K: 'a,
-    {
         // MyGO uses generation zero for a live hierarchy, just like an
-        // omitted revision. Both Outline and OutlineTable use this cache.
+        // omitted revision. Rows and cells share this cache.
         let generation = generation.filter(|&revision| revision != 0);
         if generation.is_some()
             && generation == self.cached_generation
@@ -203,7 +166,6 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
                 selection.insert(parent.clone());
             }
             self.pivot = Some(parent.clone());
-            self.span = RowSpan::default();
             self.selected = Some(parent);
             return true;
         }

@@ -60,9 +60,10 @@ impl Context {
         let mut faces = 0;
         unsafe { file.Analyze(&mut supported, &mut kind, None, &mut faces) }
             .context(NativeSnafu)?;
-        if !supported.as_bool() || faces == 0 || faces > 64 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            supported.as_bool() && (1..=64).contains(&faces),
+            super::InvalidRequestSnafu
+        );
         let builder = unsafe { factory.CreateFontSetBuilder() }.context(NativeSnafu)?;
         unsafe { builder.AddFontFile(&file) }.context(NativeSnafu)?;
         let private = unsafe { builder.CreateFontSet() }.context(NativeSnafu)?;
@@ -77,15 +78,14 @@ impl Context {
             let family = unsafe { collection.GetFontFamily(0) }.context(NativeSnafu)?;
             let names = unsafe { family.GetFamilyNames() }.context(NativeSnafu)?;
             let length = unsafe { names.GetStringLength(0) }.context(NativeSnafu)? as usize;
-            if length == 0 || length > 4096 {
-                return Err(Error::InvalidRequest);
-            }
+            snafu::ensure!((1..=4096).contains(&length), super::InvalidRequestSnafu);
             let mut name = vec![0; length + 1];
             unsafe { names.GetString(0, &mut name) }.context(NativeSnafu)?;
             let name = String::from_utf16(&name[..length]).map_err(|_| Error::InvalidRequest)?;
-            if name.trim().is_empty() || name.contains('\0') {
-                return Err(Error::InvalidRequest);
-            }
+            snafu::ensure!(
+                !name.trim().is_empty() && !name.contains('\0'),
+                super::InvalidRequestSnafu
+            );
             Some(name)
         } else {
             None

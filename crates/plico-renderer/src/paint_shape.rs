@@ -69,7 +69,8 @@ impl PartialEq for RecordedContinuousBox {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, plico::Defaults)]
+#[required(path)]
 struct RecordedPath {
     path: BezPath,
     bounds: OnceLock<Rect>,
@@ -78,11 +79,7 @@ struct RecordedPath {
 
 impl RecordedPath {
     fn new(path: BezPath) -> Arc<Self> {
-        Arc::new(Self {
-            path,
-            bounds: OnceLock::new(),
-            metadata: OnceLock::new(),
-        })
+        Arc::new(Self::with_defaults(path))
     }
 }
 
@@ -187,7 +184,7 @@ impl PaintShape {
         self.1 == Sampling::Snap
     }
 
-    pub(crate) fn reusable_path(path: kurbo::BezPath) -> Self {
+    pub(crate) fn reusable_path(path: BezPath) -> Self {
         Self(
             Geometry::Path(RecordedPath::new(path)),
             Sampling::ReuseCoverage,

@@ -54,30 +54,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let [plane] = buffer.dmabuf.planes.as_slice() else {
         return Err("expected one ARGB8888 plane".into());
     };
-    let desc = wgpu::TextureDescriptor {
-        label: Some("Plico DMA-BUF probe"),
-        size: plico_wgpu::texture::extent_2d([WIDTH, HEIGHT]),
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        texture_binding_view_dimension: None,
-        format: wgpu::TextureFormat::Bgra8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    };
+    let desc = plico_wgpu::texture::descriptor_2d(
+        Some("Plico DMA-BUF probe"),
+        plico_wgpu::texture::extent_2d([WIDTH, HEIGHT]),
+        1,
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+    );
     let uses = wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COPY_SRC;
-    let hal_desc = wgpu::hal::TextureDescriptor {
-        label: desc.label,
-        size: desc.size,
-        mip_level_count: desc.mip_level_count,
-        sample_count: desc.sample_count,
-        dimension: desc.dimension,
-        format: desc.format,
-        usage: uses,
-        memory_flags: wgpu::hal::MemoryFlags::empty(),
-        texture_binding_view_dimension: None,
-        view_formats: Vec::new(),
-    };
+    let hal_desc = plico_wgpu::texture::hal_descriptor(&desc, uses);
     type Vulkan = wgpu::hal::api::Vulkan;
     let hal_texture = {
         // SAFETY: the descriptor matches the GBM allocation above. Vulkan

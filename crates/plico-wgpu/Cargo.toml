@@ -10,6 +10,13 @@ description = "Experimental instanced-quad wgpu renderer for Plico"
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)'] }
 
+[build-dependencies]
+cfg_aliases = "0.2"
+
+# cargo-machete skips build.rs, where the platform aliases are defined.
+[package.metadata.cargo-machete]
+ignored = ["cfg_aliases"]
+
 [features]
 profiling = []
 default = ["system-text"]
@@ -46,6 +53,7 @@ libc = "0.2"
 
 [dependencies]
 plico-cache.workspace = true
+serde = { workspace = true, optional = true, features = ["derive"] }
 plico-text.workspace = true
 web-time = "1.1"
 dpi = { version = "0.1", optional = true }

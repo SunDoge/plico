@@ -1,9 +1,10 @@
-use super::{reference, textures::Plane};
-use crate::render_fixture::{render_against, render_full};
-use kurbo::{Affine, Rect, RoundedRect};
-use peniko::Color;
-use plico_renderer::{ExternalSurface, Scene};
-use plico_wgpu::{ChromaSiting, ExternalNv12Texture, ExternalTexture, Renderer, YuvMatrix};
+use super::reference;
+use crate::prelude::*;
+use kurbo::RoundedRect;
+use plico_wgpu::texture::{sampled, upload};
+
+use plico_renderer::ExternalSurface;
+use plico_wgpu::{ChromaSiting, ExternalNv12Texture, ExternalTexture, YuvMatrix};
 use std::sync::Arc;
 use wgpu::TextureFormat;
 
@@ -25,22 +26,13 @@ fn compare(actual: &[u8], expected: &[u8]) {
 }
 
 fn nv12(
-    luma: &Plane,
-    chroma: &Plane,
+    luma: &wgpu::Texture,
+    chroma: &wgpu::Texture,
     matrix: YuvMatrix,
     full: bool,
     siting: ChromaSiting,
 ) -> Arc<ExternalNv12Texture> {
-    Arc::new(
-        ExternalNv12Texture::new(
-            luma.texture.clone(),
-            chroma.texture.clone(),
-            matrix,
-            full,
-            siting,
-        )
-        .unwrap(),
-    )
+    Arc::new(ExternalNv12Texture::new(luma.clone(), chroma.clone(), matrix, full, siting).unwrap())
 }
 
 #[test]
@@ -62,12 +54,7 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
     let size = [4, 2];
     let y = [50, 70, 138, 180, 65, 89, 155, 195];
     let uv = [82, 152, 157, 108];
-    let texture = super::textures::texture(
-        &device,
-        size,
-        TextureFormat::NV12,
-        wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-    );
+    let texture = sampled(&device, "Video plane test", size, TextureFormat::NV12);
     for (aspect, width, height, samples) in [
         (wgpu::TextureAspect::Plane0, 4, 2, y.as_slice()),
         (wgpu::TextureAspect::Plane1, 2, 1, uv.as_slice()),
@@ -92,22 +79,16 @@ fn scene_samples_both_planes_of_one_nv12_texture() {
         Affine::IDENTITY,
         1.,
     );
-    let actual = render_full(&mut renderer, &scene, size);
+    let actual = renderer.render_full(&scene, size);
     compare(&actual, &reference::rgba(size, &y, &uv, 1, false, siting));
 }
 
 #[plico_test::gpu]
 fn scene_nv12_matches_cpu_reference_on_odd_dimensions(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
-    let luma = Plane::new(&gpu.device, SIZE, TextureFormat::R8Unorm, 1);
-    let chroma = Plane::new(
-        &gpu.device,
-        SIZE.map(|n| n.div_ceil(2)),
-        TextureFormat::Rg8Unorm,
-        2,
-    );
-    luma.upload(&gpu.queue, &Y);
-    chroma.upload(&gpu.queue, &UV);
+    let [luma, chroma] = ExternalNv12Texture::allocate_planes(&gpu.device, SIZE);
+    upload(&gpu.queue, &luma, &Y);
+    upload(&gpu.queue, &chroma, &UV);
     for (index, matrix) in [YuvMatrix::Bt601, YuvMatrix::Bt709, YuvMatrix::Bt2020]
         .into_iter()
         .enumerate()
@@ -125,7 +106,7 @@ fn scene_nv12_matches_cpu_reference_on_odd_dimensions(mut renderer: Renderer) {
                     Affine::IDENTITY,
                     1.,
                 );
-                let actual = render_full(&mut renderer, &scene, SIZE);
+                let actual = renderer.render_full(&scene, SIZE);
                 compare(
                     &actual,
                     &reference::rgba(SIZE, &Y, &UV, index as u32, full, siting),
@@ -138,28 +119,32 @@ fn scene_nv12_matches_cpu_reference_on_odd_dimensions(mut renderer: Renderer) {
 #[plico_test::gpu]
 fn scene_nv12_composites_and_repaints_revised_frames(mut renderer: Renderer) {
     let gpu = renderer.external_gpu_context();
-    let luma = Plane::new(&gpu.device, SIZE, TextureFormat::R8Unorm, 1);
-    let chroma = Plane::new(&gpu.device, [3, 2], TextureFormat::Rg8Unorm, 2);
-    chroma.upload(&gpu.queue, &UV);
+    let [luma, chroma] = ExternalNv12Texture::allocate_planes(&gpu.device, SIZE);
+    upload(&gpu.queue, &chroma, &UV);
     let siting = ChromaSiting::Left;
     let video = nv12(&luma, &chroma, YuvMatrix::Bt709, false, siting);
-    let rgba = Plane::new(&gpu.device, SIZE, TextureFormat::Rgba8Unorm, 4);
-    let packed = Arc::new(ExternalTexture::new(rgba.texture.clone(), SIZE));
+    let rgba = sampled(
+        &gpu.device,
+        "Packed reference",
+        SIZE,
+        TextureFormat::Rgba8Unorm,
+    );
+    let packed = Arc::new(ExternalTexture::new(rgba.clone(), SIZE));
     let compose = |surface| {
         let mut scene = Scene::new();
         let clip = RoundedRect::from_rect(Rect::new(1., 1., 7., 6.), 1.8);
         scene.push_clipped_layer(0.75, &clip);
         // Plain geometry adjacent to the video must keep its own shader.
-        scene.fill_shape(Color::WHITE, &Rect::new(1., 1., 3., 6.));
+        scene.fill_rect(Color::WHITE, [1., 1., 3., 6.]);
         scene.draw_external_surface(surface, Affine::translate((2., 2.)), 0.65);
-        scene.fill_shape(Color::WHITE, &Rect::new(6., 1., 7., 6.));
+        scene.fill_rect(Color::WHITE, [6., 1., 7., 6.]);
         scene.pop_layer();
         scene
     };
     let mut frames = Vec::new();
     let background = [0.1, 0.2, 0.3, 1.];
     for (revision, y) in [Y, Y.map(|luma| 255 - luma)].into_iter().enumerate() {
-        luma.upload(&gpu.queue, &y);
+        upload(&gpu.queue, &luma, &y);
         let scene = compose(ExternalSurface::new(
             1,
             revision as u64,
@@ -167,11 +152,7 @@ fn scene_nv12_composites_and_repaints_revised_frames(mut renderer: Renderer) {
             "wgpu",
             video.clone(),
         ));
-        frames.push(
-            renderer
-                .render_scene(&scene, [9, 7], background, true)
-                .unwrap(),
-        );
+        frames.push(renderer.read_scene(&scene, [9, 7], background, true));
     }
     assert_ne!(frames[0], frames[1]);
     for (revision, (y, actual)) in [Y, Y.map(|luma| 255 - luma)]
@@ -179,8 +160,9 @@ fn scene_nv12_composites_and_repaints_revised_frames(mut renderer: Renderer) {
         .zip(frames)
         .enumerate()
     {
-        rgba.upload(
+        upload(
             &gpu.queue,
+            &rgba,
             &reference::rgba(SIZE, &y, &UV, 1, false, siting),
         );
         let reference = compose(ExternalSurface::new(
@@ -190,7 +172,7 @@ fn scene_nv12_composites_and_repaints_revised_frames(mut renderer: Renderer) {
             "wgpu",
             packed.clone(),
         ));
-        let expected = render_against(&mut renderer, &reference, [9, 7], background);
+        let expected = renderer.render_against(&reference, [9, 7], background);
         compare(&actual, &expected);
     }
 }

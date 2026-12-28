@@ -1,10 +1,13 @@
 //! Opt-in release probe. Work alternates between whole-draw culling and
 //! partial culling on the same device, assets, scene and target.
 use super::*;
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
 use crate::{Draw, Renderer};
 use kurbo::{Affine, Rect};
-use peniko::{Blob, Color, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-use plico_renderer::{Scene, style::CornerRadii};
+use peniko::{Blob, Color, Gradient, ImageAlphaType, ImageBrush};
+use plico_renderer::BoxContour;
+use plico_renderer::Scene;
 use std::{hint::black_box, sync::Arc, time::Instant};
 
 const SIZE: [u32; 2] = [3840, 2096];
@@ -29,13 +32,11 @@ fn chart() -> ImageBrush {
             });
         }
     }
-    ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(bytes)),
-        width: 1152,
-        height: 1816,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-    })
+    ImageBrush::new(plico_renderer::image::rgba8_image(
+        [1152, 1816],
+        ImageAlphaType::Alpha,
+        Blob::new(Arc::new(bytes)),
+    ))
 }
 
 fn cards(mode: &str, chart: &ImageBrush) -> Scene {
@@ -65,31 +66,24 @@ fn cards(mode: &str, chart: &ImageBrush) -> Scene {
         );
     } else if mode == "hidden" {
         for x in X {
-            scene.fill_shape(
-                Color::from_rgba8(122, 47, 181, 170),
-                &Rect::new(x + 80., 96., x + 1120., bottom - 56.),
-            );
+            scene.fill_rgba([122, 47, 181, 170], [x + 80., 96., x + 1120., bottom - 56.]);
         }
     }
     for x in X {
         let rect = Rect::new(x, 40., x + 1216., bottom);
-        let corners = CornerRadii::uniform(24.);
+        let contour = BoxContour::new(rect, 24.);
         scene.draw_box_fill(
             Affine::IDENTITY,
-            rect,
-            corners,
-            1.,
+            contour,
             Color::from_rgba8(24, 32, 47, 255),
         );
         scene.draw_inside_border(
             Affine::IDENTITY,
-            rect,
-            corners,
-            1.,
+            contour,
             2.,
             Color::from_rgba8(164, 172, 185, 185),
         );
-        scene.push_clip(&Rect::new(x + 32., 176., x + 1184., bottom - 64.));
+        scene.clip_rect([x + 32., 176., x + 1184., bottom - 64.]);
         scene.draw_image(chart.into(), Affine::translate((x + 32., 176.)));
         scene.pop_layer();
     }
@@ -135,14 +129,7 @@ fn profile_partial_occlusion() {
         renderer.adapter_info().name,
         renderer.adapter_info().backend
     );
-    let texture = crate::texture::create_2d(
-        &renderer.device,
-        Some("occlusion sample"),
-        crate::texture::extent_2d(SIZE),
-        1,
-        FMT,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    );
+    let texture = crate::texture::color_target(&renderer.device, "occlusion sample", SIZE, FMT);
     let view = texture.create_view(&Default::default());
     let chart = chart();
     let small = Quad::new([1., 1., 24., 24.], [1.; 4]);

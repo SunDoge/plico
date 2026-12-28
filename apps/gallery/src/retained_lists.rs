@@ -22,26 +22,21 @@ impl ListsPage {
                 "A bounded viewport over a large data set.",
             )).color(Color::Muted).show(ui);
         });
-        panel(
-            Some(&l.text("virtual-rows", "10,000 virtual rows")),
-            Some(&l.text("only-the-visible-rows-are-built-scroll-to-explore",
-                "Only the visible rows are built. Scroll to explore.")),
-            |ui| {
-                if button(l.text("swap-virtual-rows", "Swap rows 2 and 3")).show(ui).clicked() {
-                    self.swapped = !self.swapped;
-                }
-                let record = |index| match (self.swapped, index) {
-                    (true, 1) => 2,
-                    (true, 2) => 1,
-                    _ => index,
-                };
-                let records = each(0..10_000).key(record).item_height(36.).height(216.);
-                records.animate_moves(Animation::SMOOTH).show(ui, |ui, index| {
-                    row().height(36.).padding(8.).align(Align::Center).show(ui, |ui| {
-                        fmt!("Record {:05}", record(index) + 1).show(ui);
-                    });
-                });
-            },
-        ).show(ui);
+        panel().title(&l.text("virtual-rows", "10,000 virtual rows")).description(&l.text(
+            "only-the-visible-rows-are-built-scroll-to-explore",
+            "Only the visible rows are built. Scroll to explore.",
+        )).show(ui, |ui| {
+            button(l.text("swap-virtual-rows", "Swap rows 2 and 3")).toggle_on_click(&mut self.swapped).show(ui);
+            let record = |index| match (self.swapped, index) {
+                (true, 1) => 2,
+                (true, 2) => 1,
+                _ => index,
+            };
+            let records = each(0..10_000).key(record).item_height(36.).height(216.);
+            records.animate_moves(Animation::SMOOTH).show(ui, |ui, index| {
+                row().height(36.).padding(8.).align(Align::Center)
+                    .child(fmt!("Record {:05}", record(index) + 1)).show(ui);
+            });
+        });
     }
 }

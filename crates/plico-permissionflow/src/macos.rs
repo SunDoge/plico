@@ -1,7 +1,6 @@
 //! System privacy gates from MyGO plugins/permissionflow/permissionflow_darwin.go.
 use super::{Cancellation, Error, Permission, Status};
-use objc2::rc::autoreleasepool;
-use objc2::{class, msg_send, sel};
+use objc2::{class, msg_send, rc::autoreleasepool, sel};
 use objc2_foundation::NSString;
 use std::io::ErrorKind;
 

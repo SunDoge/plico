@@ -33,12 +33,10 @@ impl<T> Versioned<T> {
         }
     }
 
-    pub fn get(&self) -> &T {
-        &self.value
-    }
-
-    pub fn revision(&self) -> Revision {
-        self.revision
+    crate::field_getters! {
+        (&self);
+        get: &T => &self.value,
+        revision: Revision,
     }
 
     /// Always invalidate, even on a no-op or if the closure unwinds after a partial edit.

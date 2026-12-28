@@ -12,11 +12,14 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
     Shape, WpCursorShapeDeviceV1,
 };
 
+#[derive(plico::Defaults)]
+#[required(pointer, surface, shape)]
 pub(super) struct MousePointer {
     pointer: WlPointer,
     surface: WlSurface,
     shape: Option<WpCursorShapeDeviceV1>,
     images: Images,
+    #[initial(1)]
     scale: i32,
     fallback_scale: Option<i32>,
     animation: Option<cursor::Animation>,
@@ -28,23 +31,13 @@ impl MousePointer {
         surface: WlSurface,
         shape: Option<WpCursorShapeDeviceV1>,
     ) -> Self {
-        Self {
-            pointer,
-            surface,
-            shape,
-            images: Images::default(),
-            scale: 1,
-            fallback_scale: None,
-            animation: None,
-        }
+        Self::with_defaults(pointer, surface, shape)
     }
 
-    pub fn pointer(&self) -> &WlPointer {
-        &self.pointer
-    }
-
-    pub fn surface(&self) -> &WlSurface {
-        &self.surface
+    plico::field_getters! {
+        (&self);
+        pointer: &WlPointer => &self.pointer,
+        surface: &WlSurface => &self.surface,
     }
 
     pub fn rescale(&mut self, scale: i32) -> bool {

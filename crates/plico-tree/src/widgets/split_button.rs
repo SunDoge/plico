@@ -10,7 +10,7 @@ use super::{
     popup::{Portal, menu_items},
 };
 use crate::{
-    Align, Color, Justify, Ui,
+    Align, Color, Ui,
     widgets::{box_, button_base, icon, row, text},
 };
 
@@ -22,8 +22,11 @@ pub enum SplitAction {
 
 /// A primary action and its related commands, with one stop in the tab order.
 #[must_use = "call .show(ui, items) to render"]
+#[derive(plico::Defaults)]
+#[required(label, open)]
 pub struct SplitButton<'a> {
     label: Cow<'a, str>,
+    #[initial("More options".into())]
     menu_label: Cow<'a, str>,
     open: &'a mut bool,
     primary: bool,
@@ -32,14 +35,7 @@ pub struct SplitButton<'a> {
 }
 
 pub fn split_button<'a>(label: impl Into<Cow<'a, str>>, open: &'a mut bool) -> SplitButton<'a> {
-    SplitButton {
-        label: label.into(),
-        menu_label: "More options".into(),
-        open,
-        primary: false,
-        disabled: false,
-        action_disabled: false,
-    }
+    SplitButton::with_defaults(label.into(), open)
 }
 
 impl<'a> SplitButton<'a> {
@@ -51,10 +47,9 @@ impl<'a> SplitButton<'a> {
     }
 
     pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<SplitAction> {
-        ui.local(
-            || false,
-            |menu_tab_stop, ui| self.declare(ui, menu_tab_stop, items),
-        )
+        ui.local_value(false, |menu_tab_stop, ui| {
+            self.declare(ui, menu_tab_stop, items)
+        })
     }
 
     #[rustfmt::skip]
@@ -64,7 +59,7 @@ impl<'a> SplitButton<'a> {
         menu_tab_stop: &mut bool,
         items: &[&str],
     ) -> Option<SplitAction> {
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let (radius, space, height, font_size) = {
             let m = ui.theme().metrics;
             (
@@ -95,9 +90,8 @@ impl<'a> SplitButton<'a> {
         let menu_disabled = self.disabled || items.is_empty();
         let menu_is_stop = !menu_disabled && (*menu_tab_stop || action_disabled);
         let segment = |label, tab_stop, disabled| -> Button<'_> {
-            button_base(label).split_segment(tab_stop).disabled(disabled).min_height(height - 2. * border)
-                .align(Align::Center).justify(Justify::Center).focus_ring_offset(-3.).hover_background(hover)
-                .pressed_background(pressed).shrink(0.)
+            button_base(label).split_segment(tab_stop).disabled(disabled).min_height(height - 2. * border).center()
+                .focus_ring_offset(-3.).hover_background(hover).pressed_background(pressed).shrink(0.)
         };
         let (action, anchor, arrow) = row().group(self.label.as_ref()).direction(direction).align(Align::Stretch)
             .shrink(0.).clip(true).radius(radius).background(face).border(border, Color::Border).show(ui, |ui| {
@@ -110,7 +104,7 @@ impl<'a> SplitButton<'a> {
                 let (anchor, arrow) =
                     segment(self.menu_label.as_ref(), menu_is_stop, menu_disabled).padding_x(space * 2.)
                         .popup(SemanticPopup::Menu, *self.open && !menu_disabled).show_children_id(ui, |ui| {
-                        icon(&icons::CHEVRON_DOWN).size(12., 12.).color(ink).show(ui);
+                        icon(&icons::CHEVRON_DOWN).square(12.).color(ink).show(ui);
                     });
                 ((action_id, action.response), anchor, arrow.response)
             }).inner;
@@ -118,7 +112,7 @@ impl<'a> SplitButton<'a> {
         let navigation = main.choice_navigation.or(arrow.choice_navigation);
         let open_from_main = navigation == Some(ChoiceNavigation::Down) && !menu_disabled;
         let focus_menu = match navigation {
-            Some(ChoiceNavigation::Left) => Some(direction == Direction::Rtl),
+            Some(ChoiceNavigation::Left) => Some(direction.is_rtl()),
             Some(ChoiceNavigation::Right) => Some(direction != Direction::Rtl),
             _ => None,
         }.filter(|&to_menu| {
@@ -128,10 +122,7 @@ impl<'a> SplitButton<'a> {
             ui.set_focus(if to_menu { anchor } else { action_id });
         }
         let next_tab_stop = focus_menu.unwrap_or(arrow.focused || open_from_main || (!main.focused && *menu_tab_stop));
-        if *menu_tab_stop != next_tab_stop {
-            *menu_tab_stop = next_tab_stop;
-            ui.request_rebuild();
-        }
+        ui.set_if_changed(menu_tab_stop, next_tab_stop);
         let previous = *self.open;
         if main.clicked() || menu_disabled {
             *self.open = false;
@@ -140,9 +131,7 @@ impl<'a> SplitButton<'a> {
         } else if arrow.clicked() {
             *self.open = !*self.open;
         }
-        if *self.open != previous {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(*self.open != previous);
         let mut popup = Portal::below(&self.menu_label, SemanticRole::Menu, anchor, direction, Some(180.), 8.);
         popup.keyboard = arrow.keyboard_activation.or(open_from_main.then_some(MenuKeyboardFocus::First));
         let chosen = popup.show(ui, self.open, |ui| {

@@ -27,20 +27,16 @@ impl TreeView for Families {
             text("MyGO component families").show(ui);
             row().gap(24.).align(Align::Start).show(ui, |ui| {
                 column().width(320.).gap(12.).show(ui, |ui| {
-                    panel(None, None, |ui| {
+                    panel().show(ui, |ui| {
                         tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
                             tree_item(ui, "main.rs", true, None, 1, |_| {});
                             tree_item(ui, "lib.rs", false, None, 1, |_| {});
                         });
                         tree_item(ui, "Cargo.toml", false, None, 0, |_| {});
-                    }).show(ui);
+                    });
                     accordion().show(ui, |ui| {
-                        accordion_item("General", &mut self.general_open).show(ui, |ui| {
-                            text("Shared settings").show(ui);
-                        });
-                        accordion_item("Privacy", &mut self.privacy_open).show(ui, |ui| {
-                            text("Private settings").show(ui);
-                        });
+                        accordion_item("General", &mut self.general_open).child(text("Shared settings")).show(ui);
+                        accordion_item("Privacy", &mut self.privacy_open).child(text("Private settings")).show(ui);
                     });
                     let options = ["Stable", "Beta", "Nightly"].into_iter().enumerate()
                         .map(|(index, label)| SelectOption::new(index, index, label)).collect::<Vec<_>>();
@@ -52,11 +48,11 @@ impl TreeView for Families {
                         TableColumn::new("Name", 1.),
                         TableColumn::new("Status", 0.6),
                     ];
-                    column().width(400.).height(170.).clip(true).show(ui, |ui| {
-                        table_header(ui, &columns);
-                        table_row(ui, "Renderer", false, &columns, &["Renderer", "Ready"]);
-                        table_row(ui, "Runtime", false, &columns, &["Runtime", "Active"]);
-                        table_row(ui, "Desktop", false, &columns, &["Desktop", "Review"]);
+                    column().size(400., 170.).clip(true).show(ui, |ui| {
+                        table_header(&columns).show(ui);
+                        table_row("Renderer", &columns, &["Renderer", "Ready"]).show(ui);
+                        table_row("Runtime", &columns, &["Runtime", "Active"]).show(ui);
+                        table_row("Desktop", &columns, &["Desktop", "Review"]).show(ui);
                     });
                     color_picker(&mut self.tint).show(ui);
                 });
@@ -65,11 +61,7 @@ impl TreeView for Families {
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 }
 
@@ -83,35 +75,29 @@ impl TreeView for Controls {
                 button("Primary").primary().show(ui);
                 button("Disabled").disabled(true).show(ui);
             });
-            toolbar().show(ui, |ui| {
-                button("Toolbar action").ghost().show(ui);
-            });
+            toolbar().child(button("Toolbar action").ghost()).show(ui);
             text_input("Name", &mut self.value).width(240.).show(ui);
             checkbox("Remember this device", &mut self.checked).show(ui);
             switch("", &mut self.checked).show(ui);
             segmented(&mut self.selected, &["Password", "Passphrase", "Username"]).show(ui);
-            column().width(240.).height(120.).show(ui, |ui| {
-                sidebar().width(240.).height_full().show(ui, |ui| {
+            column().size(240., 120.).show(ui, |ui| {
+                sidebar().size(240., FULL).show(ui, |ui| {
                     sidebar_entry("Inbox", true).show(ui);
                     sidebar_entry("Archive", false).show(ui);
                 });
             });
             calendar(&mut self.month).browse(true).show(ui);
-            row().gap(12.).align(Align::Center).show(ui, |ui| {
+            control_row(12.).show(ui, |ui| {
                 badge("12", Tone::Neutral).show(ui);
                 avatar("A").size(32.).show(ui);
                 avatar("花").size(32.).show(ui);
             });
-            progress(ui, "Download", 0.5);
+            progress_bar("Download", 0.5).heading(true).show(ui);
         });
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 }
 

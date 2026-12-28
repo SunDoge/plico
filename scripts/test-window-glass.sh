@@ -8,9 +8,10 @@ if [[ ${1:-} == --fakeland ]]; then
     capture=fakeland
     source scripts/wayland-test-session.sh 1 800x560
 fi
-for tool in dbus-run-session kwin_wayland qdbus6 magick mpv "$capture"; do
+for tool in dbus-run-session kwin_wayland qdbus6 magick python3 "$capture"; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
+python3 -c 'import gi; gi.require_version("Gtk", "4.0")'
 cargo build --locked --profile ci --example window_glass
 outer=${WAYLAND_DISPLAY:?Run inside a Wayland session}
 [[ $outer == /* ]] || outer="$XDG_RUNTIME_DIR/$outer"
@@ -47,7 +48,23 @@ done
 sleep 1
 owner=$(qdbus6 org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetConnectionUnixProcessID org.kde.KWin)
 [[ "$owner" == "$kwin" ]] || { echo "Refusing to use a different compositor" >&2; exit 1; }
-mpv --no-config --vo=wlshm --no-audio --fs --image-display-duration=inf "$out/checker.png" >"$out/pattern.log" 2>&1 &
+# A separate, software-rendered window keeps the backdrop independent of Plico.
+GDK_BACKEND=wayland GSK_RENDERER=cairo python3 - "$out/checker.png" >"$out/pattern.log" 2>&1 <<'CHECKER' &
+import sys
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk
+
+def show_pattern(app):
+    window = Gtk.ApplicationWindow(application=app, decorated=False)
+    window.set_child(Gtk.Picture.new_for_filename(sys.argv[1]))
+    window.fullscreen()
+    window.present()
+
+app = Gtk.Application()
+app.connect("activate", show_pattern)
+sys.exit(app.run([]))
+CHECKER
 pattern=$!
 sleep 1
 "${CARGO_TARGET_DIR:-target}/ci/examples/window_glass" >"$out/window.log" 2>&1 &

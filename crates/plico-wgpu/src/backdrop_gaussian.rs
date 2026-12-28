@@ -82,6 +82,8 @@ struct BackdropWorkspace {
     _temporary: Rc<wgpu::Texture>,
 }
 
+#[derive(plico_renderer::Defaults)]
+#[required(reduction_shader, blur)]
 pub(crate) struct GaussianBackdrops {
     reduction_shader: wgpu::ShaderModule,
     downsample: [Option<wgpu::ComputePipeline>; 3],
@@ -106,23 +108,12 @@ impl GaussianBackdrops {
             "Plico fixed backdrop area reduction",
             include_str!("backdrop_gaussian.wgsl").into(),
         );
-        Self {
-            reduction_shader,
-            downsample: [None, None, None],
-            blur: Blur::for_backdrop(device),
-            slots: Vec::new(),
-            carried: FxHashMap::default(),
-            scratch: FxHashMap::default(),
-            first_available: 0,
-            allocations: 0,
-            reuses: 0,
-            committed: false,
-        }
+        Self::with_defaults(reduction_shader, Blur::for_backdrop(device))
     }
 
     pub fn prepare_frame(
         &mut self,
-        reads: &rustc_hash::FxHashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
+        reads: &FxHashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
         mut retained: Option<&mut Vec<usize>>,
     ) {
         self.carried.clear();
@@ -221,22 +212,20 @@ impl GaussianBackdrops {
 
         let index = self.first_available;
         {
-            let snapshot = crate::texture::create_2d(
+            let snapshot = crate::texture::single_level(
                 device,
-                Some("Plico fixed backdrop snapshot"),
-                crate::texture::extent_2d(size),
-                1,
+                "Plico fixed backdrop snapshot",
+                size,
                 wgpu::TextureFormat::Rgba8Unorm,
                 wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             );
             let snapshot_view = snapshot.create_view(&Default::default());
             let reduced_size = [size[0].div_ceil(down), size[1].div_ceil(down)];
             let (reduced, down_bind) = if down > 1 {
-                let reduced = crate::texture::create_2d(
+                let reduced = crate::texture::single_level(
                     device,
-                    Some("Plico fixed backdrop reduction"),
-                    crate::texture::extent_2d(reduced_size),
-                    1,
+                    "Plico fixed backdrop reduction",
+                    reduced_size,
                     wgpu::TextureFormat::Rgba8Unorm,
                     wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
                 );

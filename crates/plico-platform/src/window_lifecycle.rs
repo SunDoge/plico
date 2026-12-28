@@ -79,14 +79,12 @@ impl WindowLifecycle {
         }
     }
 
-    /// Return the current native-resource presence.
-    pub fn presence(self) -> WindowPresence {
-        self.presence
-    }
-
-    /// Monotonic generation incremented whenever a surface is recreated.
-    pub fn surface_generation(self) -> u64 {
-        self.surface_generation
+    crate::field_getters! {
+        (self);
+        /// Return the current native-resource presence.
+        presence: WindowPresence,
+        /// Monotonic generation incremented whenever a surface is recreated.
+        surface_generation: u64,
     }
 
     /// Apply an intent and return the platform operation required, if any.

@@ -6,7 +6,7 @@ use plico_tree::Ui;
 use std::{
     ffi::OsString,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 /// Compression for video output. Auto selects VP9 for WebM and H.264 otherwise.
@@ -68,26 +68,18 @@ where
         });
     }
     if !prores && (!comp.width.is_multiple_of(2) || !comp.height.is_multiple_of(2)) {
-        return Err(Error::InvalidComposition {
-            message: format!("{codec:?} requires even dimensions"),
-        });
+        return Err(Error::composition(format!(
+            "{codec:?} requires even dimensions"
+        )));
     }
     let alpha = comp.transparent && matches!(codec, Codec::Vp9 | Codec::ProRes4444);
     let directory = path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(directory).map_err(|source| Error::Io {
-        operation: "create video directory",
-        path: directory.to_owned(),
-        source,
-    })?;
+    std::fs::create_dir_all(directory).map_err(Error::io("create video directory", directory))?;
     let temporary = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|source| Error::Io {
-            operation: "reserve temporary video",
-            path: directory.to_owned(),
-            source,
-        })?
+        .map_err(Error::io("reserve temporary video", directory))?
         .into_temp_path();
     if options.encoder == super::Encoder::System {
         #[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
@@ -126,8 +118,7 @@ where
     let binary: OsString = options
         .ffmpeg
         .as_deref()
-        .map(Path::as_os_str)
-        .unwrap_or_else(|| std::ffi::OsStr::new("ffmpeg"))
+        .map_or_else(|| std::ffi::OsStr::new("ffmpeg"), Path::as_os_str)
         .to_owned();
     let (rate_num, rate_den) = frame_rate(comp.fps);
     let mut command = FfmpegCommand::new_with_path(binary.clone());
@@ -212,11 +203,9 @@ where
     }
     command.args(["-f", container]);
     command.overwrite().output(&temporary);
-    let mut child = command.spawn().map_err(|source| Error::Io {
-        operation: "start ffmpeg",
-        path: PathBuf::from(&binary),
-        source,
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(Error::io("start ffmpeg", Path::new(&binary)))?;
     let mut stdin = child.take_stdin().ok_or_else(|| Error::Ffmpeg {
         message: "ffmpeg did not expose stdin".into(),
     })?;
@@ -237,21 +226,15 @@ where
         } else {
             stdin.write_all(image.rgba())
         };
-        write.map_err(|source| Error::Io {
-            operation: "write ffmpeg frame",
-            path: temporary.to_path_buf(),
-            source,
-        })
+        write.map_err(Error::io("write ffmpeg frame", &temporary))
     });
     drop(stdin);
     if render_result.is_err() {
         let _ = child.kill();
     }
-    let status = child.wait().map_err(|source| Error::Io {
-        operation: "wait for ffmpeg",
-        path: temporary.to_path_buf(),
-        source,
-    })?;
+    let status = child
+        .wait()
+        .map_err(Error::io("wait for ffmpeg", &temporary))?;
     let stderr = stderr_reader.join().unwrap_or_default();
     render_result?;
     if !status.success() {
@@ -277,11 +260,7 @@ fn publish_video(temporary: tempfile::TempPath, path: &Path, overwrite: bool) ->
                 path: path.to_owned(),
             }
         } else {
-            Error::Io {
-                operation: "publish video",
-                path: path.to_owned(),
-                source: error.error,
-            }
+            Error::io("publish video", path)(error.error)
         }
     })
 }

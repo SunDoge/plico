@@ -9,16 +9,12 @@ impl Sound {
         let byte_rate = self
             .sample_rate
             .checked_mul(u32::from(stride))
-            .ok_or(Error::Invalid {
-                reason: "WAVE byte rate overflow",
-            })?;
+            .ok_or(Error::invalid("WAVE byte rate overflow"))?;
         let len = u32::try_from(self.samples.len())
             .ok()
             .and_then(|n| n.checked_mul(2))
             .filter(|&n| n <= u32::MAX - 36)
-            .ok_or(Error::Invalid {
-                reason: "WAVE exceeds RIFF size limit",
-            })?;
+            .ok_or(Error::invalid("WAVE exceeds RIFF size limit"))?;
         writer.write_all(b"RIFF")?;
         writer.write_all(&(36 + len).to_le_bytes())?;
         writer.write_all(b"WAVEfmt ")?;

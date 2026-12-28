@@ -2,6 +2,7 @@
 
 use kurbo::{Affine, Rect, Stroke};
 use peniko::Color;
+use plico_renderer::BoxContour;
 use plico_renderer::{Scene, image::RasterImage, style::CornerRadii};
 
 const FACE: Rect = Rect::new(10., 10., 90., 90.);
@@ -21,7 +22,7 @@ fn render(scene: &Scene) -> image::RgbaImage {
 fn rounded_native_widget_is_clipped_without_overflow_hidden() {
     let mut widget = Scene::new();
     let local = Rect::new(0., 0., 80., 80.);
-    widget.push_box_clip(Affine::IDENTITY, local, CornerRadii::uniform(12.), 0.);
+    widget.push_box_clip(Affine::IDENTITY, BoxContour::new(local, 12.).smoothing(0.));
     draw_rect(&mut widget, local, RED);
     widget.pop_layer();
 
@@ -37,14 +38,15 @@ fn node_background_preserves_individual_corner_radii() {
     let mut scene = Scene::new();
     scene.draw_box_fill(
         Affine::IDENTITY,
-        FACE,
-        CornerRadii {
-            top_left: 0.,
-            top_right: 20.,
-            bottom_right: 0.,
-            bottom_left: 20.,
-        },
-        1.,
+        BoxContour::new(
+            FACE,
+            CornerRadii {
+                top_left: 0.,
+                top_right: 20.,
+                bottom_right: 0.,
+                bottom_left: 20.,
+            },
+        ),
         RED,
     );
 
@@ -58,7 +60,7 @@ fn node_background_preserves_individual_corner_radii() {
 #[test]
 fn side_specific_border_respects_the_outer_corner_radius() {
     let mut scene = Scene::new();
-    scene.push_box_clip(Affine::IDENTITY, FACE, CornerRadii::uniform(16.), 0.);
+    scene.push_box_clip(Affine::IDENTITY, BoxContour::new(FACE, 16.).smoothing(0.));
     draw_rect(
         &mut scene,
         Rect::new(10., 10., 90., 14.),
@@ -124,7 +126,7 @@ fn offscreen_parent_clip_still_applies_to_transformed_descendant() {
 #[test]
 fn offscreen_parent_opacity_still_applies_to_transformed_descendant() {
     let mut scene = Scene::new();
-    scene.push_opacity_layer(0.5);
+    scene.push_layer(0.5);
     append_transformed_child(&mut scene, Rect::new(-100., 10., -50., 60.));
     scene.pop_layer();
 

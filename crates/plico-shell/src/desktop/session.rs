@@ -14,7 +14,7 @@ mod platform;
 #[cfg(target_os = "windows")]
 #[path = "session/windows.rs"]
 mod platform;
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(desktop_target))]
 mod platform {
     pub(in crate::desktop) struct Monitor;
     impl Monitor {

@@ -17,33 +17,20 @@ impl Prefilter {
     }
 
     fn new_render(device: &wgpu::Device) -> Self {
-        let layout = bindings::layout(
+        let layout =
+            bindings::fragment_layout(device, "Plico backdrop prefilter", [bindings::TEXTURE_2D]);
+
+        let pipeline = crate::pipeline::fullscreen_color(
             device,
-            Some("Plico backdrop prefilter"),
-            [(
-                wgpu::ShaderStages::FRAGMENT,
-                bindings::sampled(wgpu::TextureViewDimension::D2, false),
-            )],
-        );
-        let shader = crate::pipeline::shader_module(
-            device,
-            "backdrop area prefilter",
+            "Plico backdrop area prefilter",
+            &[Some(&layout)],
             concat!(
                 include_str!("fullscreen_vertex.wgsl"),
                 include_str!("backdrop_prefilter.wgsl"),
                 include_str!("prefilter_area.wgsl")
             )
             .into(),
-        );
-        let pipeline_layout = crate::pipeline::layout(device, None, &[Some(&layout)]);
-        let pipeline = crate::pipeline::fullscreen_color(
-            device,
-            "Plico backdrop area prefilter",
-            &pipeline_layout,
-            &shader,
             (wgpu::TextureFormat::Rgba8Unorm, None),
-            ("vs", "fs"),
-            &[],
         );
         Self::Render { pipeline, layout }
     }

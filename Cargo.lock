@@ -3239,6 +3239,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-tree",
+ "plico-video",
 ]
 
 [[package]]
@@ -5457,21 +5458,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
-name = "libmpv2"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f3d44c1c29b866d44453249d1d8b2822d891fdabd08359a5b85bb6944445e70"
-dependencies = [
- "libmpv2-sys",
-]
-
-[[package]]
-name = "libmpv2-sys"
-version = "4.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edb32cabe7176b7d270b0dca6ff418b75187ae8d3854423e3d06fbff376841e4"
-
-[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7487,7 +7473,6 @@ dependencies = [
  "icu_provider_adapters",
  "icu_provider_blob",
  "plico",
- "plico-renderer",
  "plico-tree",
  "serde_json",
  "snafu",
@@ -7740,6 +7725,7 @@ dependencies = [
  "ashpd",
  "block2 0.6.2",
  "cap-primitives",
+ "cfg_aliases",
  "clipboard-rs",
  "clipboard-win",
  "dpi",
@@ -7949,16 +7935,11 @@ version = "0.10.2"
 dependencies = [
  "crc32fast",
  "gif",
- "glow 0.18.0",
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
  "js-sys",
- "libloading",
- "libmpv2",
- "libmpv2-sys",
  "plico",
- "plico-desktop",
  "plico-renderer",
  "plico-tree",
  "plico-wgpu",
@@ -8023,6 +8004,7 @@ dependencies = [
  "ash",
  "block2 0.6.2",
  "bytemuck",
+ "cfg_aliases",
  "dpi",
  "fearless_simd",
  "image",
@@ -8049,6 +8031,7 @@ dependencies = [
  "raw-window-handle",
  "resvg",
  "rustc-hash 2.1.3",
+ "serde",
  "snafu",
  "swash",
  "tracing",
@@ -8071,6 +8054,7 @@ name = "plico-wgpu-bevy"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
+ "cfg_aliases",
  "fearless_simd",
  "kurbo",
  "libc",

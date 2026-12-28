@@ -287,7 +287,7 @@ impl Native {
             &self.editor,
             setTextContentType,
             *const UITextContentType,
-            if matches!(state.purpose, OneTimeCode { .. }) {
+            if matches!(state.input.purpose, OneTimeCode { .. }) {
                 UITextContentTypeOneTimeCode
             } else {
                 std::ptr::null()
@@ -297,13 +297,13 @@ impl Native {
             &self.editor,
             setSecureTextEntry,
             objc2::runtime::Bool,
-            matches!(state.purpose, Password | Pin).into(),
+            matches!(state.input.purpose, Password | Pin).into(),
         );
         set_trait!(
             &self.editor,
             setKeyboardType,
             isize,
-            (match state.purpose {
+            (match state.input.purpose {
                 Number => UIKeyboardType::NumbersAndPunctuation,
                 Pin | OneTimeCode { numeric: true } => UIKeyboardType::NumberPad,
                 Phone => UIKeyboardType::PhonePad,
@@ -317,7 +317,7 @@ impl Native {
             &self.editor,
             setAutocorrectionType,
             isize,
-            (if state.completion {
+            (if state.input.completion {
                 UITextAutocorrectionType::Default
             } else {
                 UITextAutocorrectionType::No
@@ -328,14 +328,14 @@ impl Native {
             &self.editor,
             setSpellCheckingType,
             isize,
-            (if state.spellcheck {
+            (if state.input.spellcheck {
                 UITextSpellCheckingType::Default
             } else {
                 UITextSpellCheckingType::No
             })
             .0,
         );
-        ivars.multiline.set(state.multiline);
+        ivars.multiline.set(state.input.multiline);
         self.delegate.reset(&self.editor);
         ivars.client.set(client);
         self.editor.becomeFirstResponder();

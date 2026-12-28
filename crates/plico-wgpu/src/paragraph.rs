@@ -1,8 +1,7 @@
 //! Install the native paragraph service and share its cache with scene preparation.
 use crate::{Error, Renderer, Result};
 use plico_renderer::TextContext;
-#[cfg(target_os = "linux")]
-pub use plico_text::ParagraphCacheStats;
+use plico_text::ParagraphCacheStats;
 use plico_text::{TextSystem, valid_device_scale};
 #[cfg(target_os = "linux")]
 use {
@@ -22,9 +21,7 @@ impl Renderer {
     /// Install the same platform layout service used by the compositor.
     pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
         if !valid_device_scale(scale) {
-            return Err(Error::InvalidInput {
-                reason: "invalid system text device scale".into(),
-            });
+            return Err(Error::invalid("invalid system text device scale"));
         }
         let mut engine = self.text_system()?.clone();
         engine.set_device_scale(scale);
@@ -37,6 +34,13 @@ impl Renderer {
     fn invalidate_native_text_scene(&mut self) {
         self.prepared_cache.clear();
         self.invalidate_scene_damage();
+    }
+
+    /// Inspect the native paragraph and raster caches separately from the GPU atlas.
+    pub fn paragraph_cache_stats(&self) -> ParagraphCacheStats {
+        self.paragraphs
+            .as_ref()
+            .map_or_else(Default::default, TextSystem::cache_stats)
     }
 
     /// Release derived layout/atlas storage. Registered fonts and live paragraphs survive.
@@ -54,13 +58,6 @@ impl Renderer {
 impl Renderer {
     pub(crate) fn paragraph_generation(&self) -> Option<u64> {
         self.paragraphs.as_ref().map(TextSystem::generation)
-    }
-
-    /// Inspect layout memory separately from the glyph atlas.
-    pub fn paragraph_cache_stats(&self) -> ParagraphCacheStats {
-        self.paragraphs
-            .as_ref()
-            .map_or_else(Default::default, TextSystem::cache_stats)
     }
 
     #[tracing::instrument(

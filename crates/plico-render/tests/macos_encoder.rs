@@ -1,7 +1,6 @@
 #![cfg(target_os = "macos")]
 use plico::Color;
-use plico_render::{Codec, Composition, Encoder, VideoOptions, video};
-use plico_tree::widgets::column;
+use plico_render::Codec;
 mod media;
 #[path = "media/system.rs"]
 mod system;
@@ -19,35 +18,19 @@ fn system_exports_h264_hevc_prores_hq_and_prores4444_with_frame_timing_and_audio
         (Codec::ProRes4444, "ap4h", "mov", true, true),
     ] {
         let constant_rate = codec == Codec::Hevc;
-        let mut comp = Composition::new(320, 192, 12, |cx, f| {
-            if audio && f.index >= 6 {
-                f.audio(&tone, Default::default());
-            }
-            column()
-                .width_full()
-                .height_full()
-                .background(if f.index < 6 {
-                    Color::rgba(255, 0, 0, if alpha { 128 } else { 255 })
-                } else {
-                    Color::rgba(0, 0, 255, 255)
-                })
-                .show(cx, |_| {});
-        })
-        .fps(30000. / 1001.)
-        .transparent(alpha);
         let path = dir.path().join(format!("clip-{tag}.{ext}"));
-        video(
-            &mut comp,
+        system::export(
             &path,
-            VideoOptions {
-                encoder: Encoder::System,
-                codec,
-                constant_rate,
-                ffmpeg: Some(dir.path().join("missing-encoder")),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+            codec,
+            constant_rate,
+            [320, 192],
+            12,
+            [
+                Color::rgba(255, 0, 0, if alpha { 128 } else { 255 }),
+                Color::rgba(0, 0, 255, 255),
+            ],
+            audio.then_some((&tone, 6)),
+        );
         let probe = |stream: &str, entries: &str| {
             media::probe(
                 &path,

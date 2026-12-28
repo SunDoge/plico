@@ -12,10 +12,18 @@ plico.workspace = true
 plico-tree.workspace = true
 plico-desktop = { path = "crates/plico-desktop", default-features = false, features = ["wgpu"] }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+plico-video = { path = "crates/plico-video", optional = true, features = ["ui", "gstreamer-wgpu"] }
+
 [features]
+gstreamer-player = ["dep:plico-video"]
 macos-webview = ["plico-desktop/macos-webview"]
 windows-webview = ["plico-desktop/windows-webview"]
 linux-webview = ["plico-desktop/linux-webview"]
+
+[[example]]
+name = "gstreamer_player"
+required-features = ["gstreamer-player"]
 
 [workspace]
 resolver = "3"

@@ -3,14 +3,11 @@
 #![warn(missing_docs)]
 
 pub mod accessibility;
-pub use plico_platform::app_dirs;
-pub use plico_platform::effect;
 pub use plico_platform::embedded_view::{EmbeddedViewKey, EmbeddedViewPlacement};
+pub use plico_platform::{app_dirs, effect};
 pub mod event;
 pub mod widget;
-pub use plico_platform::ResourceKey;
-pub use plico_platform::allowed_external_url;
-pub use plico_platform::{window, window_lifecycle};
+pub use plico_platform::{ResourceKey, allowed_external_url, window, window_lifecycle};
 
 pub use app_dirs::{AppDirectories, AppDirectoryConfig};
 pub use effect::{

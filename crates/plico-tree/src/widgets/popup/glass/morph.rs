@@ -1,12 +1,7 @@
 use kurbo::{Affine, Rect};
-use peniko::BlendMode;
+use plico::materials::GlassFace;
 use plico::materials::{PopupMorph, PopupMorphPose};
-use plico_renderer::{
-    Scene,
-    corner_shape::corner_shape,
-    filter::{BlurEdge, GaussianBlur},
-    style::CornerRadii,
-};
+use plico_renderer::{Scene, corner_shape::corner_shape, filter::GaussianBlur, style::CornerRadii};
 
 use crate::{NodeId, PaintCx, widgets::ButtonWidget};
 
@@ -31,14 +26,16 @@ impl GlassPopup {
             radius,
             geometry.menu,
         );
-        let mut face = self.material.popup_morph_surface(cx.theme(), pose.radius);
-        face.values[14] = pose.frost;
-        face.values[23] = f32::from(pose.expanded_face);
+        let morph = GlassFace::MorphPanel {
+            frost: pose.frost,
+            expanded: pose.expanded_face,
+        };
+        let face = self.material.resolve_face(cx.theme(), pose.radius, morph);
         self.paint_face(cx, scene, 1, pose.bounds, face, None);
         if !pose.expanded_face {
-            let [trigger, _] = self
+            let trigger = self
                 .material
-                .popup_shader_surfaces(cx.theme(), [pose.radius, radius]);
+                .resolve_face(cx.theme(), pose.radius, GlassFace::Trigger);
             self.paint_face(cx, scene, 0, pose.bounds, trigger, None);
         }
         paint_trigger_label(cx, scene, geometry.anchor_id, anchor, &pose);
@@ -63,13 +60,9 @@ fn paint_trigger_label(
     if let Some(trigger) = widget.as_any().downcast_ref::<ButtonWidget>() {
         let panel = cx.rect;
         cx.rect = anchor + kurbo::Vec2::new(0., f64::from(pose.trigger_shift));
-        if opacity < 1. {
-            scene.push_clipped_layer(opacity, &cx.rect());
-        }
-        trigger.paint_label(cx, scene);
-        if opacity < 1. {
-            scene.pop_layer();
-        }
+        scene.fade(opacity, Some(cx.rect()), |scene| {
+            trigger.paint_label(cx, scene);
+        });
         cx.rect = panel;
     }
     cx.tree.pod_mut(anchor_id).restore_widget(widget);
@@ -92,16 +85,10 @@ fn paint_contents(cx: &mut PaintCx<'_>, scene: &mut Scene, pose: &PopupMorphPose
     }
     let clip = corner_shape(morph, CornerRadii::uniform(pose.radius), 1.);
     scene.push_clip(&clip);
-    let blur = (pose.content_blur > 0.).then_some(GaussianBlur {
-        sigma: pose.content_blur,
-        edge: BlurEdge::Transparent,
-    });
-    scene.push_layer(
-        BlendMode::default(),
-        pose.content_opacity,
-        Affine::IDENTITY,
+    let blur = (pose.content_blur > 0.).then_some(GaussianBlur::new(pose.content_blur));
+    scene.push_clipped_layer(
+        plico_renderer::Layer::new(pose.content_opacity).blur(blur),
         &morph,
-        blur,
     );
     let mut content = Scene::new();
     cx.paint_children(&mut content);

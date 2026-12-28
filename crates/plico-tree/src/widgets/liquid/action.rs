@@ -1,11 +1,12 @@
 //! Action optics migrated from Plico's original Liquid Glass control.
 
+use plico::materials::GlassFace;
 use std::time::Duration;
 
 use plico::{Easing, OpticalSpring, materials::action_icon_shader};
 
 use crate::{
-    Align, Color, Justify, LiquidGlass, NodeId, Ui,
+    Align, Color, LiquidGlass, NodeId, Ui,
     widgets::{button_base, column, glass_surface::paint_glass, row, shader, text},
 };
 
@@ -26,9 +27,12 @@ pub fn action_button_with_label(ui: &mut Ui<'_>, label: &str, state: ActionState
     show(ui, label, label, state, state != ActionState::Idle)
 }
 
+#[derive(plico::Defaults)]
+#[required(state, previous)]
 struct Motion {
     id: Option<NodeId>,
     state: ActionState,
+    #[initial((state == ActionState::Pending).then_some(previous))]
     started: Option<Duration>,
     previous: Duration,
     hovered: bool,
@@ -38,25 +42,13 @@ struct Motion {
     pressure: OpticalSpring,
     scale: OpticalSpring,
     nod: f32,
+    #[initial(f32::from(state != ActionState::Idle))]
     closing: f32,
 }
 
 impl Motion {
     fn new(state: ActionState, now: Duration) -> Self {
-        Self {
-            id: None,
-            state,
-            started: (state == ActionState::Pending).then_some(now),
-            previous: now,
-            hovered: false,
-            pressed: false,
-            width: OpticalSpring::default(),
-            height: OpticalSpring::default(),
-            pressure: OpticalSpring::default(),
-            scale: OpticalSpring::default(),
-            nod: 0.,
-            closing: f32::from(state != ActionState::Idle),
-        }
+        Self::with_defaults(state, now)
     }
 
     fn update(&mut self, state: ActionState, now: Duration, width: f32, reduced: bool) -> Optics {
@@ -128,44 +120,32 @@ impl Motion {
     }
 }
 
+#[derive(plico::Defaults)]
 struct Optics {
+    #[initial(true)]
     apart: bool,
+    #[initial(1.)]
     elapsed: f32,
+    #[initial(1.)]
     scale: f32,
     grow: [f32; 2],
+    #[initial(1.)]
     k: f32,
     closing: f32,
     pressure: f32,
     active: bool,
 }
 
-impl Default for Optics {
-    fn default() -> Self {
-        Self {
-            apart: true,
-            elapsed: 1.,
-            scale: 1.,
-            grow: [0.; 2],
-            k: 1.,
-            closing: 0.,
-            pressure: 0.,
-            active: false,
-        }
-    }
-}
-
 #[rustfmt::skip]
 fn show(ui: &mut Ui<'_>, label: &str, display: &str, state: ActionState, disabled: bool) -> bool {
     let now = ui.now();
-    let reduced = ui.display_preferences().reduce_motion;
+    let reduced = ui.reduced_motion();
     ui.local(
         || Motion::new(state, now),
         |motion, ui| {
             let width = motion.id.and_then(|id| ui.rect_of(id)).map_or(200., |rect| rect.width() as f32);
             let optics = motion.update(state, now, width, reduced);
-            if optics.active {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(optics.active);
             let motion_params = if optics.apart { spring(5., 0.72) } else { spring(13., 0.7) };
             let separation = ui.animate_to(f32::from(optics.apart), motion_params).clamp(0., 1.06);
             let swap = Easing::cubic_bezier(0.2, 0.8, 0.2, 1.).sample(f64::from((optics.elapsed / 0.38).min(1.))) as f32;
@@ -178,29 +158,28 @@ fn show(ui: &mut Ui<'_>, label: &str, display: &str, state: ActionState, disable
                 .disabled(disabled).show_children_id(ui, |ui| {
                 row().height(48.).align(Align::Center).padding_left(24.).padding_right(42. + 36. * spacer)
                     .scale(optics.scale).show(ui, |ui| {
-                        let material = LiquidGlass {
-                            tint: Color::Foreground,
-                            tint_opacity: 1.,
-                            fallback: Color::Foreground,
-                            ..LiquidGlass::lens()
-                        };
-                        paint_glass(ui, material, 24., 0., |ui, glass| {
-                            glass.droplet_shader_surface(ui.theme(), separation, optics.grow,
-                                [optics.k, optics.closing, optics.pressure])
-                        }).expect("valid glass action shader");
+                        let material = LiquidGlass::lens().tinted(Color::Foreground, 1.);
+                        paint_glass(
+                            ui,
+                            material,
+                            24.,
+                            GlassFace::Droplet {
+                                separation,
+                                grow: optics.grow,
+                                shape: [optics.k, optics.closing, optics.pressure],
+                            },
+                        ).expect("valid glass action shader");
                         text(display).wrap(false).font_size(15.).weight(600).color(Color::Surface).opacity(swap)
                             .semantic_hidden().show(ui);
                         action_icon(ui, state, optics.elapsed, swap, spacer, reduced);
                     });
             });
             motion.id = Some(id);
-            let changed = motion.hovered != activation.response.hovered()
-                || motion.pressed != activation.response.pressed();
-            motion.hovered = activation.response.hovered();
-            motion.pressed = activation.response.pressed();
-            if changed {
-                ui.request_rebuild();
-            }
+            let changed =
+                motion.hovered != activation.hovered() || motion.pressed != activation.pressed();
+            motion.hovered = activation.hovered();
+            motion.pressed = activation.pressed();
+            ui.request_rebuild_if(changed);
             activation.clicked()
         },
     )
@@ -225,9 +204,9 @@ fn action_icon(
     };
     let tone = ui.theme().surface;
     let channel = |shift: u32| ((tone >> shift) & 255) as f32 / 255.;
-    column().absolute_right(3. * (1. - spacer), 0.).size(48., 48.).align(Align::Center).justify(Justify::Center)
-        .translate(0., 4. * (1. - opacity)).opacity(opacity).show(ui, |ui| {
-            shader(action_icon_shader()).size(18., 18.).values(&[
+    column().absolute_right(3. * (1. - spacer), 0.).square(48.).center().translate(0., 4. * (1. - opacity))
+        .opacity(opacity).show(ui, |ui| {
+            shader(action_icon_shader()).square(18.).values(&[
                 state as u8 as f32,
                 phase,
                 channel(16),

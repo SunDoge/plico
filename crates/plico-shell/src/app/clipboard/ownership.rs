@@ -11,10 +11,7 @@ use x11rb::{
 };
 
 fn unsupported(message: &str) -> EffectResult {
-    EffectResult::Error {
-        code: EffectErrorCode::Unsupported,
-        message: message.into(),
-    }
+    EffectErrorCode::Unsupported.with_message(message)
 }
 
 pub(crate) fn clear() -> EffectResult {
@@ -22,9 +19,9 @@ pub(crate) fn clear() -> EffectResult {
     if super::super::native::wayland_session() {
         return unsupported("conditional clipboard clear requires an X11 session");
     }
-    clear_x11().unwrap_or_else(|error| EffectResult::Error {
-        code: EffectErrorCode::PlatformFailure,
-        message: format!("X11 clipboard ownership check failed: {error}"),
+    clear_x11().unwrap_or_else(|error| {
+        EffectErrorCode::PlatformFailure
+            .with_message(format!("X11 clipboard ownership check failed: {error}"))
     })
 }
 

@@ -8,11 +8,11 @@ const TOGGLE: &str = "Autoplay animations";
 fn showcase(width: u32, height: u32) -> TreeTester<RetainedGallery> {
     let mut view = RetainedGallery::default();
     view.shell.navigation.go(Page::LiquidGlassShowcase);
-    TreeTester::with_viewport(view, Size::new(width as f32, height as f32))
+    TreeTester::with_viewport(view, (width as f32, height as f32))
 }
 
 fn has_select_glass(ui: &TreeTester<RetainedGallery>) -> bool {
-    ui.scene.flattened().commands.iter().any(|command| {
+    ui.scene.any_command(|command| {
         matches!(command, PaintCommand::Shader { effect, .. }
             if effect.values().get(39).is_some_and(|side| *side != 0.))
     })
@@ -29,7 +29,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
         let mut ui = showcase(width, height);
         let slider = ui.node_id(Slider, "Brightness");
         ui.click_toggle(TOGGLE);
-        ui.perform_action(SemanticAction::Focus { target: slider });
+        ui.focus(slider);
         let focus = ui.source.focused();
         assert!(focus.is_some());
         ui.advance(Duration::from_millis(300));
@@ -67,13 +67,7 @@ fn showcase_replays_visible_popups_without_exposing_them_or_capturing_focus() {
         }
         ui.click_toggle(TOGGLE);
         ui.advance(Duration::from_secs(4));
-        assert_eq!(
-            ui.semantics()
-                .expect_node(ComboBox, "Delivery")
-                .states
-                .expanded,
-            Some(false)
-        );
+        assert_eq!(ui.node(ComboBox, "Delivery").states.expanded, Some(false));
     }
 }
 
@@ -89,13 +83,10 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     ui.advance(Duration::from_millis(200));
     assert!(ui.find("Deploying").is_some());
     assert_eq!(brightness(&ui).numeric_value, Some(82.));
-    assert_eq!(
-        ui.semantics().expect_node(Tab, "Year").states.selected,
-        Some(true)
-    );
-    assert_eq!(ui.scene.flattened().commands.iter().filter(|command| {
+    assert_eq!(ui.node(Tab, "Year").states.selected, Some(true));
+    assert_eq!(ui.scene.count_commands(|command| {
         matches!(command, PaintCommand::Shader { effect, .. } if effect.values().get(22) == Some(&2.))
-    }).count(), 3);
+    }), 3);
     ui.advance(Duration::from_millis(1200));
     assert!(ui.find("Deployed").is_some());
     ui.advance(Duration::from_millis(1400));
@@ -112,10 +103,9 @@ fn showcase_autoplay_loops_and_restores_manual_values_and_reduced_motion() {
     assert_eq!(brightness(&ui).numeric_value, Some(65.));
     assert!(ui.find("Play").is_some());
     start(&mut ui);
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..Default::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     ui.advance(Duration::from_secs(4));
     let semantics = ui.semantics();
     let toggle = semantics.expect_node(CheckBox, TOGGLE);

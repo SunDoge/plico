@@ -1,46 +1,51 @@
 # 注入式逻辑时钟
 
-时钟属于宿主，应用和组件不直接读取 Instant。Clock trait 只返回从逻辑起点开始的 Duration：
+桌面应用用 `plico_desktop::run_tree` 或 `run_tree_with_services` 启动，宿主自动注入 `SystemClock`。自己管理原生窗口时，用 `TreeSource::for_window(view, &options)` 接入相同的时钟和透明背景策略。如果宿主需要保存或恢复检查点，改用 `TreeSource::with_clock` 并按需设置背景。
+
+`TreeSource::new(view)` 用于静态截图，默认时间为零。要让测试、回放或录制按指定时间出帧，把 `VirtualClock` 传给宿主。
 
 ```rust
-use plico::{Clock, VirtualClock};
-use plico_tree::TreeSource;
-use std::time::Duration;
+use plico::VirtualClock;
+use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::prelude::*;
 
-let clock = VirtualClock::default();
-let mut source = TreeSource::with_clock(gallery, clock.clone());
-clock.advance(Duration::from_millis(100))?;
-// 下一次 source.build_frame 使用推进后的时间，无需 sleep。
-```
+struct Timer;
 
-桌面 `run_tree` 使用 `SystemClock`；独立的 `TreeSource::new` 由调用方推进时间。外部可实现 Clock 注入时间，也可传入 Arc<T: Clock>。外部游戏循环、Bevy 或回放系统可以持有/更新共享时间源。尚未提供 Bevy 插件。Clock 要求单调递增；VirtualClock 的 set 拒绝回退，advance 检查溢出，clone 共享进度。暂停时停止推进；缩放和 tick 步长由宿主决定。暂停逻辑时间不等于自动暂停 native 重绘调度，调度仍由宿主管理。
-
-## 帧快照
-
-UiContext::time 返回 FrameTime { now, delta }，也可用 cx.now() / cx.delta()。宿主在帧开始采样一次，同帧事件稳定化的所有声明使用同一份快照，不能因为重复声明而推进动画。第一帧 delta=0；后续 delta 是相邻 build 帧的逻辑时间差。事件前提交也使用该时间域。
-
-核心 Engine 本身没有隐藏系统时钟，默认时间为零；独立核心测试可 set_time。Source 仍保留 build_frame_at / prepare_for_event_at 作为 Instant 测试入口，native Instant 仅是后端已有 motion 的内部桥接，UI/协议都使用 Duration。
-
-## 下一帧与同帧收敛
-
-```rust
-#[component]
-fn timer(cx: &mut UiContext) {
-    text!(cx, "{} ms", cx.now().as_millis());
-    if cx.now() < Duration::from_secs(1) {
-        cx.request_animation_frame();
+impl TreeView for Timer {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        fmt!("{} ms", ui.now().as_millis()).show(ui);
+        ui.request_animation_frame_if(ui.now() < Duration::from_millis(200));
     }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(Timer, clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    for step in [0, 100, 0, 100] {
+        clock.advance(Duration::from_millis(step))?;
+        source.render_frame(&mut scene, &mut text, (640, 300), 1.)?;
+    }
+    assert!(!source.has_anim());
+    Ok(())
 }
 ```
 
-Changes::ANIMATE 请求未来一帧，不导致同帧稳定化循环。Changes::VIEW 则请求同帧再声明；点击消费自动设置它，普通应用不维护 changed。计时逻辑结束后不再请求 ANIMATE，宿主恢复休眠。
+运行 `cargo run --locked -p plico-desktop --example virtual-clock` 会输出 0、100、100、200 毫秒对应的文字和下一帧请求。第二个 100 毫秒演示暂停。整个过程无需打开窗口或调用 `sleep`。
 
-同一时间源还驱动主题转场、Tree 的布局和样式转场及声明层值动画。时间不是每个控件自己的 now。宿主只在事件、deadline 或应用请求动画时重新声明；普通 hover/宿主 tween 帧可以复用应用声明。
+## 帧时间和调度
 
-长时间 idle 后开始动画会先更新时间基线，避免把 idle 时间计入新动画。若整个宿主停顿，下一帧按经过的逻辑时间快进，这是 elapsed-time 动画语义。VirtualClock 可以通过手动推进实现完全可重复的实验。
+`ui.time()` 返回 `FrameTime { now, delta }`，`ui.now()` 可单独读取当前时间。时钟初始采样的 `delta` 为零，后续采样使用相邻时间之差。在同一帧为处理输入而重复声明时，所有控件使用同一份时间快照。
 
-## 验证与尚未接入的部分
+- `ui.request_rebuild()` 请求在当前帧重新声明。仅当状态真的变化时调用，避免声明无法收敛。
+- `ui.request_animation_frame_if(active)` 在需要时请求下一帧。上例到了 200 毫秒就停止请求，空闲的窗口可以休眠。
+- `ui.request_rebuild_at(at)` 适合定时更新。普通悬停和宿主驱动的绘制动画可以直接复用已声明的内容。
 
-clock 测试验证外部 Duration 时钟、共享 virtual clock、暂停、回退/溢出拒绝、同帧时间一致、显示节奏动画请求、逻辑 deadline、布局 tween 和声明层 spring。桌面宿主已接入系统 reduced-motion；通用异步 executor 与 Bevy Time 桥接不进入核心，宿主实现应共享这个时钟接口。
+主题转场、布局、样式和数值动画共用宿主的时间源。长时间空闲后新动画会重设时间基线。若动画进行中宿主停顿，恢复时会按已过时间采样。桌面宿主同时接入系统的减弱动态效果偏好。
 
-可运行 `cargo run -p plico-desktop --example virtual-clock` 观察 0 → 100 → 100（暂停）→ 200 ms，最后 next_frame=false。整个实验没有 sleep、线程或窗口。
+## 外部时钟
+
+`Clock::now()` 返回从逻辑起点开始的 `Duration`，时间必须单调递增。可注入自己的 `Clock` 或 `Arc<T>`，其中 `T: Clock`。`VirtualClock` 的所有克隆共享进度，`set` 拒绝回退，`advance` 检查溢出。暂停、缩放和步长由宿主控制。暂停逻辑时间时，宿主还要决定是否继续调度重绘。
+
+Bevy 集成通过 `plico-bevy` 桥接时间，核心不依赖游戏循环或异步执行器。桌面时钟测试覆盖窗口调度、外部时间源、同帧采样和布局转场，虚拟时钟和动画测试还检查暂停、时间边界、定时更新和弹簧采样。

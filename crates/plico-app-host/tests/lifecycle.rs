@@ -1,7 +1,6 @@
 use plico::AppLifecycleEvent;
 use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
-use plico_renderer::UiEvent;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct LifecycleProbe {
@@ -57,15 +56,13 @@ impl HostService for Actor {
 fn deliver_lifecycle_without_redrawing_for_cache_only_changes() {
     use AppLifecycleEvent::*;
     let view = TreeServiceView::new(LifecycleProbe::default(), Actor::default());
-    let mut ui = TreeTester::with_viewport(view, Size::new(160., 80.));
+    let mut ui = TreeTester::with_viewport(view, (160., 80.));
     for (event, redraw, text) in [
         (Resumed, true, "Active"),
         (MemoryWarning, false, "Active"),
         (Suspended, true, "Inactive"),
     ] {
-        let response = ui
-            .source
-            .dispatch(&mut ui.text, UiEvent::AppLifecycle(event));
+        let response = ui.dispatch_without_frame(UiEvent::AppLifecycle(event));
         assert_eq!(response.request_redraw, redraw);
         ui.frame();
         assert!(ui.has_text(text));
@@ -86,7 +83,7 @@ fn deliver_dock_reopen_and_file_urls_to_the_primary_view() {
         UiEvent::Reopen { visible: false },
         UiEvent::OpenUrls(urls.clone()),
     ] {
-        assert!(ui.source.dispatch(&mut ui.text, event).request_redraw);
+        assert!(ui.dispatch_without_frame(event).request_redraw);
     }
     ui.frame();
     assert!(ui.has_text("Active"));

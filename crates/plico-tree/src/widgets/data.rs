@@ -1,16 +1,14 @@
 //! Navigation and structured data widgets composed from `plico-tree` owned builders.
 //!
 //! Covers: `pagination`, `ruby_text`, `link`, `fieldset`, `property_field`,
-//! `settings_section`, `settings_row`, `grid_view`, and `outline_row`.
+//! `settings_section`, `settings_row` and `grid_view`.
 
-use std::hash::Hash;
-
-use plico::Track;
+use crate::Component;
 
 use crate::{
     style::{Align, Color},
     ui::Ui,
-    widgets::{TableColumn, button, button_base, column, divider, grid, row, spacer, text},
+    widgets::{button, button_base, column, control_row, divider, grid, row, spacer, text},
 };
 
 /// One-based pagination with at most five numeric buttons regardless of the total.
@@ -25,8 +23,8 @@ pub fn pagination(ui: &mut Ui<'_>, page: &mut usize, total_pages: usize) -> bool
         current.saturating_add(1).min(total),
         total,
     ];
-    let result = row().named_semantics(plico_renderer::SemanticRole::Navigation, "Pagination").gap(4.).wrap(true)
-        .align(Align::Center).show(ui, |ui| {
+    let result = control_row(4.).named_semantics(plico_renderer::SemanticRole::Navigation, "Pagination")
+        .wrap(true).show(ui, |ui| {
             let mut selected = current;
             if button("Previous").aria_label("Previous page").ghost().disabled(current == 1).show(ui).clicked()
                 && current > 1
@@ -61,6 +59,8 @@ pub fn pagination(ui: &mut Ui<'_>, page: &mut usize, total_pages: usize) -> bool
 }
 
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(base)]
 pub struct RubyText<'a> {
     base: &'a str,
     annotation: Option<&'a str>,
@@ -68,11 +68,7 @@ pub struct RubyText<'a> {
 }
 
 pub fn ruby_text(base: &str) -> RubyText<'_> {
-    RubyText {
-        base,
-        annotation: None,
-        font_size: None,
-    }
+    RubyText::with_defaults(base)
 }
 
 impl<'a> RubyText<'a> {
@@ -105,14 +101,15 @@ impl<'a> RubyText<'a> {
     }
 }
 
+leaf_component!(RubyText<'_> => ());
+
 /// Clickable accented link; returns `true` when clicked.
 #[rustfmt::skip]
 pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
     ui.scope(|ui| {
-        button_base(label).choice(plico_renderer::SemanticRole::Link).padding_x(4.).padding_y(2.).radius(4.)
-            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                text(label).font_size(13.).weight(500).color(Color::Accent).semantic_hidden().show(ui);
-            }).clicked()
+        button_base(label).choice(plico_renderer::SemanticRole::Link).padding([2., 4.]).radius(4.)
+            .hover_background(Color::ControlHover).child(
+                text(label).font_size(13.).weight(500).color(Color::Accent).semantic_hidden()).show(ui).clicked()
     })
 }
 
@@ -148,8 +145,8 @@ pub fn settings_row<R>(
     control: impl FnOnce(&mut Ui<'_>) -> R,
 ) -> R {
     ui.scope(|ui| {
-        row().width_full().gap(12.).align(Align::Center).show(ui, |ui| {
-            column().width(0.).grow(1.).gap(2.).show(ui, |ui| {
+        control_row(12.).width_full().show(ui, |ui| {
+            column().flex_width().gap(2.).show(ui, |ui| {
                 text(title).font_size(13.).weight(550).show(ui);
                 if let Some(desc) = description {
                     text(desc).font_size(12.).color(Color::Muted).show(ui);
@@ -169,56 +166,11 @@ pub fn grid_view(
     count: usize,
     mut render_item: impl FnMut(&mut Ui<'_>, usize),
 ) {
-    let cols = columns.max(1);
     ui.scope(|ui| {
-        grid().width_full().grid_columns(std::iter::repeat_n(Track::Fr(1.), cols)).gap(12.).show(ui, |ui| {
+        grid().width_full().equal_columns(columns).gap(12.).show(ui, |ui| {
             for i in 0..count {
                 ui.keyed(i, |ui| render_item(ui, i));
             }
         });
     });
-}
-
-/// Expandable hierarchical outline-table row; returns `true` when clicked.
-#[rustfmt::skip]
-pub fn outline_row(
-    ui: &mut Ui<'_>,
-    key: impl Hash,
-    depth: usize,
-    selected: bool,
-    open: Option<&mut bool>,
-    columns: &[TableColumn<'_>],
-    cells: &[&str],
-) -> bool {
-    ui.keyed(key, |ui| {
-        let indent = depth as f32 * 16.;
-        let prefix = match &open {
-            Some(flag) => {
-                if **flag { "▾ " } else { "▸ " }
-            }
-            None => "  ",
-        };
-        let label = cells.first().copied().unwrap_or("");
-        let tracks = columns.iter().map(|c| Track::Fr(c.weight));
-        let clicked = button_base(label).selected(selected).width_full().padding(0.)
-            .background(if selected { Color::Selection } else { Color::Panel })
-            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(7.).show(ui, |ui| {
-                    for (i, &cell) in cells.iter().enumerate() {
-                        if i == 0 {
-                            row().key(i).padding_left(indent).gap(4.).align(Align::Center).show(ui, |ui| {
-                                text(prefix).font_size(12.).color(Color::Muted).show(ui);
-                                text(cell).font_size(13.).weight(if selected { 600 } else { 400 }).show(ui);
-                            });
-                        } else {
-                            text(cell).key(i).font_size(13.).color(Color::Muted).show(ui);
-                        }
-                    }
-                });
-            }).clicked();
-        if clicked && let Some(flag) = open {
-            *flag = !*flag;
-        }
-        clicked
-    })
 }

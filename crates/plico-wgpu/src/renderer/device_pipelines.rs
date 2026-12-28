@@ -2,9 +2,12 @@ use super::*;
 use crate::bindings;
 use std::{cell::OnceCell, sync::OnceLock};
 
-static QUAD_WGSL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+// Shared vertex and pixel functions only. Each pipeline supplies its own
+// entry points, so shader assembly does not depend on WGSL source markers.
+static QUAD_COMMON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     [
         plico_renderer::shader::CAPSULE_WGSL,
+        plico_renderer::shader::CONTINUOUS_CORNER_WGSL,
         include_str!("../shape_coverage.wgsl"),
         include_str!("../clip_mask.wgsl"),
         include_str!("../quad.wgsl"),
@@ -32,15 +35,14 @@ pub(crate) struct DevicePipelines {
     pub(super) default_pipeline: wgpu::RenderPipeline,
     pub(super) image_samplers: std::rc::Rc<crate::image::ImageSamplers>,
     pub(super) blit: crate::blit::BlitPipelines,
-    pub(super) plus: OnceCell<wgpu::RenderPipeline>,
-    pub(super) erase: OnceCell<wgpu::RenderPipeline>,
+    pub(super) blends: BlendPipelines,
     video: OnceCell<VideoPipeline>,
     pub(super) classes: SharedClassPipelines,
 }
 
 fn instance_layout(attributes: &[wgpu::VertexAttribute]) -> wgpu::VertexBufferLayout<'_> {
     wgpu::VertexBufferLayout {
-        array_stride: std::mem::size_of::<Instance>() as u64,
+        array_stride: size_of::<Instance>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes,
     }
@@ -90,8 +92,7 @@ impl DevicePipelines {
             default_pipeline,
             image_samplers: Default::default(),
             blit: Default::default(),
-            plus: OnceCell::new(),
-            erase: OnceCell::new(),
+            blends: BlendPipelines::default(),
             video: OnceCell::new(),
             classes,
         })
@@ -99,16 +100,11 @@ impl DevicePipelines {
 
     pub(super) fn video(&self, device: &wgpu::Device) -> &VideoPipeline {
         self.video.get_or_init(|| {
-            let fragment = wgpu::ShaderStages::FRAGMENT;
-            let texture = bindings::sampled(wgpu::TextureViewDimension::D2, true);
-            let binding_layout = bindings::layout(
+            let texture = bindings::FILTERABLE_2D;
+            let binding_layout = bindings::fragment_layout(
                 device,
-                Some("Plico NV12 video"),
-                [
-                    (fragment, texture),
-                    (fragment, bindings::FILTERING_SAMPLER),
-                    (fragment, texture),
-                ],
+                "Plico NV12 video",
+                [texture, bindings::FILTERING_SAMPLER, texture],
             );
             let layout = crate::pipeline::layout(
                 device,
@@ -119,17 +115,14 @@ impl DevicePipelines {
                     Some(&self.atlas_layout),
                 ],
             );
-            let source = QUAD_WGSL.rsplit_once("@fragment").expect("quad fragment").0;
-            let code = format!(
-                "{source}\n{}\n{}",
-                include_str!("../video_yuv.wgsl"),
-                include_str!("../video_quad.wgsl"),
-            );
             let pipeline = Self::compile_class(
                 device,
                 &layout,
-                &code,
-                "",
+                concat!(
+                    include_str!("../video_yuv.wgsl"),
+                    "\n",
+                    include_str!("../video_quad.wgsl")
+                ),
                 ("vs_main", "fs_video"),
                 "Plico NV12 video",
             );
@@ -179,18 +172,13 @@ impl DevicePipelines {
         classes: &ClassPipelines,
         cancelled: impl Fn() -> bool,
     ) {
-        let source = QUAD_WGSL.as_str();
-        let common = &source[..source
-            .rfind("@fragment")
-            .expect("the quad shader defines one fragment entry point")];
         for (class, fragment, entry_points, label) in Self::class_pipeline_specs() {
             if cancelled() {
                 break;
             }
             let slot = class.slot().expect("class pipeline must be specialized");
-            classes[slot].get_or_init(|| {
-                Self::compile_class(device, layout, common, fragment, entry_points, label)
-            });
+            classes[slot]
+                .get_or_init(|| Self::compile_class(device, layout, fragment, entry_points, label));
         }
     }
 
@@ -200,24 +188,23 @@ impl DevicePipelines {
         material: &str,
     ) -> Result<(wgpu::ShaderModule, wgpu::RenderPipeline)> {
         if material.len() > 64 * 1024 {
-            return Err(Error::Shader {
-                message: "material exceeds 64 KiB".into(),
-            });
+            return Err(Error::shader("material exceeds 64 KiB"));
         }
-        let source = QUAD_WGSL
-            .replace("// PLICO_INTERFACE", crate::MATERIAL_INTERFACE)
-            .replace("// PLICO_MATERIAL", material);
-        let module = naga::front::wgsl::parse_str(&source).map_err(|e| Error::Shader {
-            message: e.emit_to_string(&source),
-        })?;
+        let source = [
+            QUAD_COMMON.as_str(),
+            crate::MATERIAL_INTERFACE,
+            material,
+            include_str!("../quad_material.wgsl"),
+        ]
+        .join("\n");
+        let module = naga::front::wgsl::parse_str(&source)
+            .map_err(|e| Error::shader(e.emit_to_string(&source)))?;
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::default(),
         )
         .validate(&module)
-        .map_err(|e| Error::Shader {
-            message: e.to_string(),
-        })?;
+        .map_err(|e| Error::shader(e.to_string()))?;
         if module
             .global_variables
             .iter()
@@ -226,9 +213,9 @@ impl DevicePipelines {
             != 5
             || module.entry_points.len() != 2
         {
-            return Err(Error::Shader {
-                message: "materials cannot introduce bindings or entry points".into(),
-            });
+            return Err(Error::shader(
+                "materials cannot introduce bindings or entry points",
+            ));
         }
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = crate::pipeline::shader_module(device, "Plico quad material", source.into());
@@ -241,9 +228,7 @@ impl DevicePipelines {
             "Plico SDF quads",
         );
         if let Some(error) = scope.pop().await {
-            return Err(Error::Shader {
-                message: error.to_string(),
-            });
+            return Err(Error::shader(error.to_string()));
         }
         Ok((shader, pipeline))
     }
@@ -322,12 +307,7 @@ impl DevicePipelines {
                     .into_iter()
                     .find(|spec| spec.0 == class)
                     .unwrap();
-                let common = QUAD_WGSL.rsplit_once("@fragment").unwrap().0;
-                module = crate::pipeline::shader_module(
-                    device,
-                    label,
-                    format!("{common}\n{body}").into(),
-                );
+                module = Self::class_module(device, label, body);
                 (&module, entry, label)
             };
             Self::formatted_quad(
@@ -365,16 +345,20 @@ impl DevicePipelines {
             &[Some(instance_layout(&attributes))],
         )
     }
+
+    fn class_module(device: &wgpu::Device, label: &str, stage: &str) -> wgpu::ShaderModule {
+        let source = [QUAD_COMMON.as_str(), stage].join("\n");
+        crate::pipeline::shader_module(device, label, source.into())
+    }
+
     fn compile_class(
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        common: &str,
         class: &str,
         entry_points: (&str, &str),
         label: &str,
     ) -> wgpu::RenderPipeline {
-        let shader =
-            crate::pipeline::shader_module(device, label, format!("{common}\n{class}").into());
+        let shader = Self::class_module(device, label, class);
         Self::quad_pipeline(
             device,
             layout,
@@ -430,8 +414,8 @@ impl DevicePipelines {
             ),
             (
                 PipelineClass::ColorGlyph,
-                COLOR_GLYPH_CLASS_SHADER,
-                ("vs_color_glyph", "fs_main"),
+                GLYPH_CLASS_SHADER,
+                ("vs_color_glyph", "fs_color_glyph"),
                 "Plico color glyph quads",
             ),
             (

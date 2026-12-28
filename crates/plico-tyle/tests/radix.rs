@@ -1,7 +1,7 @@
 #![cfg(feature = "packages")]
 #[path = "../examples/radix/demo.rs"]
 mod demo;
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 #[test]
 fn save_and_close_dialog() {
     let mut tester = page();
@@ -12,7 +12,7 @@ fn save_and_close_dialog() {
 }
 
 fn page() -> TreeTester<plico_tyle::ScriptView<demo::Settings>> {
-    TreeTester::with_viewport(demo::view().unwrap(), Size::new(680., 720.))
+    TreeTester::with_viewport(demo::view().unwrap(), (680., 720.))
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn packaged_settings_run_without_source() {
     let (module, controls) = built.package().load().unwrap();
     let view =
         plico_tyle::ScriptView::from_module(module, demo::Settings::default(), controls).unwrap();
-    let mut ui = TreeTester::with_viewport(view, Size::new(680., 720.));
+    let mut ui = TreeTester::with_viewport(view, (680., 720.));
     ui.click("Save");
     ui.click("Close");
     ui.click_toggle("Automatic backups");
@@ -92,13 +92,12 @@ fn menu_and_select_use_native_popups_and_keyboard_navigation() {
     use plico_renderer::SemanticRole;
     let mut ui = page();
     ui.click_toggle("Automatic backups");
-    let before = ui.find("Save").unwrap().bounds;
+    let before = ui.expect("Save").bounds;
     let [x, y, right, bottom] = ui.node_bounds(SemanticRole::ComboBox, "Backup interval");
     ui.click_point((x + right) * 0.5, (y + bottom) * 0.5);
     assert!(ui.find("Weekly").is_some());
-    assert_eq!(ui.find("Save").unwrap().bounds, before);
-    ui.press_key("ArrowDown");
-    ui.press_key("Enter");
+    assert_eq!(ui.expect("Save").bounds, before);
+    ui.press_keys(&["ArrowDown", "Enter"]);
     assert_eq!(ui.view().state().mode, 1);
     ui.click("Actions");
     ui.activate(SemanticRole::MenuItem, "Privacy");
@@ -144,26 +143,19 @@ fn inspect_distinguishes_available_controls_from_radix_calls() {
 fn security_controls() {
     let mut ui = page();
     ui.click("Security");
-    assert!(ui.has_text("desktop-7c42"));
-    assert!(ui.has_text("Ctrl"));
+    ui.assert_texts(&["desktop-7c42", "Ctrl"]);
     assert!(!ui.has_text("Verify session"));
     ui.click("Lock when idle");
     assert!(ui.view().state().idle_lock);
     assert_eq!(
-        ui.find("Lock when idle").unwrap().states.pressed,
+        ui.expect("Lock when idle").states.pressed,
         Some(plico_renderer::SemanticToggleState::On)
     );
-    assert!(ui.find("Lock on sleep").unwrap().disabled);
-    assert_eq!(
-        ui.find("Session details").unwrap().states.expanded,
-        Some(false)
-    );
+    assert!(ui.expect("Lock on sleep").disabled);
+    assert_eq!(ui.expect("Session details").states.expanded, Some(false));
     ui.click("Session details");
     assert!(ui.has_text("Verify session"));
-    assert_eq!(
-        ui.find("Session details").unwrap().states.expanded,
-        Some(true)
-    );
+    assert_eq!(ui.expect("Session details").states.expanded, Some(true));
     ui.click("Verify session");
     assert!(ui.has_text("Session verified"));
     ui.click("Session details");
@@ -202,8 +194,7 @@ fn security_keyboard_and_narrow_layout() {
     let device = ui.text_bounds("This computer").unwrap();
     let session = ui.text_bounds("desktop-7c42").unwrap();
     assert!(device.y1 <= session.y0 && session.x1 <= 380.);
-    ui.press_key("Tab");
-    ui.press_key("Space");
+    ui.press_keys(&["Tab", "Space"]);
     assert!(!ui.view().state().idle_lock);
     ui.dispatch_event(UiEvent::Key(KeyEvent::logical(
         KeyPhase::Up,
@@ -211,11 +202,9 @@ fn security_keyboard_and_narrow_layout() {
         plico::Modifiers::empty(),
     )));
     assert!(ui.view().state().idle_lock);
-    ui.press_key("Tab");
-    ui.press_key("Enter");
+    ui.press_keys(&["Tab", "Enter"]);
     assert!(ui.view().state().details);
-    ui.press_key("Tab");
-    ui.press_key("Enter");
+    ui.press_keys(&["Tab", "Enter"]);
     assert!(ui.view().state().checked_session);
     assert!(ui.view().error().is_none());
 }

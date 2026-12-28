@@ -1,6 +1,5 @@
 use super::*;
-use plico_window::{FrameDemand, FrameGate};
-use plico_window::{WindowEvent, WindowEvents};
+use plico_window::{FrameDemand, FrameGate, WindowEvent, WindowEvents};
 use sctk::reexports::calloop::Dispatcher;
 use wayland_client::{QueueHandle, globals::GlobalList};
 
@@ -17,7 +16,7 @@ pub struct WaylandLoop {
     wake: WakeCallback,
     startup_token: Option<String>,
     commands: Vec<WindowCommand>,
-    input_batch: plico_window::WindowEvents,
+    input_batch: WindowEvents,
 }
 
 impl WaylandLoop {
@@ -256,7 +255,7 @@ impl Driver for WaylandLoop {
     fn clipboard(&self, key: Key) -> Option<std::rc::Rc<dyn plico_window::Clipboard>> {
         Some(self.state.windows.get(&key)?.selection.clone())
     }
-    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+    fn frame(&self, key: Key) -> Option<&WindowFrame> {
         Some(&self.state.windows.get(&key)?.render)
     }
     fn wake(&self) -> WakeCallback {
@@ -535,22 +534,8 @@ impl Driver for WaylandLoop {
                 || matches!(&event, UiEvent::Key(k) if k.phase == plico_renderer::KeyPhase::Down)
                 || matches!(&event, UiEvent::Focus(_));
             let reset_ime = pointer_down && d.ime_target == Some(key) && d.ime.composing();
-            let drag = match &event {
-                UiEvent::NativeDrag(plico_renderer::NativeDragEvent::Hover(info)) => {
-                    Some((info.id, false))
-                }
-                UiEvent::NativeDrag(plico_renderer::NativeDragEvent::RequestDrop(info)) => {
-                    Some((info.id, true))
-                }
-                _ => None,
-            };
-            let drop_received = match &event {
-                UiEvent::NativeDrag(plico_renderer::NativeDragEvent::Drop {
-                    id,
-                    drop: Some(_),
-                }) => Some(*id),
-                _ => None,
-            };
+            let drag = plico_window::drag::offer(&event);
+            let drop_received = plico_window::drag::received(&event);
             let may_change_selection = d.primary.observe(key, &event, host);
             let pointer = match &event {
                 UiEvent::Pointer(p) => Some(p.properties),
@@ -751,22 +736,14 @@ impl Driver for WaylandLoop {
     fn supports_display_idle_inhibition(&self) -> bool {
         self.state.idle.is_some()
     }
-    fn raw_handle(&self, key: Key) -> Option<raw_window_handle::RawWindowHandle> {
-        use raw_window_handle::HasWindowHandle;
-        Some(
-            self.state
-                .windows
-                .get(&key)?
-                .surface
-                .window_handle()
-                .ok()?
-                .as_raw(),
-        )
+    fn surface_host(&self, key: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+        Some(self.state.windows.get(&key)?.surface.clone())
     }
     fn keyboard_focused(&self, key: Key, seat: Option<u32>) -> bool {
-        self.state.windows.get(&key).is_some_and(|w| match seat {
-            Some(seat) => w.focused_seats.iter().any(|&(id, _)| id == seat),
-            None => !w.focused_seats.is_empty(),
+        self.state.windows.get(&key).is_some_and(|w| {
+            seat.map_or(!w.focused_seats.is_empty(), |seat| {
+                w.focused_seats.iter().any(|&(id, _)| id == seat)
+            })
         })
     }
     fn resize(&mut self, key: Key, width: u32, height: u32) -> bool {
@@ -829,16 +806,10 @@ impl Driver for WaylandLoop {
         }
         capture
     }
-    fn events(&mut self, key: Key) -> Option<&mut plico_window::WindowEvents> {
+    fn events(&mut self, key: Key) -> Option<&mut WindowEvents> {
         Some(&mut self.state.windows.get_mut(&key)?.events)
     }
 
-    fn supports_transparency(&self, key: Key) -> bool {
-        self.state
-            .windows
-            .get(&key)
-            .is_some_and(|w| w.render.supports_transparency())
-    }
     fn monitor_size(&self, key: Key) -> Option<[u32; 2]> {
         Some(self.state.windows.get(&key)?.monitor.as_ref()?.size)
     }

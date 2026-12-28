@@ -38,6 +38,20 @@ impl Instance {
         }
     }
 
+    fn backdrop_slot(&self) -> Option<usize> {
+        (self.color[3] == 2.).then_some(self.config[3] as usize)
+    }
+
+    fn blend(&self) -> Option<SpecialBlend> {
+        if self.erases() {
+            Some(SpecialBlend::Erase)
+        } else if self.config[2] == 4. && self.config[1] == 1. {
+            Some(SpecialBlend::Plus)
+        } else {
+            None
+        }
+    }
+
     fn erases(&self) -> bool {
         self.clip_params[3] == Self::ERASE
     }
@@ -135,16 +149,11 @@ struct FrameUniform {
     last: Option<[u32; 8]>,
 }
 impl FrameUniform {
-    const SIZE: u64 = std::mem::size_of::<[f32; 8]>() as u64;
+    const SIZE: u64 = size_of::<[f32; 8]>() as u64;
 
     fn new(device: &wgpu::Device, label: &str) -> Self {
         Self {
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: Self::SIZE,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            buffer: crate::bindings::uniform_buffer(device, Some(label), Self::SIZE),
             last: None,
         }
     }
@@ -174,13 +183,13 @@ struct PassScratch {
 }
 impl PassScratch {
     fn instance_bytes(&self) -> usize {
-        self.selected.capacity() * std::mem::size_of::<crate::Draw>()
-            + self.instances.capacity() * std::mem::size_of::<Instance>()
-            + self.scissors.capacity() * std::mem::size_of::<InstanceScissor>()
+        self.selected.capacity() * size_of::<crate::Draw>()
+            + self.instances.capacity() * size_of::<Instance>()
+            + self.scissors.capacity() * size_of::<InstanceScissor>()
     }
     fn recycle_selection(&mut self, mut draws: Vec<crate::Draw<'_>>) {
         // Bound idle storage after an unusually large partial redraw.
-        if draws.capacity() * std::mem::size_of::<crate::Draw>() > 256 * 1024 {
+        if draws.capacity() * size_of::<crate::Draw>() > 256 * 1024 {
             return;
         }
         draws.clear();
@@ -221,8 +230,7 @@ impl LayerTarget {
             None => 1,
         };
         let textures = u64::from(self.target.size[0]) * u64::from(self.target.size[1]) * 4 * planes;
-        let buffers =
-            (self.buffers.capacity * std::mem::size_of::<Instance>()) as u64 + FrameUniform::SIZE;
+        let buffers = (self.buffers.capacity * size_of::<Instance>()) as u64 + FrameUniform::SIZE;
         textures + buffers
     }
 }
@@ -373,7 +381,7 @@ pub(crate) fn draw_damage_bounds(draw: &crate::Draw<'_>) -> Option<kurbo::Rect> 
         crate::Draw::Layer(layer) => quad(&layer.quad),
         crate::Draw::Effect(_, q) => quad(q),
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => None,
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         crate::Draw::Text(run) => Some(
             run.ink_bounds()
                 .map_or(kurbo::Rect::ZERO, |ink| bounds(ink, run.clip)),
@@ -408,7 +416,26 @@ impl Drop for ClassPipelineWorker {
     }
 }
 
+/// Opt into reference paths for pixel comparisons and performance measurements.
+/// All switches are off in a normal frame. These are per-renderer settings.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RenderOverrides {
+    /// Use the general quad shader for every class (MyGO NoClasses).
+    pub general_pipelines: bool,
+    /// Disable conservative painter-order occlusion culling (MyGO NoCull).
+    pub no_occlusion_culling: bool,
+    /// Disable scissor splitting on large border-only quads (MyGO NoRingSplit).
+    pub no_ring_splitting: bool,
+    /// Use pixel masks even for analytic rounded leaf clips.
+    pub no_analytic_clip_reduction: bool,
+    /// Disable same-stage backdrop batching.
+    pub separate_backdrops: bool,
+    /// Disable the framework's fixed backdrop filters.
+    pub generic_backdrop: bool,
+}
+
 pub struct Renderer {
+    pub(crate) overrides: RenderOverrides,
     pipelines: std::rc::Rc<DevicePipelines>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -424,17 +451,12 @@ pub struct Renderer {
         Option<crate::backdrop_gaussian::ReadKey>,
     >,
     pub(crate) backdrop_pool: crate::backdrop_pool::Pool,
-    force_separate_backdrops: bool,
-    pub(crate) force_generic_backdrop: bool,
     frame: FrameUniform,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
-    plus_pipeline: Option<wgpu::RenderPipeline>,
-    erase_pipeline: Option<wgpu::RenderPipeline>,
+    custom_blends: BlendPipelines,
     #[cfg(test)]
     class_pipelines_pending: bool,
-    /// Comparison switch disabling class specialization (mygo's NoClasses).
-    force_general: bool,
     #[cfg(test)]
     profile_no_clip_skip: bool,
     material_module: wgpu::ShaderModule,
@@ -452,26 +474,16 @@ pub struct Renderer {
     /// Reused per-layer painter-order plans. Nested isolated layers use their
     /// own depth slot, so preparing a child cannot invalidate its parent's plan.
     occlusion_scratch: Vec<occlusion::Plan>,
-    /// Comparison switch matching MyGO's `NoCull`.
-    force_no_occlusion_culling: bool,
     #[cfg(test)]
     profile_no_partial_occlusion: bool,
-    /// Comparison switch matching MyGO's `NoRingSplit`.
-    force_no_ring_splitting: bool,
-    /// Comparison switch retaining raster masks for otherwise reducible leaf
-    /// rounded clips.
-    pub(crate) force_no_analytic_clip_reduction: bool,
     #[cfg(test)]
     pub(crate) force_full_opacity_pass: bool,
     #[cfg(test)]
     pub(crate) force_cpu_path_gradients: bool,
-    compilations: usize,
-    #[cfg(all(
-        feature = "system-text",
-        any(target_os = "linux", target_os = "macos", target_os = "windows")
-    ))]
+    compilations: std::cell::Cell<usize>,
+    #[cfg(native_text)]
     pub(crate) paragraphs: Option<plico_text::TextSystem>,
-    #[cfg(all(target_arch = "wasm32", feature = "web"))]
+    #[cfg(web_text)]
     pub(crate) web_paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::web_text::Cache>>>,
     pub(crate) prepared_cache: crate::scene::PreparedCache,
     pub(crate) scene_preparations: u64,
@@ -508,8 +520,7 @@ pub struct Renderer {
     filter_allocations: u64,
     filter_reuses: u64,
     effects: Option<crate::shader::ShaderRenderer>,
-    frame_effect_draws: usize,
-    frame_effect_bytes: u64,
+    effect_budget: effects::EffectBudget,
     batch_stats: FrameBatchStats,
     frame_budget: plico_renderer::FrameBudgetSample,
     gpu_timer: Option<gpu_timer::GpuTimer>,
@@ -522,9 +533,9 @@ pub struct Renderer {
     pub(crate) fragments: Option<crate::scene::fragments::Frame>,
     instance_upload: Option<wgpu::util::StagingBelt>,
     atlas_texture: crate::texture::AtlasTexture,
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     atlas: Option<plico_text::text::atlas::Atlas>,
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     text_stats: crate::text::TextStats,
 }
 
@@ -596,32 +607,21 @@ struct PlainVertex {
     @interpolate(flat) @location(10) mask_rect: vec4f,
     @interpolate(flat) @location(11) radii: vec4f,
 }
-@vertex fn vs_plain(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) orientation: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
-    @location(10) radii: vec4f,
-) -> PlainVertex {
-    let geometry=oriented_quad_geometry(index,rect,orientation);
+@vertex fn vs_plain(src: QuadSource, @location(10) radii: vec4f) -> PlainVertex {
+    let geometry=oriented_quad_geometry(src.index,src.rect,src.uv);
     var out: PlainVertex;
     out.position=geometry.position;
     out.local=geometry.local;
     out.size=geometry.size;
-    out.color=color;
-    out.clip=clip;
-    out.clip_params=clip_params;
-    out.mask_rect=mask_rect;
+    out.color=src.color;
+    out.clip=src.clip;
+    out.clip_params=src.clip_params;
+    out.mask_rect=src.mask_rect;
     out.radii=radii;
     return out;
 }
 @fragment fn fs_main(input: PlainVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let outer=coverage(input.local,input.size,input.radii);
     let alpha=input.color.a*outer*clip_alpha;
     return vec4f(input.color.rgb*alpha,alpha);
@@ -646,70 +646,28 @@ struct FillVertex {
     @interpolate(flat) @location(10) mask_rect: vec4f,
     @interpolate(flat) @location(11) radii: vec4f,
 }
-@vertex fn vs_fill(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
-    @location(2) color2: vec4f,
-    @location(3) border: vec4f,
-    @location(4) config: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) orientation: vec4f,
-    @location(7) gradient: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
-    @location(10) radii: vec4f,
-) -> FillVertex {
-    let geometry=oriented_quad_geometry(index,rect,orientation);
+@vertex fn vs_fill(src: QuadSource, paint: QuadPaint) -> FillVertex {
+    let geometry=oriented_quad_geometry(src.index,src.rect,src.uv);
     var out: FillVertex;
     out.position=geometry.position;
     out.local=geometry.local;
     out.size=geometry.size;
-    out.color=color;
-    out.color2=color2;
-    out.border=border;
-    out.config=config;
-    out.clip=clip;
-    out.gradient=gradient;
-    out.clip_params=clip_params;
-    out.mask_rect=mask_rect;
-    out.radii=radii;
+    out.color=src.color;
+    out.color2=paint.color2;
+    out.border=paint.border;
+    out.config=paint.config;
+    out.clip=src.clip;
+    out.gradient=paint.gradient;
+    out.clip_params=src.clip_params;
+    out.mask_rect=src.mask_rect;
+    out.radii=paint.radii;
     return out;
 }
 @fragment fn fs_main(input: FillVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
-    let outer=coverage(input.local,input.size,input.radii);
-    let width=min(input.config.y,min(input.size.x,input.size.y)*0.5);
-    var fill=input.color;
-    if any(input.gradient.xy!=input.gradient.zw) || input.clip_params.y>0.5 {
-        let start=input.gradient.xy*input.size;
-        let direction=(input.gradient.zw-input.gradient.xy)*input.size;
-        let t=clamp(dot(input.local-start,direction)/max(dot(direction,direction),0.000001),0.,1.);
-        fill=mix(input.color,input.color2,t);
-        if input.clip_params.y>0.5 {
-            let a=vec4f(input.color.rgb*input.color.a,input.color.a);
-            let b=vec4f(input.color2.rgb*input.color2.a,input.color2.a);
-            let premultiplied=mix(a,b,t);
-            fill=vec4f(premultiplied.rgb/max(premultiplied.a,0.000001),premultiplied.a);
-        }
-    }
-    if width<=0. {
-        let alpha=fill.a*outer;
-        return vec4f(fill.rgb*alpha,alpha)*clip_alpha;
-    }
-    let inner_size=max(input.size-2.*width,vec2f(0));
-    var inner=0.;
-    if all(inner_size>vec2f(0)) {
-        inner=coverage(input.local-vec2f(width),inner_size,max(input.radii-vec4f(width),vec4f(0.)));
-    }
-    if input.clip_params.y<0. {
-        return border_over_fill(fill,input.border,outer,max(outer-inner,0.),clip_alpha);
-    }
-    let alpha=fill.a*inner;
-    let border_alpha=input.border.a*max(outer-inner,0.);
-    return vec4f(fill.rgb*alpha+input.border.rgb*border_alpha,alpha+border_alpha)*clip_alpha;
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
+    let fill = quad_gradient(input.local, input.size, input.color, input.color2, input.gradient, input.clip_params.y);
+    return quad_pixel(input.local, input.size, input.radii, fill, input.border, input.config.y,
+        input.clip_params.y, clip_alpha);
 }
 "#;
 
@@ -730,51 +688,35 @@ struct ShadowVertex {
     @interpolate(flat) @location(10) mask_rect: vec4f,
 }
 @vertex fn vs_shadow(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
+    src: QuadSource,
     @location(3) caster: vec4f,
     @location(4) config: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) core: vec4f,
     @location(7) gradient: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
 ) -> ShadowVertex {
-    let geometry=image_geometry(index,rect,core,config.z == OUTER_SHADOW && core.z > core.x);
+    let geometry=image_geometry(src.index,src.rect,src.uv,config.z == OUTER_SHADOW && src.uv.z > src.uv.x);
     var out: ShadowVertex;
-    out.origin=rect.xy;
+    out.origin=src.rect.xy;
     out.position=geometry.position;
     out.local=geometry.local;
-    out.color=color;
+    out.color=src.color;
     out.caster=caster;
     out.config=config;
-    out.clip=clip;
+    out.clip=src.clip;
     out.gradient=gradient;
-    out.clip_params=clip_params;
-    out.mask_rect=mask_rect;
+    out.clip_params=src.clip_params;
+    out.mask_rect=src.mask_rect;
     return out;
 }
 @fragment fn fs_main(input: ShadowVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     if input.config.z == OUTER_SHADOW {
-        let alpha = input.color.a * outer_shadow_coverage(world - input.origin, input.config, input.gradient, input.caster) * clip_alpha;
+        let offset = fragment_world(input.position) - input.origin;
+        let coverage = outer_shadow_coverage(offset, input.config, input.gradient, input.caster);
+        let alpha = input.color.a * coverage * clip_alpha;
         return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z>=6. {
-        let hole=input.gradient;
-        var covered=0.;
-        if all(hole.zw>vec2f(0.)) {
-            if input.config.y>0. {
-                covered=shadow_coverage(input.local-hole.xy,hole.zw,input.config.x,input.config.y,input.config.w);
-            } else {
-                covered=shadow_contour_coverage(input.local-hole.xy,hole.zw,input.config.x,input.config.w);
-            }
-        }
-        let alpha=input.color.a*(1.-covered)*clip_alpha;
-        return vec4f(input.color.rgb*alpha,alpha);
+        return inset_shadow_pixel(input.local, input.gradient, input.config, input.color, clip_alpha);
     }
     let alpha=input.color.a*shadow_coverage(
         input.local-vec2f(input.gradient.x),input.gradient.zw,input.config.x,input.gradient.y,input.config.w,
@@ -782,9 +724,7 @@ struct ShadowVertex {
     return vec4f(input.color.rgb*alpha,alpha);
 }
 @fragment fn fs_contour(input: ShadowVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let size=input.gradient.zw;
     let radius=clamp(input.config.x,0.,min(size.x,size.y)*0.5);
     return contour_pixel(input.local-vec2f(input.gradient.x),size,radius,input.config.w,input.config.y,
@@ -796,9 +736,7 @@ struct ShadowVertex {
 // for rows of text interleaved with small solid shapes.
 const PLAIN_GLYPH_SHADER: &str = r#"
 @fragment fn fs_plain_glyph(input: Vertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     if input.config.z == 2. {
         let a=textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,0.).a;
         return vec4f(input.color.rgb*a*input.color.a,a*input.color.a)*clip_alpha;
@@ -818,69 +756,25 @@ struct GlyphVertex {
     @interpolate(flat) @location(9) clip_params: vec4f,
     @interpolate(flat) @location(10) mask_rect: vec4f,
 }
-@vertex fn vs_glyph(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) uv: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
-) -> GlyphVertex {
-    let geometry=quad_geometry(index,rect);
-    var out: GlyphVertex;
-    out.position=geometry.position;
-    out.color=color;
-    out.clip=clip;
-    out.uv=uv.xy+geometry.local/rect.zw*uv.zw;
-    out.clip_params=clip_params;
-    out.mask_rect=mask_rect;
-    return out;
+fn glyph_vertex(src: QuadSource, geometry: QuadGeometry) -> GlyphVertex {
+    return GlyphVertex(geometry.position, src.color, src.clip, quad_uv(src, geometry.local),
+        src.clip_params, src.mask_rect);
+}
+@vertex fn vs_glyph(src: QuadSource) -> GlyphVertex {
+    return glyph_vertex(src, quad_geometry(src.index, src.rect));
+}
+@vertex fn vs_color_glyph(src: QuadSource, @location(4) config: vec4f) -> GlyphVertex {
+    return glyph_vertex(src, glyph_geometry(src.index, src.rect, config.w > 0.));
 }
 @fragment fn fs_main(input: GlyphVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
-    let alpha=textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,0.).a*input.color.a;
-    return vec4f(input.color.rgb*alpha,alpha)*clip_alpha;
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
+    let alpha = textureSampleLevel(glyph_atlas, glyph_sampler, input.uv, 0.).a * input.color.a;
+    return vec4f(input.color.rgb * alpha, alpha) * clip_alpha;
 }
-"#;
-
-/// Color atlas glyphs preserve their premultiplied channels and apply opacity.
-const COLOR_GLYPH_CLASS_SHADER: &str = r#"
-struct ColorGlyphVertex {
-    @builtin(position) position: vec4f,
-    @interpolate(flat) @location(2) color: vec4f,
-    @interpolate(flat) @location(6) clip: vec4f,
-    @location(7) uv: vec2f,
-    @interpolate(flat) @location(9) clip_params: vec4f,
-    @interpolate(flat) @location(10) mask_rect: vec4f,
-}
-@vertex fn vs_color_glyph(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
-    @location(4) config: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) uv: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
-) -> ColorGlyphVertex {
-    let geometry=glyph_geometry(index,rect,config.w>0.);
-    var out: ColorGlyphVertex;
-    out.position=geometry.position;
-    out.color=color;
-    out.clip=clip;
-    out.uv=uv.xy+geometry.local/rect.zw*uv.zw;
-    out.clip_params=clip_params;
-    out.mask_rect=mask_rect;
-    return out;
-}
-@fragment fn fs_main(input: ColorGlyphVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
-    return textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,0.)*input.color.a*clip_alpha;
+// Color atlas glyphs preserve their premultiplied channels and apply opacity.
+@fragment fn fs_color_glyph(input: GlyphVertex) -> @location(0) vec4f {
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
+    return textureSampleLevel(glyph_atlas, glyph_sampler, input.uv, 0.) * input.color.a * clip_alpha;
 }
 "#;
 
@@ -903,65 +797,40 @@ struct ImageVertex {
     @interpolate(flat) @location(12) third_color: vec4f,
     @interpolate(flat) @location(13) first_stop: f32,
 }
-@vertex fn vs_image(
-    @builtin(vertex_index) index: u32,
-    @location(0) rect: vec4f,
-    @location(1) color: vec4f,
-    @location(2) color2: vec4f,
-    @location(3) atlas_tile: vec4f,
-    @location(4) config: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) uv: vec4f,
-    @location(7) gradient: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
-    @location(10) radii: vec4f,
-) -> ImageVertex {
-    let geometry=image_geometry(index,rect,gradient,config.y<0.);
-    let world=rect.xy+geometry.local;
+@vertex fn vs_image(src: QuadSource, paint: QuadPaint) -> ImageVertex {
+    let geometry=image_geometry(src.index,src.rect,paint.gradient,paint.config.y<0.);
     var out: ImageVertex;
     out.position=geometry.position;
     out.local=geometry.local;
-    out.size=rect.zw;
-    out.color=color;
-    out.color2=color2;
-    out.atlas_tile=atlas_tile;
-    out.lod=config.x;
-    out.clip=clip;
-    out.uv=uv.xy+geometry.local/rect.zw*uv.zw;
-    if config.x<0. {
-        out.uv=geometry.local/rect.zw;
-    } else if clip_params.y>0.5 {
-        out.uv=vec2f(uv.x*world.x+uv.z*world.y,uv.y*world.x+uv.w*world.y)+gradient.zw;
-    }
-    out.gradient=select(gradient,vec4f(0.),config.y<0.);
-    out.clip_params=clip_params;
-    out.first_stop=config.y;
-    out.third_color=uv;
-    out.mask_rect=mask_rect;
-    out.radii=radii;
+    out.size=src.rect.zw;
+    out.color=src.color;
+    out.color2=paint.color2;
+    out.atlas_tile=paint.border;
+    out.lod=paint.config.x;
+    out.clip=src.clip;
+    out.uv = image_coords(src, paint, geometry.local);
+    out.gradient=select(paint.gradient,vec4f(0.),paint.config.y<0.);
+    out.clip_params=src.clip_params;
+    out.first_stop=paint.config.y;
+    out.third_color=src.uv;
+    out.mask_rect=src.mask_rect;
+    out.radii=paint.radii;
     return out;
 }
 @fragment fn fs_main(input: ImageVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let sampled=sample_image(input.uv,input.local,input.gradient.xy,input.atlas_tile,
         input.clip_params.w,input.lod,input.color2.x);
     let pixel=image_color(sampled,input.color2,input.color);
     return pixel*coverage(input.local,input.size,input.radii)*clip_alpha;
 }
 @fragment fn fs_bitmap(input: ImageVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let pixel=textureSampleLevel(glyph_atlas,glyph_sampler,input.uv,input.lod)*input.color.a;
     return pixel*coverage(input.local,input.size,vec4f(0.))*clip_alpha;
 }
 @fragment fn fs_path_gradient(input: ImageVertex) -> @location(0) vec4f {
-    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
-    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
-    if clip_alpha<=0. { discard; }
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let mask=sample_image(input.uv,input.local,vec2f(0.),input.atlas_tile,-1.,0.,1.).r;
     let pixel=path_gradient_color(array(input.color,input.color2,input.third_color,input.radii),
         input.local,input.gradient,vec4f(input.first_stop,input.gradient.w,input.clip_params.yw),
@@ -982,17 +851,25 @@ struct ImageVertex {
 /// area, the worst specialization loss equals the call it saves.
 const JOIN_AREA: f32 = 128. * 128.;
 
-/// Pixel area a run's quads cover as the vertex stage grows them (one AA
-/// pixel each side). Stops early at JOIN_AREA; shadow quads already include
-/// their four-sigma halo in the rect.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpecialBlend {
+    Plus,
+    Erase,
+}
+
+#[derive(Default)]
+struct BlendPipelines {
+    plus: std::cell::OnceCell<wgpu::RenderPipeline>,
+    erase: std::cell::OnceCell<wgpu::RenderPipeline>,
+}
+
 /// One ordered instance run to draw through a chosen pipeline.
 #[derive(Clone, Copy)]
 struct RunFlush {
     start: usize,
     end: usize,
     class: PipelineClass,
-    plus: bool,
-    erase: bool,
+    blend: Option<SpecialBlend>,
     texture: RunTexture,
     mask: RunMask,
     scissor: InstanceScissor,
@@ -1119,6 +996,9 @@ impl FrameBatchStats {
     }
 }
 
+/// Pixel area a run's quads cover as the vertex stage grows them (one AA
+/// pixel each side). Stops early at JOIN_AREA; shadow quads already include
+/// their four-sigma halo in the rect.
 fn run_area(instances: &[Instance], start: usize, end: usize) -> f32 {
     let mut area = 0.;
     for instance in &instances[start..end] {
@@ -1244,9 +1124,9 @@ mod image_liveness_tests;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
+#[cfg(all(test, linux_text))]
 mod atlas_tests;
 
-#[cfg(all(test, target_os = "linux", feature = "system-text"))]
+#[cfg(all(test, linux_text))]
 #[path = "damage_fallback_tests.rs"]
 mod damage_fallback_tests;

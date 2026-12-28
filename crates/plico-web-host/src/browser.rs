@@ -250,7 +250,7 @@ impl<S: BrowserSource> WebHost<S> {
             "pointerleave" => PointerPhase::Leave,
             _ => PointerPhase::Move,
         };
-        let modifiers = modifiers(
+        let modifiers = plico::Modifiers::from_pressed(
             event.shift_key(),
             event.ctrl_key(),
             event.alt_key(),
@@ -266,11 +266,7 @@ impl<S: BrowserSource> WebHost<S> {
             let response = self.dispatch(
                 time,
                 UiEvent::Key(KeyEvent::logical(
-                    if phase == PointerPhase::Down {
-                        KeyPhase::Down
-                    } else {
-                        KeyPhase::Up
-                    },
+                    KeyPhase::from_pressed(phase == PointerPhase::Down),
                     key,
                     modifiers,
                 )),
@@ -286,10 +282,10 @@ impl<S: BrowserSource> WebHost<S> {
             time,
             UiEvent::Pointer(PointerEvent {
                 phase,
-                position: Point {
-                    x: event.client_x() as f64 - rect.left(),
-                    y: event.client_y() as f64 - rect.top(),
-                },
+                position: Point::new(
+                    event.client_x() as f64 - rect.left(),
+                    event.client_y() as f64 - rect.top(),
+                ),
                 button: match event.button() {
                     0 => Some(PointerButton::Primary),
                     1 => Some(PointerButton::Auxiliary),
@@ -356,7 +352,7 @@ impl<S: BrowserSource> WebHost<S> {
                     3 => KeyLocation::Numpad,
                     _ => KeyLocation::Standard,
                 },
-                modifiers: modifiers(
+                modifiers: plico::Modifiers::from_pressed(
                     event.shift_key(),
                     event.ctrl_key(),
                     event.alt_key(),
@@ -390,10 +386,10 @@ impl<S: BrowserSource> WebHost<S> {
             }
             _ => (1., 1., WheelDeltaMode::Pixel),
         };
-        let position = Point {
-            x: event.client_x() as f64 - rect.left(),
-            y: event.client_y() as f64 - rect.top(),
-        };
+        let position = Point::new(
+            event.client_x() as f64 - rect.left(),
+            event.client_y() as f64 - rect.top(),
+        );
         // MyGO internal/web/surface.go: precise Ctrl-wheel encodes logarithmic zoom.
         if event.ctrl_key() && delta_mode == WheelDeltaMode::Pixel {
             let delta = (-event.delta_y() / 100.).exp_m1();
@@ -413,40 +409,24 @@ impl<S: BrowserSource> WebHost<S> {
         }
         let response = self.dispatch(
             time,
-            UiEvent::Wheel(WheelEvent {
-                position,
-                delta_x: event.delta_x() * x_scale,
-                delta_y: event.delta_y() * y_scale,
-                delta_mode,
-                phase: GesturePhase::Changed,
-                modifiers: modifiers(
+            UiEvent::Wheel(
+                WheelEvent::new(
+                    position,
+                    [event.delta_x() * x_scale, event.delta_y() * y_scale],
+                    delta_mode,
+                )
+                .modifiers(plico::Modifiers::from_pressed(
                     event.shift_key(),
                     event.ctrl_key(),
                     event.alt_key(),
                     event.meta_key(),
-                ),
-            }),
+                )),
+            ),
         )?;
         Ok(response.handled)
     }
 }
-fn modifiers(shift: bool, ctrl: bool, alt: bool, meta: bool) -> plico_renderer::Modifiers {
-    use plico_renderer::Modifiers as M;
-    let mut m = M::empty();
-    if shift {
-        m |= M::SHIFT;
-    }
-    if ctrl {
-        m |= M::CONTROL;
-    }
-    if alt {
-        m |= M::ALT;
-    }
-    if meta {
-        m |= M::META;
-    }
-    m
-}
+
 fn error(message: impl AsRef<str>) -> JsValue {
     JsValue::from_str(message.as_ref())
 }

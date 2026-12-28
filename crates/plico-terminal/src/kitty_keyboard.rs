@@ -2,6 +2,9 @@
 // in turn derives from Alacritty (Apache-2.0). The VT parser owns negotiated
 // mode state; this module is the platform-independent Wabou KeyEvent adapter.
 
+use super::input_encoding::{
+    cursor_final, function_parameter, sequence_modifiers, tilde_parameter,
+};
 use plico_renderer::{KeyEvent, KeyLocation, KeyPhase, Modifiers};
 use rio_vt::crosswords::Mode;
 
@@ -141,16 +144,9 @@ fn numpad_base(key: &KeyEvent, kitty_seq: bool) -> Option<(String, char)> {
         57427
     } else {
         match key.key.as_str() {
-            "0" => 57399,
-            "1" => 57400,
-            "2" => 57401,
-            "3" => 57402,
-            "4" => 57403,
-            "5" => 57404,
-            "6" => 57405,
-            "7" => 57406,
-            "8" => 57407,
-            "9" => 57408,
+            digit if matches!(digit.as_bytes(), [b'0'..=b'9']) => {
+                57399 + u32::from(digit.as_bytes()[0] - b'0')
+            }
             "." => 57409,
             "/" => 57410,
             "*" => 57411,
@@ -187,7 +183,11 @@ fn named_kitty_base(key: &str, kitty_seq: bool) -> Option<(String, char)> {
     {
         return Some(((57376 + number - 13).to_string(), 'u'));
     }
-    let code = match key {
+    Some((kitty_code(key)?.to_string(), 'u'))
+}
+
+fn kitty_code(key: &str) -> Option<u32> {
+    Some(match key {
         "ScrollLock" => 57359,
         "PrintScreen" => 57361,
         "Pause" => 57362,
@@ -206,8 +206,7 @@ fn named_kitty_base(key: &str, kitty_seq: bool) -> Option<(String, char)> {
         "AudioVolumeUp" => 57439,
         "AudioVolumeMute" => 57440,
         _ => return None,
-    };
-    Some((code.to_string(), 'u'))
+    })
 }
 
 fn named_normal_base(
@@ -221,46 +220,14 @@ fn named_normal_base(
     } else {
         "1"
     };
-    let result = match key {
-        "PageUp" => ("5".into(), '~'),
-        "PageDown" => ("6".into(), '~'),
-        "Insert" => ("2".into(), '~'),
-        "Delete" => ("3".into(), '~'),
-        "Home" => (one.into(), 'H'),
-        "End" => (one.into(), 'F'),
-        "ArrowLeft" => (one.into(), 'D'),
-        "ArrowRight" => (one.into(), 'C'),
-        "ArrowUp" => (one.into(), 'A'),
-        "ArrowDown" => (one.into(), 'B'),
-        "F1" => (one.into(), 'P'),
-        "F2" => (one.into(), 'Q'),
-        "F3" => (one.into(), 'R'),
-        "F4" => (one.into(), 'S'),
-        _ => {
-            let number = function_number(key)?;
-            let parameter = match number {
-                5 => 15,
-                6 => 17,
-                7 => 18,
-                8 => 19,
-                9 => 20,
-                10 => 21,
-                11 => 23,
-                12 => 24,
-                13 => 25,
-                14 => 26,
-                15 => 28,
-                16 => 29,
-                17 => 31,
-                18 => 32,
-                19 => 33,
-                20 => 34,
-                _ => return None,
-            };
-            (parameter.to_string(), '~')
-        }
-    };
-    Some(result)
+    if let Some(final_byte) = cursor_final(key) {
+        return Some((one.into(), final_byte));
+    }
+    if let [b'F', digit @ b'1'..=b'4'] = key.as_bytes() {
+        return Some((one.into(), char::from(b'P' + digit - b'1')));
+    }
+    let number = tilde_parameter(key).or_else(|| function_parameter(function_number(key)?))?;
+    Some((number.to_string(), '~'))
 }
 
 fn control_or_modifier_base(
@@ -320,13 +287,6 @@ fn set_modifier(modifiers: &mut u8, flag: u8, enabled: bool) {
     }
 }
 
-fn sequence_modifiers(modifiers: Modifiers) -> u8 {
-    u8::from(modifiers.shift())
-        | (u8::from(modifiers.alt()) << 1)
-        | (u8::from(modifiers.control()) << 2)
-        | (u8::from(modifiers.meta()) << 3)
-}
-
 fn normalized_modifiers(key: &KeyEvent) -> Modifiers {
     if key.modifiers.control()
         && key.modifiers.alt()
@@ -348,48 +308,19 @@ fn function_number(key: &str) -> Option<u32> {
 
 fn is_named_key(key: &str) -> bool {
     function_number(key).is_some()
+        || kitty_code(key).is_some()
+        || KeyEvent::EDITING_KEYS.contains(&key)
         || matches!(
             key,
             "Alt"
-                | "ArrowDown"
-                | "ArrowLeft"
-                | "ArrowRight"
-                | "ArrowUp"
-                | "AudioVolumeDown"
-                | "AudioVolumeMute"
-                | "AudioVolumeUp"
-                | "Backspace"
                 | "CapsLock"
-                | "ContextMenu"
                 | "Control"
-                | "Delete"
-                | "End"
-                | "Enter"
-                | "Escape"
-                | "Home"
                 | "Hyper"
-                | "Insert"
-                | "MediaFastForward"
-                | "MediaPause"
-                | "MediaPlay"
-                | "MediaPlayPause"
-                | "MediaRecord"
-                | "MediaReverse"
-                | "MediaRewind"
-                | "MediaStop"
-                | "MediaTrackNext"
-                | "MediaTrackPrevious"
                 | "Meta"
                 | "NumLock"
-                | "PageDown"
-                | "PageUp"
-                | "Pause"
-                | "PrintScreen"
-                | "ScrollLock"
                 | "Shift"
                 | "Space"
                 | "Super"
-                | "Tab"
                 | "AltGraph"
                 | "IsoLevel5Shift"
                 | "Clear"
@@ -415,16 +346,10 @@ mod tests {
 
     fn key(name: &str, modifiers: Modifiers) -> KeyEvent {
         KeyEvent {
-            phase: KeyPhase::Down,
-            key: name.into(),
             key_without_modifiers: name.to_lowercase(),
-            code: String::new(),
             text: Some(name.into()),
             text_with_all_modifiers: Some(name.into()),
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
+            ..KeyEvent::logical(KeyPhase::Down, name, modifiers)
         }
     }
 

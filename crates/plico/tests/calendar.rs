@@ -141,19 +141,19 @@ fn state_survives_a_serde_round_trip_and_rejects_inverted_ranges() {
 
 #[test]
 fn the_visible_grid_covers_the_whole_month_from_either_week_start() {
-    // The widget derives the 42-cell window from first-column arithmetic; the
-    // leading offset must differ by exactly one between the two week starts.
+    // October starts on a Thursday, so it has one more leading date on a Sunday grid.
     let first = date(2026, 10, 1);
     assert_eq!(first.weekday(), 3, "2026-10-01 was a Thursday");
-    assert_eq!((first.weekday() + 1) % 7, 4, "Sunday-first offset");
-    assert_eq!(first.weekday(), 3, "Monday-first offset");
-    // A month starting on the first column of a Sunday grid needs all 6 rows.
+    assert_eq!(first.month_grid(WeekStart::Sunday)[4], Some(first));
+    assert_eq!(first.month_grid(WeekStart::Monday)[3], Some(first));
+    // A month starting in the last column may need all six rows.
     let wide = date(2026, 8, 1);
-    assert_eq!((wide.weekday() + 1) % 7, 6, "2026-08-01 was a Saturday");
-    let leading = i32::from((wide.weekday() + 1) % 7);
-    assert!(
-        wide.checked_add_days(-leading).is_some(),
-        "the grid never reaches before year 1"
-    );
-    let _ = WeekStart::default();
+    let sunday = wide.month_grid(WeekStart::default());
+    assert_eq!(sunday[0], Some(date(2026, 7, 26)));
+    assert_eq!(sunday[6], Some(wide), "2026-08-01 was a Saturday");
+    let monday = date(2026, 11, 17).month_grid(WeekStart::Monday);
+    assert_eq!(monday[35], Some(date(2026, 11, 30)));
+    assert_eq!(monday[41], Some(date(2026, 12, 6)));
+    assert_eq!(date(1, 1, 1).month_grid(WeekStart::Sunday)[0], None);
+    assert_eq!(date(9999, 12, 31).month_grid(WeekStart::Monday)[41], None);
 }

@@ -55,7 +55,7 @@ impl NativeComponents {
 
     /// Publish a nested property type in the Plico package prelude.
     /// Single-file hosts discover these types through Tyle::dependencies.
-    pub fn expose_type<T: tyle::Tyle>(&mut self) {
+    pub fn expose_type<T: Tyle>(&mut self) {
         #[cfg(feature = "packages")]
         self.public_types.insert(T::name(), T::public_declaration());
     }

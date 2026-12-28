@@ -1,15 +1,15 @@
 //! Shared TextBuffer input, navigation, and semantic projection for the owned field.
 
+use crate::widget::prelude::*;
 use plico::{InputEdit, KeyEvent, StandardShortcut, TextBuffer};
 use plico_renderer::{
-    ClipboardRequest, ImeEvent, PointerButton, PointerEvent, PointerPhase,
+    ClipboardRequest, ImeEvent, PointerEvent,
     paragraph::{VisualCaret, move_visual_selection},
     platform::accessibility::{SemanticText, SemanticTextRun, plain_text_runs},
 };
 
 use super::{InputNavigation, TextInputWidget};
 use crate::widget::TextEditClient;
-use crate::{AccessCx, Color, EventCx, EventResult, style::resolve_color};
 
 pub(super) fn new_buffer(value: &str, multiline: bool) -> TextBuffer {
     let buffer = if multiline {
@@ -55,14 +55,10 @@ impl TextInputWidget {
         was_composing: bool,
     ) -> EventResult {
         let changed = self.buffer.value_revision() != previous_value_revision;
-        self.pending_edit |= changed;
-        EventResult {
-            handled: true,
-            request_rebuild: self.code.is_some() || changed || was_composing != self.is_composing(),
-            request_paint: true,
-            consume_key_text: true,
-            ..EventResult::IGNORED
-        }
+        self.pending.edited |= changed;
+        EventResult::REPAINT
+            .with_rebuild(self.code.is_some() || changed || was_composing != self.is_composing())
+            .consuming_key_text()
     }
 
     pub(super) fn ime_edit(&mut self, event: &ImeEvent) -> EventResult {
@@ -76,15 +72,9 @@ impl TextInputWidget {
             }
             ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. } => {
                 self.preedit_spans.clear();
-                if let ImeEvent::StyledPreedit { spans, .. } = event {
-                    self.preedit_spans
-                        .extend(spans.iter().filter(|span| span.valid_for(text)).cloned());
-                }
+                self.preedit_spans.extend(event.preedit_spans().cloned());
                 self.buffer.set_preedit(text.clone().into(), *cursor);
-                EventResult {
-                    request_paint: true,
-                    ..EventResult::REBUILD
-                }
+                EventResult::REBUILD
             }
             ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. } => {
                 if let Some(code) = self.code {
@@ -170,13 +160,12 @@ impl TextInputWidget {
             };
             return self.apply_edit(select(hit.byte, false));
         }
-        let hit = hit.unwrap_or_else(|| VisualCaret {
-            byte: if self.buffer.is_secret() {
+        let hit = hit.unwrap_or_else(|| {
+            VisualCaret::downstream(if self.buffer.is_secret() {
                 usize::MAX
             } else {
                 self.buffer.with_value(str::len)
-            },
-            upstream: false,
+            })
         });
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
@@ -238,7 +227,7 @@ impl TextInputWidget {
         }
         let mut result = self.edit_result(revision, was_composing);
         if down && self.suggestion_popup.is_some() {
-            self.pending_press = true;
+            self.pending.pressed = true;
             result.request_rebuild = true;
         }
         result
@@ -322,14 +311,14 @@ impl TextInputWidget {
             };
         }
 
-        if self.find_navigation && key == "Enter" && mods == plico::Modifiers::SHIFT {
+        if self.find_navigation && key == "Enter" && mods == Modifiers::SHIFT {
             return self.navigate_find(true);
         }
         if key == "Enter" && mods.is_empty() {
             if self.multiline {
                 return self.apply_edit(InputEdit::Insert("\n".to_owned().into()));
             }
-            self.pending_submit = true;
+            self.pending.submitted = true;
             return EventResult::REBUILD.consuming_key_text();
         }
         if self.navigation && mods.is_empty() {
@@ -343,12 +332,12 @@ impl TextInputWidget {
                 _ => None,
             };
             if let Some(nav) = nav {
-                self.pending_nav = Some(nav);
+                self.pending.navigation = Some(nav);
                 return EventResult::REBUILD.consuming_key_text();
             }
         }
         if self.multiline
-            && (mods.is_empty() || mods == plico::Modifiers::SHIFT)
+            && (mods.is_empty() || mods == Modifiers::SHIFT)
             && matches!(key, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown")
             && let Some((edit, x)) = self.hit_layout.borrow().as_ref().and_then(|layout| {
                 let goal = self
@@ -382,15 +371,12 @@ impl TextInputWidget {
                         .buffer
                         .visual_selection()
                         .is_some_and(|(_, aff)| aff[0]);
-                    let caret = VisualCaret {
-                        byte: head,
-                        upstream,
-                    };
+                    let caret = VisualCaret::new(head, upstream);
                     if let Some([x0, y0, _, y1]) = hit.carets().caret_rect(caret) {
                         let x = *self.preferred_x.get_or_insert(x0);
                         let line_h = (y1 - y0).max(self.font_size * 1.2);
                         let page_h = match self.style.height {
-                            crate::Length::Px(h) if h > line_h => h - line_h,
+                            Length::Px(h) if h > line_h => h - line_h,
                             _ => line_h * 4.,
                         };
                         let step = match key {

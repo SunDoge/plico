@@ -97,16 +97,12 @@ impl App {
         };
         let text = clipboard.get().text().ok();
         let html = clipboard.get().html().ok();
-        let files = clipboard
-            .get()
-            .file_list()
-            .map(|paths| {
-                paths
-                    .into_iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let files = clipboard.get().file_list().map_or_default(|paths| {
+            paths
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect()
+        });
         let image = clipboard.get().image().ok().map(|image| ClipboardImage {
             width: u32::try_from(image.width).unwrap_or(0),
             height: u32::try_from(image.height).unwrap_or(0),
@@ -157,9 +153,7 @@ impl App {
                 .map_err(|error| format!("native clipboard file write failed: {error}"));
         }
         if let Some(image) = content.image {
-            let expected = (image.width as usize)
-                .checked_mul(image.height as usize)
-                .and_then(|pixels| pixels.checked_mul(4))
+            let expected = plico_platform::rgba8_len(image.width, image.height)
                 .ok_or_else(|| "clipboard image dimensions overflow".to_owned())?;
             if image.width == 0 || image.height == 0 || image.rgba.len() != expected {
                 return Err("clipboard image must contain width * height RGBA pixels".into());

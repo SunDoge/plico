@@ -45,8 +45,8 @@ where
         num,
         den,
         codec,
-        bitrate: bitrate.try_into().map_err(|_| Error::InvalidComposition {
-            message: "video bitrate exceeds Media Foundation's 32-bit field".into(),
+        bitrate: bitrate.try_into().map_err(|_| {
+            Error::composition("video bitrate exceeds Media Foundation's 32-bit field")
         })?,
     };
     let first = frames.from;
@@ -100,11 +100,7 @@ fn run(
     let intermediate = tempfile::Builder::new()
         .suffix(".mp4")
         .tempfile_in(dir)
-        .map_err(|source| Error::Io {
-            operation: "reserve Media Foundation video",
-            path: dir.into(),
-            source,
-        })?
+        .map_err(Error::io("reserve Media Foundation video", dir))?
         .into_temp_path();
     let w = writer(&intermediate).map_err(|e| mf("create MP4 writer", e))?;
     let vid = format
@@ -119,8 +115,8 @@ fn run(
             Input::Frame(i, frame) => {
                 let len =
                     u32::try_from(u128::from(format.width) * u128::from(format.height) * 3 / 2)
-                        .map_err(|_| Error::InvalidComposition {
-                            message: "NV12 frame exceeds Media Foundation buffer limit".into(),
+                        .map_err(|_| {
+                            Error::composition("NV12 frame exceeds Media Foundation buffer limit")
                         })?;
                 let s = writer::sample(
                     len,
@@ -138,22 +134,16 @@ fn run(
                     let muxed = tempfile::Builder::new()
                         .suffix(".mp4")
                         .tempfile_in(dir)
-                        .map_err(|source| Error::Io {
-                            operation: "reserve Media Foundation mux output",
-                            path: dir.into(),
-                            source,
-                        })?
+                        .map_err(Error::io("reserve Media Foundation mux output", dir))?
                         .into_temp_path();
                     mux::mux(&intermediate, &pcm, &muxed, audio_bitrate)?;
                     muxed
                 } else {
                     intermediate
                 };
-                completed.persist(output).map_err(|e| Error::Io {
-                    operation: "move Media Foundation video",
-                    path: output.into(),
-                    source: e.error,
-                })?;
+                completed
+                    .persist(output)
+                    .map_err(|e| Error::io("move Media Foundation video", output)(e.error))?;
                 return Ok(());
             }
         }

@@ -1,24 +1,33 @@
-use plico::{DropAcceptance, DropAction, DropData, DropFormat, NativeDragOffer, NativeDrop};
+use plico::{DropAcceptance, DropAction, DropFormat, NativeDragOffer, NativeDrop};
 
-use crate::{BoxStyle, DirtyFlags, Key, PaintCx, Scene, Ui, Widget, WidgetSpec};
+use crate::widget::prelude::*;
 
-pub(crate) struct DropWidget {
+/// A column that accepts representations from a system drag.
+#[must_use = "call .show(ui, ...) to declare the drop target"]
+pub struct NativeDropTarget {
+    key: Option<Key>,
     acceptance: DropAcceptance,
     style: BoxStyle,
 }
 
-impl DropWidget {
+impl NativeDropTarget {
+    fn accepts(&self, action: Option<DropAction>) -> bool {
+        !self.style.disabled
+            && action.is_none_or(|action| self.acceptance.actions.contains(&action))
+    }
+
     pub(crate) fn acceptance(
         &self,
         offer: &NativeDragOffer,
         final_drop: bool,
     ) -> Option<DropAcceptance> {
-        if self.style.disabled
-            || (final_drop
-                && offer
-                    .proposed_action
-                    .is_some_and(|action| !self.acceptance.actions.contains(&action)))
-        {
+        // The proposed action can still change while hovering.
+        let action = if final_drop {
+            offer.proposed_action
+        } else {
+            None
+        };
+        if !self.accepts(action) {
             return None;
         }
         let mut formats = Vec::new();
@@ -34,27 +43,17 @@ impl DropWidget {
     }
 
     pub(crate) fn filter_drop(&self, mut drop: NativeDrop) -> Option<NativeDrop> {
-        if self.style.disabled
-            || drop
-                .action
-                .is_some_and(|action| !self.acceptance.actions.contains(&action))
-        {
+        if !self.accepts(drop.action) {
             return None;
         }
-        drop.data.retain(|data| {
-            self.acceptance.formats.contains(&match data {
-                DropData::Text(_) => DropFormat::Text,
-                DropData::Uris(_) => DropFormat::UriList,
-                DropData::Html(_) => DropFormat::Html,
-                DropData::Png(_) => DropFormat::Png,
-            })
-        });
+        drop.data
+            .retain(|data| self.acceptance.formats.contains(&data.format()));
         (!drop.data.is_empty()).then_some(drop)
     }
 }
 
-impl Widget for DropWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
+impl Widget for NativeDropTarget {
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -64,16 +63,6 @@ impl Widget for DropWidget {
         cx.paint_box(scene, &self.style);
         cx.paint_box_children(scene, &self.style);
     }
-
-    crate::impl_widget_any!();
-}
-
-/// A column that accepts representations from a system drag.
-#[must_use = "call .show(ui, ...) to declare the drop target"]
-pub struct NativeDropTarget {
-    key: Option<Key>,
-    acceptance: DropAcceptance,
-    style: BoxStyle,
 }
 
 #[derive(Default)]
@@ -101,9 +90,9 @@ pub fn native_drop_target(formats: &[DropFormat], actions: &[DropAction]) -> Nat
 }
 
 impl NativeDropTarget {
-    crate::impl_box_style_methods!(style);
+    impl_box_style_methods!(style);
 
-    pub fn key(mut self, key: impl std::hash::Hash) -> Self {
+    pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
         self
     }
@@ -113,7 +102,7 @@ impl NativeDropTarget {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>, NativeDropTargetResponse) -> R,
     ) -> R {
-        let (id, ()) = ui.widget(DropSpec(self));
+        let (id, ()) = ui.widget(self);
         ui.tree.native_drops.targets.insert(id);
         let response = NativeDropTargetResponse {
             over: ui.tree.native_drops.offer_for(id).cloned(),
@@ -123,34 +112,13 @@ impl NativeDropTarget {
     }
 }
 
-struct DropSpec(NativeDropTarget);
-
-impl WidgetSpec for DropSpec {
-    type Widget = DropWidget;
-    type Response = ();
-
+impl WidgetSpec for NativeDropTarget {
     fn explicit_key(&self) -> Option<Key> {
-        self.0.key
+        self.key
     }
 
-    fn mount(self) -> (DropWidget, ()) {
-        (
-            DropWidget {
-                acceptance: self.0.acceptance,
-                style: self.0.style,
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut DropWidget) -> (DirtyFlags, ()) {
-        widget.acceptance = self.0.acceptance;
-        let dirty = if widget.style == self.0.style {
-            DirtyFlags::empty()
-        } else {
-            widget.style = self.0.style;
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        };
-        (dirty, ())
-    }
+    retain_fields!(Self {
+        SYNC => key, acceptance;
+        LAYOUT_PAINT => style;
+    });
 }

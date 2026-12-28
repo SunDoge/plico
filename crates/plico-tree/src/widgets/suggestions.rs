@@ -7,7 +7,6 @@ mod tokens;
 pub use field::{SuggestionField, SuggestionResponse, autocomplete, combobox};
 pub use tokens::{TokenField, token_field};
 
-use plico::Direction;
 use plico_renderer::SemanticRole;
 
 use crate::{NodeId, Ui, style::Color};
@@ -30,6 +29,7 @@ impl Suggestions {
         *self = Self::default();
     }
 
+    #[rustfmt::skip]
     fn show(
         &mut self,
         ui: &mut Ui<'_>,
@@ -52,10 +52,9 @@ impl Suggestions {
                 Some(InputNavigation::Previous) => {
                     self.open = true;
                     self.active = Some(
-                        self.active
-                            .map_or(if was_open { 0 } else { last }, |index| {
-                                index.saturating_sub(1)
-                            }),
+                        self.active.map_or(if was_open { 0 } else { last }, |index| {
+                            index.saturating_sub(1)
+                        }),
                     );
                 }
                 _ => {}
@@ -67,9 +66,7 @@ impl Suggestions {
 
         let mut open = self.open && !options.is_empty();
         let mut choice = if open && input.submitted() {
-            self.active
-                .and_then(|active| options.get(active))
-                .map(|&(index, _)| index)
+            self.active.and_then(|active| options.get(active)).map(|&(index, _)| index)
         } else {
             None
         };
@@ -80,42 +77,27 @@ impl Suggestions {
         let was_visible = open;
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-        let mut popup = Portal::below(
-            label,
-            SemanticRole::ListBox,
-            anchor,
-            direction,
-            None,
-            spacing,
-        );
+        let direction = ui.direction();
+        let mut popup = Portal::below(label, SemanticRole::ListBox, anchor, direction, None, spacing);
         popup.place.target = target.map(super::popup::PlacementTarget::Node);
         popup.place.height_limit = spacing * 70.;
-        let active_node = popup
-            .show(ui, &mut open, |ui| {
-                let mut rows = OptionRows::new();
-                for (rank, &(index, label)) in options.iter().enumerate() {
-                    let active = self.active == Some(rank);
-                    let (id, response) = option_button(label, rank, options.len(), active, metrics)
-                        .key(index)
-                        .background(if active { Color::Accent } else { Color::Panel })
-                        .show_children_id(ui, |ui| {
-                            let foreground = if active {
-                                Color::OnAccent
-                            } else {
-                                Color::Foreground
-                            };
-                            option_label(label, foreground).show(ui);
-                        });
-                    rows.observe(ui, id, rank, active, response.response);
-                }
-                rows.update_highlight(ui, &mut self.active, &mut self.hovered);
-                if let Some(rank) = rows.chosen {
-                    choice = Some(options[rank].0);
-                }
-                (rows.active_node, choice.is_some())
-            })
-            .flatten();
+        let active_node = popup.show(ui, &mut open, |ui| {
+            let mut rows = OptionRows::default();
+            for (rank, &(index, label)) in options.iter().enumerate() {
+                let active = self.active == Some(rank);
+                let (id, response) = option_button(label, rank, options.len(), active, metrics).key(index)
+                    .background(if active { Color::Accent } else { Color::Panel }).show_children_id(ui, |ui| {
+                    let foreground = if active { Color::OnAccent } else { Color::Foreground };
+                    option_label(label, foreground).show(ui);
+                });
+                rows.observe(ui, id, rank, active, response.response);
+            }
+            rows.update_highlight(ui, &mut self.active, &mut self.hovered);
+            if let Some(rank) = rows.chosen {
+                choice = Some(options[rank].0);
+            }
+            (rows.active_node, choice.is_some())
+        }).flatten();
         if was_visible && !open {
             self.close();
         }

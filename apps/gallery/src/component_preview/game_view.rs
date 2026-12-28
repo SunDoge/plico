@@ -4,8 +4,7 @@
 use plico::drawing::{Drawing, Rect, Shape};
 use plico_game::{Game, GameClock, Input};
 use plico_tree::prelude::*;
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
 struct Flight {

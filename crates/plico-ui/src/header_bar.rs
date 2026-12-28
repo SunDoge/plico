@@ -179,26 +179,19 @@ impl<'a> HeaderBar<'a> {
 
     /// Keep the toolbar in full screen, but release both control insets.
     #[component]
+    #[rustfmt::skip]
     pub fn show(mut self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Option<WindowCommand> {
         if ui.window_fullscreen() {
             self.layout = Layout::None;
         }
         let [left, right] = self.insets();
         let mut command = None;
-        row()
-            .width_full()
-            .shrink(0.)
-            .position(Position::Relative)
-            .min_height(36. * self.unit)
-            .align(Align::Stretch)
-            .padding_left(left)
-            .padding_right(right)
-            .show(ui, |ui| {
-                column().width(0.).grow(1.).min_width(0.).show(ui, content);
+        row().width_full().shrink(0.).position(Position::Relative).min_height(36. * self.unit).align(Align::Stretch)
+            .padding_left(left).padding_right(right).show(ui, |ui| {
+                column().flex_width().min_width(0.).show(ui, content);
                 match self.layout {
                     Layout::Windows => {
-                        for (index, action) in [Action::Close, Action::Maximize, Action::Minimize]
-                            .into_iter()
+                        for (index, action) in [Action::Close, Action::Maximize, Action::Minimize].into_iter()
                             .enumerate()
                         {
                             if self.control(ui, action, index as f32 * 46., false) {
@@ -226,37 +219,25 @@ impl<'a> HeaderBar<'a> {
 /// A draggable title or empty spacer. Keep interactive tools as siblings.
 /// Forward the returned request to the host once per pointer press.
 #[component]
+#[rustfmt::skip]
 pub fn window_drag_region(
     ui: &mut Ui,
     label: &str,
     content: impl FnOnce(&mut Ui),
 ) -> Option<WindowCommand> {
     let mut command = None;
-    ui.local(
-        || false,
-        |held, ui| {
-            button_base(label)
-                .keep_focus()
-                .track_press()
-                .cursor(CursorStyle::Default)
-                .width(0.)
-                .grow(1.)
-                .min_width(32.)
-                .height_full()
-                .border(0., Color::Border)
-                .justify(Justify::Start)
-                .align(Align::Center)
-                .padding(0.)
-                .show_children(ui, |ui| {
-                    let pressed = ui.current_pressed();
-                    if pressed && !*held {
-                        command = Some(WindowCommand::StartDragging);
-                    }
-                    *held = pressed;
-                    content(ui);
-                });
-        },
-    );
+    ui.local_value(false, |held, ui| {
+        button_base(label).keep_focus().track_press().cursor(CursorStyle::Default).flex_width().min_width(32.)
+            .height_full().border(0., Color::Border).justify(Justify::Start).align(Align::Center).padding(0.)
+            .show_children(ui, |ui| {
+            let pressed = ui.current_pressed();
+            if pressed && !*held {
+                command = Some(WindowCommand::StartDragging);
+            }
+            *held = pressed;
+            content(ui);
+        });
+    });
     command
 }
 

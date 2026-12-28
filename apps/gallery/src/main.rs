@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(output) = options.capture {
         let mut session = plico_desktop::CaptureSession::default();
         #[cfg(feature = "wgpu")]
-        session.force_general_pipelines(options.general_classes);
-        #[cfg(feature = "wgpu")]
-        session.force_no_occlusion_culling(options.no_occlusion_culling);
-        #[cfg(feature = "wgpu")]
-        session.force_no_ring_splitting(options.no_ring_splitting);
+        session.override_paths(|paths| {
+            paths.general_pipelines = options.general_classes;
+            paths.no_occlusion_culling = options.no_occlusion_culling;
+            paths.no_ring_splitting = options.no_ring_splitting;
+        });
         let mut captured = None;
         for _ in 0..options.frames.unwrap_or(1).max(1) {
             let scenario = scenario()?;
@@ -151,10 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     plico_desktop::run_source(
         plico_desktop::ZoomSource::new(source),
-        plico_desktop::WindowOptions::new()
-            .title("Plico gallery")
-            .initial_inner_size(1120, 820)
-            .min_inner_size(640, 740),
+        plico_desktop::WindowOptions::titled("Plico gallery", 1120, 820).min_inner_size(640, 740),
     )?;
     Ok(())
 }

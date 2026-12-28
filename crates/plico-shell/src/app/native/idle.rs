@@ -15,6 +15,8 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 const FLAG_IDLE: u32 = 8;
 const TOKEN: &str = "plico_idle";
 
+#[derive(plico_renderer::Defaults)]
+#[required(parent)]
 pub(super) struct PortalInhibit {
     parent: DialogParent,
     presented: bool,
@@ -23,11 +25,7 @@ pub(super) struct PortalInhibit {
 
 impl PortalInhibit {
     pub fn new(parent: DialogParent) -> Self {
-        Self {
-            parent,
-            presented: false,
-            stop: None,
-        }
+        Self::with_defaults(parent)
     }
 
     pub fn presented(&mut self) {
@@ -63,8 +61,7 @@ async fn hold(parent: DialogParent, stop: oneshot::Receiver<()>) -> zbus::Result
             parent
                 .handle()
                 .await
-                .map(|handle| format!("wayland:{handle}"))
-                .unwrap_or_default()
+                .map_or_default(|handle| format!("wayland:{handle}"))
         };
         let connection = zbus::Connection::session().await?;
         Ok::<_, zbus::Error>((window, connection))
@@ -83,7 +80,7 @@ async fn hold(parent: DialogParent, stop: oneshot::Receiver<()>) -> zbus::Result
 async fn inhibit(
     connection: &zbus::Connection,
     window: String,
-    cancelled: std::pin::Pin<Box<impl std::future::Future<Output = ()>>>,
+    cancelled: std::pin::Pin<Box<impl Future<Output = ()>>>,
 ) -> zbus::Result<()> {
     let options = HashMap::from([
         ("handle_token", Value::from(TOKEN)),

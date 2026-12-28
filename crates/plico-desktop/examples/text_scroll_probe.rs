@@ -1,31 +1,17 @@
 //! Trace fractional scroll geometry through retained glyph commands to pixels.
 use plico::VirtualClock;
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, Scene, TextContext, UiEvent, WheelDeltaMode,
-    WheelEvent,
-};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, testing::draw_frame};
 use plico_tree::prelude::*;
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 struct Demo;
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        scroll()
-            .size(120., 100.)
-            .background(Color::Literal(0x000000))
-            .show(ui, |ui| {
-                column()
-                    .height(300.)
-                    .shrink(0.)
-                    .padding(20.)
-                    .show(ui, |ui| {
-                        text("H")
-                            .font_family("Noto Sans")
-                            .font_size(14.)
-                            .color(Color::Literal(0xffffff))
-                            .show(ui);
-                    });
-            });
+        scroll().size(120., 100.).background(Color::Literal(0x000000)).child(
+            column().height(300.).shrink(0.).padding(20.).child(
+                text("H").font_family("Noto Sans").font_size(14.).color(Color::Literal(0xffffff))),
+        ).show(ui);
     }
 }
 
@@ -37,34 +23,21 @@ fn main() {
     let mut text = TextContext::new();
     text.load_font(std::fs::read("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf").unwrap());
     let mut scene = Scene::new();
-    source
-        .render_frame(&mut scene, &mut text, (120, 100), 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, (120, 100), 1.);
     let mut records = Vec::new();
     let mut previous = [None, None];
     let mut previous_glyph_y = None;
     for tick in 0..33 {
         if tick > 0 {
             clock.advance(Duration::from_millis(4)).unwrap();
-            assert!(
-                source
-                    .dispatch(
-                        &mut text,
-                        UiEvent::Wheel(WheelEvent {
-                            position: Point { x: 40., y: 40. },
-                            delta_x: 0.,
-                            delta_y: 1. / 32.,
-                            delta_mode: WheelDeltaMode::Pixel,
-                            phase: GesturePhase::Changed,
-                            modifiers: Modifiers::empty(),
-                        })
-                    )
-                    .handled
-            );
+            source
+                .dispatch(
+                    &mut text,
+                    UiEvent::scroll_pixels(Point { x: 40., y: 40. }, [0., 1. / 32.]),
+                )
+                .assert_handled();
         }
-        source
-            .render_frame(&mut scene, &mut text, (120, 100), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (120, 100), 1.);
         let flat = scene.flattened();
         let positions: Vec<_> = flat
             .commands

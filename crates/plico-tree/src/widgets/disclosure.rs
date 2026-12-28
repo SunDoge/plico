@@ -59,6 +59,8 @@ impl Accordion {
         self
     }
 
+    child_component!(C::Response);
+
     /// Header navigation stays within this accordion. Tab can enter open panels.
     #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
@@ -82,6 +84,8 @@ impl Accordion {
 }
 
 #[must_use = "call .show(ui, |ui| ...) to render"]
+#[derive(plico::Defaults)]
+#[required(label, open)]
 pub struct Disclosure<'a> {
     label: &'a str,
     open: &'a mut bool,
@@ -108,7 +112,7 @@ pub fn disclosure_panel<R>(
     pose: DisclosurePose,
     body: impl FnOnce(&mut Ui<'_>) -> R,
 ) -> Option<R> {
-    let extent = if ui.display_preferences().reduce_motion {
+    let extent = if ui.reduced_motion() {
         f32::from(open)
     } else if pose.extent.is_finite() {
         pose.extent.clamp(0., 1.)
@@ -135,14 +139,7 @@ pub fn disclosure_panel<R>(
 }
 
 pub fn collapsible<'a>(label: &'a str, open: &'a mut bool) -> Disclosure<'a> {
-    Disclosure {
-        label,
-        open,
-        section: false,
-        disabled: false,
-        pose: None,
-        label_size: None,
-    }
+    Disclosure::with_defaults(label, open)
 }
 
 pub fn accordion_item<'a>(label: &'a str, open: &'a mut bool) -> Disclosure<'a> {
@@ -158,9 +155,9 @@ struct DisclosureState {
 }
 
 impl Disclosure<'_> {
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    plico::builder_setters! {
+        disabled(disabled: bool);
+        label_size(size: f32) => label_size = (size.is_finite() && size > 0.).then_some(size);
     }
 
     /// Use a shared timeline pose instead of starting this item's own motion.
@@ -174,18 +171,14 @@ impl Disclosure<'_> {
         self
     }
 
-    pub fn label_size(mut self, size: f32) -> Self {
-        self.label_size = (size.is_finite() && size > 0.).then_some(size);
-        self
-    }
+    child_component!(Option<C::Response>);
 
     /// Returns the panel's result when open. Content stays painted during the closing animation.
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
-        let now = ui.now();
         let open = *self.open;
         ui.local(
             || DisclosureState {
-                progress: ValueChannel::new(f32::from(open), now),
+                progress: ValueChannel::new(f32::from(open)),
                 panel: None,
             },
             |state, ui| self.declare(ui, state, body),
@@ -201,7 +194,7 @@ impl Disclosure<'_> {
     ) -> Option<R> {
         let motion = Animation::tween(Duration::from_millis(200), Easing::EaseOut);
         let now = ui.now();
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let pose = self.pose.filter(|_| !reduced);
         let (progress, _) = pose.map_or_else(
             || {
@@ -213,7 +206,7 @@ impl Disclosure<'_> {
         let plain = headers.as_ref().and_then(|h| h.1);
         let separator = plain.is_none()
             && headers.as_ref().is_some_and(|headers| !headers.0.borrow().entries.is_empty());
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let (space, radius, label_size) = {
             let metrics = ui.theme().metrics;
             (
@@ -244,10 +237,10 @@ impl Disclosure<'_> {
                 header.width_full().min_height(height).gap(space).padding_x(space * 2.).radius(radius)
                     .focus_ring_offset(-3.)
             } else if self.section {
-                header.width_full().gap(space * 2.).padding_x(space * 3.).padding_y(space * 2.5).radius(radius)
+                header.width_full().gap(space * 2.).padding([space * 2.5, space * 3.]).radius(radius)
                     .focus_ring_offset(-3.)
             } else {
-                header.gap(space).padding_y(space).padding_x(space * 0.5).radius(radius)
+                header.gap(space).padding([space, space * 0.5]).radius(radius)
             };
             let (trigger, response) = header.show_children_id(ui, |ui| {
                 let chevron = canvas((progress, direction, self.section), paint_chevron)
@@ -267,10 +260,7 @@ impl Disclosure<'_> {
                     order.pending = Some((trigger, intent));
                 }
             }
-            if response.clicked() {
-                *self.open = !*self.open;
-                ui.request_rebuild();
-            }
+            response.toggle_on_click(ui, self.open);
             if (!*self.open || self.disabled)
                 && let Some(panel) = state.panel
                 && ui.tree.focused.is_some_and(|focus| ui.tree.contains_node(panel, focus))
@@ -282,14 +272,12 @@ impl Disclosure<'_> {
                 }
             }
             let (progress, moving) = if let Some(pose) = pose {
-                state.progress = ValueChannel::new(pose.extent, now);
+                state.progress = ValueChannel::new(pose.extent);
                 (pose.extent, false)
             } else {
                 state.progress.sample(now, f32::from(*self.open), motion, reduced)
             };
-            if moving {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(moving);
             if !*self.open && progress <= 0. {
                 state.panel = None;
                 return None;
@@ -305,8 +293,8 @@ impl Disclosure<'_> {
                     let padded = if plain.is_some() {
                         body_container.padding_x(space * 2.).padding_bottom(space * 2.)
                     } else if self.section {
-                        body_container.padding_x(space * 3.).padding_y(space * 2.)
-                    } else if direction == Direction::Rtl {
+                        body_container.padding([space * 2., space * 3.])
+                    } else if direction.is_rtl() {
                         body_container.padding_right(space * 5.5)
                     } else {
                         body_container.padding_left(space * 5.5)
@@ -331,7 +319,7 @@ fn paint_chevron(
         f64::from(frame.size.height) * 0.5,
     );
     let step = size / 8.;
-    let direction = if direction == Direction::Rtl { -1. } else { 1. };
+    let direction = if direction.is_rtl() { -1. } else { 1. };
     let angle = if section {
         90. + 180. * progress
     } else {

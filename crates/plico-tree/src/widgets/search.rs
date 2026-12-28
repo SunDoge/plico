@@ -1,5 +1,6 @@
 //! Search and find controls following MyGO ui/combobox.go and ui/feedback.go (MIT).
 
+use crate::BuilderExt;
 use std::borrow::Cow;
 
 use kurbo::Circle;
@@ -9,8 +10,8 @@ use crate::{
     Ui,
     style::{Align, Color, Length},
     widgets::{
-        CanvasFrame, InputNavigation, TextInputResponse, button, button_base, canvas,
-        field_frame::field_row, icon, row, text, text_input,
+        CanvasFrame, InputNavigation, TextInputResponse, button, button_base, canvas, control_row,
+        field_frame::field_row, icon, text, text_input,
     },
 };
 
@@ -40,68 +41,43 @@ impl<'a> SearchField<'a> {
         request_focus(request: bool);
     }
 
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
         let metrics = ui.theme().metrics;
-        let field = field_row(metrics);
-        let field = if metrics.desktop_chrome {
+        let field = field_row(metrics).when(metrics.desktop_chrome, |field| {
             field.background(Color::Panel)
-        } else {
-            field
-        };
-        field
-            .width(self.width)
-            .max_width(Length::Percent(100.))
-            .padding_x(8.)
-            .gap(6.)
-            .show(ui, |ui| {
-                magnifier(ui);
-                let (input, mut response) = text_input(self.label, self.query)
-                    .placeholder(self.placeholder)
-                    .request_focus(self.request_focus)
-                    .width(0.)
-                    .grow(1.)
-                    .padding_zero()
-                    .embedded_field(metrics)
-                    .search(true)
-                    .show_id(ui);
-                if !self.query.is_empty() {
-                    let label = ui.tr("search-clear", "Clear search").into_owned();
-                    let side = metrics.control_interior(1.).min(20.);
-                    let clear = button_base(label)
-                        .keep_focus()
-                        .size(side, side)
-                        .radius(side * 0.5)
-                        .align(Align::Center)
-                        .justify(crate::Justify::Center);
-                    let clear = if metrics.desktop_chrome {
-                        clear
+        });
+        field.width(self.width).max_width(Length::Percent(100.)).padding_x(8.).gap(6.).show(ui, |ui| {
+            magnifier(ui);
+            let (input, mut response) = text_input(self.label, self.query).placeholder(self.placeholder)
+                .request_focus(self.request_focus).flex_width().padding(0.).embedded_field(metrics).search(true)
+                .show_id(ui);
+            if !self.query.is_empty() {
+                let label = ui.tr("search-clear", "Clear search").into_owned();
+                let side = metrics.control_interior(1.).min(20.);
+                let clear = button_base(label).keep_focus().square(side).radius(side * 0.5).align(Align::Center)
+                    .justify(crate::Justify::Center);
+                let clear = if metrics.desktop_chrome { clear } else { clear.background(Color::ControlHover) };
+                let clicked = clear.show_children(ui, |ui| {
+                    if metrics.desktop_chrome {
+                        canvas((), draw_clear).square(14.).show(ui);
                     } else {
-                        clear.background(Color::ControlHover)
-                    };
-                    let clicked = clear
-                        .show_children(ui, |ui| {
-                            if metrics.desktop_chrome {
-                                canvas((), draw_clear).size(14., 14.).show(ui);
-                            } else {
-                                icon(&plico::icons::X)
-                                    .size(12., 12.)
-                                    .color(Color::Muted)
-                                    .show(ui);
-                            }
-                        })
-                        .clicked();
-                    if clicked || response.navigation() == Some(InputNavigation::Cancel) {
-                        self.query.clear();
-                        response.changed = true;
-                        ui.set_focus(input);
-                        ui.request_rebuild();
+                        icon(&plico::icons::X).square(12.).color(Color::Muted).show(ui);
                     }
+                }).clicked();
+                if clicked || response.navigation() == Some(InputNavigation::Cancel) {
+                    self.query.clear();
+                    response.changed = true;
+                    ui.set_focus(input);
+                    ui.request_rebuild();
                 }
-                response
-            })
-            .inner
+            }
+            response
+        }).inner
     }
 }
+
+leaf_component!(SearchField<'_> => TextInputResponse);
 
 /// Action emitted by the find bar. The application owns the matching model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,63 +112,31 @@ impl<'a> FindBar<'a> {
         placeholder(placeholder: &'a str);
     }
 
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> Option<FindAction> {
         use plico_renderer::SemanticRole;
         let spacing = f32::from(ui.theme().metrics.spacing);
-        row()
-            .named_semantics(SemanticRole::Toolbar, "Find")
-            .width_full()
-            .align(Align::Center)
-            .padding_y(spacing * 1.5)
-            .padding_x(spacing * 3.)
-            .gap(spacing * 2.)
-            .background(Color::Surface)
-            .border(1., Color::Border)
-            .show(ui, |ui| {
+        control_row(spacing * 2.).named_semantics(SemanticRole::Toolbar, "Find").width_full()
+            .padding([spacing * 1.5, spacing * 3.]).background(Color::Surface).border(1., Color::Border).show(ui, |ui| {
                 magnifier(ui);
                 let end = self.query.len();
-                let response = text_input("Find", self.query)
-                    .find_navigation()
-                    .search(true)
-                    .navigation(true)
-                    .initial_selection(0, end)
-                    .autofocus(true)
-                    .request_focus(self.request_focus)
-                    .placeholder(self.placeholder)
-                    .width(0.)
-                    .min_width(0.)
-                    .grow(1.)
-                    .show(ui);
-                if response.changed() {
-                    ui.request_rebuild();
-                }
+                let response = text_input("Find", self.query).find_navigation().search(true).navigation(true)
+                    .initial_selection(0, end).autofocus(true).request_focus(self.request_focus)
+                    .placeholder(self.placeholder).flex_width().min_width(0.).show(ui);
+                ui.request_rebuild_if(response.changed());
                 let count = if self.query.is_empty() {
                     String::new()
                 } else if self.total == 0 {
                     ui.tr("find-no-matches", "No matches").into_owned()
                 } else {
-                    ui.localizer()
-                        .find_matches(self.current.min(self.total - 1) + 1, self.total)
+                    ui.localizer().find_matches(self.current.min(self.total - 1) + 1, self.total)
                 };
-                text(count)
-                    .font_size(12.)
-                    .color(Color::Muted)
-                    .status()
-                    .show(ui);
-                let previous = button("↑")
-                    .aria_label(ui.tr("find-previous", "Previous match").into_owned())
-                    .disabled(self.total == 0)
-                    .show(ui)
-                    .clicked();
-                let next = button("↓")
-                    .aria_label(ui.tr("find-next", "Next match").into_owned())
-                    .disabled(self.total == 0)
-                    .show(ui)
-                    .clicked();
-                let close = button("Done")
-                    .aria_label("Close find bar")
-                    .show(ui)
-                    .clicked();
+                text(count).font_size(12.).color(Color::Muted).status().show(ui);
+                let previous = button("↑").aria_label(ui.tr("find-previous", "Previous match").into_owned())
+                    .disabled(self.total == 0).show(ui).clicked();
+                let next = button("↓").aria_label(ui.tr("find-next", "Next match").into_owned())
+                    .disabled(self.total == 0).show(ui).clicked();
+                let close = button("Done").aria_label("Close find bar").show(ui).clicked();
                 let navigation = response.navigation();
                 if close || navigation == Some(InputNavigation::Cancel) {
                     Some(FindAction::Close)
@@ -200,22 +144,20 @@ impl<'a> FindBar<'a> {
                     None
                 } else if previous || navigation == Some(InputNavigation::Previous) {
                     Some(FindAction::Previous)
-                } else if next || navigation == Some(InputNavigation::Next) || response.submitted()
-                {
+                } else if next || navigation == Some(InputNavigation::Next) || response.submitted() {
                     Some(FindAction::Next)
                 } else {
                     None
                 }
-            })
-            .inner
+            }).inner
     }
 }
 
+leaf_component!(FindBar<'_> => Option<FindAction>);
+
+#[rustfmt::skip]
 fn magnifier(ui: &mut Ui<'_>) {
-    canvas((), draw_magnifier)
-        .size(16., 16.)
-        .shrink(0.)
-        .show(ui);
+    canvas((), draw_magnifier).square(16.).shrink(0.).show(ui);
 }
 
 // Keep the full button hit area around the smaller desktop glyph.

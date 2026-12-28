@@ -1,5 +1,5 @@
-use plico_renderer::TextContext;
-use plico_tree::{NodeId, Size, Tree, TreeFrameStats, prelude::*, widgets::TextWidget};
+use plico_tree::testing::prelude::*;
+use plico_tree::{Tree, TreeFrameStats, widgets::TextWidget};
 
 #[derive(Default)]
 struct Demo {
@@ -31,9 +31,7 @@ impl Demo {
                     };
                     buttons = Some(ids);
                     if self.extra {
-                        column().show(ui, |ui| {
-                            text("New child").show(ui);
-                        });
+                        column().child(text("New child")).show(ui);
                     }
                 });
             });

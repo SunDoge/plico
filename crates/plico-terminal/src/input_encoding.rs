@@ -60,22 +60,42 @@ fn legacy_special_key(key: &plico_renderer::KeyEvent, mode: Mode) -> Vec<u8> {
         "Tab" if key.modifiers.shift() => b"\x1b[Z".to_vec(),
         "Tab" => b"\t".to_vec(),
         "Escape" => vec![0x1b],
-        "Insert" => tilde_key(2, modifier),
-        "Delete" => tilde_key(3, modifier),
-        "PageUp" => tilde_key(5, modifier),
-        "PageDown" => tilde_key(6, modifier),
-        _ => Vec::new(),
+        name => tilde_parameter(name).map_or_else(Vec::new, |code| tilde_key(code, modifier)),
     }
 }
 
-fn modifier_code(modifiers: plico_renderer::Modifiers) -> u8 {
-    1 + u8::from(modifiers.shift())
-        + u8::from(modifiers.alt()) * 2
-        + u8::from(modifiers.control()) * 4
+fn modifier_code(modifiers: Modifiers) -> u8 {
+    1 + (sequence_modifiers(modifiers) & 0b111)
 }
 
-pub(super) fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option<Vec<u8>> {
-    let final_byte = match key {
+pub(super) fn sequence_modifiers(modifiers: Modifiers) -> u8 {
+    u8::from(modifiers.shift())
+        | (u8::from(modifiers.alt()) << 1)
+        | (u8::from(modifiers.control()) << 2)
+        | (u8::from(modifiers.meta()) << 3)
+}
+
+pub(super) fn tilde_parameter(key: &str) -> Option<u8> {
+    Some(match key {
+        "Insert" => 2,
+        "Delete" => 3,
+        "PageUp" => 5,
+        "PageDown" => 6,
+        _ => return None,
+    })
+}
+
+/// xterm tilde parameters for F5..F20. The legacy protocol uses only
+/// F5..F12 and expresses later keys as modified members of the first bank.
+pub(super) fn function_parameter(number: u32) -> Option<u8> {
+    const CODES: [u8; 16] = [
+        15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34,
+    ];
+    CODES.get(number.checked_sub(5)? as usize).copied()
+}
+
+pub(super) fn cursor_final(key: &str) -> Option<char> {
+    Some(match key {
         "ArrowUp" => 'A',
         "ArrowDown" => 'B',
         "ArrowRight" => 'C',
@@ -83,7 +103,11 @@ pub(super) fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option
         "Home" => 'H',
         "End" => 'F',
         _ => return None,
-    };
+    })
+}
+
+pub(super) fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option<Vec<u8>> {
+    let final_byte = cursor_final(key)?;
     if modifier != 1 {
         return Some(csi_function_key(final_byte, modifier));
     }
@@ -96,35 +120,21 @@ pub(super) fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option
 }
 
 fn legacy_function_key(number: u8, modifier: u8) -> Option<Vec<u8>> {
-    const TILDE_CODES: [u8; 8] = [15, 17, 18, 19, 20, 21, 23, 24];
-    match number {
-        1..=4 => {
-            let final_byte = char::from(b'P' + number - 1);
-            Some(if modifier == 1 {
-                format!("\x1bO{final_byte}").into_bytes()
-            } else {
-                csi_function_key(final_byte, modifier)
-            })
-        }
-        5..=12 => Some(function_key(TILDE_CODES[usize::from(number - 5)], modifier)),
-        13..=16 => Some(csi_function_key(
-            char::from(b'P' + number - 13),
-            force_shift_modifier(modifier),
-        )),
-        17..=24 => Some(function_key(
-            TILDE_CODES[usize::from(number - 17)],
-            force_shift_modifier(modifier),
-        )),
-        25..=28 => Some(csi_function_key(
-            char::from(b'P' + number - 25),
-            force_control_modifier(modifier),
-        )),
-        29..=35 => Some(function_key(
-            TILDE_CODES[usize::from(number - 29)],
-            force_control_modifier(modifier),
-        )),
-        _ => None,
+    let (number, modifier) = match number {
+        1..=12 => (number, modifier),
+        13..=24 => (number - 12, 1 + ((modifier - 1) | 1)),
+        25..=35 => (number - 24, 1 + ((modifier - 1) | 4)),
+        _ => return None,
+    };
+    if number > 4 {
+        return Some(tilde_key(function_parameter(number.into())?, modifier));
     }
+    let final_byte = char::from(b'P' + number - 1);
+    Some(if modifier == 1 {
+        vec![0x1b, b'O', final_byte as u8]
+    } else {
+        csi_function_key(final_byte, modifier)
+    })
 }
 
 fn tilde_key(number: u8, modifier: u8) -> Vec<u8> {
@@ -141,8 +151,7 @@ pub(super) fn legacy_control_byte(key: &str) -> Option<u8> {
         return None;
     }
     match byte {
-        b'@'..=b'_' => Some(byte & 0x1f),
-        b'a'..=b'z' => Some(byte & 0x1f),
+        b'@'..=b'_' | b'a'..=b'z' => Some(byte & 0x1f),
         b' ' | b'2' => Some(0x00),
         b'3'..=b'7' => Some(byte - b'3' + 0x1b),
         b'8' | b'?' => Some(0x7f),
@@ -155,46 +164,21 @@ pub(super) fn application_keypad_sequence(key: &plico_renderer::KeyEvent) -> Opt
     if key.location != plico_renderer::KeyLocation::Numpad {
         return None;
     }
-    let final_byte = if key.code.contains("Numpad0") {
-        'p'
-    } else if key.code.contains("Numpad1") {
-        'q'
-    } else if key.code.contains("Numpad2") {
-        'r'
-    } else if key.code.contains("Numpad3") {
-        's'
-    } else if key.code.contains("Numpad4") {
-        't'
-    } else if key.code.contains("Numpad5") {
-        'u'
-    } else if key.code.contains("Numpad6") {
-        'v'
-    } else if key.code.contains("Numpad7") {
-        'w'
-    } else if key.code.contains("Numpad8") {
-        'x'
-    } else if key.code.contains("Numpad9") {
-        'y'
-    } else if key.code.contains("NumpadDecimal") {
-        'n'
-    } else if key.code.contains("NumpadComma") {
-        'l'
-    } else if key.code.contains("NumpadAdd") {
-        'k'
-    } else if key.code.contains("NumpadSubtract") {
-        'm'
-    } else if key.code.contains("NumpadMultiply") {
-        'j'
-    } else if key.code.contains("NumpadDivide") {
-        'o'
-    } else if key.code.contains("NumpadEnter") {
-        'M'
-    } else if key.code.contains("NumpadEqual") {
-        'X'
-    } else {
-        return None;
+    // Physical key codes can be wrapped by the window backend.
+    let (_, suffix) = key.code.split_once("Numpad")?;
+    let final_byte = match suffix.as_bytes() {
+        [digit @ b'0'..=b'9', ..] => b'p' + (digit - b'0'),
+        _ if suffix.starts_with("Decimal") => b'n',
+        _ if suffix.starts_with("Comma") => b'l',
+        _ if suffix.starts_with("Add") => b'k',
+        _ if suffix.starts_with("Subtract") => b'm',
+        _ if suffix.starts_with("Multiply") => b'j',
+        _ if suffix.starts_with("Divide") => b'o',
+        _ if suffix.starts_with("Enter") => b'M',
+        _ if suffix.starts_with("Equal") => b'X',
+        _ => return None,
     };
-    Some(vec![0x1b, b'O', final_byte as u8])
+    Some(vec![0x1b, b'O', final_byte])
 }
 
 pub(super) fn alt_graph_text(key: &plico_renderer::KeyEvent) -> Option<&str> {
@@ -208,23 +192,7 @@ pub(super) fn alt_graph_text(key: &plico_renderer::KeyEvent) -> Option<&str> {
         .filter(|text| !text.is_empty())
 }
 
-pub(super) fn function_key(number: u8, modifier: u8) -> Vec<u8> {
-    if modifier == 1 {
-        format!("\x1b[{number}~").into_bytes()
-    } else {
-        format!("\x1b[{number};{modifier}~").into_bytes()
-    }
-}
-
-pub(super) fn force_shift_modifier(modifier: u8) -> u8 {
-    ((modifier - 1) | 1) + 1
-}
-
-pub(super) fn force_control_modifier(modifier: u8) -> u8 {
-    ((modifier - 1) | 4) + 1
-}
-
-pub(super) fn csi_function_key(final_byte: char, modifier: u8) -> Vec<u8> {
+fn csi_function_key(final_byte: char, modifier: u8) -> Vec<u8> {
     format!("\x1b[1;{modifier}{final_byte}").into_bytes()
 }
 

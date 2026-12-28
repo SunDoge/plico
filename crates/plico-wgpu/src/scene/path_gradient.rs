@@ -143,25 +143,6 @@ impl AnimatedGradient {
             stops: self.stops,
         }
     }
-
-    pub(super) fn coverage_command(command: &PaintCommand) -> PaintCommand {
-        let mut command = command.clone();
-        if let PaintCommand::Fill {
-            brush,
-            brush_transform,
-            ..
-        }
-        | PaintCommand::Stroke {
-            brush,
-            brush_transform,
-            ..
-        } = &mut command
-        {
-            *brush = Brush::Solid(peniko::Color::WHITE);
-            *brush_transform = None;
-        }
-        command
-    }
 }
 
 enum GradientParameter {

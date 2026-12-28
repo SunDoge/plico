@@ -1,11 +1,12 @@
 //! DirectWrite geometry shared by retained measurement and subsequent painting.
+#[cfg(test)]
 use crate::TextAlign;
-use crate::TextSystem;
-use crate::engine::{rejected, valid_device_scale};
-use crate::windows_text::{
-    Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
+use crate::{
+    NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest, TextSystem,
+    engine::rejected,
+    valid_device_scale,
+    windows_text::{Context, Paragraph as Layout, Rasterized, Request, StyleSpan},
 };
-use crate::{FontAsset, NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest};
 use plico_cache::ByteLru;
 use std::{rc::Rc, sync::Arc};
 
@@ -18,31 +19,8 @@ struct Raster {
 }
 
 const BYTE_LIMIT: usize = 64 * 1024 * 1024;
-/// Windows text cache accounting. Excludes COM allocations, shared GPU image
-/// textures and externally retained layouts/images; this is not process RSS.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct WindowsTextCacheStats {
-    /// Successful application font-file registrations, counted per alias.
-    pub font_files: usize,
-    /// Font-file bytes copied into DirectWrite, excluding native object overhead.
-    /// Source FontAssets remain shared separately with TextContext.
-    pub font_copy_bytes: usize,
-    /// Cached native layouts.
-    pub layouts: usize,
-    /// Accounted Rust layout payload.
-    pub layout_bytes: usize,
-    /// Cached coverage/image pairs, one current tint per geometry/phase.
-    pub rasters: usize,
-    /// Accounted raw coverage, RGBA and conservatively retained layout payload.
-    pub raster_bytes: usize,
-    /// Successful native coverage generation calls since provider creation.
-    pub rasterizations: u64,
-    /// Successful CPU correction/tint calls since provider creation.
-    pub colorizations: u64,
-}
-
 pub(crate) struct Paragraph {
-    request: Arc<ParagraphRequest>,
+    pub(crate) request: Arc<ParagraphRequest>,
     layout: Layout,
     scale: f64,
     bytes: usize,
@@ -88,10 +66,8 @@ impl NativeParagraph for Paragraph {
     }
 }
 pub(crate) struct Cache {
-    pub(crate) last_layout_hit: bool,
-    context: Context,
-    entries: ByteLru<(u64, u64), Rc<Paragraph>>,
-    pub(crate) font_assets: Vec<FontAsset>,
+    pub(crate) context: Context,
+    pub(crate) layouts: crate::engine::Layouts,
     rasters: ByteLru<(u64, u64, u64, bool), Raster>,
     rasterizations: u64,
     colorizations: u64,
@@ -101,10 +77,8 @@ impl Cache {
 
     pub(crate) fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
-            last_layout_hit: false,
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
-            entries: ByteLru::new(512),
-            font_assets: Vec::new(),
+            layouts: crate::engine::Layouts::default(),
             rasters: ByteLru::new(512),
             rasterizations: 0,
             colorizations: 0,
@@ -225,16 +199,14 @@ impl Cache {
         if request.family.len() > 4096 || request.text.len() > 1024 * 1024 {
             return Err(rejected("oversized DirectWrite paragraph request"));
         }
-        self.last_layout_hit = false;
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
-        let key = (geometry.fingerprint(), scale.to_bits());
-        if let Some(p) = self.entries.get(&key)
-            && *p.request == geometry
-        {
-            self.last_layout_hit = true;
-            return Ok(p.clone());
-        }
+        self.cached_layout(request, scale)
+    }
+
+    pub(crate) fn shape(
+        &mut self,
+        request: ParagraphRequest,
+        scale: f64,
+    ) -> Result<(Paragraph, usize), ParagraphError> {
         // This adapter accepts an unquoted comma-separated preference list.
         // Reject CSS escaping rather than silently selecting the wrong family.
         if request.family.contains(['\'', '"', '\\']) {
@@ -274,12 +246,7 @@ impl Cache {
                 value
             }
         });
-        native.alignment = match request.align {
-            TextAlign::Start => Alignment::Start,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::End => Alignment::End,
-            TextAlign::Justify => Alignment::Justify,
-        };
+        native.alignment = request.align;
         native.break_all = request.break_all;
         native.wrap = request.wrap && !(request.ellipsis && request.max_lines == 1);
         native.max_lines = if request.ellipsis {
@@ -312,50 +279,38 @@ impl Cache {
         // Account Rust source/index/line payload conservatively; COM allocations
         // are opaque and are not included in this byte budget.
         let bytes = std::mem::size_of::<Paragraph>()
-            + geometry.family.len()
-            + geometry.text.len() * (2 + 2 * std::mem::size_of::<usize>())
+            + request.family.len()
+            + request.text.len() * (2 + 2 * std::mem::size_of::<usize>())
             + std::mem::size_of::<(usize, u32)>()
-            + std::mem::size_of_val(geometry.runs.as_ref())
+            + std::mem::size_of_val(request.runs.as_ref())
             + std::mem::size_of_val(layout.lines());
-        let p = Rc::new(Paragraph {
-            request: Arc::new(geometry),
+        let p = Paragraph {
+            request: Arc::new(request),
             layout,
             scale,
             bytes,
-        });
-        self.entries.put(key, p.clone(), bytes, BYTE_LIMIT);
-        Ok(p)
+        };
+        Ok((p, bytes))
     }
 
-    pub(crate) fn install_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        self.context
-            .register_font(asset.bytes(), asset.family())
-            .map_err(|e| rejected(e.to_string()))
+    pub(crate) fn backend_stats(&self) -> crate::ParagraphCacheStats {
+        let (rasters, raster_bytes) = self.rasters.stats();
+        crate::ParagraphCacheStats {
+            rasters,
+            raster_bytes,
+            rasterizations: self.rasterizations,
+            colorizations: self.colorizations,
+            ..Default::default()
+        }
     }
 
     pub(crate) fn clear(&mut self) {
         self.rasters.clear();
-        self.entries.clear();
+        self.layouts.entries.clear();
     }
 }
 
 impl TextSystem {
-    /// Accounted CPU cache payload, excluding external references and native library storage.
-    pub fn cache_stats(&self) -> WindowsTextCacheStats {
-        let cache = self.cache.borrow();
-        let (layouts, layout_bytes) = cache.entries.stats();
-        let (rasters, raster_bytes) = cache.rasters.stats();
-        WindowsTextCacheStats {
-            font_files: cache.font_assets.len(),
-            font_copy_bytes: cache.font_assets.iter().map(|f| f.bytes().len()).sum(),
-            layouts,
-            layout_bytes,
-            rasters,
-            raster_bytes,
-            rasterizations: cache.rasterizations,
-            colorizations: cache.colorizations,
-        }
-    }
     /// Rasterize visible DirectWrite glyph runs. Culling happens before coverage generation.
     pub fn paragraph_images(
         &mut self,
@@ -389,19 +344,19 @@ mod tests {
             cache: cache.clone(),
             scale: 1.,
         };
-        let asset = FontAsset::from_static(include_bytes!(
+        let asset = crate::FontAsset::from_static(include_bytes!(
             "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
         ))
         .with_family("Plico Windows Asset");
         engine.register_font(&asset).unwrap();
         engine.register_font(&asset.clone()).unwrap();
-        assert_eq!(cache.borrow().font_assets.len(), 1);
+        assert_eq!(engine.cache_stats().fonts, 1);
         let mut declaration = (*request()).clone();
         declaration.family = "Plico Windows Asset".into();
         let first = engine.layout(Arc::new(declaration.clone())).unwrap();
         assert!(first.metrics().width > 0.);
         engine.clear();
-        assert_eq!(cache.borrow().font_assets.len(), 1);
+        assert_eq!(engine.cache_stats().fonts, 1);
         assert!(first.caret_rect(2).is_some());
         assert!(
             !cache
@@ -422,14 +377,14 @@ mod tests {
         let mut cache = Cache::new().unwrap();
         let request = request();
         let first = cache.layout(request.clone(), 1.).unwrap();
-        assert!(!cache.last_layout_hit);
+        assert!(!cache.layouts.last_hit);
         let mut colored = (*request).clone();
         colored.color = [255, 0, 0, 255];
         assert!(Rc::ptr_eq(
             &first,
             &cache.layout(Arc::new(colored), 1.).unwrap()
         ));
-        assert!(cache.last_layout_hit);
+        assert!(cache.layouts.last_hit);
         let metrics = first.metrics();
         assert!(metrics.width > 0. && metrics.intrinsic[1] >= metrics.intrinsic[0]);
         let caret = first.caret_rect(2).unwrap();
@@ -438,7 +393,7 @@ mod tests {
         let caret = scaled.caret_rect(2).unwrap();
         assert_eq!(caret[2] - caret[0], 0.5);
         cache.clear();
-        assert_eq!(cache.entries.stats().1, 0);
+        assert_eq!(cache.layouts.entries.stats().1, 0);
         assert!(first.caret_rect(2).is_some());
     }
     #[test]
@@ -507,13 +462,9 @@ mod tests {
         declaration.text = "Small LARGE".into();
         let natural = cache.layout(Arc::new(declaration.clone()), 1.).unwrap();
         let mut run = crate::TextRun {
-            range: 6..11,
-            font_size: 40.,
             font_weight: 700.,
             font_italic: true,
-            line_height: None,
-            strikethrough: false,
-            color: declaration.color,
+            ..crate::TextRun::new(6..11, 40., declaration.color)
         };
         declaration.runs = Arc::from([run.clone()]);
         let styled = cache.layout(Arc::new(declaration.clone()), 1.).unwrap();

@@ -197,14 +197,10 @@ impl WindowRenderer {
 
 #[cfg(feature = "wgpu")]
 fn renderer_error(error: plico_wgpu::Error) -> crate::Error {
-    crate::Error::Renderer {
-        message: error.to_string(),
-    }
+    crate::Error::renderer(error.to_string())
 }
 
 #[cfg(not(feature = "wgpu"))]
 fn wgpu_required() -> crate::Error {
-    crate::Error::Renderer {
-        message: "wgpu requires plico-shell's wgpu feature".into(),
-    }
+    crate::Error::renderer("wgpu requires plico-shell's wgpu feature")
 }

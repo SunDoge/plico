@@ -54,13 +54,7 @@ impl TerminalWidget {
 }
 
 fn secondary_down(x: f64, y: f64) -> UiEvent {
-    UiEvent::mouse(
-        PointerPhase::Down,
-        Point { x, y },
-        Some(PointerButton::Secondary),
-        4,
-        Modifiers::empty(),
-    )
+    PointerButton::Secondary.at(PointerPhase::Down, Point { x, y })
 }
 
 fn cancel_at(x: f64, y: f64, modifiers: Modifiers) -> UiEvent {
@@ -385,10 +379,7 @@ fn terminal_select_all_covers_scrollback_and_publishes_a_line_selection() {
 fn copy_shortcut_without_selection_never_reaches_the_pty() {
     let mut widget = terminal_with(b"\x1b[>3u");
     let modifiers = clipboard_modifiers();
-    let mut key = KeyEvent {
-        code: "KeyC".into(),
-        ..KeyEvent::logical(KeyPhase::Down, "c", modifiers)
-    };
+    let mut key = KeyEvent::logical(KeyPhase::Down, "c", modifiers).with_code("KeyC");
     let response = widget.handle_event(&UiEvent::Key(key.clone()));
 
     assert!(response.is_handled());
@@ -424,11 +415,7 @@ fn dragging_selection_outside_viewport_scrolls_history() {
 
     widget.next_selection_scroll = Some(Instant::now() - Duration::from_millis(1));
     let mut tcx = TextContext::new();
-    widget.paint(
-        DEFAULT_CELL_WIDTH * 20.0,
-        DEFAULT_LINE_HEIGHT * 2.0,
-        &mut tcx,
-    );
+    widget.paint_grid(20, 2, &mut tcx);
     assert_eq!(widget.terminal.lock().display_offset(), 2);
 }
 
@@ -474,7 +461,7 @@ fn selection_autoscroll_stops_at_scrollback_boundaries() {
 fn smooth_wheel_deltas_accumulate_into_terminal_lines() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let wheel = |delta_y| pixel_scroll(Point { x: 1.0, y: 1.0 }, delta_y);
+    let wheel = |delta_y| pixel_scroll(Point::new(1.0, 1.0), delta_y);
 
     for _ in 0..3 {
         assert!(widget.handle_event(&wheel(10.0)).is_handled());
@@ -494,7 +481,7 @@ fn smooth_wheel_deltas_accumulate_into_terminal_lines() {
 fn wheel_remainders_do_not_leak_between_terminal_input_owners() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour");
-    let wheel = |delta_y| pixel_scroll(Point { x: 1.0, y: 1.0 }, delta_y);
+    let wheel = |delta_y| pixel_scroll(Point::new(1.0, 1.0), delta_y);
 
     widget.handle_event(&wheel(30.0));
     assert_eq!(widget.terminal.lock().display_offset(), 0);
@@ -649,20 +636,17 @@ fn focus_loss_finishes_an_in_progress_selection_gesture() {
     assert!(!widget.selecting);
     assert!(widget.last_click.is_none());
     assert_eq!(widget.selected_text().as_deref(), Some("abcd"));
-    assert!(matches!(
-        widget.take_event(),
-        Some(TerminalEvent::SelectionChange(_))
-    ));
+    std::assert_matches!(widget.take_event(), Some(TerminalEvent::SelectionChange(_)));
 }
 
 #[test]
 fn active_selection_owns_wheel_input_in_mouse_reporting_mode() {
     let mut widget = TerminalWidget::headless(20, 2);
     widget.feed(b"one\r\ntwo\r\nthree\r\nfour\x1b[?1000h\x1b[?1006h");
-    let position = plico_renderer::Point {
-        x: f64::from(DEFAULT_CELL_WIDTH) * 3.75,
-        y: f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
-    };
+    let position = Point::new(
+        f64::from(DEFAULT_CELL_WIDTH) * 3.75,
+        f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
+    );
     widget.primary_down(position.x, position.y, Modifiers::SHIFT);
     assert!(widget.selecting);
 
@@ -679,24 +663,24 @@ fn active_selection_owns_wheel_input_in_mouse_reporting_mode() {
 #[test]
 fn mouse_reporting_sends_wheel_buttons_at_pointer_position() {
     let mut widget = terminal_with(b"\x1b[?1000h\x1b[?1006h");
-    let position = plico_renderer::Point {
-        x: f64::from(DEFAULT_CELL_WIDTH) * 2.25,
-        y: f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
-    };
+    let position = Point::new(
+        f64::from(DEFAULT_CELL_WIDTH) * 2.25,
+        f64::from(DEFAULT_LINE_HEIGHT) * 1.25,
+    );
 
     for delta_y in [-40.0, 40.0] {
         widget.handle_event(&pixel_scroll(position, delta_y));
     }
 
     assert_eq!(widget.take_input(), b"\x1b[<64;3;2M\x1b[<65;3;2M");
-    widget.handle_event(&UiEvent::Wheel(plico_renderer::WheelEvent {
-        position,
-        delta_x: 0.0,
-        delta_y: -40.0,
-        delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-        phase: plico_renderer::GesturePhase::Changed,
-        modifiers: Modifiers::ALT | Modifiers::CONTROL,
-    }));
+    widget.handle_event(&UiEvent::Wheel(
+        plico_renderer::WheelEvent::new(
+            position,
+            [0.0, -40.0],
+            plico_renderer::WheelDeltaMode::Pixel,
+        )
+        .modifiers(Modifiers::ALT | Modifiers::CONTROL),
+    ));
     assert_eq!(widget.take_input(), b"\x1b[<88;3;2M");
     assert_eq!(widget.terminal.lock().display_offset(), 0);
 }
@@ -731,7 +715,7 @@ fn focus_and_alternate_scroll_modes_report_to_pty() {
     assert_eq!(widget.take_input(), b"\x1b[I\x1b[O");
 
     widget.feed(b"\x1b[?1049h\x1b[?1007h");
-    widget.handle_event(&pixel_scroll(Point { x: 0.0, y: 0.0 }, -48.0));
+    widget.handle_event(&pixel_scroll(Point::new(0.0, 0.0), -48.0));
     assert_eq!(widget.take_input(), b"\x1b[A");
 }
 
@@ -739,19 +723,19 @@ fn focus_and_alternate_scroll_modes_report_to_pty() {
 fn host_click_interval_changes_preserve_selection_and_use_the_injected_clock() {
     let clock = plico::VirtualClock::default();
     let mut widget = TerminalWidget::headless(20, 4);
-    widget.set_clock(std::sync::Arc::new(clock.clone()));
+    widget.set_clock(Arc::new(clock.clone()));
     widget.feed(b"hello world");
     let x = f64::from(DEFAULT_CELL_WIDTH) * 7.25;
     widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(750)).unwrap();
     widget.click_at(x, 1.);
     assert_ne!(widget.selected_text().as_deref(), Some("world"));
-    plico_renderer::Widget::set_multi_click_interval(&mut widget, Duration::from_secs(1));
+    Widget::set_multi_click_interval(&mut widget, Duration::from_secs(1));
     widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(750)).unwrap();
     widget.click_at(x, 1.);
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
-    plico_renderer::Widget::set_multi_click_interval(&mut widget, Duration::from_millis(100));
+    Widget::set_multi_click_interval(&mut widget, Duration::from_millis(100));
     assert_eq!(widget.selected_text().as_deref(), Some("world"));
     widget.click_at(x, 1.);
     clock.advance(Duration::from_millis(150)).unwrap();

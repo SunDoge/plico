@@ -3,8 +3,20 @@ use accesskit_consumer::{FilterResult, Tree};
 use plico_renderer::platform::accessibility::{SemanticNode, SemanticRole, SemanticText};
 
 use super::*;
-use crate::accessibility::tests::IgnoreChanges;
+use crate::accessibility::tests::{IgnoreChanges, labeled};
 use crate::accessibility::{incremental_tree_update, root_update_with_offset};
+
+fn library(snapshot: &SemanticSnapshot, initialize: bool) -> accesskit::TreeUpdate {
+    root_update_with_offset(
+        "Library".into(),
+        300.,
+        200.,
+        1.5,
+        [3., 5.],
+        initialize,
+        Some(snapshot),
+    )
+}
 
 #[test]
 fn entering_and_leaving_text_editing_republishes_bounds_in_the_new_coordinate_mode() {
@@ -12,34 +24,20 @@ fn entering_and_leaving_text_editing_republishes_bounds_in_the_new_coordinate_mo
     panel.children.push(2);
     let editor = SemanticNode::new(2, SemanticRole::TextInput, None, [16., 18., 180., 80.]);
     let initial = SemanticSnapshot {
-        nodes: vec![panel, editor],
-        root_children: vec![1],
         focus: Some(2),
-        ..Default::default()
+        ..SemanticSnapshot::from_nodes(vec![panel, editor], vec![1])
     };
     let mut editing = initial.clone();
     editing.input_text.insert(
         2,
         SemanticText {
             revision: SemanticText::INPUT_REVISION,
-            selection: [0, 0],
-            runs: Vec::new().into(),
             origin: [16., 18.],
-            scale: 1.,
-            custom_links: false,
-            visible: Vec::new(),
+            ..Default::default()
         },
     );
     let complete = |snapshot: &SemanticSnapshot, initialize| {
-        let mut update = root_update_with_offset(
-            "Library".into(),
-            300.,
-            200.,
-            1.5,
-            [3., 5.],
-            initialize,
-            Some(snapshot),
-        );
+        let mut update = library(snapshot, initialize);
         if supports_relative(snapshot) {
             make_relative(&mut update);
         }
@@ -58,23 +56,11 @@ fn entering_and_leaving_text_editing_republishes_bounds_in_the_new_coordinate_mo
 
 #[test]
 fn focus_update_keeps_local_geometry_and_filters_unexposed_nodes() {
-    let first = SemanticNode::new(
-        1,
-        SemanticRole::Button,
-        Some("Back".into()),
-        [8., 20., 40., 44.],
-    );
-    let second = SemanticNode::new(
-        2,
-        SemanticRole::Button,
-        Some("Play".into()),
-        [45., 20., 80., 44.],
-    );
+    let first = labeled(1, SemanticRole::Button, "Back", [8., 20., 40., 44.]);
+    let second = labeled(2, SemanticRole::Button, "Play", [45., 20., 80., 44.]);
     let mut snapshot = SemanticSnapshot {
-        nodes: vec![first, second],
-        root_children: vec![1],
         focus: Some(1),
-        ..Default::default()
+        ..SemanticSnapshot::from_nodes(vec![first, second], vec![1])
     };
     let mut initial = root_update_with_offset(
         "Library".into(),
@@ -113,10 +99,10 @@ fn relative_focus_update_matches_full_update_in_a_large_tree() {
     let previous = SemanticSnapshot {
         nodes: (1..=1024)
             .map(|id| {
-                SemanticNode::new(
+                labeled(
                     id,
                     SemanticRole::Button,
-                    Some(format!("Row {id}")),
+                    format!("Row {id}"),
                     [10., id as f32 * 20., 100., id as f32 * 20. + 20.],
                 )
             })
@@ -146,37 +132,19 @@ fn relative_focus_update_matches_full_update_in_a_large_tree() {
 fn moving_group_changes_its_transform_and_preserves_descendant_hit_testing() {
     let mut group = SemanticNode::new(1, SemanticRole::Group, None, [6., 20., 110., 80.]);
     group.children.push(2);
-    let button = SemanticNode::new(
-        2,
-        SemanticRole::Button,
-        Some("Play".into()),
-        [14., 28., 52., 49.],
-    );
+    let button = labeled(2, SemanticRole::Button, "Play", [14., 28., 52., 49.]);
     let mut snapshot = SemanticSnapshot {
-        nodes: vec![group, button],
-        root_children: vec![1],
         focus: Some(2),
-        ..Default::default()
+        ..SemanticSnapshot::from_nodes(vec![group, button], vec![1])
     };
-    let full_update = |snapshot: &SemanticSnapshot| {
-        root_update_with_offset(
-            "Library".into(),
-            300.,
-            200.,
-            1.5,
-            [3., 5.],
-            true,
-            Some(snapshot),
-        )
-    };
-    let mut first = full_update(&snapshot);
+    let mut first = library(&snapshot, true);
     make_relative(&mut first);
     for node in &mut snapshot.nodes {
         node.bounds[1] += 12.;
         node.bounds[3] += 12.;
     }
-    let absolute = full_update(&snapshot);
-    let mut relative = full_update(&snapshot);
+    let absolute = library(&snapshot, true);
+    let mut relative = library(&snapshot, true);
     make_relative(&mut relative);
 
     assert_ne!(

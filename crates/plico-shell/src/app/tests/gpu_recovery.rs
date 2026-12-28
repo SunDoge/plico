@@ -39,10 +39,6 @@ fn verify_external_recovery() {
             Ok(())
         }
 
-        fn base_color(&self) -> Color {
-            Color::BLACK
-        }
-
         fn poll_async(&mut self) -> bool {
             self.0.lock().unwrap().async_polls += 1;
             false

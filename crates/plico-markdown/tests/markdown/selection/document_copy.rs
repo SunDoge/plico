@@ -1,22 +1,13 @@
 use super::{caret, copy, drag, key, pointer, stream};
 use plico_editor::richtext::{Document, RichTextEditor};
 use plico_markdown::Stream;
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, UiEvent,
-    Widget, WidgetGeometry, WidgetHarness, platform::EffectResult,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::{Widget, WidgetGeometry, WidgetHarness, platform::EffectResult};
+use plico_tree::testing::prelude::*;
 
-struct Preview(Stream);
-
-impl TreeView for Preview {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        self.0.show(ui);
-    }
-}
-
-fn preview(markdown: &str) -> TreeTester<Preview> {
-    TreeTester::with_viewport(Preview(stream(markdown)), Size::new(400., 280.))
+fn preview(markdown: &str) -> TreeTester<TestState<Stream>> {
+    TreeTester::render_with((400., 280.), stream(markdown), |stream, ui| {
+        stream.show(ui);
+    })
 }
 
 #[test]
@@ -83,45 +74,38 @@ fn copy_as_markdown_from_a_caret_uses_the_whole_visible_source() {
     let markdown = "Title\n\nA **bold** paragraph.\n";
     let mut ui = preview(markdown);
     let point = caret(&ui, "Title", 2);
-    ui.source.handle_event(pointer(PointerPhase::Down, point));
-    ui.source.handle_event(pointer(PointerPhase::Up, point));
-    assert!(ui.source.handle_event(key("c", false)).clipboard.is_none());
+    ui.handle_event(pointer(PointerPhase::Down, point));
+    ui.handle_event(pointer(PointerPhase::Up, point));
+    assert!(ui.handle_event(key("c", false)).clipboard.is_none());
     let content = copy(&mut ui.source, true);
     assert_eq!(content.text.as_deref(), Some(markdown));
 }
 
 fn menu_button(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        position,
-        Some(PointerButton::Secondary),
-        if phase == PointerPhase::Down { 2 } else { 0 },
-        Modifiers::empty(),
-    )
+    PointerButton::Secondary.at(phase, position)
 }
 
-fn right_click(source: &mut TreeSource<Preview>, point: Point) -> plico_renderer::EffectRequest {
-    assert!(
-        source
-            .handle_event(menu_button(PointerPhase::Down, point))
-            .handled
-    );
+fn right_click(
+    source: &mut TreeSource<TestState<Stream>>,
+    point: Point,
+) -> plico_renderer::EffectRequest {
+    source
+        .handle_event(menu_button(PointerPhase::Down, point))
+        .assert_handled();
     if cfg!(target_os = "windows") {
         assert!(
             source.take_effect().is_none(),
             "Windows opens the popup on release"
         );
-        assert!(
-            source
-                .handle_event(menu_button(PointerPhase::Up, point))
-                .handled
-        );
+        source
+            .handle_event(menu_button(PointerPhase::Up, point))
+            .assert_handled();
     }
     source.take_effect().expect("selection context menu effect")
 }
 
 fn choose(
-    source: &mut TreeSource<Preview>,
+    source: &mut TreeSource<TestState<Stream>>,
     request: &plico_renderer::EffectRequest,
     command: Option<&str>,
 ) {
@@ -154,19 +138,20 @@ fn markdown_context_menu_reuses_selection_copy_data_and_native_effects() {
         [inside.x.round() as i32, inside.y.round() as i32]
     );
     assert_eq!(menu.keyboard_focus, None);
-    assert!(matches!(&menu.items[..], [
+    std::assert_matches!(&menu.items[..], [
         ContextMenuItem::Item { id: copy, enabled: true, .. },
         ContextMenuItem::Separator,
         ContextMenuItem::Item { id: all, enabled: true, .. },
         ContextMenuItem::Item { id: source, label, enabled: true, .. },
-    ] if copy == "copy" && all == "select-all" && source == "copy-source" && label == "Copy as Markdown"));
+    ] if copy == "copy" && all == "select-all" && source == "copy-source" && label == "Copy as Markdown");
 
     choose(&mut ui.source, &request, Some("copy"));
     let write = ui.source.take_effect().unwrap();
     assert_eq!(write.scope, request.scope);
     assert_ne!(write.id, request.id);
-    assert!(
-        matches!(&write.payload, EffectPayload::ClipboardWriteContent(content) if *content == keyboard)
+    std::assert_matches!(
+        &write.payload,
+        EffectPayload::ClipboardWriteContent(content) if *content == keyboard
     );
     ui.source.complete_effect(write.reply(EffectResult::Unit));
     assert!(ui.source.take_effect().is_none());
@@ -177,8 +162,9 @@ fn markdown_context_menu_reuses_selection_copy_data_and_native_effects() {
         panic!("expected native menu");
     };
     assert!(ui.source.selected_text().is_none());
-    assert!(
-        matches!(&menu.items[0], ContextMenuItem::Item { id, enabled: false, .. } if id == "copy")
+    std::assert_matches!(
+        &menu.items[0],
+        ContextMenuItem::Item { id, enabled: false, .. } if id == "copy"
     );
     choose(&mut ui.source, &request, Some("copy"));
     assert!(
@@ -214,20 +200,13 @@ fn markdown_context_menu_select_all_source_copy_keyboard_and_stale_results() {
     );
     ui.frame();
     let selected = plico_tree::style::resolve_color(&ui.view().theme(), Color::Selection);
-    let highlights = ui.scene.flattened().commands.into_iter().filter(|command| {
-        matches!(command, plico_renderer::PaintCommand::Fill { brush, .. } if *brush == selected.into())
-    }).count();
+    let highlights = ui.scene.count_commands(
+        |command| matches!(command, PaintCommand::Fill { brush, .. } if *brush == selected.into()),
+    );
     assert_eq!(highlights, 2);
 
-    assert!(
-        ui.source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                "F10",
-                Modifiers::SHIFT
-            )))
-            .handled
-    );
+    ui.handle_event(UiEvent::key_down("F10", Modifiers::SHIFT))
+        .assert_handled();
     let request = ui.source.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
         panic!("expected keyboard menu");
@@ -236,8 +215,7 @@ fn markdown_context_menu_select_all_source_copy_keyboard_and_stale_results() {
     assert!(menu.position.is_some());
 
     // A result from a dismissed popup cannot copy from a later selection.
-    ui.source
-        .handle_event(UiEvent::key_down("Escape", Modifiers::empty()));
+    ui.handle_event(UiEvent::key_down("Escape", Modifiers::empty()));
     choose(&mut ui.source, &request, Some("copy-source"));
     assert!(ui.source.take_effect().is_none());
 }

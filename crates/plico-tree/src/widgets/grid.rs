@@ -1,24 +1,13 @@
 //! Owned CSS Grid container (`grid()`) backed by Taffy Grid layout.
 
-use std::hash::Hash;
-
+use crate::widget::prelude::*;
 use plico::{
     GridFlow, GridTemplate, Track,
     taffy_layout::{GridTracks, apply_grid_tracks, grid_areas, grid_auto_flow},
 };
-use plico_renderer::Scene;
-use taffy::{prelude::*, style::GridTemplateAreas};
+use taffy::{prelude::length, style::GridTemplateAreas};
 
-use crate::{
-    impl_box_style_methods,
-    key::Key,
-    style::{BoxStyle, FlexDirection},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Response, Size, Widget,
-        WidgetSpec,
-    },
-};
+use crate::style::FlexDirection;
 
 use super::panel_glass::{GlassProgram, PanelGlass, paint_panel};
 
@@ -71,12 +60,11 @@ impl Widget for GridWidget {
         paint_panel(self.glass.as_deref(), self.style, cx, scene);
         cx.paint_box_children(scene, &self.style);
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned CSS Grid container builder.
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
+#[derive(Default)]
 pub struct Grid {
     key: Option<Key>,
     style: BoxStyle,
@@ -94,31 +82,16 @@ impl Grid {
         key(key: impl Hash) => key = Some(Key::of(key));
         column_gap(gap: f32) => column_gap = gap.is_finite().then_some(gap.max(0.));
         row_gap(gap: f32) => row_gap = gap.is_finite().then_some(gap.max(0.));
+        grid_columns(tracks: impl IntoIterator<Item = Track>) => template.columns = tracks.into_iter().collect();
+        grid_rows(tracks: impl IntoIterator<Item = Track>) => template.rows = tracks.into_iter().collect();
+        grid_flow(flow: GridFlow) => flow = flow;
+        grid_auto_rows(tracks: impl IntoIterator<Item = Track>) => template.auto_rows = tracks.into_iter().collect();
+        grid_auto_columns(tracks: impl IntoIterator<Item = Track>) => template.auto_columns = tracks.into_iter().collect();
     }
 
-    pub fn grid_columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.template.columns = tracks.into_iter().collect();
-        self
-    }
-
-    pub fn grid_rows(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.template.rows = tracks.into_iter().collect();
-        self
-    }
-
-    pub fn grid_auto_rows(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.template.auto_rows = tracks.into_iter().collect();
-        self
-    }
-
-    pub fn grid_auto_columns(mut self, tracks: impl IntoIterator<Item = Track>) -> Self {
-        self.template.auto_columns = tracks.into_iter().collect();
-        self
-    }
-
-    pub fn grid_flow(mut self, flow: GridFlow) -> Self {
-        self.flow = flow;
-        self
+    /// Distribute the available width over equally weighted columns.
+    pub fn equal_columns(self, count: usize) -> Self {
+        self.grid_columns(std::iter::repeat_n(Track::Fr(1.), count.max(1)))
     }
 
     /// Apply a validated grid template, including named areas.
@@ -130,14 +103,7 @@ impl Grid {
         Some(self)
     }
 
-    pub fn show<R>(
-        self,
-        ui: &mut Ui<'_>,
-        children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> InnerResponse<R> {
-        let (_id, response, inner) = ui.container(self, children);
-        InnerResponse { inner, response }
-    }
+    child_component!(container);
 }
 
 impl WidgetSpec for Grid {
@@ -165,20 +131,12 @@ impl WidgetSpec for Grid {
         if !dirty.is_empty() {
             PanelGlass::update(&mut widget.glass, self.glass_program);
         }
-        if widget.template != self.template
-            || widget.flow != self.flow
-            || widget.column_gap != self.column_gap
-            || widget.row_gap != self.row_gap
-        {
-            if widget.template != self.template {
-                widget.named_areas = grid_areas(&self.template);
-                widget.template = self.template;
-            }
-            widget.flow = self.flow;
-            widget.column_gap = self.column_gap;
-            widget.row_gap = self.row_gap;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        if widget.template != self.template {
+            widget.named_areas = grid_areas(&self.template);
+            widget.template = self.template;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => flow, column_gap, row_gap);
         (dirty, Response::idle(!self.style.disabled))
     }
 }
@@ -186,13 +144,5 @@ impl WidgetSpec for Grid {
 /// Declare a CSS Grid container.
 #[inline]
 pub fn grid() -> Grid {
-    Grid {
-        key: None,
-        style: BoxStyle::default(),
-        glass_program: None,
-        template: GridTemplate::default(),
-        flow: GridFlow::Row,
-        column_gap: None,
-        row_gap: None,
-    }
+    Grid::default()
 }

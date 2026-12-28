@@ -1,6 +1,5 @@
 //! Coverage-mask intersection for nonrectangular clip stacks.
-use crate::byte_lru::ByteLru;
-use crate::{Error, Result};
+use crate::{Error, Result, byte_lru::ByteLru};
 use kurbo::Rect;
 use peniko::{Blob, ImageData};
 use std::{rc::Rc, sync::Arc};
@@ -146,9 +145,7 @@ impl MaskCache {
             || parent_x + width > parent.image.width as usize
             || parent_y + height > parent.image.height as usize
         {
-            return Err(Error::InvalidInput {
-                reason: "clip bounds exceed mask pixel dimensions".into(),
-            });
+            return Err(Error::invalid("clip bounds exceed mask pixel dimensions"));
         }
         let key = (
             image.data.id(),
@@ -163,9 +160,7 @@ impl MaskCache {
             let bytes = width * height;
             // Keep the original limit on the covered area.
             if bytes > 16 * 1024 * 1024 {
-                return Err(Error::InvalidInput {
-                    reason: "clip intersection exceeds 16 MiB".into(),
-                });
+                return Err(Error::invalid("clip intersection exceeds 16 MiB"));
             }
             let child_stride = image.width as usize;
             let parent_stride = parent.image.width as usize;

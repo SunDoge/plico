@@ -180,6 +180,8 @@ pub(crate) fn format_decimal(number: &BigInt, scale: usize) -> String {
 
 /// Controlled, exact-decimal editing state. The application value is a string,
 /// while comparisons and increments use integer units of the configured step's scale.
+#[derive(crate::Defaults)]
+#[required(limits)]
 pub struct DecimalDraft {
     limits: Limits,
     source: String,
@@ -192,13 +194,7 @@ impl DecimalDraft {
     /// Start a draft. An empty bound leaves that endpoint open.
     /// Invalid limits or a nonpositive step yield no draft.
     pub fn new(value: &str, min: &str, max: &str, step: &str) -> Option<Self> {
-        let mut draft = Self {
-            limits: Limits::try_parse(min, max, step)?,
-            source: String::new(),
-            number: None,
-            fault: None,
-            text: String::new(),
-        };
+        let mut draft = Self::with_defaults(Limits::try_parse(min, max, step)?);
         draft.reset(value);
         Some(draft)
     }
@@ -216,8 +212,7 @@ impl DecimalDraft {
 
     pub fn error(&self, localizer: Option<&dyn crate::Localizer>) -> Cow<'static, str> {
         self.fault
-            .map(|fault| self.limits.validation_message(fault, localizer))
-            .unwrap_or_default()
+            .map_or_default(|fault| self.limits.validation_message(fault, localizer))
     }
 
     pub fn semantics(&self) -> crate::NumericTextRange {

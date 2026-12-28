@@ -1,19 +1,13 @@
 use std::sync::Arc;
 
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Blob, ImageAlphaType, ImageData};
 
 pub fn rgba8_image(
     [width, height]: [u32; 2],
     alpha_type: ImageAlphaType,
     pixels: Vec<u8>,
 ) -> ImageData {
-    ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        format: ImageFormat::Rgba8,
-        alpha_type,
-        width,
-        height,
-    }
+    plico_renderer::image::rgba8_image([width, height], alpha_type, Blob::new(Arc::new(pixels)))
 }
 
 pub fn sample_image() -> (ImageData, Vec<u8>) {
@@ -44,10 +38,4 @@ pub fn odd_checkerboard(alpha: ImageAlphaType, even: [u8; 4], odd: [u8; 4]) -> I
         .flat_map(|y| (0..width).flat_map(move |x| if (x + y) % 2 == 0 { even } else { odd }))
         .collect();
     rgba8_image([width, height], alpha, pixels)
-}
-
-pub fn pixel_at(frame: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
-    assert!(x < width, "pixel column {x} outside width {width}");
-    let start = (y as usize * width as usize + x as usize) * 4;
-    frame[start..start + 4].try_into().unwrap()
 }

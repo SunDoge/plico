@@ -7,6 +7,18 @@ use plico::{
 use plico_tree::widgets::ScrollAxis;
 use tyle::Tyle;
 
+pub(super) fn length(value: f32) -> bool {
+    value.is_finite() && value >= 0.
+}
+
+pub(super) fn positive(value: f32) -> bool {
+    value.is_finite() && value > 0.
+}
+
+pub(super) fn unit(value: f32) -> bool {
+    (0.0..=1.0).contains(&value)
+}
+
 pub(super) trait Native {
     type Output<'a>
     where
@@ -40,13 +52,14 @@ pub(crate) struct UiEdges {
 }
 
 impl UiEdges {
-    pub(super) fn native(&self) -> plico::Edges<f32> {
-        plico::Edges::new(self.top, self.right, self.bottom, self.left)
-    }
-    pub(super) fn valid(&self) -> bool {
+    fn sides(&self) -> [f32; 4] {
         [self.top, self.right, self.bottom, self.left]
-            .into_iter()
-            .all(|v| v.is_finite() && v >= 0.)
+    }
+    pub(super) fn native<T: Copy + From<f32>>(&self) -> plico::Edges<T> {
+        self.sides().map(T::from).into()
+    }
+    pub(super) fn all(&self, check: fn(f32) -> bool) -> bool {
+        self.sides().into_iter().all(check)
     }
 }
 
@@ -149,14 +162,10 @@ impl UiAnimation {
             Self::Spring {
                 milliseconds,
                 bounce,
-            } => Animation {
-                spring: plico::SpringOptions {
-                    duration: Duration::from_millis(milliseconds.into()),
-                    bounce: bounce.into(),
-                    ..Default::default()
-                },
-                ..Animation::SMOOTH
-            },
+            } => Animation::spring(plico::SpringOptions::perceptual(
+                Duration::from_millis(milliseconds.into()),
+                bounce.into(),
+            )),
         }
     }
 }

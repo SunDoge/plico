@@ -1,7 +1,7 @@
 use plico::SvgAsset;
-use plico_renderer::{PaintCommand, SvgDocument, svg::usvg};
-use plico_tree::{TreeTester, prelude::*};
-use std::{sync::Arc, time::Duration};
+use plico_renderer::{SvgDocument, svg::usvg};
+use plico_tree::testing::prelude::*;
+use std::sync::Arc;
 
 static ICON: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2Z" fill="#285bd6"/></svg>"##,
@@ -18,40 +18,25 @@ struct Icons {
 }
 
 impl TreeView for Icons {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         if self.visible {
-            let width = ui.animate_to(
-                if self.animate_width { 48. } else { 24. },
-                Animation::tween(Duration::from_millis(200), Easing::Linear),
-            );
+            let width = ui.animate_to(if self.animate_width { 48. } else { 24. },
+                Animation::tween(Duration::from_millis(200), Easing::Linear));
             row().show(ui, |ui| {
-                svg(self.asset)
-                    .size(width, 24.)
-                    .color(Color::Literal(0xff0000))
-                    .show(ui);
-                svg(self.asset)
-                    .size(24., 24.)
-                    .color(Color::Literal(0x0000ff))
-                    .show(ui);
-                svg(self.asset)
-                    .size(24., 24.)
-                    .color(Color::Literal(0xff0000))
-                    .show(ui);
+                svg(self.asset).size(width, 24.).color(Color::Literal(0xff0000)).show(ui);
+                svg(self.asset).square(24.).color(Color::Literal(0x0000ff)).show(ui);
+                svg(self.asset).square(24.).color(Color::Literal(0xff0000)).show(ui);
             });
         }
     }
 }
 
 fn documents(test: &TreeTester<Icons>) -> Vec<SvgDocument> {
-    test.scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Svg { document, .. } => Some(document.clone()),
-            _ => None,
-        })
-        .collect()
+    test.scene.collect_commands(|command| match command {
+        PaintCommand::Svg { document, .. } => Some(document.clone()),
+        _ => None,
+    })
 }
 
 fn fill(document: &SvgDocument) -> usvg::Color {
@@ -84,8 +69,7 @@ fn identical_svg_assets_share_parsed_resource_across_nodes_and_animation_frames(
             .is_none_or(|label| !label.contains("<svg"))
     }));
 
-    test.source.update(|view| view.animate_width = true);
-    test.frame();
+    test.update(|view| view.animate_width = true);
     test.advance(Duration::from_millis(120));
     let animated = documents(&test);
     assert_eq!(animated.len(), 3);
@@ -95,8 +79,7 @@ fn identical_svg_assets_share_parsed_resource_across_nodes_and_animation_frames(
             .all(|document| Arc::ptr_eq(&svg[0].0, &document.0))
     );
 
-    test.source.update(|view| view.asset = &THEMED);
-    test.frame();
+    test.update(|view| view.asset = &THEMED);
     let themed = documents(&test);
     assert_eq!(themed.len(), 3);
     assert!(Arc::ptr_eq(&themed[0].0, &themed[2].0));
@@ -117,20 +100,16 @@ fn malformed_assets_report_once_and_release_diagnostics_on_unmount() {
     assert_eq!(initial.len(), 1);
     assert!(documents(&test).is_empty());
 
-    test.source.update(|view| view.visible = false);
-    test.frame();
+    test.update(|view| view.visible = false);
     assert!(errors(&test).is_empty());
-    test.source.update(|view| view.visible = true);
-    test.frame();
+    test.update(|view| view.visible = true);
     let remounted = errors(&test);
     assert_eq!(remounted.len(), 1);
     assert!(Arc::ptr_eq(&initial[0], &remounted[0]));
 
-    test.source.update(|view| view.asset = &ICON);
-    test.frame();
+    test.update(|view| view.asset = &ICON);
     assert!(errors(&test).is_empty());
-    test.source.update(|view| view.asset = &BAD);
-    test.frame();
+    test.update(|view| view.asset = &BAD);
     let switched = errors(&test);
     assert_eq!(switched.len(), 1);
     assert!(Arc::ptr_eq(&initial[0], &switched[0]));

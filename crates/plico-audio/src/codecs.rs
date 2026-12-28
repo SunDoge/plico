@@ -64,16 +64,15 @@ impl CompressedDecoder {
     }
 
     fn rewind(&mut self) -> Result<()> {
-        let stream = self.stream.take().ok_or(Error::Invalid {
-            reason: "compressed stream could not be reopened",
-        })?;
+        let stream = self
+            .stream
+            .take()
+            .ok_or(Error::invalid("compressed stream could not be reopened"))?;
         let mut reader = stream.format.into_inner();
         reader.seek(SeekFrom::Start(0))?;
         let (stream, spec, _) = Stream::open(reader)?;
         if spec != self.spec {
-            return Err(Error::Invalid {
-                reason: "audio format changed on rewind",
-            });
+            return Err(Error::invalid("audio format changed on rewind"));
         }
         self.stream = Some(stream);
         self.position = 0;
@@ -82,9 +81,10 @@ impl CompressedDecoder {
     }
 
     fn seek_flac_packet(&mut self, frame: u64) -> Result<()> {
-        let stream = self.stream.as_mut().ok_or(Error::Invalid {
-            reason: "compressed stream could not be reopened",
-        })?;
+        let stream = self
+            .stream
+            .as_mut()
+            .ok_or(Error::invalid("compressed stream could not be reopened"))?;
         let seek = stream.format.seek(
             SeekMode::Accurate,
             SeekTo::TimeStamp {
@@ -107,9 +107,10 @@ impl CompressedDecoder {
     }
 
     fn available(&mut self) -> Result<&mut Stream> {
-        let stream = self.stream.as_mut().ok_or(Error::Invalid {
-            reason: "compressed stream could not be reopened",
-        })?;
+        let stream = self
+            .stream
+            .as_mut()
+            .ok_or(Error::invalid("compressed stream could not be reopened"))?;
         if !self.eof && stream.offset == stream.samples.len() && !stream.refill(self.spec)? {
             if self.length.is_some_and(|expected| expected > self.position) {
                 return Err(io::Error::new(
@@ -156,9 +157,7 @@ impl Stream {
             .tracks()
             .iter()
             .find(|track| supported_track(&track.codec_params))
-            .ok_or(Error::Invalid {
-                reason: "no supported audio track",
-            })?;
+            .ok_or(Error::invalid("no supported audio track"))?;
         let track_id = track.id;
         let params = track.codec_params.clone();
         let mut codec = get_codecs()
@@ -174,9 +173,7 @@ impl Stream {
             let audio = codec.decode(&packet).map_err(codec_error)?;
             let spec = *audio.spec();
             if spec.channels.is_empty() || spec.rate == 0 {
-                return Err(Error::Invalid {
-                    reason: "empty compressed audio format",
-                });
+                return Err(Error::invalid("empty compressed audio format"));
             }
             if audio.frames() == 0 {
                 continue;
@@ -221,9 +218,9 @@ impl Stream {
             }
             let audio = self.codec.decode(&packet).map_err(codec_error)?;
             if *audio.spec() != spec {
-                return Err(Error::Invalid {
-                    reason: "compressed stream changed its channel layout or sample rate",
-                });
+                return Err(Error::invalid(
+                    "compressed stream changed its channel layout or sample rate",
+                ));
             }
             if audio.frames() == 0 {
                 continue;
@@ -253,9 +250,7 @@ impl Decoder for CompressedDecoder {
         let ch = self.spec.channels.count();
         let capacity = dst.len() - dst.len() % ch;
         if capacity == 0 {
-            return Err(Error::Invalid {
-                reason: "destination cannot hold a whole frame",
-            });
+            return Err(Error::invalid("destination cannot hold a whole frame"));
         }
         let stream = self.available()?;
         let samples = &stream.samples.samples()[stream.offset..];
@@ -268,9 +263,7 @@ impl Decoder for CompressedDecoder {
 
     fn seek_frame(&mut self, frame: u64) -> Result<()> {
         if self.length.is_some_and(|n| frame > n) {
-            return Err(Error::Invalid {
-                reason: "seek out of range",
-            });
+            return Err(Error::invalid("seek out of range"));
         }
         // Nearby forward seeks can reuse buffered PCM. For a distant native
         // FLAC seek, bracket the packet by timestamp as MyGO does rather than
@@ -288,9 +281,7 @@ impl Decoder for CompressedDecoder {
             self.seek_flac_packet(frame)?;
         } else if frame < self.position {
             if !self.seekable {
-                return Err(Error::Invalid {
-                    reason: "compressed stream cannot rewind",
-                });
+                return Err(Error::invalid("compressed stream cannot rewind"));
             }
             self.rewind()?;
         }
@@ -300,9 +291,7 @@ impl Decoder for CompressedDecoder {
             let stream = self.available()?;
             let pending = (stream.samples.len() - stream.offset) / ch;
             if pending == 0 {
-                return Err(Error::Invalid {
-                    reason: "seek out of range",
-                });
+                return Err(Error::invalid("seek out of range"));
             }
             let skip = remaining.min(pending as u64);
             stream.offset += skip as usize * ch;

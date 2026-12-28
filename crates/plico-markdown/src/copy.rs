@@ -23,10 +23,9 @@ pub(super) fn payload(
         SelectionCopyMode::Display => (plain, Some(clipboard_html(&markdown))),
     };
     Some(ClipboardContent {
-        text: Some(text),
         html,
         formats: BTreeMap::from([(MARKDOWN.to_owned(), markdown.into_bytes())]),
-        ..Default::default()
+        ..ClipboardContent::text(text)
     })
 }
 

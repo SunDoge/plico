@@ -1,6 +1,6 @@
 //! Composite a pre-rasterized physical-pixel coverage mask with production Vello.
 use kurbo::Rect;
-use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
+use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageQuality};
 use plico_renderer::Scene;
 use plico_shell::renderer;
 use std::{path::PathBuf, sync::Arc};
@@ -39,13 +39,11 @@ fn main() {
         // Straight RGBA: coverage is alpha, RGB is never preblended with a background.
         pixel[..3].copy_from_slice(&[foreground.r, foreground.g, foreground.b]);
     }
-    let mut brush = ImageBrush::new(ImageData {
-        data: Blob::new(Arc::new(pixels)),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width,
-        height,
-    });
+    let mut brush = ImageBrush::new(plico_renderer::image::rgba8_image(
+        [width, height],
+        ImageAlphaType::Alpha,
+        Blob::new(Arc::new(pixels)),
+    ));
     brush.sampler.quality = ImageQuality::Low;
     let mut scene = Scene::new();
     scene.fill_shape(&brush, &Rect::new(0., 0., width as f64, height as f64));

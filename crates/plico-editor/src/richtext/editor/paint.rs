@@ -9,7 +9,7 @@ use crate::richtext::{ListKind, ParagraphStyle, Text};
 use kurbo::{Affine, BezPath, Rect, RoundedRect};
 use parley::Affinity;
 use peniko::Color;
-use plico_renderer::{PaintContext, Point, text::layout_text};
+use plico_renderer::{PaintContext, Point, text::ParagraphRequest, text::layout_text};
 use std::ops::Range;
 
 impl RichTextEditor {
@@ -125,28 +125,22 @@ impl RichTextEditor {
                 && marked.end > start
             {
                 use plico_renderer::preedit::PreeditStyle;
-                let mut decorate = |range: Range<usize>, style: PreeditStyle| {
-                    paragraph.selection_lines.geometry_in(
-                        &paragraph.layout,
-                        local_byte(range.start)..local_byte(range.end),
-                        selection_viewport.clone(),
-                        |rect| {
-                            style.paint(
-                                cx.scene_mut(),
-                                rect,
-                                Affine::translate((x, y)),
-                                color(self.theme.accent),
-                            )
-                        },
-                    );
-                };
-                if self.composition.decorations.is_empty() {
-                    decorate(marked.clone(), PreeditStyle::Default);
-                } else {
-                    for (range, style) in &self.composition.decorations {
-                        decorate(marked.start + range.start..marked.start + range.end, *style);
-                    }
-                }
+                self.composition
+                    .decorate(marked, |range: Range<usize>, style: PreeditStyle| {
+                        paragraph.selection_lines.geometry_in(
+                            &paragraph.layout,
+                            local_byte(range.start)..local_byte(range.end),
+                            selection_viewport.clone(),
+                            |rect| {
+                                style.paint(
+                                    cx.scene_mut(),
+                                    rect,
+                                    Affine::translate((x, y)),
+                                    color(self.theme.accent),
+                                )
+                            },
+                        );
+                    });
             }
             cx.draw_text_layout_in_viewport(&paragraph.layout, [x, y]);
             for object in paragraph.attachment_windows.candidates(
@@ -246,19 +240,13 @@ impl RichTextEditor {
                     {
                         marker.text_epoch = self.shown_epoch;
                     } else {
-                        let label = plico_renderer::text::layout_text_styled(
-                            cx.text(),
-                            format!("{ordinal}.").into(),
-                            font,
-                            400.,
-                            false,
-                            None,
-                            plico_renderer::style::TextAlign::Start,
-                            super::layout::rgba(self.theme.foreground),
-                            [].into(),
-                            None,
-                            None,
-                        );
+                        let label = {
+                            let tcx = cx.text();
+                            tcx.layout_portable(ParagraphRequest {
+                                color: super::layout::rgba(self.theme.foreground),
+                                ..tcx.text_request(format!("{ordinal}.").into(), font)
+                            })
+                        };
                         *marker = Some(NumberedMarker {
                             text_epoch: self.shown_epoch,
                             ordinal,

@@ -8,8 +8,7 @@ mod network;
 pub use cache::SvgCache;
 pub use network::NetworkSvgError;
 
-use std::fmt;
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use crate::SvgDocument;
 pub use usvg;
@@ -47,14 +46,12 @@ impl SvgImage {
         Ok(Self::from_tree(tree))
     }
 
-    /// Borrow the retained content-local backend-neutral scene.
-    pub fn document(&self) -> &SvgDocument {
-        &self.document
-    }
-
-    /// Intrinsic SVG `[width, height]` in logical pixels.
-    pub fn size(&self) -> [f32; 2] {
-        self.size
+    plico::field_getters! {
+        (&self);
+        /// Borrow the retained content-local backend-neutral scene.
+        document: &SvgDocument => &self.document,
+        /// Intrinsic SVG `[width, height]` in logical pixels.
+        size: [f32; 2],
     }
 }
 

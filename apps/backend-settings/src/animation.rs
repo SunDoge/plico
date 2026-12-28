@@ -31,14 +31,11 @@ impl Animations {
     pub fn advance(&mut self, now: Duration) {
         self.now = now.max(self.now);
     }
-    pub fn sidebar(&self) -> f32 {
-        self.sidebar.value(self.now) as f32
-    }
-    pub fn inspector(&self) -> f32 {
-        self.inspector.value(self.now) as f32
-    }
-    pub fn progress(&self) -> f32 {
-        self.progress.value(self.now) as f32
+    plico::field_getters! {
+        (&self);
+        sidebar: f32 => self.sidebar.value(self.now) as f32,
+        inspector: f32 => self.inspector.value(self.now) as f32,
+        progress: f32 => self.progress.value(self.now) as f32,
     }
     pub fn active(&self) -> bool {
         self.sidebar.active(self.now)

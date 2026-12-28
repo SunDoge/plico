@@ -64,9 +64,10 @@ pub(crate) fn rasterize(context: &Context, request: &VerticalRequest<'_>) -> Res
     }
     let width = (bounds[2] - bounds[0]) as u32;
     let height = (bounds[3] - bounds[1]) as u32;
-    if u64::from(width) * u64::from(height) * 4 > 64 * 1024 * 1024 {
-        return Err(Error::InvalidRequest);
-    }
+    snafu::ensure!(
+        u64::from(width) * u64::from(height) * 4 <= 64 * 1024 * 1024,
+        super::InvalidRequestSnafu
+    );
     let mut rgba = vec![0_u8; width as usize * height as usize * 4];
     for mask in masks {
         for y in 0..mask.size[1] as usize {
@@ -84,18 +85,6 @@ pub(crate) fn rasterize(context: &Context, request: &VerticalRequest<'_>) -> Res
             }
         }
     }
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        let a = u32::from(pixel[3]);
-        if a > 0 && a < 255 {
-            for c in &mut pixel[..3] {
-                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
-            }
-        }
-    }
-    Ok(Bitmap {
-        size: [width, height],
-        rgba,
-        fits: true, // All runs are retained; common code checks native ink bounds.
-        missing_glyphs: None,
-    })
+    // All runs are retained; common code checks native ink bounds.
+    Ok(Bitmap::from_premultiplied([width, height], rgba, true))
 }

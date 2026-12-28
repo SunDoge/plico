@@ -81,7 +81,7 @@ mod tests {
         #[component]
         fn show(&mut self, ui: &mut Ui) {
             if self.0 {
-                image(&SOURCE).size(24., 24.).show(ui);
+                image(&SOURCE).square(24.).show(ui);
             }
         }
     }
@@ -95,10 +95,8 @@ mod tests {
         let thumbnail = cache.decode(&SOURCE, 16).unwrap();
         assert_ne!(original.data.id(), thumbnail.data.id());
         assert!(thumbnail.width.max(thumbnail.height) <= 16);
-        tester.source.update(|p| p.0 = false);
-        tester.frame();
-        tester.source.update(|p| p.0 = true);
-        tester.frame();
+        tester.update(|p| p.0 = false);
+        tester.update(|p| p.0 = true);
         let cache = &mut tester.source.tree.inner.image_cache;
         assert_eq!(
             cache.decode(&SOURCE, 0).unwrap().data.id(),

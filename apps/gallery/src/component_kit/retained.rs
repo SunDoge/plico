@@ -17,14 +17,14 @@ impl ComponentKit {
             return;
         }
         crate::page::scroll().show_content(ui, crate::page::body(16.), |ui| {
-            row().gap(12.).align(Align::Center).show(ui, |ui| {
-                button("Reset examples").ghost().show(ui).on_click(ui, || *self = Self::default());
+            control_row(12.).show(ui, |ui| {
+                button("Reset examples").ghost().on_click(|| *self = Self::default()).show(ui);
                 switch("Animate placeholders", &mut self.animated).show(ui);
             });
             row().width_full().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
-                column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| self.feedback(ui));
-                column().width(0.).grow(1.).min_width(320.).gap(16.).show(ui, |ui| {
-                    panel(Some("Empty state"), None, |ui| {
+                column().flex_width().min_width(320.).gap(16.).show(ui, |ui| self.feedback(ui));
+                column().flex_width().min_width(320.).gap(16.).show(ui, |ui| {
+                    panel().title("Empty state").show(ui, |ui| {
                         if self.cleared {
                             text("Filters cleared").color(Color::Success).show(ui);
                         } else if empty_state("No matching items",
@@ -33,7 +33,7 @@ impl ComponentKit {
                             self.cleared = true;
                             ui.request_rebuild();
                         }
-                    }).show(ui);
+                    });
                     scroll_example(ui);
                 });
             });
@@ -43,53 +43,44 @@ impl ComponentKit {
     #[rustfmt::skip]
     #[plico_tree::component]
     fn feedback(&mut self, ui: &mut Ui<'_>) {
-        panel(
-            Some("Feedback"),
-            Some("State and recovery actions stay with the application."),
-            |ui| {
-                alert(ui, Tone::Info, "Ready to work", "Vector icons and semantic tones follow the active theme.");
-                if notification(ui, "Your changes were saved.", &mut self.notice, Tone::Success) {
+        panel().title("Feedback").description("State and recovery actions stay with the application.").show(ui, |ui| {
+            alert(ui, Tone::Info, "Ready to work", "Vector icons and semantic tones follow the active theme.");
+            if notification(ui, "Your changes were saved.", &mut self.notice, Tone::Success) {
+                ui.request_rebuild();
+            }
+            control_row(8.).show(ui, |ui| {
+                badge("Synced", Tone::Success).show(ui);
+                if chip("Pinned", self.pinned).show(ui) {
+                    self.pinned = !self.pinned;
                     ui.request_rebuild();
                 }
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    badge("Synced", Tone::Success).show(ui);
-                    if chip("Pinned", self.pinned).show(ui) {
-                        self.pinned = !self.pinned;
-                        ui.request_rebuild();
-                    }
-                    if self.tag && tag("Rust").removable().show(ui) {
-                        self.tag = false;
-                        ui.request_rebuild();
-                    }
-                });
-                skeleton(ui, 180., 16., self.animated);
-            },
-        ).show(ui);
-        panel(
-            Some("Pagination"),
-            Some("At most five numeric pages, even with a billion pages."),
-            |ui| {
+                if self.tag && tag("Rust").removable().show(ui) {
+                    self.tag = false;
+                    ui.request_rebuild();
+                }
+            });
+            skeleton(ui, 180., 16., self.animated);
+        });
+        panel().title("Pagination")
+            .description("At most five numeric pages, even with a billion pages.").show(ui, |ui| {
                 if pagination(ui, &mut self.page, 1_000_000_000) {
                     ui.request_rebuild();
                 }
                 fmt!("Page {} of 1,000,000,000", self.page).color(Color::Muted).show(ui);
-            },
-        ).show(ui);
+            });
     }
 }
 
 #[rustfmt::skip]
 fn scroll_example(ui: &mut Ui<'_>) {
-    column().position(Position::Relative).width_full().height(260.).clip(true).radius(18.)
+    column().position(Position::Relative).size(FULL, 260.).clip(true).radius(18.)
         .background(Color::Panel).show(ui, |ui| {
             scroll().size_full().show(ui, |ui| {
                 column().width_full().padding(12.).padding_top(64.).gap(8.).show(ui, |ui| {
                     for item in 0..12 {
-                        column().key(item).width_full().height(48.).padding(12.).radius(10.)
-                            .background(Color::Literal(if item % 2 == 0 { 0xc4def0 } else { 0xf3d9bd }))
-                            .show(ui, |ui| {
-                                fmt!("Scroll item {}", item + 1).color(Color::Literal(0x243443)).show(ui);
-                            });
+                        column().key(item).size(FULL, 48.).padding(12.).radius(10.)
+                            .background(Color::Literal(if item % 2 == 0 { 0xc4def0 } else { 0xf3d9bd })).child(
+                                fmt!("Scroll item {}", item + 1).color(Color::Literal(0x243443))).show(ui);
                     }
                 });
             });
@@ -100,10 +91,8 @@ fn scroll_example(ui: &mut Ui<'_>) {
                     tint: Color::Panel,
                     tint_opacity: 0.8,
                 },
-            ).absolute(0., 0.).width_full().height(80.).show(ui).expect("valid scroll edge shader");
-            row().absolute(16., 16.).show(ui, |ui| {
-                text("Progressive scroll edge").font_size(18.).weight(650).show(ui);
-            });
+            ).absolute(0., 0.).size(FULL, 80.).show(ui).expect("valid scroll edge shader");
+            row().absolute(16., 16.).child(text("Progressive scroll edge").font_size(18.).weight(650)).show(ui);
         });
 }
 
@@ -112,10 +101,8 @@ fn scroll_example(ui: &mut Ui<'_>) {
 fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
     crate::page::scroll().show(ui, |ui| {
         column().width_full().padding_right(24.).show(ui, |ui| {
-            panel(
-                Some("Continuous corners"),
-                Some("The same radius, with a gentler transition into straight edges."),
-                |ui| {
+            panel().title("Continuous corners")
+                .description("The same radius, with a gentler transition into straight edges.").show(ui, |ui| {
                     slider("Corner smoothing", smoothing, 0.0..=1.0).width(260.).show(ui);
                     fmt!("Smoothing: {:.2}", *smoothing).color(Color::Muted).show(ui);
                     for example in ["Filled surface", "Border outline", "Clipped artwork"] {
@@ -133,8 +120,7 @@ fn corners(ui: &mut Ui<'_>, smoothing: &mut f64) {
                             });
                         });
                     }
-                },
-            ).show(ui);
+                });
         });
     });
 }
@@ -149,8 +135,8 @@ fn corner_sample(ui: &mut Ui<'_>, example: &str, smoothing: f32) {
     };
     surface.show(ui, |ui| {
         if example == "Clipped artwork" {
-            box_().absolute(-30., -60.).size(200., 200.).radius(100.).background(Color::Literal(0xf3b693)).show(ui);
-            box_().absolute(130., 40.).size(220., 220.).radius(110.).background(Color::Literal(0x74b9d9)).show(ui);
+            box_().absolute(-30., -60.).square(200.).radius(100.).background(Color::Literal(0xf3b693)).show(ui);
+            box_().absolute(130., 40.).square(220.).radius(110.).background(Color::Literal(0x74b9d9)).show(ui);
         }
     });
 }

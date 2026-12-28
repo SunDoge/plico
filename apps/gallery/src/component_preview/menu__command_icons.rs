@@ -5,8 +5,8 @@ use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || (true, true, false, false, ""),
+    ui.local_value(
+        (true, true, false, false, ""),
         |(icons, marks, pinned, open, last), ui| {
             column().gap(10.).align(Align::Center).show(ui, |ui| {
                 row().gap(12.).show(ui, |ui| {

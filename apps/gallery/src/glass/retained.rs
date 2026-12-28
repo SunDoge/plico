@@ -8,7 +8,7 @@ impl Glass {
     #[rustfmt::skip]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let l = i18n::catalog(language);
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let now = ui.now();
         if self.moving
             && !reduced
@@ -23,7 +23,7 @@ impl Glass {
             "a-soft-backdrop-a-clear-foreground",
             "A soft backdrop. A clear foreground.",
         )).color(Color::Muted).show(ui);
-        row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
+        control_row(12.).wrap(true).show(ui, |ui| {
             checkbox(l.text("blur-background", "Blur background"), &mut self.enabled).show(ui);
             checkbox(l.text("move-background", "Move background"), &mut self.moving).show(ui);
             crate::page::caption("Blur").show(ui);
@@ -34,14 +34,14 @@ impl Glass {
         });
         let drift = (self.elapsed * 0.6).sin() as f32 * 110.;
         let float = (self.elapsed * 0.4).cos() as f32 * 35.;
-        column().width_full().height(420.).grow(1.).position(Position::Relative).clip(true).radius(20.)
+        column().size(FULL, 420.).grow(1.).position(Position::Relative).clip(true).radius(20.)
             .background(Color::Literal(0x14263c)).show(ui, |ui| {
-                column().absolute(12., -30.).size(360., 360.).radius(180.).background(Color::Literal(0x3887bc))
-                    .translate(drift, float).show(ui, |_| {});
-                column().absolute(260., 180.).size(320., 320.).radius(160.).background(Color::Literal(0x4ba995))
-                    .translate(-drift, -float).show(ui, |_| {});
+                column().absolute(12., -30.).square(360.).radius(180.).background(Color::Literal(0x3887bc))
+                    .translate(drift, float).show_empty(ui);
+                column().absolute(260., 180.).square(320.).radius(160.).background(Color::Literal(0x4ba995))
+                    .translate(-drift, -float).show_empty(ui);
                 column().absolute(160., 120.).size(64., 300.).radius(32.).background(Color::Literal(0xf5b36b))
-                    .translate(drift * 0.8, 0.).show(ui, |_| {});
+                    .translate(drift * 0.8, 0.).show_empty(ui);
                 column().absolute(26., 30.).translate(-drift * 0.2, 0.).show(ui, |ui| {
                     text(l.text("slow-radio", "SLOW RADIO")).font_size(42.).weight(800)
                         .color(Color::Literal(0xd9efff)).show(ui);
@@ -52,12 +52,8 @@ impl Glass {
                 });
                 self.player(ui, l);
             });
-        if self.moving && !reduced {
-            ui.request_animation_frame();
-        }
-        if (self.enabled, self.moving, self.blur, self.tint, self.saved) != before {
-            ui.request_rebuild();
-        }
+        ui.request_animation_frame_if(self.moving && !reduced);
+        ui.request_rebuild_if((self.enabled, self.moving, self.blur, self.tint, self.saved) != before);
     }
 
     #[rustfmt::skip]
@@ -69,31 +65,29 @@ impl Glass {
                         radius: self.blur as f32,
                         tint: Color::Surface,
                         tint_opacity: self.tint as f32,
-                    }).absolute(0., 0.).size_full().radius(22.).show(ui).expect("valid backdrop blur shader");
+                    }).absolute_fill().radius(22.).show(ui).expect("valid backdrop blur shader");
                 } else {
                     let tint = if ui.display_preferences().reduce_transparency { 1. } else { self.tint as f32 };
-                    box_().absolute(0., 0.).size_full().radius(22.).background(Color::Surface).opacity(tint).show(ui);
+                    box_().absolute_fill().radius(22.).background(Color::Surface).opacity(tint).show(ui);
                 }
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    icon(&icons::HEADPHONES).size(18., 18.).show(ui);
+                control_row(8.).show(ui, |ui| {
+                    icon(&icons::HEADPHONES).square(18.).show(ui);
                     text(l.text("now-playing", "NOW PLAYING")).font_size(11.).weight(700).show(ui);
                 });
                 column().gap(4.).show(ui, |ui| {
                     text(l.text("evening-focus", "Evening focus")).font_size(26.).weight(750).show(ui);
                     text(l.text("low-tide-ambient-sessions", "Low tide · Ambient sessions")).font_size(13.).show(ui);
                 });
-                column().height(3.).width_full().radius(2.).background(Color::Border).show(ui, |ui| {
-                    box_().height(3.).width_percent(42.).radius(2.).background(Color::Accent).show(ui);
-                });
+                column().size(FULL, 3.).radius(2.).background(Color::Border).child(
+                    box_().size(percent(42.), 3.).radius(2.).background(Color::Accent)).show(ui);
                 row().justify(Justify::SpaceBetween).align(Align::Center).show(ui, |ui| {
                     text("02:18 / 05:30").font_size(11.).show(ui);
-                    if button(if self.saved { "Unsave" } else { "Save mix" }).primary().show(ui).clicked() {
-                        self.saved = !self.saved;
-                    }
+                    button(if self.saved { "Unsave" } else { "Save mix" }).primary()
+                        .toggle_on_click(&mut self.saved).show(ui);
                 });
                 text(if self.saved { "Saved to your mixes" } else { "An ambient mix for a quiet evening" })
                     .font_size(11.).show(ui);
-                box_().absolute(0., 0.).size_full().radius(22.).border(1., Color::Border).show(ui);
+                box_().absolute_fill().radius(22.).border(1., Color::Border).show(ui);
             });
     }
 }

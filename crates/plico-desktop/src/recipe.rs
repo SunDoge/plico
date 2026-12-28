@@ -4,7 +4,7 @@ mod evidence;
 use crate::{CaptureError, CaptureProfile, CaptureSession, CapturedFrame, PreviewViewport};
 use evidence::{check, evidence, rendered_text, valid_layout};
 use plico::VirtualClock;
-use plico_renderer::testing::{Command, dispatch};
+use plico_renderer::testing::{Command, Target, dispatch};
 use plico_renderer::{FrameSource, SemanticRole, TextContext};
 use plico_tree::{TreeSource, TreeView};
 use serde::{Deserialize, Serialize};
@@ -156,7 +156,8 @@ pub struct StepResult {
     pub frame: Option<CaptureProfile>,
     pub error: Option<String>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, plico::Defaults)]
+#[required(name)]
 pub struct RecipeResult {
     pub name: String,
     pub passed: bool,
@@ -360,17 +361,7 @@ fn run_case<S, V: TreeView>(
     event: &mut impl FnMut(&mut V, &serde_json::Value) -> Result<(), String>,
 ) -> RecipeResult {
     let started = Instant::now();
-    let mut result = RecipeResult {
-        name: case.name,
-        passed: false,
-        milliseconds: 0.,
-        steps: vec![],
-        error: None,
-        failure_screenshot: None,
-        last_screenshot: None,
-        evidence: vec![],
-        rendered_text: vec![],
-    };
+    let mut result = RecipeResult::with_defaults(case.name);
     let v = case.viewport;
     let clock = VirtualClock::default();
     let mut now_ms = 0u128;
@@ -398,11 +389,11 @@ fn run_case<S, V: TreeView>(
                         occurrence,
                     } => {
                         let commands = [
-                            Command::Focus {
+                            Command::Focus(Target {
                                 role: "textbox".into(),
                                 label,
                                 occurrence,
-                            },
+                            }),
                             Command::KeyEvent {
                                 event: plico_renderer::KeyEvent::logical(
                                     plico_renderer::KeyPhase::Down,

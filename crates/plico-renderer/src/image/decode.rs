@@ -1,4 +1,11 @@
 use super::{DecodeLimits, png_thumbnail, thumbnail_box, thumbnail_dimensions};
+use image::{
+    ImageFormat,
+    codecs::{
+        bmp::BmpDecoder, gif::GifDecoder, ico::IcoDecoder, jpeg::JpegDecoder, png::PngDecoder,
+        webp::WebPDecoder,
+    },
+};
 
 pub(super) fn pixels(
     bytes: &[u8],
@@ -7,46 +14,32 @@ pub(super) fn pixels(
 ) -> image::ImageResult<(image::RgbaImage, bool)> {
     limits.check_input(bytes)?;
     let format = image::guess_format(bytes)?;
-    if format == image::ImageFormat::Png
+    if format == ImageFormat::Png
         && max_side > 0
         && let Some((image, opaque)) = png_thumbnail::decode(bytes, limits, max_side)
     {
         return Ok((image, opaque));
     }
     #[cfg(feature = "jpeg-thumbnails")]
-    if format == image::ImageFormat::Jpeg
+    if format == ImageFormat::Jpeg
         && max_side > 0
         && let Some(image) = super::jpeg_thumbnail::decode(bytes, limits, max_side)?
     {
         return Ok((image, true));
     }
+    let source = std::io::Cursor::new(bytes);
     let image = match format {
-        image::ImageFormat::Png => {
-            let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
-            decode_with(decoder, limits)?
-        }
-        image::ImageFormat::Bmp => {
-            let decoder = image::codecs::bmp::BmpDecoder::new(std::io::Cursor::new(bytes))?;
-            decode_with(decoder, limits)?
-        }
-        image::ImageFormat::Gif => {
-            let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))?;
-            decode_with(decoder, limits)?
-        }
-        image::ImageFormat::Ico => {
-            let decoder = image::codecs::ico::IcoDecoder::new(std::io::Cursor::new(bytes))?;
-            decode_with(decoder, limits)?
-        }
-        image::ImageFormat::Jpeg => {
-            let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(bytes))?;
-            decode_with(decoder, limits)?
-        }
-        image::ImageFormat::WebP => {
-            let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes))?;
+        ImageFormat::Png => decode_with(PngDecoder::new(source)?, limits)?,
+        ImageFormat::Bmp => decode_with(BmpDecoder::new(source)?, limits)?,
+        ImageFormat::Gif => decode_with(GifDecoder::new(source)?, limits)?,
+        ImageFormat::Ico => decode_with(IcoDecoder::new(source)?, limits)?,
+        ImageFormat::Jpeg => decode_with(JpegDecoder::new(source)?, limits)?,
+        ImageFormat::WebP => {
+            let decoder = WebPDecoder::new(source)?;
             if decoder.has_animation() {
                 return Err(image::ImageError::Unsupported(
                     image::error::UnsupportedError::from_format_and_kind(
-                        image::ImageFormat::WebP.into(),
+                        ImageFormat::WebP.into(),
                         image::error::UnsupportedErrorKind::GenericFeature(
                             "animated WebP: use AnimatedImage::decode_webp".into(),
                         ),
@@ -110,13 +103,7 @@ pub(super) fn decode_with(
     mut decoder: impl image::ImageDecoder,
     limits: DecodeLimits,
 ) -> image::ImageResult<image::DynamicImage> {
-    let (width, height) = decoder.dimensions();
-    limits.check_dimensions(width, height)?;
-    let mut decoder_limits = image::Limits::default();
-    decoder_limits.max_image_width = Some(limits.max_dimension);
-    decoder_limits.max_image_height = Some(limits.max_dimension);
-    decoder_limits.max_alloc = Some(limits.max_rgba_bytes);
-    decoder.set_limits(decoder_limits)?;
+    limits.apply(&mut decoder)?;
     let orientation = decoder.orientation()?;
     let mut image = image::DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);

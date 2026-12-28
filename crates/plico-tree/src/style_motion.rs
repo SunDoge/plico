@@ -100,7 +100,7 @@ fn geometry_changed(old: BoxStyle, new: BoxStyle) -> bool {
 
 fn style_dirty(old: BoxStyle, new: BoxStyle) -> DirtyFlags {
     if geometry_changed(old, new) {
-        DirtyFlags::LAYOUT | DirtyFlags::PAINT
+        DirtyFlags::LAYOUT_PAINT
     } else if old != new {
         DirtyFlags::PAINT
     } else {
@@ -109,8 +109,24 @@ fn style_dirty(old: BoxStyle, new: BoxStyle) -> DirtyFlags {
 }
 
 impl TreeInner {
+    fn stop_style_motion(&mut self, id: NodeId) {
+        self.style_motions.remove(&id);
+        self.pod_mut(id).style_motion_active = false;
+    }
+
     /// Let reconciliation compare declarations while retaining the current sample.
-    pub(crate) fn begin_style_update(&mut self, id: NodeId) -> Option<BoxStyle> {
+    #[inline]
+    pub(crate) fn begin_style_update(&mut self, id: NodeId, enabled: bool) -> Option<BoxStyle> {
+        if !enabled {
+            if self.pod(id).style_motion_active {
+                self.stop_style_motion(id);
+            }
+            return None;
+        }
+        self.restore_style_target(id)
+    }
+
+    fn restore_style_target(&mut self, id: NodeId) -> Option<BoxStyle> {
         let target = self.style_motions.get(&id).map(StyleMotion::target);
         let style = self.pod_mut(id).as_widget_mut()?.animated_box_style()?;
         let sample = *style;
@@ -167,22 +183,20 @@ impl TreeInner {
                 };
                 *self.sampled_box_style(id) = next;
                 if !active {
-                    self.style_motions.remove(&id);
-                    self.pod_mut(id).style_motion_active = false;
+                    self.stop_style_motion(id);
                 }
                 return style_dirty(from, next) | self.style_placement_dirty(id);
             }
             start = motion.sample(now, theme, false).0;
         }
-        self.style_motions.remove(&id);
-        self.pod_mut(id).style_motion_active = false;
+        self.stop_style_motion(id);
         if reduced {
             return style_dirty(from, target) | self.style_placement_dirty(id);
         }
         if start == target {
             return style_dirty(from, target) | self.style_placement_dirty(id);
         }
-        let mut progress = ValueChannel::new(0., now);
+        let mut progress = ValueChannel::new(0.);
         progress.sample(now, 1., animation, false);
         let motion = StyleMotion {
             from: start,
@@ -203,14 +217,10 @@ impl TreeInner {
 
     fn style_placement_dirty(&self, id: NodeId) -> DirtyFlags {
         let pod = self.pod(id);
-        if pod
-            .as_widget()
-            .is_some_and(|widget| widget.presentation() != pod.presentation)
-        {
-            DirtyFlags::PLACEMENT
-        } else {
-            DirtyFlags::empty()
-        }
+        DirtyFlags::PLACEMENT.only_if(
+            pod.as_widget()
+                .is_some_and(|widget| widget.presentation() != pod.presentation),
+        )
     }
 
     fn sampled_box_style(&mut self, id: NodeId) -> &mut BoxStyle {

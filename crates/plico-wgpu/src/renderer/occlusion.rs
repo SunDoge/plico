@@ -424,7 +424,7 @@ fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>, partial: bool) -> Dr
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
             DrawInfo::default()
         }
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         crate::Draw::Text(run) => {
             let visible = run.ink_bounds().and_then(|bounds| {
                 let bounds = bounds.map(|edge| edge as f32);

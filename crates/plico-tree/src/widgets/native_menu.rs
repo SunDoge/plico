@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
 };
 
-use plico::{ContextMenuItem, Direction};
+use plico::ContextMenuItem;
 use plico_renderer::SemanticPopup;
 
 use crate::{
@@ -49,27 +49,22 @@ impl<'a> NativeMenuButton<'a> {
         self
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
+    plico::builder_setters! { disabled(disabled: bool); }
 
     /// The item factory runs only on activation. Emits a command once when it is selected.
+    #[rustfmt::skip]
     pub fn show(
         self,
         ui: &mut Ui<'_>,
         items: impl FnOnce() -> Vec<ContextMenuItem>,
     ) -> Option<String> {
-        let (anchor, response) = self
-            .trigger
-            .disabled(self.disabled || cfg!(target_arch = "wasm32"))
-            .popup(SemanticPopup::Menu, false)
-            .show_id(ui);
+        let (anchor, response) = self.trigger.disabled(self.disabled || cfg!(target_arch = "wasm32"))
+            .popup(SemanticPopup::Menu, false).show_id(ui);
         if response.clicked() && !ui.tree.native_menus.open.contains(&anchor) {
             let position_anchor = ui.tree.overflow_openers.remove(&anchor).unwrap_or(anchor);
             let items = items();
             if !items.is_empty() {
-                let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
+                let rtl = ui.direction().is_rtl();
                 ui.tree.native_menus.open.insert(anchor);
                 ui.tree.native_menus.requests.push_back(NativeMenuRequest {
                     anchor,

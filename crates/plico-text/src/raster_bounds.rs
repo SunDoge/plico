@@ -5,12 +5,6 @@ pub(crate) struct RasterBounds {
     pub size: [u32; 2],
     pub bytes: usize,
 }
-pub(crate) fn valid_sampling(scale: f64, phase: [f64; 2]) -> bool {
-    scale.is_finite()
-        && scale > 0.
-        && scale <= 8.
-        && phase.iter().all(|p| p.is_finite() && (0. ..1.).contains(p))
-}
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct InvalidBounds;
 pub(crate) fn valid_clip([left, top, right, bottom]: [f64; 4]) -> bool {
@@ -26,7 +20,7 @@ pub(crate) fn raster_bounds(
     phase: [f64; 2],
     clip: Option<[f64; 4]>,
 ) -> Result<Option<RasterBounds>, InvalidBounds> {
-    if !valid_sampling(scale, phase)
+    if !crate::valid_sampling(scale, phase)
         || clip.is_some_and(|clip| !valid_clip(clip))
         || ![x0, y0, x1, y1].iter().all(|n| n.is_finite())
         || x1 < x0

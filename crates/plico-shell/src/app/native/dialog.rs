@@ -9,7 +9,7 @@ use plico_renderer::{
     platform::WindowResourceKey as Key,
 };
 use plico_tree::prelude::*;
-use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 use tokio::sync::oneshot;
 
 struct Request {
@@ -137,23 +137,22 @@ impl Desktop {
                     .title
                     .filter(|title| !title.is_empty())
                     .unwrap_or_else(|| severity.into());
-                let options = WindowOptions::new()
-                    .title(title.clone())
-                    .initial_inner_size(440, 240)
-                    .resizable(false);
-                let source = TreeSource::transient(Message {
+                let options = WindowOptions::titled(title.clone(), 440, 240).resizable(false);
+                let view = Message {
                     title,
                     body: message.message,
                     buttons: message.buttons,
                     answer: answer.clone(),
                     dismiss,
                     dark,
-                });
+                };
+                let source = TreeSource::for_window(view, &options);
                 (options, Box::new(source), Some(dismiss))
             }
             Content::Files(request) => {
                 let (options, view) = files::Picker::new(request, answer.clone(), dark);
-                (options, Box::new(TreeSource::transient(view)), None)
+                let source = TreeSource::for_window(view, &options);
+                (options, Box::new(source), None)
             }
         };
         options.app_id = self
@@ -162,10 +161,10 @@ impl Desktop {
             .and_then(|app| app.window_options.app_id.clone());
         if let Err(error) = self.driver.open_modal(key, owner, options.clone()) {
             self.release(key);
-            let _ = reply.send(EffectResult::Error {
-                code: EffectErrorCode::PlatformFailure,
-                message: format!("Could not open Wayland dialog: {error}"),
-            });
+            let _ = reply.send(
+                EffectErrorCode::PlatformFailure
+                    .with_message(format!("Could not open Wayland dialog: {error}")),
+            );
             return;
         }
         if let Some(menu) = self.services.native.menu {
@@ -253,44 +252,26 @@ impl Message {
 
 impl TreeView for Message {
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let choices = self.choices();
         column().size_full().padding(20.).gap(14.).show(ui, |ui| {
-            text(&self.title)
-                .font_size(18.)
-                .weight(600)
-                .aria_heading(1)
-                .show(ui);
-            scroll().width_full().grow(1.).show(ui, |ui| {
-                text(&self.body)
-                    .wrap(true)
-                    .break_all(true)
-                    .selectable(true)
-                    .show(ui);
-            });
-            row()
-                .width_full()
-                .justify(Justify::End)
-                .gap(8.)
-                .show(ui, |ui| {
-                    for (index, &(label, answer)) in choices.iter().enumerate() {
-                        let primary = index + 1 == choices.len();
-                        let button = button(label).key(answer);
-                        let button = if primary { button.primary() } else { button };
-                        if button.show(ui).clicked() {
-                            *self.answer.borrow_mut() =
-                                Some(EffectResult::DialogMessage(answer.into()));
-                        }
+            text(&self.title).font_size(18.).weight(600).aria_heading(1).show(ui);
+            scroll().width_full().grow(1.).child(text(&self.body).wrap(true).break_all(true).selectable(true)).show(ui);
+            row().width_full().justify(Justify::End).gap(8.).show(ui, |ui| {
+                for (index, &(label, answer)) in choices.iter().enumerate() {
+                    let primary = index + 1 == choices.len();
+                    let button = button(label).key(answer).when(primary, |button| button.primary());
+                    if button.show(ui).clicked() {
+                        *self.answer.borrow_mut() =
+                            Some(EffectResult::DialogMessage(answer.into()));
                     }
-                });
+                }
+            });
         });
     }
 

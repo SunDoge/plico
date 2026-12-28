@@ -2,7 +2,6 @@
 //! Runs for 18 seconds at a 60 Hz deadline; measure after window/font warmup.
 use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, WindowCommand, WindowOptions};
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 #[path = "support/paced.rs"]
 mod paced;
@@ -44,7 +43,7 @@ impl TreeView for Demo {
             text("Progress & spinners").font_size(24.).show(ui);
             for (index, label) in ["Download", "Indexing", "Upload"].into_iter().enumerate() {
                 ui.keyed(index, |ui| {
-                    progress(ui, label, (0.5 + 0.45 * (seconds + index as f64).sin()) as f32);
+                    progress_bar(label, (0.5 + 0.45 * (seconds + index as f64).sin()) as f32).heading(true).show(ui);
                 });
             }
             row().gap(32.).show(ui, |ui| {
@@ -65,14 +64,14 @@ impl TreeView for Demo {
 
 #[rustfmt::skip]
 fn spinner(ui: &mut Ui<'_>, seconds: f64) {
-    row().size(36., 36.).show(ui, |ui| {
+    row().square(36.).show(ui, |ui| {
         for index in 0..8 {
             let angle = f64::from(index) * std::f64::consts::TAU / 8.;
             let alpha = (0.25 + 0.75 * (seconds * 5. - angle).sin().max(0.)) as f32;
             box_().key(index).absolute(
                 (15. + 13. * angle.cos()) as f32,
                 (15. + 13. * angle.sin()) as f32,
-            ).size(6., 6.).radius(3.).background(Color::Accent).opacity(alpha).show(ui);
+            ).square(6.).radius(3.).background(Color::Accent).opacity(alpha).show(ui);
         }
     });
 }
@@ -86,9 +85,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
     let source = TreeSource::with_clock(Demo::default(), plico::SystemClock::default());
     plico_desktop::run_source(
         Paced::new(source, true),
-        WindowOptions::new()
-            .title("Plico wgpu damage probe")
-            .initial_inner_size(1280, 800),
+        WindowOptions::titled("Plico wgpu damage probe", 1280, 800),
     )
 }
 

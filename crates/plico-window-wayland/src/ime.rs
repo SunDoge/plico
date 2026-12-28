@@ -1,13 +1,10 @@
 //! One text-input-v3 object per keyboard seat. The editor owns text,
 //! selection and composition. Wayland batches edits until the corresponding done.
-mod legacy;
 
 use super::{Sink, State};
 use plico_renderer::{ImeEvent, ImeState, UiEvent, WidgetImePurpose as Purpose};
 
-use wayland_client::{
-    Connection, Dispatch, QueueHandle, globals::GlobalList, protocol::wl_seat::WlSeat,
-};
+use wayland_client::{QueueHandle, globals::GlobalList, protocol::wl_seat::WlSeat};
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::ZwpTextInputManagerV3 as Manager,
     zwp_text_input_v3::{
@@ -57,28 +54,64 @@ impl Batch {
     }
 }
 
-fn content(purpose: Purpose) -> (Hint, Kind) {
-    let secret = Hint::SensitiveData | Hint::HiddenText;
-    let kind = match purpose {
-        Purpose::Normal => Kind::Normal,
-        Purpose::Password => return (secret, Kind::Password),
-        Purpose::Pin => return (secret, Kind::Pin),
-        Purpose::OneTimeCode { numeric } => {
-            return (
-                Hint::SensitiveData,
-                if numeric { Kind::Digits } else { Kind::Normal },
-            );
+// Both protocols have distinct generated enum types. Keep the editor policy
+// identical and name just the variants whose spelling differs between v1 and v3.
+macro_rules! text_input_content {
+    ($content:ident, $pin:ident, $completion:ident, $spelling:ident) => {
+        fn $content(purpose: Purpose) -> (Hint, Kind) {
+            let hidden = Hint::SensitiveData | Hint::HiddenText;
+            let kind = match purpose {
+                Purpose::Normal => Kind::Normal,
+                Purpose::Password => return (hidden, Kind::Password),
+                Purpose::Pin => return (hidden, Kind::$pin),
+                Purpose::OneTimeCode { numeric } => {
+                    return (
+                        Hint::SensitiveData,
+                        if numeric { Kind::Digits } else { Kind::Normal },
+                    );
+                }
+                Purpose::Terminal => Kind::Terminal,
+                Purpose::Number => Kind::Number,
+                Purpose::Phone => Kind::Phone,
+                Purpose::Url => Kind::Url,
+                Purpose::Email => Kind::Email,
+                Purpose::Date => Kind::Date,
+                Purpose::Time => Kind::Time,
+                Purpose::DateTime => Kind::Datetime,
+            };
+            (Hint::empty(), kind)
         }
-        Purpose::Terminal => Kind::Terminal,
-        Purpose::Number => Kind::Number,
-        Purpose::Phone => Kind::Phone,
-        Purpose::Url => Kind::Url,
-        Purpose::Email => Kind::Email,
-        Purpose::Date => Kind::Date,
-        Purpose::Time => Kind::Time,
-        Purpose::DateTime => Kind::Datetime,
+
+        fn editor_content(editor: &ImeState) -> (Hint, Kind) {
+            let (mut hints, kind) = $content(editor.input.purpose);
+            hints.set(Hint::Multiline, editor.input.multiline);
+            if !hints.contains(Hint::SensitiveData) {
+                hints.set(Hint::$completion, editor.input.completion);
+                hints.set(Hint::$spelling, editor.input.spellcheck);
+            }
+            (hints, kind)
+        }
     };
-    (Hint::empty(), kind)
+}
+text_input_content!(content, Pin, Completion, Spellcheck);
+mod legacy;
+
+fn cursor_rect(editor: &ImeState) -> [i32; 4] {
+    let [x, y, right, bottom] = editor.cursor_area;
+    [
+        x.floor() as i32,
+        y.floor() as i32,
+        (right - x).ceil().max(1.) as i32,
+        (bottom - y).ceil().max(1.) as i32,
+    ]
+}
+
+fn editor_context(editor: &ImeState) -> (&str, i32, i32) {
+    surrounding(
+        &editor.input.surrounding_text,
+        editor.input.surrounding_cursor,
+        editor.input.surrounding_anchor,
+    )
 }
 
 // v3 caps surrounding text at 4000 bytes. Never split a code point or
@@ -146,7 +179,7 @@ impl Ime {
     pub fn composing(&self) -> bool {
         self.last
             .as_ref()
-            .is_some_and(|s| s.marked_range_utf16.is_some())
+            .is_some_and(|s| s.input.marked_range_utf16.is_some())
     }
     pub fn entered(&self) -> bool {
         self.entered
@@ -177,32 +210,14 @@ impl Ime {
         if switched {
             input.enable();
         }
-        let (mut hints, kind) = content(s.purpose);
-        if s.multiline {
-            hints |= Hint::Multiline;
-        }
+        let (hints, kind) = editor_content(&s);
         if !hints.contains(Hint::SensitiveData) {
-            if s.completion {
-                hints |= Hint::Completion;
-            }
-            if s.spellcheck {
-                hints |= Hint::Spellcheck;
-            }
-            let (text, cursor, anchor) = surrounding(
-                &s.surrounding_text,
-                s.surrounding_cursor,
-                s.surrounding_anchor,
-            );
+            let (text, cursor, anchor) = editor_context(&s);
             input.set_surrounding_text(text.to_owned(), cursor, anchor);
         }
         input.set_content_type(hints, kind);
-        let [x, y, right, bottom] = s.cursor_area;
-        input.set_cursor_rectangle(
-            x.floor() as i32,
-            y.floor() as i32,
-            (right - x).ceil().max(1.) as i32,
-            (bottom - y).ceil().max(1.) as i32,
-        );
+        let [x, y, width, height] = cursor_rect(&s);
+        input.set_cursor_rectangle(x, y, width, height);
         input.commit();
         self.serial = self.serial.wrapping_add(1);
         if switched {
@@ -222,63 +237,54 @@ impl Ime {
     }
 }
 
-impl Dispatch<Input, ()> for State {
-    fn event(
-        state: &mut Self,
-        input: &Input,
-        event: Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let target = if let Event::Enter { surface } = &event {
-            state.owner(surface)
-        } else {
-            None
-        };
-        let Some(d) = state
-            .devices
-            .iter_mut()
-            .find(|d| d.ime.input.as_ref() == Some(input))
-        else {
-            return;
-        };
-        if matches!(event, Event::Enter { .. }) {
-            d.ime_target = target;
-            d.ime.entered = target.is_some();
-            return;
-        }
-        let Some(w) = d.ime_target.and_then(|key| state.windows.get_mut(&key)) else {
-            return;
-        };
-        let ime = &mut d.ime;
-        match event {
-            Event::Leave { .. } => {
-                d.ime_target = None;
-                ime.leave(&mut w.input_from(d.id));
-            }
-            _ if !ime.entered || ime.last.is_none() => {}
-            Event::PreeditString {
-                text,
-                cursor_begin,
-                cursor_end,
-            } => ime.batch.preedit = Some((text.unwrap_or_default(), cursor_begin, cursor_end)),
-            Event::CommitString { text } => ime.batch.commit = text,
-            Event::DeleteSurroundingText {
-                before_length,
-                after_length,
-            } => ime.batch.delete = Some((before_length, after_length)),
-            Event::Done { serial } => {
-                let batch = std::mem::take(&mut ime.batch);
-                // Accept delayed edits for this client but never an old editor.
-                if ime.valid_serial(serial) {
-                    batch.deliver(&mut w.input_from(d.id).with_ime_session(ime.session));
-                }
-            }
-            _ => {}
-        }
+wayland_event!(Input, (), |state, input, event, _, _| {
+    let target = if let Event::Enter { surface } = &event {
+        state.owner(surface)
+    } else {
+        None
+    };
+    let Some(d) = state
+        .devices
+        .iter_mut()
+        .find(|d| d.ime.input.as_ref() == Some(input))
+    else {
+        return;
+    };
+    if matches!(event, Event::Enter { .. }) {
+        d.ime_target = target;
+        d.ime.entered = target.is_some();
+        return;
     }
-}
+    let Some(w) = d.ime_target.and_then(|key| state.windows.get_mut(&key)) else {
+        return;
+    };
+    let ime = &mut d.ime;
+    match event {
+        Event::Leave { .. } => {
+            d.ime_target = None;
+            ime.leave(&mut w.input_from(d.id));
+        }
+        _ if !ime.entered || ime.last.is_none() => {}
+        Event::PreeditString {
+            text,
+            cursor_begin,
+            cursor_end,
+        } => ime.batch.preedit = Some((text.unwrap_or_default(), cursor_begin, cursor_end)),
+        Event::CommitString { text } => ime.batch.commit = text,
+        Event::DeleteSurroundingText {
+            before_length,
+            after_length,
+        } => ime.batch.delete = Some((before_length, after_length)),
+        Event::Done { serial } => {
+            let batch = std::mem::take(&mut ime.batch);
+            // Accept delayed edits for this client but never an old editor.
+            if ime.valid_serial(serial) {
+                batch.deliver(&mut w.input_from(d.id).with_ime_session(ime.session));
+            }
+        }
+        _ => {}
+    }
+});
 
 #[cfg(test)]
 mod tests {
@@ -318,11 +324,11 @@ mod tests {
             preedit: Some(("文".into(), 0, 3)),
         }
         .deliver(&mut events);
-        assert!(matches!(&events[..],[
+        std::assert_matches!(&events[..],[
             UiEvent::Ime(ImeEvent::DeleteSurrounding{before_bytes:3,after_bytes:0}),
             UiEvent::Ime(ImeEvent::Commit(c)),
             UiEvent::Ime(ImeEvent::Preedit{text,cursor:Some((0,3))})
-        ] if c=="中" && text=="文"));
+        ] if c=="中" && text=="文");
     }
 
     #[test]

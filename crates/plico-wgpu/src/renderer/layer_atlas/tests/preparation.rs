@@ -1,5 +1,5 @@
 use super::{DrawSource, MAX_TILES, Renderer, card_cover, card_scene};
-use crate::render_fixture::render_full;
+use crate::render_fixture::{RenderFixture, SceneFixture};
 
 #[plico_test::gpu]
 fn committed_layer_atlas_reuses_its_placements() {
@@ -7,7 +7,7 @@ fn committed_layer_atlas_reuses_its_placements() {
     use plico_renderer::Scene;
 
     for count in [8, 32, MAX_TILES] {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut renderer = crate::render_fixture::fresh_renderer();
         let mut scene = Scene::new();
         for index in 0..count {
             let x = (index % 8) as f64 * 24.;
@@ -15,13 +15,10 @@ fn committed_layer_atlas_reuses_its_placements() {
             let clip = Rect::new(x, y, x + 20., y + 20.);
             scene.push_clipped_layer(0.5, &clip);
             scene.fill_shape(peniko::Color::WHITE, &clip);
-            scene.fill_shape(
-                peniko::Color::BLACK,
-                &Rect::new(x + 2., y + 2., x + 18., y + 18.),
-            );
+            scene.fill_rect(peniko::Color::BLACK, [x + 2., y + 2., x + 18., y + 18.]);
             scene.pop_layer();
         }
-        render_full(&mut renderer, &scene, [192; 2]);
+        renderer.render_full(&scene, [192; 2]);
         let prepared = renderer.prepare_scene(&scene, [192; 2]).unwrap();
         let source = DrawSource::Prepared(&prepared);
         let mut encoder = renderer.device.create_command_encoder(&Default::default());
@@ -55,8 +52,8 @@ fn atlas_reuses_a_single_visible_tile_after_initial_packing() {
         (1, &packed, true, 0),
     ] {
         let scene = card_scene(count, cover, None);
-        let actual = render_full(&mut renderer, &scene, [48, 24]);
-        let expected = render_full(&mut separate, &scene, [48, 24]);
+        let actual = renderer.render_full(&scene, [48, 24]);
+        let expected = separate.render_full(&scene, [48, 24]);
         assert_eq!(actual, expected);
         assert_eq!(renderer.layer_atlas.is_some(), has_atlas);
         assert_eq!(renderer.batch_stats().layer_color_passes, passes);
@@ -86,8 +83,8 @@ fn atlas_parent_bindings_survive_an_intervening_nested_layer() {
     );
     let (mut renderer, mut separate) = Renderer::layer_test_pair();
     for _ in 0..2 {
-        let actual = render_full(&mut renderer, &scene, size);
-        let expected = render_full(&mut separate, &scene, size);
+        let actual = renderer.render_full(&scene, size);
+        let expected = separate.render_full(&scene, size);
         assert_eq!(actual, expected);
         assert_eq!(renderer.layer_atlas.as_ref().unwrap().committed.len(), 2);
     }
@@ -102,7 +99,7 @@ fn wide_layer_grows_the_atlas_without_repainting_narrow_neighbors() {
     let cover = card_cover([177, 20, 60, 255]);
     let narrow = card_scene(2, &cover, None);
     let mut wide = Scene::new();
-    wide.append_scene(narrow.clone(), Affine::IDENTITY);
+    wide.append(narrow.clone());
     let clip = Rect::new(0., 24., 1104., 54.);
     wide.push_clipped_layer(0.75, &clip);
     wide.fill_shape(Color::WHITE, &clip.to_rounded_rect(4.));
@@ -115,8 +112,8 @@ fn wide_layer_grows_the_atlas_without_repainting_narrow_neighbors() {
     let size = [1120, 64];
     let (mut renderer, mut separate) = Renderer::layer_test_pair();
     for (scene, widest, passes) in [(&narrow, 64, 1), (&wide, 2048, 1), (&wide, 2048, 0)] {
-        let actual = render_full(&mut renderer, scene, size);
-        let expected = render_full(&mut separate, scene, size);
+        let actual = renderer.render_full(scene, size);
+        let expected = separate.render_full(scene, size);
         assert_eq!(actual, expected);
         let atlas = renderer.layer_atlas.as_ref().unwrap();
         assert_eq!(atlas.target.as_ref().unwrap().size[0], widest);
@@ -153,7 +150,7 @@ fn layer_atlas_reuses_returning_sampling_phases_in_existing_space() {
         scene
     };
 
-    render_full(&mut atlas, &move_cards(&seed, 8.), size);
+    atlas.render_full(&move_cards(&seed, 8.), size);
     let initial_size = atlas
         .layer_atlas
         .as_ref()
@@ -164,8 +161,8 @@ fn layer_atlas_reuses_returning_sampling_phases_in_existing_space() {
         .size;
     for (y, passes) in [(8.5, 1), (9., 0), (9.5, 0), (10., 0)] {
         let scene = move_cards(&cards, y);
-        let actual = render_full(&mut atlas, &scene, size);
-        let expected = render_full(&mut separate, &scene, size);
+        let actual = atlas.render_full(&scene, size);
+        let expected = separate.render_full(&scene, size);
         assert!(actual == expected, "offset {y}");
         assert_eq!(atlas.batch_stats().layer_color_passes, passes, "offset {y}");
         let cached = atlas.layer_atlas.as_ref().unwrap();

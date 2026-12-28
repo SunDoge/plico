@@ -1,6 +1,6 @@
 use super::{Key, State, Toplevel, WaylandLoop};
 use std::time::Instant;
-use wayland_client::{Connection, Dispatch, QueueHandle, protocol::wl_surface::WlSurface};
+use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::xdg::activation::v1::client::{
     xdg_activation_token_v1::{self, XdgActivationTokenV1 as Token},
     xdg_activation_v1::XdgActivationV1,
@@ -69,33 +69,24 @@ impl Toplevel {
     }
 }
 
-impl Dispatch<Token, WlSurface> for State {
-    fn event(
-        state: &mut Self,
-        request: &Token,
-        event: xdg_activation_token_v1::Event,
-        target: &WlSurface,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let xdg_activation_token_v1::Event::Done { token } = event else {
-            return;
-        };
-        if let Some(key) = state.owner(target)
-            && let Some(window) = state.windows.get_mut(&key)
-            && let Some((pending, priority)) = &window.activation.request
-            && pending == request
+wayland_event!(Token, WlSurface, |state, request, event, target, _| {
+    let xdg_activation_token_v1::Event::Done { token } = event else {
+        return;
+    };
+    if let Some(key) = state.owner(target)
+        && let Some(window) = state.windows.get_mut(&key)
+        && let Some((pending, priority)) = &window.activation.request
+        && pending == request
+    {
+        let priority = *priority;
+        window.activation.clear_request();
+        if let Some(manager) = &state.activation
+            && valid(&token)
         {
-            let priority = *priority;
-            window.activation.clear_request();
-            if let Some(manager) = &state.activation
-                && valid(&token)
-            {
-                window.activate(manager, token, priority);
-            }
+            window.activate(manager, token, priority);
         }
     }
-}
+});
 
 impl WaylandLoop {
     pub(super) fn apply_activation_token(&mut self, key: Key, token: &str) -> bool {

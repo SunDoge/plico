@@ -14,23 +14,16 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         ui.request_animation_frame();
         let now = ui.now().as_millis();
-        column()
-            .size_full()
-            .background(Color::Literal(0xffffff))
-            .show(ui, |ui| {
-                text(format!("Count {} time {now}", self.count)).show(ui);
-                if button("Increment").show(ui).clicked() {
-                    self.count += 1;
-                    ui.request_rebuild();
-                }
-                text_input("Search", &mut self.input).width(220.).show(ui);
-                password_input("Password", &self.secret)
-                    .width(220.)
-                    .show(ui);
-            });
+        column().size_full().background(Color::Literal(0xffffff)).show(ui, |ui| {
+            text(format!("Count {} time {now}", self.count)).show(ui);
+            button("Increment").on_click(|| self.count += 1).show(ui);
+            text_input("Search", &mut self.input).width(220.).show(ui);
+            password_input("Password", &self.secret).width(220.).show(ui);
+        });
     }
 }
 

@@ -5,11 +5,9 @@ use crate::app::embedded_views::{accepts_pointer, layout_point, view_outline};
 use dpi::PhysicalPosition;
 use kurbo::Point;
 use plico_renderer::{
-    Modifiers, PaintShape,
+    Modifiers, PaintShape, PointerButton as MouseButton, PointerPhase, PointerType, UiEvent,
+    WHEEL_LINE_DELTA,
     platform::{EmbeddedViewKey, EmbeddedViewPlacement},
-};
-use plico_renderer::{
-    PointerButton as MouseButton, PointerPhase, PointerType, UiEvent, WHEEL_LINE_DELTA,
     style::CursorStyle as CursorIcon,
 };
 use std::{

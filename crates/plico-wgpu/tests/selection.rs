@@ -1,10 +1,8 @@
-#![cfg(all(feature = "system-text", target_os = "linux"))]
-use crate::key_events;
-use crate::render_fixture::render_on_white;
-use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, Point, UiEvent};
+#![cfg(linux_text)]
+use crate::render_fixture::RenderFixture;
+use plico_renderer::{ClipboardRequest, Modifiers, Point, UiEvent, testing::draw_frame};
 use plico_tree::{Size, TreeTester, prelude::*};
 use plico_wgpu::Renderer;
-use std::time::Duration;
 
 const PARAGRAPH: &str = "one two three\n中文与日本語 · e\u{301} · 👩‍💻";
 const VIEWPORT: (u32, u32) = (400, 180);
@@ -16,21 +14,27 @@ struct Demo {
 impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
-        column().padding(20.).selectable(true).show(ui, |ui| {
-            text(PARAGRAPH).font_size(20.).show(ui);
-        });
+        column()
+            .padding(20.)
+            .selectable(true)
+            .child(text(PARAGRAPH).font_size(20.))
+            .show(ui);
     }
 }
 
 fn render_pixels(renderer: &mut Renderer, test: &mut TreeTester<Demo>, scale: f64) -> Vec<u8> {
-    test.source
-        .render_frame(&mut test.scene, &mut test.text, VIEWPORT, scale)
-        .unwrap();
+    draw_frame(
+        &mut test.source,
+        &mut test.scene,
+        &mut test.text,
+        VIEWPORT,
+        scale,
+    );
     let size = [
         (f64::from(VIEWPORT.0) * scale) as u32,
         (f64::from(VIEWPORT.1) * scale) as u32,
     ];
-    render_on_white(renderer, &test.scene, size, true)
+    renderer.render_on_white(&test.scene, size, true)
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
@@ -48,14 +52,11 @@ fn tree_word_selection_highlights_and_copies_at_fractional_dpi(mut renderer: Ren
                 .all(|rect| rect.width() > 0. && rect.height() > 0.)
         );
         let caret = test.text_caret(PARAGRAPH, 5).unwrap();
-        let point = Point {
-            x: caret.x0 + 0.1,
-            y: caret.center().y,
-        };
+        let point = Point::new(caret.x0 + 0.1, caret.center().y);
         let shows = test.view().shows;
         for _ in 0..2 {
             for event in UiEvent::click(point) {
-                test.source.handle_event(event);
+                test.handle_event(event);
             }
             test.advance(Duration::from_millis(100));
         }
@@ -67,13 +68,13 @@ fn tree_word_selection_highlights_and_copies_at_fractional_dpi(mut renderer: Ren
         let after = render_pixels(&mut renderer, &mut test, scale);
         assert_ne!(before, after, "selection was not painted at scale={scale}");
         assert_eq!(test.view().shows, shows, "selection reran declarations");
-        let response = test
-            .source
-            .handle_event(UiEvent::key_down("c", Modifiers::CONTROL));
+        let response = test.handle_event(UiEvent::key_down("c", Modifiers::CONTROL));
         assert!(matches!(response.clipboard, Some(ClipboardRequest::Write(text)) if text == "two"));
 
-        test.source
-            .handle_event(key_events::press("Escape", Modifiers::empty()));
+        test.handle_event(plico_renderer::testing::key_press(
+            "Escape",
+            Modifiers::empty(),
+        ));
         let cleared = render_pixels(&mut renderer, &mut test, scale);
         assert!(
             before == cleared,

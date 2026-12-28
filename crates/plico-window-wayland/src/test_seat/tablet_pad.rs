@@ -17,7 +17,7 @@ struct PadView {
     controls: Vec<TabletPadControl>,
 }
 
-impl plico_tree::TreeView for PadView {
+impl TreeView for PadView {
     fn show(&mut self, _: &mut plico_tree::Ui<'_>) {}
 
     fn on_tablet_pad(&mut self, event: TabletPadEvent) -> bool {
@@ -37,8 +37,7 @@ fn removing_a_window_returns_tablet_pad_cancellation_to_the_retained_view() {
 }
 
 fn run_pad_focus_test(remove_surface: bool) {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, shutdown| {
         advertise_compositor(&dh);
         advertise_shell(&dh);
         dh.create_global::<SeatServer, Manager, _>(2, ());
@@ -108,8 +107,7 @@ fn run_pad_focus_test(remove_surface: bool) {
     for key in keys {
         driver.open(key, WindowOptions::new()).unwrap();
     }
-    let mut sources = keys.map(|_| plico_tree::TreeSource::new(PadView::default()));
-    let until = Instant::now() + Duration::from_secs(2);
+    let mut sources = keys.map(|_| TreeSource::new(PadView::default()));
     let end = if remove_surface {
         Strip {
             index: 0,
@@ -119,10 +117,9 @@ fn run_pad_focus_test(remove_surface: bool) {
     } else {
         Focus(false)
     };
-    while Instant::now() < until && sources[1].view().controls.last() != Some(&end) {
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
+    driver.wait_until("tablet pad events", |driver| {
         for (i, key) in keys.into_iter().enumerate() {
-            for packet in driver.events(key).unwrap().0.drain(..) {
+            for packet in driver.drain_events(key) {
                 if let UiEvent::TabletPad(event) = packet.event {
                     assert_eq!(packet.seat, 0);
                     assert_eq!(event.device, 0);
@@ -130,7 +127,8 @@ fn run_pad_focus_test(remove_surface: bool) {
                 }
             }
         }
-    }
+        sources[1].view().controls.last() == Some(&end)
+    });
     if remove_surface {
         let second = keys[1];
         driver
@@ -151,8 +149,7 @@ fn run_pad_focus_test(remove_surface: bool) {
         driver.open(second, WindowOptions::new()).unwrap();
         assert!(driver.events(second).unwrap().0.is_empty());
     }
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
     let received = sources.each_ref().map(|source| &source.view().controls);
     assert_eq!(
         received[0].as_slice(),

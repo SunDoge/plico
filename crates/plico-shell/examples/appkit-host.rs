@@ -24,10 +24,7 @@ fn main() -> plico_shell::Result<()> {
             let first = initial_window_resource_key(0);
             let second = initial_window_resource_key(1);
             for key in [first, second] {
-                assert!(matches!(
-                    context.window_handle(key),
-                    Some(RawWindowHandle::AppKit(_))
-                ));
+                std::assert_matches!(context.window_handle(key), Some(RawWindowHandle::AppKit(_)));
                 assert!(context.window_scale_factor(key).unwrap() > 0.);
             }
             assert!(context.resize_window(first, 720, 400));
@@ -55,16 +52,15 @@ fn main() -> plico_shell::Result<()> {
     }
     let windows = (0..2)
         .map(|_| {
+            let options = WindowOptions::new();
+            let source = TreeSource::for_window(Empty, &options);
             (
-                Box::new(TreeSource::new(Empty)) as Box<dyn plico_renderer::FrameSource>,
-                WindowOptions::new(),
+                Box::new(source) as Box<dyn plico_renderer::FrameSource>,
+                options,
             )
         })
         .collect();
-    let options = EventLoopOptions {
-        extensions: vec![Box::new(Probe(None))],
-        ..Default::default()
-    };
+    let options = EventLoopOptions::default().with_extension(Probe(None));
     plico_shell::run_windows(windows, options)?;
     println!("AppKit host OK: two native handles, resize, hide, reopen, worker wake, exit");
     Ok(())

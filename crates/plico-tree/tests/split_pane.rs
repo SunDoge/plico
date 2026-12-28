@@ -1,40 +1,24 @@
-use plico::Direction;
-use plico_renderer::{
-    FrameSource, Point, PointerPhase, SemanticAction, SemanticNode, SemanticRole, UiEvent,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
+#[derive(plico::Defaults)]
 struct Demo {
+    #[initial(110.)]
     value: f32,
+    #[initial(240.)]
     width: f32,
     vertical: bool,
+    #[initial(Direction::Ltr)]
     direction: Direction,
     percent: bool,
     moving: bool,
 }
 
-impl Default for Demo {
-    fn default() -> Self {
-        Self {
-            value: 110.,
-            width: 240.,
-            vertical: false,
-            direction: Direction::Ltr,
-            percent: false,
-            moving: false,
-        }
-    }
-}
-
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(16.).align(Align::Start).show(ui, |ui| {
-            let mut split = split_pane(&mut self.value)
-                .moving(self.moving)
-                .width(self.width)
-                .height(180.)
-                .direction(self.direction)
-                .reset(if self.percent { 60. } else { 115. });
+            let mut split = split_pane(&mut self.value).moving(self.moving).width(self.width).height(180.)
+                .direction(self.direction).reset(if self.percent { 60. } else { 115. });
             if self.moving {
                 split = split.gap(0.).limits(SplitLimits {
                     second_min: 120.,
@@ -70,19 +54,12 @@ fn divider(ui: &TreeTester<Demo>) -> SemanticNode {
 }
 
 fn fixture(view: Demo) -> TreeTester<Demo> {
-    TreeTester::with_viewport(view, Size::new(720., 400.))
+    TreeTester::with_viewport(view, (720., 400.))
 }
 
 fn point(handle: &SemanticNode) -> Point {
     let [left, top, right, bottom] = handle.bounds.map(f64::from);
-    Point {
-        x: (left + right) * 0.5,
-        y: (top + bottom) * 0.5,
-    }
-}
-
-fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) {
-    ui.dispatch_event(UiEvent::mouse_drag(phase, position, Default::default()));
+    Point::new((left + right) * 0.5, (top + bottom) * 0.5)
 }
 
 #[test]
@@ -93,20 +70,17 @@ fn grip_overlaps_both_panes_and_drag_preserves_overshoot() {
         x: f64::from(handle.bounds[2]) - 0.5,
         ..point(&handle)
     };
-    let at = |delta| Point {
-        x: start.x + delta,
-        y: start.y,
-    };
-    pointer(&mut ui, PointerPhase::Down, start);
-    assert_eq!(ui.semantics().focus, Some(handle.id));
-    pointer(&mut ui, PointerPhase::Move, at(200.));
+    let at = |delta| Point::new(start.x + delta, start.y);
+    ui.drag_phase(PointerPhase::Down, start);
+    ui.assert_focused(handle.id);
+    ui.drag_phase(PointerPhase::Move, at(200.));
     assert_eq!(ui.view().value, 199.);
-    pointer(&mut ui, PointerPhase::Leave, at(200.));
-    pointer(&mut ui, PointerPhase::Move, at(100.));
+    ui.drag_phase(PointerPhase::Leave, at(200.));
+    ui.drag_phase(PointerPhase::Move, at(100.));
     assert_eq!(ui.view().value, 199.);
-    pointer(&mut ui, PointerPhase::Move, at(75.));
+    ui.drag_phase(PointerPhase::Move, at(75.));
     assert_eq!(ui.view().value, 185.);
-    pointer(&mut ui, PointerPhase::Up, at(70.));
+    ui.drag_phase(PointerPhase::Up, at(70.));
     assert_eq!(ui.view().value, 180.);
 }
 
@@ -124,14 +98,11 @@ fn divider_tab_order_keyboard_and_accessibility_follow_the_split_bounds() {
         ui.node_id(SemanticRole::Button, "Second"),
     ] {
         ui.press_key("Tab");
-        assert_eq!(ui.semantics().focus, Some(id));
+        ui.assert_focused(id);
     }
     ui.press_key("ArrowRight");
     assert_eq!(ui.view().value, 110.);
-    ui.press_key("ArrowLeft");
-    ui.press_key("Tab");
-    ui.press_key("Tab");
-    ui.press_key("ArrowRight");
+    ui.press_keys(&["ArrowLeft", "Tab", "Tab", "ArrowRight"]);
     assert_eq!(ui.view().value, 120.);
     ui.perform_action(SemanticAction::SetNumericValue {
         target: handle.id,
@@ -139,12 +110,10 @@ fn divider_tab_order_keyboard_and_accessibility_follow_the_split_bounds() {
     });
     assert_eq!(ui.view().value, 182.5);
 
-    ui.source.update(|view| view.width = 180.);
-    ui.frame();
+    ui.update(|view| view.width = 180.);
     assert_eq!(divider(&ui).numeric_value, Some(139.));
     assert_eq!(ui.view().value, 182.5);
-    ui.source.update(|view| view.width = 240.);
-    ui.frame();
+    ui.update(|view| view.width = 240.);
     assert_eq!(divider(&ui).numeric_value, Some(182.5));
 }
 
@@ -159,16 +128,15 @@ fn percentage_second_pane_supports_rtl_limits_and_double_click_reset() {
     let handle = divider(&ui);
     assert_eq!(handle.numeric_value, Some(118.));
     assert_eq!(ui.view().value, 50.);
-    ui.source
-        .handle_semantic_action(SemanticAction::Focus { target: handle.id });
+    ui.handle_action(SemanticAction::Focus { target: handle.id });
     ui.frame();
     ui.press_key("ArrowLeft");
     assert_eq!(divider(&ui).numeric_value, Some(128.));
     assert!((ui.view().value - 100. / 228. * 100.).abs() < 0.001);
     let center = point(&divider(&ui));
     for _ in 0..2 {
-        pointer(&mut ui, PointerPhase::Down, center);
-        pointer(&mut ui, PointerPhase::Up, center);
+        ui.drag_phase(PointerPhase::Down, center);
+        ui.drag_phase(PointerPhase::Up, center);
     }
     assert_eq!(ui.view().value, 60.);
     assert_eq!(divider(&ui).numeric_value, Some(118.));
@@ -184,8 +152,7 @@ fn vertical_split_uses_down_and_exposes_the_standard_step() {
     let handle = divider(&ui);
     assert_eq!(handle.bounds[3] - handle.bounds[1], 6.);
     assert_eq!(handle.numeric_value_step, Some(10.));
-    ui.source
-        .handle_semantic_action(SemanticAction::Focus { target: handle.id });
+    ui.handle_action(SemanticAction::Focus { target: handle.id });
     ui.frame();
     ui.press_key("ArrowDown");
     assert_eq!(ui.view().value, 100.);
@@ -199,23 +166,16 @@ fn nested_split_clamps_to_its_parent_pane_and_recovers_the_saved_request() {
     }
 
     impl TreeView for Nested {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().show(ui, |ui| {
-                split_pane(&mut self.outer)
-                    .width(460.)
-                    .height(130.)
-                    .aria_label("Outer")
-                    .show(
-                        ui,
-                        |_| {},
-                        |ui| {
-                            split_pane(&mut self.inner).fill().aria_label("Inner").show(
-                                ui,
-                                |_| {},
-                                |_| {},
-                            );
-                        },
-                    );
+                split_pane(&mut self.outer).width(460.).height(130.).aria_label("Outer").show(
+                    ui,
+                    |_| {},
+                    |ui| {
+                        split_pane(&mut self.inner).fill().aria_label("Inner").show(ui, |_| {}, |_| {});
+                    },
+                );
             });
         }
     }
@@ -225,25 +185,19 @@ fn nested_split_clamps_to_its_parent_pane_and_recovers_the_saved_request() {
             outer: 180.,
             inner: 90.,
         },
-        Size::new(900., 320.),
+        (900., 320.),
     );
-    let inner = |ui: &TreeTester<Nested>| {
-        ui.semantics()
-            .expect_node(SemanticRole::Separator, "Inner")
-            .clone()
-    };
+    let inner = |ui: &TreeTester<Nested>| ui.node(SemanticRole::Separator, "Inner");
     let first = inner(&ui);
     assert_eq!(first.max_numeric_value, Some(238.));
-    ui.perform_action(SemanticAction::Focus { target: first.id });
+    ui.focus(first.id);
     ui.press_key("End");
     assert_eq!(ui.view().inner, 238.);
     assert_eq!(ui.view().outer, 180.);
-    ui.source.update(|view| view.outer = 240.);
-    ui.frame();
+    ui.update(|view| view.outer = 240.);
     assert_eq!(inner(&ui).numeric_value, Some(178.));
     assert_eq!(ui.view().inner, 238.);
-    ui.source.update(|view| view.outer = 180.);
-    ui.frame();
+    ui.update(|view| view.outer = 180.);
     let restored = inner(&ui);
     assert_eq!(restored.id, first.id);
     assert_eq!(restored.numeric_value, Some(238.));
@@ -256,8 +210,7 @@ fn collapsing_split_respects_explicit_limits_but_can_pass_the_drag_minimum() {
         ..Demo::default()
     });
     for width in [210., 30., 3.5, 0., 17.] {
-        ui.source.update(|view| view.value = width);
-        ui.frame();
+        ui.update(|view| view.value = width);
         let pane = ui.node(SemanticRole::Button, "Second");
         assert_eq!(pane.bounds[0], 16. + width.min(120.));
     }

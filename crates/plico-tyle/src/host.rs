@@ -74,26 +74,23 @@ fn environment(ui: &mut Ui, prefix: &str) -> Option<String> {
     let snapshot = (
         ui.viewport_size(),
         ui.theme().is_dark(),
-        ui.display_preferences().reduce_motion,
+        ui.reduced_motion(),
         ui.window_maximized(),
         ui.window_fullscreen(),
         ui.window_occluded(),
         ui.safe_area(),
     );
-    ui.local(
-        || None,
-        |last, _| {
-            if *last == Some(snapshot) {
-                return None;
-            }
-            *last = Some(snapshot);
-            let ([w, h], dark, reduced, maximized, fullscreen, occluded, insets) = snapshot;
-            Some(format!(
-                "{prefix}{w},{h},{dark},{reduced},{maximized},{fullscreen},{occluded},{},{},{},{}",
-                insets.top, insets.right, insets.bottom, insets.left
-            ))
-        },
-    )
+    ui.local_value(None, |last, _| {
+        if *last == Some(snapshot) {
+            return None;
+        }
+        *last = Some(snapshot);
+        let ([w, h], dark, reduced, maximized, fullscreen, occluded, insets) = snapshot;
+        Some(format!(
+            "{prefix}{w},{h},{dark},{reduced},{maximized},{fullscreen},{occluded},{},{},{},{}",
+            insets.top, insets.right, insets.bottom, insets.left
+        ))
+    })
 }
 
 #[derive(tyle::Tyle)]

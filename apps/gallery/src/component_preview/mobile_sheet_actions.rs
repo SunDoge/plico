@@ -1,13 +1,13 @@
 //! A platform-styled list of actions and cancellation choices.
 //! @family Overlays
 
+use super::support::controls::mobile_appearance;
 use plico_tree::prelude::*;
 use plico_tree::widgets::mobile::{ActionSheetOptions, Look, SheetAction, action_sheet};
 
 #[derive(Default)]
 struct State {
     open: bool,
-    platform: usize,
     selected: &'static str,
 }
 
@@ -32,11 +32,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     ];
     ui.local(State::default, |state, ui| {
         column().gap(12.).align(Align::Start).show(ui, |ui| {
-            segmented(&mut state.platform, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
-            let look = if state.platform == 0 { Look::Cupertino } else { Look::Material };
-            if button("Manage photo").show(ui).clicked() {
-                state.open = true;
-            }
+            let look = mobile_appearance(ui, Look::Cupertino);
+            button("Manage photo").on_click(|| state.open = true).show(ui);
             if let Some(i) = action_sheet(
                 ui,
                 &mut state.open,

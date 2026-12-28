@@ -23,16 +23,13 @@ pub enum Error {
         message: String,
     },
     /// Failure while running the native desktop host.
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     #[snafu(display("native window host failed: {message}"))]
     NativeWindow {
         /// Protocol or presentation failure including the source chain.
         message: String,
     },
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     /// Native window creation failed.
     #[snafu(display("failed to create window: {source}"))]
     CreateWindow {
@@ -78,7 +75,7 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     /// Winit event-loop construction failed.
     #[snafu(display("failed to create event loop: {source}"))]
     CreateEventLoop {
@@ -86,7 +83,7 @@ pub enum Error {
         source: winit::error::EventLoopError,
     },
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     /// Winit event-loop execution failed.
     #[snafu(display("event loop failed: {source}"))]
     RunEventLoop {
@@ -100,6 +97,15 @@ pub enum Error {
         /// Extension-provided diagnostic.
         message: String,
     },
+}
+
+impl Error {
+    #[cold]
+    pub(crate) fn renderer(message: impl Into<String>) -> Self {
+        Self::Renderer {
+            message: message.into(),
+        }
+    }
 }
 
 /// Result type returned by shell operations.

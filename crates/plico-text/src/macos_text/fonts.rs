@@ -75,19 +75,15 @@ impl Fonts {
         // Text/tracking do not identify a face. The caller validates text before
         // constructing attributes; do not scan that text again on a font hit.
         // Still reject invalid face properties, including on cached lookups.
-        if !(Request {
-            text: "",
-            ..*request
-        })
-        .valid()
-        {
-            return Err(Error::InvalidRequest);
-        }
-        let family = if request.family.is_empty() {
-            "system-ui"
-        } else {
-            request.family
-        };
+        snafu::ensure!(
+            (Request {
+                text: "",
+                ..*request
+            })
+            .valid(),
+            super::InvalidRequestSnafu
+        );
+        let family = family_or_system(request.family);
         let key = FaceKey::new(request);
         let used = self.next_use();
         if let Some(face) = self
@@ -142,11 +138,7 @@ impl Fonts {
     }
     fn resolve_attributes(&mut self, request: &Request<'_>) -> Result<FontAttributes> {
         let font = self.resolve(request)?;
-        let family = if request.family.is_empty() {
-            "system-ui"
-        } else {
-            request.family
-        };
+        let family = family_or_system(request.family);
         // resolve always inserts a successful face in this bounded cache. No
         // external callback or eviction occurs between these lookups.
         let face = self
@@ -304,10 +296,7 @@ fn system_font(request: &Request<'_>) -> Result<CFRetained<CTFont>> {
     objc2::rc::autoreleasepool(|_| {
         let weight = request.style.unwrap_or_default().weight.native_value();
         if request.family == "ui-monospace" && !objc2::available!(macos = 10.15) {
-            return create(&Request {
-                family: "Menlo",
-                ..*request
-            });
+            return create(&request.family("Menlo"));
         }
         let native = if request.family == "ui-monospace" {
             NSFont::monospacedSystemFontOfSize_weight(request.size, weight)
@@ -347,10 +336,7 @@ mod tests {
         }
         for index in 0..MAX_FONTS {
             fonts
-                .resolve_attributes(&Request {
-                    size: 30. + index as f64,
-                    ..request
-                })
+                .resolve_attributes(&request.size(30. + index as f64))
                 .unwrap();
         }
         assert!(!fonts.families["system-ui"].contains_key(&FaceKey::new(&request)));
@@ -366,16 +352,9 @@ mod tests {
     #[test]
     fn cached_base_attributes_do_not_leak_tracking_or_rich_style_between_lines() {
         let collection = FontCollection::default();
-        let request = Request {
-            fonts: Some(&collection),
-            ..Request::new("AV office 中文 🙂")
-        };
+        let request = Request::new("AV office 中文 🙂").fonts(&collection);
         let baseline = Line::new(&request).unwrap();
-        let tracked = Line::new(&Request {
-            letter_spacing: 2.,
-            ..request
-        })
-        .unwrap();
+        let tracked = Line::new(&request.letter_spacing(2.)).unwrap();
         assert!(tracked.metrics().width > baseline.metrics().width);
         let colored = Line::new_styled(
             &request,
@@ -411,24 +390,12 @@ mod tests {
     #[test]
     fn animated_sizes_evict_cold_faces_without_flushing_hot_ui_faces() {
         let mut fonts = Fonts::default();
-        let hot = Request {
-            size: 13.,
-            ..Request::new("UI label")
-        };
-        let cold = Request {
-            family: "Menlo",
-            size: 17.,
-            ..hot
-        };
+        let hot = Request::new("UI label").size(13.);
+        let cold = hot.family("Menlo").size(17.);
         let retained = fonts.resolve(&cold).unwrap();
         fonts.resolve(&hot).unwrap();
         for index in 0..(MAX_FONTS * 3) {
-            fonts
-                .resolve(&Request {
-                    size: 20. + index as f64 / 10.,
-                    ..hot
-                })
-                .unwrap();
+            fonts.resolve(&hot.size(20. + index as f64 / 10.)).unwrap();
             // Refresh the label as an ordinary mixed UI frame would.
             fonts.resolve(&hot).unwrap();
             assert!(fonts.families["system-ui"].contains_key(&FaceKey::new(&hot)));
@@ -447,7 +414,7 @@ mod tests {
         assert!(unsafe { retained.size() } > 0.);
         fonts.clock = u64::MAX;
         fonts.resolve(&hot).unwrap();
-        fonts.resolve(&Request { size: 999., ..hot }).unwrap();
+        fonts.resolve(&hot.size(999.)).unwrap();
         assert!(fonts.families["system-ui"].contains_key(&FaceKey::new(&hot)));
         assert_eq!(fonts.count, MAX_FONTS);
     }
@@ -462,15 +429,15 @@ mod tests {
             for size in [11., 13., 17., 24.] {
                 for css in [400., 500., 600., 700.] {
                     let weight = FontWeight::from_css(css).unwrap();
-                    let line = Line::new(&Request {
-                        family,
-                        size,
-                        style: Some(FontStyle {
-                            weight,
-                            italic: false,
-                        }),
-                        ..Request::new("AV office 0123")
-                    })
+                    let line = Line::new(
+                        &Request::new("AV office 0123")
+                            .family(family)
+                            .size(size)
+                            .style(FontStyle {
+                                weight,
+                                italic: false,
+                            }),
+                    )
                     .unwrap();
                     let expected = objc2::rc::autoreleasepool(|_| {
                         let native = if family == "ui-monospace" {
@@ -503,20 +470,13 @@ mod tests {
     #[test]
     fn system_monospace_has_equal_advances_and_explicit_menlo_still_resolves() {
         let width = |text| {
-            Line::new(&Request {
-                family: "ui-monospace",
-                ..Request::new(text)
-            })
-            .unwrap()
-            .metrics()
-            .width
+            Line::new(&Request::new(text).family("ui-monospace"))
+                .unwrap()
+                .metrics()
+                .width
         };
         assert!((width("iiii") - width("WWWW")).abs() < 1e-6);
-        let named = Line::new(&Request {
-            family: "Menlo",
-            ..Request::new("iiii")
-        })
-        .unwrap();
+        let named = Line::new(&Request::new("iiii").family("Menlo")).unwrap();
         assert_eq!(named.font_family(), "Menlo");
     }
 
@@ -535,21 +495,15 @@ mod tests {
         assert!(std::ptr::eq(&*first, &*other));
         assert_eq!(fonts.count, 1);
         let next_size = fonts
-            .resolve(&Request {
-                size: request.size.next_up(),
-                ..request
-            })
+            .resolve(&request.size(request.size.next_up()))
             .unwrap();
         assert!(!std::ptr::eq(&*first, &*next_size));
         assert_eq!(fonts.count, 2, "do not round San Francisco optical sizes");
         let bold = fonts
-            .resolve(&Request {
-                style: Some(FontStyle {
-                    weight: FontWeight::Bold,
-                    italic: false,
-                }),
-                ..request
-            })
+            .resolve(&request.style(FontStyle {
+                weight: FontWeight::Bold,
+                italic: false,
+            }))
             .unwrap();
         assert!(!std::ptr::eq(&*first, &*bold));
         assert_eq!(fonts.count, 3);
@@ -570,11 +524,7 @@ mod tests {
         let line = Line::new(&Request::new("AV office 中文🙂")).unwrap();
         let before = line.rasterize(2., [0.25, 0.], [20, 30, 40, 255]).unwrap();
         for i in 0..MAX_FONTS + 20 {
-            resolve(&Request {
-                size: 20. + i as f64 / 16.,
-                ..Request::new("")
-            })
-            .unwrap();
+            resolve(&Request::new("").size(20. + i as f64 / 16.)).unwrap();
             FONTS.with_borrow(|fonts| assert!(fonts.count <= MAX_FONTS));
         }
         assert_eq!(
@@ -585,10 +535,7 @@ mod tests {
 
     #[test]
     fn cached_faces_preserve_native_measurement_carets_and_pixels() {
-        let request = Request {
-            size: 16.,
-            ..Request::new("AVAWAY fi ffi 中文 日本語 e\u{301} 🙂")
-        };
+        let request = Request::new("AVAWAY fi ffi 中文 日本語 e\u{301} 🙂").size(16.);
         let first = Line::new(&request).unwrap();
         let warm = Line::new(&request).unwrap();
         FONTS.with_borrow_mut(|fonts| *fonts = Fonts::default());
@@ -683,9 +630,7 @@ impl FontCollection {
                 },
             ));
         }
-        if additions.is_empty() {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(!additions.is_empty(), super::InvalidRequestSnafu);
         self.registrations += 1;
         self.font_bytes += bytes.len();
         let fonts = self.inner.get_mut();
@@ -724,28 +669,16 @@ mod application_font_tests {
     #[test]
     fn aliases_are_private_and_registration_invalidates_cached_substitution() {
         let mut fonts = FontCollection::default();
-        let request = Request {
-            family: "Plico Private Face",
-            fonts: Some(&fonts),
-            ..Request::new("iiii WWWW")
-        };
+        let request = Request::new("iiii WWWW")
+            .family("Plico Private Face")
+            .fonts(&fonts);
         let fallback = Line::new(&request).unwrap();
         assert!(!fallback.font_family().eq_ignore_ascii_case("DejaVu Sans"));
         fonts.register(FONT, Some("Plico Private Face")).unwrap();
         for family in ["Plico Private Face", "plico private face", "DejaVu Sans"] {
-            let line = Line::new(&Request {
-                family,
-                fonts: Some(&fonts),
-                ..Request::new("iiii WWWW")
-            })
-            .unwrap();
+            let line = Line::new(&Request::new("iiii WWWW").family(family).fonts(&fonts)).unwrap();
             assert_eq!(line.font_family(), "DejaVu Sans");
-            let again = Line::new(&Request {
-                family,
-                fonts: Some(&fonts),
-                ..Request::new("iiii WWWW")
-            })
-            .unwrap();
+            let again = Line::new(&Request::new("iiii WWWW").family(family).fonts(&fonts)).unwrap();
             assert_eq!(line.metrics().width, again.metrics().width);
             assert_eq!(
                 line.rasterize(2., [0., 0.], [255; 4]).unwrap(),
@@ -754,11 +687,11 @@ mod application_font_tests {
         }
         let other = FontCollection::default();
         assert!(!other.contains_family("Plico Private Face"));
-        let line = Line::new(&Request {
-            family: "Plico Private Face",
-            fonts: Some(&other),
-            ..Request::new("iiii WWWW")
-        })
+        let line = Line::new(
+            &Request::new("iiii WWWW")
+                .family("Plico Private Face")
+                .fonts(&other),
+        )
         .unwrap();
         assert_eq!(line.font_family(), fallback.font_family());
     }
@@ -772,12 +705,7 @@ mod application_font_tests {
                 assert!(fonts.register(data, Some("Private")).is_err());
                 assert!(fonts.contains_family("Private"));
             }
-            Line::new(&Request {
-                family: "Private",
-                fonts: Some(&fonts),
-                ..Request::new("AV office")
-            })
-            .unwrap()
+            Line::new(&Request::new("AV office").family("Private").fonts(&fonts)).unwrap()
         };
         assert_eq!(line.font_family(), "DejaVu Sans");
         assert!(line.rasterize(2., [0., 0.], [255; 4]).is_ok());

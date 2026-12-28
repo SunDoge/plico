@@ -66,13 +66,13 @@ impl<'a> DecimalInput<'a> {
             }
             let canonicalized = state.focused && !response.focused && draft.finish();
             state.focused = response.focused;
-            if response.changed() || direction != 0 || canonicalized {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(response.changed() || direction != 0 || canonicalized);
             changed
         })
     }
 }
+
+leaf_component!(DecimalInput<'_> => bool);
 
 /// Declare an exact decimal editor. The precision is the number of decimal
 /// places in `step` (e.g. `"0.01"`), and the value remains a string throughout

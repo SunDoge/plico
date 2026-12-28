@@ -17,9 +17,7 @@ use windows::{
 };
 
 fn surface(error: windows::core::Error) -> Error {
-    Error::Surface {
-        message: format!("DXGI presentation: {error}"),
-    }
+    Error::surface(format!("DXGI presentation: {error}"))
 }
 pub(super) struct Swap {
     pub(super) images: Images,
@@ -99,22 +97,18 @@ impl Swap {
     }
     fn import(&mut self, config: &wgpu::SurfaceConfiguration) -> Result<()> {
         let size = crate::texture::extent_2d([config.width, config.height]);
-        let desc = wgpu::TextureDescriptor {
-            label: Some("DXGI preserved buffer"),
+        let desc = crate::texture::descriptor_2d(
+            Some("DXGI preserved buffer"),
             size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: config.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            1,
+            config.format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
                 | if cfg!(test) {
                     wgpu::TextureUsages::COPY_SRC
                 } else {
                     wgpu::TextureUsages::empty()
                 },
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        };
+        );
         for i in 0..BUFFERS {
             // SAFETY: these are distinct back buffers of this device matching
             // desc, initially in PRESENT. A cold history forces full redraw.

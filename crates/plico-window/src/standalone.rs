@@ -22,13 +22,10 @@ impl<S: FrameSource> Host for Single<S> {
                     commands.push(command);
                     EffectResult::Unit
                 }
-                _ => EffectResult::Error {
-                    code: EffectErrorCode::Unsupported,
-                    message: format!(
-                        "The standalone {} host does not implement {op:?}",
-                        self.platform
-                    ),
-                },
+                _ => EffectErrorCode::Unsupported.with_message(format!(
+                    "The standalone {} host does not implement {op:?}",
+                    self.platform
+                )),
             };
             self.source.complete_effect(EffectCompletion {
                 id: req.id,

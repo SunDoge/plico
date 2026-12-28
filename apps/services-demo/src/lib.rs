@@ -1,7 +1,7 @@
 //! UI + value protocol only. The worker is compiled into main.rs, never this module.
 pub mod icons;
 use plico_app_host::{Services, TreeServiceApp};
-use plico_tree::{fmt, prelude::*};
+use plico_tree::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,18 +55,17 @@ fn workspace(
 ) {
     scroll().size_full().show(ui, |ui| {
         column().width_full().padding(24.).gap(16.).show(ui, |ui| {
-            row().width_full().align(Align::Center).gap(12.).show(ui, |ui| {
-                icon(&crate::icons::LAYERS).size(26., 26.).color(Color::Accent).show(ui);
-                column().width(0.).grow(1.).gap(5.).show(ui, |ui| {
+            control_row(12.).width_full().show(ui, |ui| {
+                icon(&icons::LAYERS).square(26.).color(Color::Accent).show(ui);
+                column().flex_width().gap(5.).show(ui, |ui| {
                     text("Task workspace").font_size(24.).weight(750).show(ui);
-                    text("Start or cancel a background task while using the interface.").color(Color::Muted)
-                        .show(ui);
+                    text("Start or cancel a background task while using the interface.").color(Color::Muted).show(ui);
                 });
             });
             {
                 let task = services.snapshot().clone();
                 let running = task.status == TaskStatus::Running;
-                panel(None, None, |ui| {
+                panel().show(ui, |ui| {
                     row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
                         text("Background task").font_size(16.).weight(650).show(ui);
                         text(match task.status {
@@ -77,31 +76,24 @@ fn workspace(
                             TaskStatus::Failed => "Could not start",
                         }).color(Color::Muted).show(ui);
                     });
-                    progress(ui, "Progress", f32::from(task.progress) / 100.);
+                    progress_bar("Progress", f32::from(task.progress) / 100.).heading(true).show(ui);
                     row().width_full().gap(8.).wrap(true).show(ui, |ui| {
-                        if button("Start task").primary().disabled(running).show(ui).clicked() {
-                            services.send(TaskCommand::Start);
-                        }
-                        if button("Cancel task").disabled(!running).show(ui).clicked() {
-                            services.send(TaskCommand::Cancel);
-                        }
+                        button("Start task").primary().disabled(running).on_click(|| services.send(TaskCommand::Start))
+                            .show(ui);
+                        button("Cancel task").disabled(!running).on_click(|| services.send(TaskCommand::Cancel))
+                            .show(ui);
                     });
                     fmt!("Completed tasks: {}", task.completed).color(Color::Muted).show(ui);
-                }).show(ui);
+                });
             }
-            panel(
-                Some("View state"),
-                Some("Local interface state stays independent of the background task."),
-                |ui| {
-                    row().gap(12.).align(Align::Center).show(ui, |ui| {
-                        if button("Increment view counter").show(ui).clicked() {
-                            *counter += 1;
-                        }
+            panel().title("View state")
+                .description("Local interface state stays independent of the background task.").show(ui, |ui| {
+                    control_row(12.).show(ui, |ui| {
+                        button("Increment view counter").on_click(|| *counter += 1).show(ui);
                         fmt!("View counter: {}", *counter).font_size(18.).weight(650).show(ui);
                     });
                     state_details(ui, details);
-                },
-            ).show(ui);
+                });
             text("The task is simulated; no files or network requests are made.").font_size(14.).color(Color::Muted)
                 .show(ui);
         });

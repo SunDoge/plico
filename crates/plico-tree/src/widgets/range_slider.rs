@@ -1,17 +1,14 @@
 //! Shared-track range control following MyGO ui/indicators.go.
 
-use std::{borrow::Cow, cell::Cell, hash::Hash, ops::RangeInclusive, rc::Rc};
+use std::{cell::Cell, ops::RangeInclusive, rc::Rc};
 
-use kurbo::Rect;
+use crate::widget::prelude::*;
+
 use plico::NumericRange;
-use plico_renderer::{Scene, SemanticNode, SemanticRole, UiEvent};
 
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, PaintCx, Point,
-    Response, Size, Ui, Widget, WidgetSpec, impl_box_style_methods, key::Key, style::BoxStyle,
-};
+use crate::Point;
 
-use super::slider_track::{Track, cross_size};
+use super::slider_track::Track;
 
 mod interaction;
 use interaction::{Drag, Endpoint, ThumbSpec};
@@ -30,8 +27,8 @@ struct RangeWidget {
 impl Widget for RangeWidget {
     crate::widget::impl_taffy_box_style!(Row);
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        (self.interactive()).then_some(crate::CursorStyle::Pointer)
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        (self.interactive()).then_some(CursorStyle::Pointer)
     }
 
     fn interactive(&self) -> bool {
@@ -39,11 +36,9 @@ impl Widget for RangeWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let size = self
-            .style
-            .resolve_size(constraints, 200., cross_size(self.range));
-        let rect = Rect::new(0., 0., f64::from(size.width), f64::from(size.height));
-        let track = Track::new(rect, false, self.range.tick_count());
+        let size = Track::resolve_size(&self.style, constraints, self.range);
+        let rect = size.to_rect();
+        let track = Track::new(rect, self.range);
         let thumb = track.inset as f32;
         if let Some(thumbs) = self.thumbs {
             for (id, endpoint) in thumbs.into_iter().zip(Endpoint::ALL) {
@@ -57,7 +52,7 @@ impl Widget for RangeWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        Track::new(cx.rect(), false, self.range.tick_count()).paint(cx, scene, self.range);
+        Track::new(cx.rect(), self.range).paint(cx, scene, self.range);
         cx.paint_children(scene);
     }
 
@@ -71,12 +66,9 @@ impl Widget for RangeWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Group, &self.label);
         node.disabled = self.style.disabled;
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Two independently focusable endpoints on a shared track.
@@ -95,7 +87,7 @@ impl RangeSlider<'_> {
 
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
-        step(step: f64) => range.step = if step.is_finite() { step.max(0.) } else { 0. };
+        step(step: f64) => range.step = super::slider_track::step_size(step);
     }
 
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
@@ -122,18 +114,16 @@ impl RangeSlider<'_> {
             key: self.key,
         };
         let (id, (range, pending, held)) = ui.widget(parent);
-        let now = ui.now();
-        let reduced = ui.display_preferences().reduce_motion;
         let thumbs = ui.with_parent(id, |ui| {
             Endpoint::ALL.map(|endpoint| {
-                ui.widget(ThumbSpec::new(
-                    &label,
+                ui.widget(ThumbSpec {
+                    label: &label,
                     range,
-                    pending.clone(),
+                    pending: pending.clone(),
                     endpoint,
                     disabled,
-                    (held == Some(endpoint), now, reduced),
-                ))
+                    held: held == Some(endpoint),
+                })
                 .0
             })
         });
@@ -151,6 +141,8 @@ impl RangeSlider<'_> {
         }
     }
 }
+
+leaf_component!(RangeSlider<'_> => Response);
 
 struct RangeSpec<'a> {
     label: &'a str,
@@ -187,14 +179,12 @@ impl WidgetSpec for RangeSpec<'_> {
             endpoint.apply(&mut self.range, value);
         }
         let mut dirty = widget.style.update(self.style);
-        dirty.update(
-            &mut widget.range,
-            self.range,
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT,
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => range);
+        dirty.update_text(
+            &mut widget.label,
+            Cow::Borrowed(self.label),
+            DirtyFlags::ACCESS,
         );
-        if widget.label != self.label {
-            self.label.clone_into(&mut widget.label);
-        }
         (
             dirty,
             (self.range, widget.pending.clone(), widget.drag.held()),
@@ -209,25 +199,19 @@ pub fn range_slider<'a>(
     high: &'a mut f64,
     bounds: RangeInclusive<f64>,
 ) -> RangeSlider<'a> {
-    let (min, max) = bounds.into_inner();
-    let (min, max) = if (max - min).is_finite() {
-        (min.min(max), min.max(max))
+    let bounds = if (bounds.end() - bounds.start()).is_finite() {
+        bounds
     } else {
-        (0., 1.)
+        0. ..=1.
     };
+    let mut range = NumericRange::new(0., bounds, 0.);
+    range.value = range.min;
+    range.high = Some(range.max);
     RangeSlider {
         label: label.into(),
         low,
         high,
-        range: NumericRange {
-            min,
-            max,
-            value: min,
-            high: Some(max),
-            step: 0.,
-            vertical: false,
-            reversed: false,
-        },
+        range,
         style: BoxStyle::default(),
         key: None,
     }

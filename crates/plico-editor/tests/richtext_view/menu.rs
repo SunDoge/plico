@@ -25,22 +25,11 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
         host.update(|view| view.revision += 1);
         frames.draw(host);
         let [x, y, _, bottom] = host.ime_state().unwrap().cursor_area;
-        Point {
-            x,
-            y: (y + bottom) * 0.5,
-        }
+        Point::new(x, (y + bottom) * 0.5)
     };
     let inside = caret_position(&mut host, 2);
     let outside = caret_position(&mut host, 8);
-    let click = |point| {
-        UiEvent::mouse(
-            PointerPhase::Down,
-            point,
-            Some(PointerButton::Secondary),
-            2,
-            Modifiers::empty(),
-        )
-    };
+    let click = |point| PointerButton::Secondary.at(PointerPhase::Down, point);
     let enabled = |items: &[ContextMenuItem], command: &str| {
         items.iter().find_map(|item| match item {
             ContextMenuItem::Item { id, enabled, .. } if id == command => Some(*enabled),
@@ -48,7 +37,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
         })
     };
     document.set_selection(5, 0);
-    assert!(host.handle_event(click(inside)).handled);
+    host.handle_event(click(inside)).assert_handled();
     let request = host.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
         panic!("expected context menu")
@@ -75,7 +64,7 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     assert_eq!(clipboard.formats["text/markdown"], b"**alpha**");
     assert!(document.undo());
     host.handle_event(UiEvent::Focus(true));
-    assert!(host.handle_event(click(outside)).handled);
+    host.handle_event(click(outside)).assert_handled();
     assert_eq!(document.selection(), [8, 8]);
     let request = host.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
@@ -85,21 +74,16 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     host.handle_event(UiEvent::Focus(false));
     host.complete_effect(request.reply(EffectResult::ContextMenuSelection(Some("paste".into()))));
     let request = host.take_effect().unwrap();
-    assert!(matches!(
-        request.payload,
-        EffectPayload::ClipboardReadFormats { .. }
-    ));
+    std::assert_matches!(request.payload, EffectPayload::ClipboardReadFormats { .. });
     host.complete_effect(
-        request.reply(EffectResult::ClipboardContent(ClipboardContent {
-            text: Some("!".into()),
-            ..Default::default()
-        })),
+        request.reply(EffectResult::ClipboardContent(ClipboardContent::text("!"))),
     );
     assert_eq!(document.text().to_string(), "alpha be!ta");
 
     host.handle_event(UiEvent::Focus(true));
     host.view().editor.borrow_mut().set_read_only(true);
-    assert!(host.handle_event(key("F10", Modifiers::SHIFT)).handled);
+    host.handle_event(key("F10", Modifiers::SHIFT))
+        .assert_handled();
     let request = host.take_effect().unwrap();
     let EffectPayload::ContextMenuShow(menu) = &request.payload else {
         panic!("expected context menu")
@@ -147,13 +131,10 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
     }
 
     impl TreeView for LocalizedHost {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let show_editor = |ui: &mut Ui<'_>| {
-                hosted(&self.editor)
-                    .aria_label("Note")
-                    .width(360.)
-                    .height(160.)
-                    .show(ui);
+                hosted(&self.editor).aria_label("Note").size(360., 160.).show(ui);
             };
             if self.localized {
                 ui.provide(Rc::new(Catalog) as Rc<dyn Localizer>, |ui| {
@@ -180,10 +161,8 @@ fn hosted_edit_menu_follows_the_slot_catalog_when_the_language_changes() {
         host.update(|view| view.localized = localized);
         frames.draw(&mut host);
         focus_note(&mut host);
-        assert!(
-            host.handle_event(key("ContextMenu", Modifiers::empty()))
-                .handled
-        );
+        host.handle_event(key("ContextMenu", Modifiers::empty()))
+            .assert_handled();
         let request = host.take_effect().unwrap();
         let EffectPayload::ContextMenuShow(menu) = &request.payload else {
             panic!("expected an edit menu");

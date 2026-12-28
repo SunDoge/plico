@@ -196,10 +196,9 @@ fn cached_path(key: Key, build: impl FnOnce() -> BezPath) -> PaintShape {
 /// Backends use this path when analytical box geometry is unavailable.
 pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShape {
     let rounded = rect.to_rounded_rect(radii.as_f64_tuple());
-    let uniform = radii.top_left == radii.top_right
-        && radii.top_left == radii.bottom_right
-        && radii.top_left == radii.bottom_left;
-    let capsule = uniform && f64::from(radii.max()) >= rect.width().min(rect.height()) * 0.5;
+    let uniform = radii.uniform_radius();
+    let capsule =
+        uniform.is_some_and(|radius| f64::from(radius) >= rect.width().min(rect.height()) * 0.5);
     if radii.max() <= 0.
         || capsule
         || !smoothing.is_finite()
@@ -246,13 +245,20 @@ pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShap
                 Corner::new(r.3, r.2, r.0, rect.width(), rect.height()),
             ],
         };
-        contour.path(uniform)
+        contour.path(uniform.is_some())
     });
     if rect.origin() == Point::ZERO {
         shape
     } else {
         (Affine::translate(rect.origin().to_vec2()) * shape.into_bez_path()).into()
     }
+}
+
+/// Avoid inverted contours when a thick border consumes the entire box.
+pub(crate) fn inset_rect(rect: Rect, inset: f64) -> Rect {
+    let x = rect.x0 + inset;
+    let y = rect.y0 + inset;
+    Rect::new(x, y, (rect.x1 - inset).max(x), (rect.y1 - inset).max(y))
 }
 
 /// Odd-even border geometry shares the local contour cache when placement
@@ -266,12 +272,7 @@ pub(crate) fn corner_border(
     let inset = f64::from(width);
     let build = || {
         let mut ring = corner_shape(rect, radii, smoothing).into_bez_path();
-        let inner = Rect::new(
-            rect.x0 + inset,
-            rect.y0 + inset,
-            (rect.x1 - inset).max(rect.x0 + inset),
-            (rect.y1 - inset).max(rect.y0 + inset),
-        );
+        let inner = inset_rect(rect, inset);
         if inner.width() > 0. && inner.height() > 0. {
             let shape = corner_shape(inner, radii.inset(width), smoothing);
             ring.extend(shape.into_bez_path().elements().iter().copied());

@@ -26,10 +26,7 @@ pub(super) fn centered_sample(
             ));
         }
     }
-    let mut paragraph = Paragraph {
-        runs,
-        ..Default::default()
-    };
+    let mut paragraph = Paragraph::from_runs(runs);
     paragraph.style.align = Align::Center;
     Text::from_paragraphs([paragraph])
 }

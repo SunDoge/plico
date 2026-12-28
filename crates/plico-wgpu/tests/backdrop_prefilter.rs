@@ -1,12 +1,10 @@
-use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::{BACKDROP_BLUR as BLUR, fill_rect, fill_rgb, shader_scene};
-use kurbo::{Affine, Rect};
-use peniko::Color;
-use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use crate::render_fixture::white_if;
+use crate::scene_fixture::{BACKDROP_BLUR as BLUR, shader_scene};
+
+use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
 fn effect(
-    text: &mut TextContext,
     width: f32,
     height: f32,
     scale: f64,
@@ -19,7 +17,6 @@ fn effect(
         .with_backdrop_prefilter(prefilter.then_some(values.first().copied().unwrap_or(128.)))
         .unwrap();
     shader_scene(
-        text,
         ShaderEffectId::new(),
         source,
         [width, height],
@@ -31,19 +28,18 @@ fn effect(
 
 #[plico_test::gpu]
 fn blur_reads_declared_sigma_reach_outside_its_output_surface(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let mut edge = [0_u8; 2];
     for (index, outside) in [false, true].into_iter().enumerate() {
         let mut scene = Scene::new();
-        fill_rect(&mut scene, Color::BLACK, [0., 0., 160., 80.]);
+        scene.fill_rect(Color::BLACK, [0., 0., 160., 80.]);
         if outside {
-            fill_rect(&mut scene, Color::WHITE, [72., 8., 80., 72.]);
+            scene.fill_rect(Color::WHITE, [72., 8., 80., 72.]);
         }
         scene.append_scene(
-            effect(&mut text, 64., 64., 1., BLUR, true, &[8.]),
+            effect(64., 64., 1., BLUR, true, &[8.]),
             Affine::translate((80., 8.)),
         );
-        let pixels = render_full(&mut renderer, &scene, [160, 80]);
+        let pixels = renderer.render_full(&scene, [160, 80]);
         edge[index] = pixels[((40 * 160 + 81) * 4) as usize];
     }
     assert!(
@@ -54,7 +50,6 @@ fn blur_reads_declared_sigma_reach_outside_its_output_surface(mut renderer: Rend
 
 #[plico_test::gpu]
 fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     for scale in [1., 1.5, 2.] {
         for (width, height) in [(128., 96.), (127., 95.)] {
             let mut deviations = [0_f64; 2];
@@ -67,24 +62,20 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales(mut rend
                 // Physical one-pixel stripes avoid overlapping fractional-AA
                 // fills obscuring the filtering signal at 1.5x.
                 for x in 0..size[0] {
-                    scene.fill_shape(
-                        if x % 2 == 0 {
-                            Color::BLACK
-                        } else {
-                            Color::WHITE
-                        },
-                        &Rect::new(f64::from(x), 0., f64::from(x + 1), f64::from(size[1])),
+                    scene.fill_rect(
+                        white_if(x % 2 != 0),
+                        [f64::from(x), 0., f64::from(x + 1), f64::from(size[1])],
                     );
                 }
                 scene.append_scene(
-                    effect(&mut text, width, height, scale, BLUR, prefilter, &[8.]),
+                    effect(width, height, scale, BLUR, prefilter, &[8.]),
                     Affine::scale(scale),
                 );
                 let size = [
                     (f64::from(width) * scale).round() as u32,
                     (f64::from(height) * scale).round() as u32,
                 ];
-                let pixels = render_full(&mut renderer, &scene, size);
+                let pixels = renderer.render_full(&scene, size);
                 let y = size[1] / 2;
                 let mut samples = 0;
                 for x in size[0] / 4..size[0] * 3 / 4 {
@@ -132,7 +123,6 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales(mut rend
 fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surfaces(
     mut renderer: Renderer,
 ) {
-    let mut text = TextContext::new();
     for (width, height) in [(127., 95.), (127., 1.), (1., 95.)] {
         let mut scene = Scene::new();
         for y in 0..height as u32 {
@@ -142,37 +132,33 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
                 } else {
                     Color::from_rgba8(0, 0, 255, 128)
                 };
-                scene.fill_shape(
+                scene.fill_rect(
                     color,
-                    &Rect::new(
+                    [
                         f64::from(x),
                         f64::from(y),
                         f64::from(x + 1),
                         f64::from(y + 1),
-                    ),
+                    ],
                 );
             }
         }
-        scene.append_scene(
-            effect(
-                &mut text,
-                width,
-                height,
-                1.,
-                "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at_lod(uv,20.); }",
-                true,
-                &[],
-            ),
-            Affine::IDENTITY,
-        );
+        scene.append(effect(
+            width,
+            height,
+            1.,
+            "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at_lod(uv,20.); }",
+            true,
+            &[],
+        ));
         let size = [width as u32, height as u32];
-        let pixels = render_incremental(&mut renderer, &scene, size);
+        let pixels = renderer.render_incremental(&scene, size);
         for pixel in pixels.as_chunks::<4>().0 {
             for (actual, expected) in pixel.iter().zip([64_u8, 0, 64, 128]) {
                 assert!(actual.abs_diff(expected) <= 2, "{pixel:?}, size {size:?}");
             }
         }
-        render_incremental(&mut renderer, &Scene::new(), size);
+        renderer.render_incremental(&Scene::new(), size);
         assert_eq!(
             renderer.effect_cache_stats().0,
             0,
@@ -184,41 +170,37 @@ fn explicit_lod_preserves_premultiplied_color_odd_axes_and_releases_removed_surf
 #[plico_test::gpu]
 fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
     let (mut partial, mut full) = renderer_pair();
-    let mut text = TextContext::new();
+
     for n in 0..12 {
         let mut scene = Scene::new();
-        fill_rgb(&mut scene, [40, 80, 160], [0., 0., 96., 80.]);
-        fill_rect(&mut scene, Color::WHITE, [42., 0., 43., 80.]);
+        scene.fill_rgb([40, 80, 160], [0., 0., 96., 80.]);
+        scene.fill_rect(Color::WHITE, [42., 0., 43., 80.]);
         if n < 11 {
             scene.push_clipped_layer(0.8, &Rect::new(12., 10., 84., 72.));
             scene.push_clip(&Rect::new(16., 16., 76., 64.).to_rounded_rect(12.));
             scene.append_scene(
-                effect(&mut text, 100., 90., 1., BLUR, true, &[8.]),
+                effect(100., 90., 1., BLUR, true, &[8.]),
                 Affine::translate((-4. + f64::from(n) * 0.25, -3.)),
             );
             scene.pop_layer();
             scene.pop_layer();
         }
-        let actual = assert_replay(&mut partial, &mut full, &scene, [96, 80], n);
+        let actual = partial.assert_replay(&mut full, &scene, [96, 80], [0.; 4], n);
         assert_eq!(&actual[..4], &[40, 80, 160, 255], "ancestor clip");
     }
 }
 
 #[plico_test::gpu]
 fn pyramid_blur_step_response_stays_close_to_a_gaussian(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     for sigma in [4., 12., 32.] {
         let mut rms = [0_f64; 2];
         let mut worst = 0_f64;
         for (i, prefilter) in [false, true].into_iter().enumerate() {
             let mut scene = Scene::new();
-            fill_rect(&mut scene, Color::BLACK, [0., 0., 128., 128.]);
-            fill_rect(&mut scene, Color::WHITE, [128., 0., 256., 128.]);
-            scene.append_scene(
-                effect(&mut text, 256., 128., 1., BLUR, prefilter, &[sigma]),
-                Affine::IDENTITY,
-            );
-            let pixels = render_full(&mut renderer, &scene, [256, 128]);
+            scene.fill_rect(Color::BLACK, [0., 0., 128., 128.]);
+            scene.fill_rect(Color::WHITE, [128., 0., 256., 128.]);
+            scene.append(effect(256., 128., 1., BLUR, prefilter, &[sigma]));
+            let pixels = renderer.render_full(&scene, [256, 128]);
             let mut count = 0;
             for x in 32..224 {
                 let z = (f64::from(x) + 0.5 - 128.) / f64::from(sigma);
@@ -250,26 +232,18 @@ fn pyramid_blur_step_response_stays_close_to_a_gaussian(mut renderer: Renderer) 
 
 #[plico_test::gpu]
 fn progressive_sigma_crosses_mip_boundaries_without_a_pixel_jump(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     for boundary in [2_f32, 4., 8., 16., 32.] {
         let mut results = Vec::new();
         for sigma in [boundary - 0.001, boundary + 0.001] {
             let mut scene = Scene::new();
             for x in 0..127 {
-                scene.fill_shape(
-                    if x % 6 < 3 {
-                        Color::BLACK
-                    } else {
-                        Color::WHITE
-                    },
-                    &Rect::new(f64::from(x), 0., f64::from(x + 1), 95.),
+                scene.fill_rect(
+                    white_if(x % 6 >= 3),
+                    [f64::from(x), 0., f64::from(x + 1), 95.],
                 );
             }
-            scene.append_scene(
-                effect(&mut text, 127., 95., 1., BLUR, true, &[sigma]),
-                Affine::IDENTITY,
-            );
-            results.push(render_full(&mut renderer, &scene, [127, 95]));
+            scene.append(effect(127., 95., 1., BLUR, true, &[sigma]));
+            results.push(renderer.render_full(&scene, [127, 95]));
         }
         let max = results[0]
             .iter()

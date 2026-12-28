@@ -1,14 +1,12 @@
 //! Scrub, pause and reverse the card, title and staggered rows on one playhead.
 //! @family Motion
 
-use std::time::Duration;
-
 use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || (0_u64, false, false, None::<f32>),
+    ui.local_value(
+        (0_u64, false, false, None::<f32>),
         |(run, paused, reverse, seek), ui| {
             let ms = Duration::from_millis;
             column().width_full().max_width(520.).padding(24.).background(Color::Panel).show(ui, |ui| {
@@ -38,36 +36,30 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         column().width_full().align(Align::Center).gap(18.).clip(true).show(ui, |ui| {
                             column().width_full().max_width(300.).padding(22.).gap(10.).radius(16.)
                                 .background(Color::Surface).translate(slide, bounce).scale(grow).show(ui, |ui| {
-                                row().opacity(fade).translate(0., (1. - fade) * 12.).show(ui, |ui| {
-                                    text("A timeline").font_size(20.).weight(700).show(ui);
-                                });
+                                row().opacity(fade).translate(0., (1. - fade) * 12.).child(
+                                    text("A timeline").font_size(20.).weight(700)).show(ui);
                                 for (name, amount) in
                                     ["Plan", "Build", "Ship"].into_iter().zip(rows)
                                 {
                                     row().key(name).gap(8.).opacity(amount)
-                                        .translate(0., (1. - amount) * 14.).show(ui, |ui| {
-                                        text(name).color(Color::Muted).show(ui);
-                                    });
+                                        .translate(0., (1. - amount) * 14.)
+                                        .child(text(name).color(Color::Muted)).show(ui);
                                 }
                             });
                             row().gap(8.).wrap(true).show(ui, |ui| {
-                                button("Restart").primary().show(ui)
-                                    .on_click(ui, || *run = run.wrapping_add(1));
-                                button("Pause").disabled(*paused).show(ui).on_click(ui, || *paused = true);
-                                button("Play").disabled(!*paused).show(ui).on_click(ui, || *paused = false);
-                                button("Reverse").show(ui).toggle_on_click(ui, reverse);
+                                button("Restart").primary().on_click(|| *run = run.wrapping_add(1)).show(ui);
+                                button("Pause").disabled(*paused).on_click(|| *paused = true).show(ui);
+                                button("Play").disabled(!*paused).on_click(|| *paused = false).show(ui);
+                                button("Reverse").toggle_on_click(reverse).show(ui);
                             });
-                            row().width_full().max_width(400.).gap(10.).align(Align::Center).show(ui, |ui| {
+                            control_row(10.).width_full().max_width(400.).show(ui, |ui| {
                                 let mut value = f64::from(progress);
                                 let scrubber =
                                     slider("Playback position", &mut value, 0. ..=1.).width(1.).grow(1.)
                                         .show(ui);
                                 let next = (scrubber.pressed() || scrubber.changed())
                                     .then_some(value as f32);
-                                if *seek != next {
-                                    *seek = next;
-                                    ui.request_rebuild();
-                                }
+                                ui.set_if_changed(seek, next);
                                 fmt!(
                                     "{} / {} ms",
                                     time.as_millis(),

@@ -30,8 +30,15 @@ const SIMULATION_TICK: Duration = Duration::from_nanos(16_666_667);
 const MAX_FRAME_DELTA: Duration = Duration::from_millis(100);
 const MAX_SIMULATION_TICKS: usize = 6;
 
+const SPHERE_RADIUS: f32 = 0.25;
+const INITIAL_SPHERE: Vec3 = Vec3::new(-0.4, -0.75, 0.2);
+
+fn sphere_uniform(center: Vec3) -> [f32; 4] {
+    center.extend(SPHERE_RADIUS).to_array()
+}
+
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, Default, Pod, Zeroable)]
 struct SimParams {
     drop: [f32; 4],
     old_sphere: [f32; 4],
@@ -40,20 +47,27 @@ struct SimParams {
 }
 
 /// Interactive, continuously animated water rendered on Plico's wgpu device.
+#[derive(plico_renderer::Defaults)]
+#[required(surface_id, shared)]
 pub struct WaterSurface {
     engine: Option<Engine>,
     geometry: WidgetGeometry,
     pending_drop: Option<[f32; 2]>,
     drag: DragMode,
+    #[initial(-25.)]
     angle_x: f32,
+    #[initial(-200.5)]
     angle_y: f32,
+    #[initial(INITIAL_SPHERE)]
     sphere: Vec3,
+    #[initial(INITIAL_SPHERE)]
     rendered_sphere: Vec3,
     velocity: Vec3,
     gravity_enabled: bool,
     paused: bool,
     light_tracks_camera: bool,
     initialized: bool,
+    #[initial(true)]
     visible: bool,
     simulation_accumulator: Duration,
     discard_next_delta: bool,
@@ -116,30 +130,11 @@ impl Default for WaterSurface {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let surface_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let commands = initial_drops(surface_id);
-        Self {
-            engine: None,
-            geometry: WidgetGeometry::default(),
-            pending_drop: None,
-            drag: DragMode::None,
-            angle_x: -25.0,
-            angle_y: -200.5,
-            sphere: Vec3::new(-0.4, -0.75, 0.2),
-            rendered_sphere: Vec3::new(-0.4, -0.75, 0.2),
-            velocity: Vec3::ZERO,
-            gravity_enabled: false,
-            paused: false,
-            light_tracks_camera: false,
-            initialized: false,
-            visible: true,
-            simulation_accumulator: Duration::ZERO,
-            discard_next_delta: false,
-            revision: 0,
-            surface_id,
-            shared: Arc::new(Mutex::new(SharedState {
-                commands,
-                wake: Arc::new(|| {}),
-            })),
-        }
+        let shared = SharedState {
+            commands,
+            wake: Arc::new(|| {}),
+        };
+        Self::with_defaults(surface_id, Arc::new(Mutex::new(shared)))
     }
 }
 
@@ -281,7 +276,7 @@ impl Widget for WaterSurface {
                 else {
                     return WidgetEventResult::handled_with(WidgetChanges::empty());
                 };
-                if let Some(distance) = ray_sphere(eye, ray, self.sphere, 0.25) {
+                if let Some(distance) = ray_sphere(eye, ray, self.sphere, SPHERE_RADIUS) {
                     let center_ray = scene::camera_ray(
                         self.angle_x,
                         self.angle_y,
@@ -377,7 +372,8 @@ impl Widget for WaterSurface {
             } else if self.gravity_enabled {
                 let seconds = SIMULATION_TICK.as_secs_f32();
                 for _ in 0..simulation_ticks {
-                    let submerged = ((0.25 - self.sphere.y) / 0.5).clamp(0.0, 1.0);
+                    let submerged =
+                        ((SPHERE_RADIUS - self.sphere.y) / (2. * SPHERE_RADIUS)).clamp(0.0, 1.0);
                     self.velocity +=
                         Vec3::new(0.0, -4.0, 0.0) * (seconds - 1.1 * seconds * submerged);
                     let speed = self.velocity.length();
@@ -425,7 +421,7 @@ impl Widget for WaterSurface {
         let scene = scene::SceneState {
             angle_x: self.angle_x,
             angle_y: self.angle_y,
-            sphere: [new_sphere.x, new_sphere.y, new_sphere.z, 0.25],
+            sphere: sphere_uniform(new_sphere),
             light,
         };
         let Some(engine) = &mut self.engine else {
@@ -472,15 +468,14 @@ impl Engine {
     fn new(gpu: ExternalGpuContext) -> Self {
         let device = &gpu.device;
         let state: [wgpu::Texture; 2] = std::array::from_fn(|index| {
-            plico_wgpu::texture::create_2d(
+            plico_wgpu::texture::single_level(
                 device,
-                Some(if index == 0 {
+                if index == 0 {
                     "Plico water state A"
                 } else {
                     "Plico water state B"
-                }),
-                plico_wgpu::texture::extent_2d([SIMULATION_SIZE, SIMULATION_SIZE]),
-                1,
+                },
+                [SIMULATION_SIZE, SIMULATION_SIZE],
                 wgpu::TextureFormat::Rgba16Float,
                 wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::STORAGE_BINDING
@@ -491,12 +486,7 @@ impl Engine {
             std::array::from_fn(|index| state[index].create_view(&Default::default()));
         let zeroes = vec![0_u8; (SIMULATION_SIZE * SIMULATION_SIZE * 8) as usize];
         for texture in &state {
-            gpu.queue.write_texture(
-                texture.as_image_copy(),
-                &zeroes,
-                plico_wgpu::texture::row_layout(SIMULATION_SIZE * 8, Some(SIMULATION_SIZE)),
-                texture.size(),
-            );
+            plico_wgpu::texture::upload(&gpu.queue, texture, &zeroes);
         }
         let sim_module = device.create_shader_module(wgpu::include_wgsl!("simulation.wgsl"));
         let sim_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -508,10 +498,9 @@ impl Engine {
             cache: None,
         });
         let initial_sim = SimParams {
-            drop: [0.; 4],
-            old_sphere: [-0.4, -0.75, 0.2, 0.25],
-            new_sphere: [-0.4, -0.75, 0.2, 0.25],
-            control: [0.; 4],
+            old_sphere: sphere_uniform(INITIAL_SPHERE),
+            new_sphere: sphere_uniform(INITIAL_SPHERE),
+            ..Default::default()
         };
         let sim_params = std::array::from_fn(|_| {
             bindings::uniform(
@@ -535,11 +524,10 @@ impl Engine {
                 )
             })
         });
-        let caustic_texture = plico_wgpu::texture::create_2d(
+        let caustic_texture = plico_wgpu::texture::single_level(
             device,
-            Some("Plico water projected caustics"),
-            plico_wgpu::texture::extent_2d([CAUSTIC_SIZE, CAUSTIC_SIZE]),
-            1,
+            "Plico water projected caustics",
+            [CAUSTIC_SIZE, CAUSTIC_SIZE],
             wgpu::TextureFormat::Rgba16Float,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         );
@@ -564,11 +552,10 @@ impl Engine {
     }
 
     fn create_output(device: &wgpu::Device, size: [u32; 2]) -> Arc<ExternalTexture> {
-        let texture = plico_wgpu::texture::create_2d(
+        let texture = plico_wgpu::texture::single_level(
             device,
-            Some("Plico water output"),
-            plico_wgpu::texture::extent_2d(size),
-            1,
+            "Plico water output",
+            size,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -596,45 +583,28 @@ impl Engine {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Plico water frame"),
             });
-        let mut passes = Vec::with_capacity(MAX_SIM_PASSES);
-        if old_sphere != new_sphere {
-            passes.push(SimParams {
-                drop: [0.; 4],
-                old_sphere: [old_sphere.x, old_sphere.y, old_sphere.z, 0.25],
-                new_sphere: [new_sphere.x, new_sphere.y, new_sphere.z, 0.25],
-                control: [3., 0., 0., 0.],
-            });
-        }
-        for drop in disturbances {
-            passes.push(SimParams {
-                drop: [
-                    drop.position[0],
-                    drop.position[1],
-                    drop.radius,
-                    drop.strength,
-                ],
-                old_sphere: [0.; 4],
-                new_sphere: [0.; 4],
-                control: [1., 0., 0., 0.],
-            });
-        }
-        for _ in 0..simulation_ticks {
-            for _ in 0..2 {
-                passes.push(SimParams {
-                    drop: [0.; 4],
-                    old_sphere: [0.; 4],
-                    new_sphere: [0.; 4],
-                    control: [0., 0., 0., 0.],
-                });
-            }
-        }
-        passes.push(SimParams {
-            drop: [0.; 4],
-            old_sphere: [0.; 4],
-            new_sphere: [0.; 4],
-            control: [2., 0., 0., 0.],
+        let movement = (old_sphere != new_sphere).then(|| SimParams {
+            old_sphere: sphere_uniform(old_sphere),
+            new_sphere: sphere_uniform(new_sphere),
+            control: [3., 0., 0., 0.],
+            ..Default::default()
         });
-        for (slot, params) in passes.into_iter().enumerate() {
+        let drops = disturbances.iter().map(|d| SimParams {
+            drop: [d.position[0], d.position[1], d.radius, d.strength],
+            control: [1., 0., 0., 0.],
+            ..Default::default()
+        });
+        let integrate = std::iter::repeat_n(SimParams::default(), 2 * simulation_ticks);
+        let normals = SimParams {
+            control: [2., 0., 0., 0.],
+            ..Default::default()
+        };
+        let passes = movement
+            .into_iter()
+            .chain(drops)
+            .chain(integrate)
+            .chain([normals]);
+        for (slot, params) in passes.enumerate() {
             self.gpu
                 .queue
                 .write_buffer(&self.sim_params[slot], 0, bytemuck::bytes_of(&params));
@@ -645,7 +615,7 @@ impl Engine {
             pass.set_pipeline(&self.sim_pipeline);
             pass.set_bind_group(0, &self.sim_bind[slot][self.current], &[]);
             pass.dispatch_workgroups(SIMULATION_SIZE.div_ceil(8), SIMULATION_SIZE.div_ceil(8), 1);
-            std::mem::drop(pass);
+            drop(pass);
             self.current = 1 - self.current;
         }
         self.caustic.encode(
@@ -675,7 +645,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_renderer::{KeyEvent, Modifiers, Point, PointerEvent, PointerProperties};
+    use plico_renderer::{KeyEvent, Modifiers, Point};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -793,14 +763,7 @@ mod tests {
     #[test]
     fn idle_pointer_motion_does_not_request_an_extra_paint() {
         let mut water = WaterSurface::new();
-        let result = water.handle_event(&UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position: Point { x: 10.0, y: 20.0 },
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        }));
+        let result = water.handle_event(&UiEvent::mouse_move(Point::new(10.0, 20.0)));
 
         assert!(result.is_handled());
         assert!(!result.requests_redraw());

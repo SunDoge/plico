@@ -2,9 +2,7 @@ use super::*;
 
 use plico_renderer::{ClipboardRequest, KeyEvent, KeyLocation, Modifiers, Point};
 
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
-use key_events::press as key;
+use plico_renderer::testing::key_press as key;
 
 fn terminal_with(bytes: &[u8]) -> TerminalWidget {
     let mut widget = TerminalWidget::headless(20, 4);
@@ -30,11 +28,7 @@ fn letter_key(key: &str, unmodified: &str, modifiers: Modifiers) -> UiEvent {
 }
 
 fn pixel_scroll(position: Point, delta_y: f64) -> UiEvent {
-    UiEvent::scroll(
-        position,
-        [0., delta_y],
-        plico_renderer::WheelDeltaMode::Pixel,
-    )
+    UiEvent::scroll_pixels(position, [0., delta_y])
 }
 
 fn pointer(phase: PointerPhase, x: f64, y: f64, buttons: u32) -> UiEvent {

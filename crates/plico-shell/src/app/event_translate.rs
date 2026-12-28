@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{
-    ButtonSource, DeviceId, FingerId, Force, MouseButton, TabletToolData,
-    TabletToolKind as WinitTabletToolKind, TouchPhase,
+    ButtonSource, DeviceId, FingerId, Force, MouseButton, PointerKind as WinitPointerKind,
+    PointerSource, TabletToolData, TabletToolKind as WinitTabletToolKind, TouchPhase,
 };
-use winit::event::{PointerKind as WinitPointerKind, PointerSource};
 use winit::event_loop::ControlFlow;
 use winit::keyboard::{Key, KeyLocation as WinitKeyLocation, ModifiersState, PhysicalKey};
 use winit::raw_window_handle::RawWindowHandle;
@@ -37,8 +36,6 @@ pub(super) const fn gesture_phase(phase: TouchPhase) -> GesturePhase {
         TouchPhase::Cancelled => GesturePhase::Cancelled,
     }
 }
-
-pub(super) use plico_renderer::platform::allowed_external_url;
 
 pub(super) fn update_present_retry(presented: bool, retry_pending: &mut bool) -> bool {
     if presented {
@@ -64,10 +61,7 @@ pub(super) fn window_capabilities(handle: Option<RawWindowHandle>) -> WindowCapa
 pub(super) const CUSTOM_DECORATION_RESIZE_BORDER: f64 = 12.0;
 
 pub(super) fn content_pointer_position(position: PhysicalPosition<f64>, scale: f64) -> Point {
-    Point {
-        x: position.x / scale,
-        y: position.y / scale,
-    }
+    Point::new(position.x / scale, position.y / scale)
 }
 
 pub(super) fn resize_direction_at(
@@ -171,76 +165,59 @@ impl WakeSchedule {
     }
 }
 
-pub(super) fn frame_wake(
-    has_animation: bool,
-    deadline: Option<Instant>,
-    now: Instant,
-) -> FrameWake {
-    if has_animation || deadline.is_some_and(|deadline| deadline <= now) {
-        FrameWake::Redraw
-    } else {
-        deadline.map_or(FrameWake::Idle, FrameWake::Deadline)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FrameWork {
+    Animate,
+    Timer(Option<Instant>),
 }
 
-/// Deadline fallback pauses continuous redraw without losing source timers.
-pub(super) fn presentation_work(
-    source_animation: bool,
-    source_deadline: Option<Instant>,
-    fallback: Option<Instant>,
-) -> (bool, Option<Instant>) {
-    let continuous = source_animation && fallback.is_none();
-    let deadline = if continuous {
-        None
-    } else {
-        [source_deadline, fallback].into_iter().flatten().min()
-    };
-    (continuous, deadline)
+pub(super) enum Presentation {
+    Hidden,
+    Pending,
+    Ready,
+    Retry(Instant),
 }
-pub(super) fn scheduled_frame_wake(
-    visible: bool,
-    has_animation: bool,
-    animation_not_before: Option<Instant>,
-    reported_deadline: Option<Instant>,
-    scheduled_deadline: &mut Option<Instant>,
-    now: Instant,
-    surface_pending: bool,
-) -> FrameWake {
-    // MyGO's macOS surface pauses display-link work while out of sight.
-    // UI time still advances; showing the window asks for a fresh frame.
-    if !visible {
-        *scheduled_deadline = None;
-        return FrameWake::Idle;
-    }
-    if has_animation {
-        // MyGO's presenter resumes paced work via its drawable-ready wake.
-        // Input, geometry and async invalidations can still redraw immediately;
-        // only the self-sustaining animation loop waits here.
-        if surface_pending {
-            *scheduled_deadline = None;
-            return FrameWake::Idle;
+
+impl FrameWork {
+    /// A presentation fallback pauses continuous redraw without losing source timers.
+    pub(super) fn new(
+        animated: bool,
+        fallback: Option<Instant>,
+        source_deadline: impl FnOnce() -> Option<Instant>,
+    ) -> Self {
+        if animated && fallback.is_none() {
+            Self::Animate
+        } else {
+            Self::Timer(source_deadline().into_iter().chain(fallback).min())
         }
-        if let Some(deadline) = animation_not_before.filter(|deadline| *deadline > now) {
-            *scheduled_deadline = Some(deadline);
-            return FrameWake::Deadline(deadline);
+    }
+
+    pub(super) fn wake(
+        self,
+        surface: Presentation,
+        now: Instant,
+        scheduled: &mut Option<Instant>,
+    ) -> FrameWake {
+        use Presentation::*;
+        let previous = scheduled.take();
+        let deadline = match (self, surface) {
+            // As with MyGO's display link, time advances while hidden but
+            // the window does not redraw until it becomes visible again.
+            (_, Hidden) | (Self::Timer(None), _) => return FrameWake::Idle,
+            // Drawable-ready notifications pace only the animation loop.
+            // Input, geometry, timers and async invalidations remain independent.
+            (Self::Animate, Pending) => return FrameWake::Idle,
+            (Self::Animate, Ready) => return FrameWake::Redraw,
+            (Self::Animate, Retry(at)) => at,
+            (Self::Timer(Some(at)), _) => previous.map_or(at, |old| old.min(at)),
+        };
+        if deadline <= now {
+            FrameWake::Redraw
+        } else {
+            *scheduled = Some(deadline);
+            FrameWake::Deadline(deadline)
         }
-        *scheduled_deadline = None;
-        return FrameWake::Redraw;
     }
-    let Some(reported_deadline) = reported_deadline else {
-        *scheduled_deadline = None;
-        return FrameWake::Idle;
-    };
-    let deadline = scheduled_deadline
-        .map(|scheduled| scheduled.min(reported_deadline))
-        .unwrap_or(reported_deadline);
-    let wake = frame_wake(false, Some(deadline), now);
-    if wake == FrameWake::Redraw {
-        *scheduled_deadline = None;
-    } else {
-        *scheduled_deadline = Some(deadline);
-    }
-    wake
 }
 
 pub(super) fn pointer_button(button: &ButtonSource) -> PointerButton {
@@ -262,10 +239,6 @@ pub(super) fn pointer_navigation_key(button: &ButtonSource) -> Option<&'static s
         ButtonSource::Mouse(MouseButton::Forward) => Some("BrowserForward"),
         _ => None,
     }
-}
-
-pub(super) fn button_mask(button: PointerButton) -> u32 {
-    button.mask()
 }
 
 pub(super) fn namespaced_pointer_id(namespace: u32, raw: u64) -> PointerId {
@@ -390,12 +363,12 @@ pub(super) fn button_source_properties(
 }
 
 pub(super) fn modifiers(state: ModifiersState) -> Modifiers {
-    let mut modifiers = Modifiers::empty();
-    modifiers.set(Modifiers::SHIFT, state.shift_key());
-    modifiers.set(Modifiers::CONTROL, state.control_key());
-    modifiers.set(Modifiers::ALT, state.alt_key());
-    modifiers.set(Modifiers::META, state.meta_key());
-    modifiers
+    Modifiers::from_pressed(
+        state.shift_key(),
+        state.control_key(),
+        state.alt_key(),
+        state.meta_key(),
+    )
 }
 
 pub(super) fn logical_key_name(key: &Key) -> String {
@@ -475,16 +448,16 @@ pub(super) fn ime_hint_and_purpose(state: Option<&crate::ImeState>) -> (ImeHint,
         return (ImeHint::NONE, WinitImePurpose::Normal);
     };
     let mut hint = ImeHint::NONE;
-    if state.multiline {
+    if state.input.multiline {
         hint |= ImeHint::MULTILINE;
     }
-    if state.completion {
+    if state.input.completion {
         hint |= ImeHint::COMPLETION;
     }
-    if state.spellcheck {
+    if state.input.spellcheck {
         hint |= ImeHint::SPELLCHECK;
     }
-    let purpose = match state.purpose {
+    let purpose = match state.input.purpose {
         plico_renderer::WidgetImePurpose::OneTimeCode { numeric: false }
         | plico_renderer::WidgetImePurpose::Normal => WinitImePurpose::Normal,
         plico_renderer::WidgetImePurpose::OneTimeCode { numeric: true } => WinitImePurpose::Number,
@@ -512,14 +485,13 @@ pub(super) fn ime_client_changed(
 #[cfg(test)]
 mod transaction_wake_tests {
     use super::*;
+    use super::{FrameWork::Timer, Presentation::Ready};
     #[test]
     fn static_windows_only_wake_for_reported_work() {
-        assert_eq!(presentation_work(false, None, None), (false, None));
+        assert_eq!(FrameWork::new(false, None, || None), Timer(None));
         let now = Instant::now();
         let mut scheduled = None;
-        let mut wake = |deadline| {
-            scheduled_frame_wake(true, false, None, deadline, &mut scheduled, now, false)
-        };
+        let mut wake = |deadline| Timer(deadline).wake(Ready, now, &mut scheduled);
         assert_eq!(wake(None), FrameWake::Idle);
         let later = now + Duration::from_millis(5);
         assert_eq!(wake(Some(later)), FrameWake::Deadline(later));
@@ -532,37 +504,21 @@ mod transaction_wake_tests {
         let now = Instant::now();
         let fallback = now + Duration::from_millis(16);
         assert_eq!(
-            presentation_work(true, None, Some(fallback)),
-            (false, Some(fallback))
+            FrameWork::new(true, Some(fallback), || None),
+            Timer(Some(fallback))
         );
         let earlier = now + Duration::from_millis(4);
         assert_eq!(
-            presentation_work(false, Some(earlier), Some(fallback)),
-            (false, Some(earlier))
+            FrameWork::new(false, Some(fallback), || Some(earlier)),
+            Timer(Some(earlier))
         );
         let mut scheduled = None;
         assert_eq!(
-            scheduled_frame_wake(
-                true,
-                false,
-                None,
-                Some(fallback),
-                &mut scheduled,
-                now,
-                false
-            ),
+            Timer(Some(fallback)).wake(Ready, now, &mut scheduled),
             FrameWake::Deadline(fallback)
         );
         assert_eq!(
-            scheduled_frame_wake(
-                true,
-                false,
-                None,
-                Some(fallback),
-                &mut scheduled,
-                fallback,
-                false
-            ),
+            Timer(Some(fallback)).wake(Ready, fallback, &mut scheduled),
             FrameWake::Redraw
         );
     }

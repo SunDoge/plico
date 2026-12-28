@@ -1,15 +1,13 @@
-use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::{backdrop_copy, fill_rect, fill_rgb, fill_rgba, shader_scene};
-use kurbo::{Affine, Rect};
-use peniko::Color;
-use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
-use plico_wgpu::Renderer;
-fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
-    shader_scene(text, id, backdrop_copy(), [40., 40.], 1., 0., &[])
+use crate::prelude::*;
+use crate::render_fixture::white_if;
+use crate::scene_fixture::{backdrop_copy, shader_scene};
+
+use plico_renderer::ShaderEffectId;
+fn effect(id: ShaderEffectId) -> Scene {
+    shader_scene(id, backdrop_copy(), [40., 40.], 1., 0., &[])
 }
 #[plico_test::gpu]
 fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for base in [
         Color::from_rgb8(40, 80, 120),
@@ -18,17 +16,17 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once(mut rend
         for alpha in [0.01, 0.25, 0.5, 0.9, 1.] {
             for nested in [false, true] {
                 let mut scene = Scene::new();
-                fill_rect(&mut scene, base, [0., 0., 80., 80.]);
+                scene.fill_rect(base, [0., 0., 80., 80.]);
                 scene.push_clipped_layer(alpha, &Rect::new(10., 10., 70., 70.));
                 if nested {
                     scene.push_clipped_layer(0.5, &Rect::new(20., 20., 60., 60.));
                 }
-                scene.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
+                scene.append_scene(effect(id), Affine::translate((20., 20.)));
                 if nested {
                     scene.pop_layer();
                 }
                 scene.pop_layer();
-                let pixels = render_full(&mut renderer, &scene, [80, 80]);
+                let pixels = renderer.render_full(&scene, [80, 80]);
                 // An identity backdrop adds no new content. Its group must
                 // neither darken color nor increase destination alpha.
                 let at = |x, y| &pixels[((y * 80 + x) * 4) as usize..][..4];
@@ -50,29 +48,30 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts(
     mut renderer: Renderer,
     mut full: Renderer,
 ) {
-    let mut text = TextContext::new();
     let id = ShaderEffectId::new();
-    let source=ShaderEffectSource::with_backdrop("fn plico_effect(uv:vec2f)->vec4f {let c=plico_backdrop_at(uv);return vec4f(c.b,c.r,c.g,c.a);}",true).unwrap();
-    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
+    let source = crate::render_fixture::backdrop_shader(
+        "let c=plico_backdrop_at(uv);return vec4f(c.b,c.r,c.g,c.a);",
+    );
+    let effect = shader_scene(id, source, [40., 40.], 1., 0., &[]);
     let base = || {
         let mut s = Scene::new();
-        fill_rgba(&mut s, [40, 80, 120, 128], [0., 0., 80., 80.]);
+        s.fill_rgba([40, 80, 120, 128], [0., 0., 80., 80.]);
         s
     };
     let append = |s: &mut Scene| {
         s.append_scene(effect.clone(), Affine::translate((20., 20.)));
-        fill_rect(s, Color::WHITE, [30., 30., 40., 40.]);
+        s.fill_rect(Color::WHITE, [30., 30., 40., 40.]);
     };
-    let before = render_full(&mut full, &base(), [80, 80]);
+    let before = full.render_full(&base(), [80, 80]);
     let mut reference = base();
     append(&mut reference);
-    let after = render_full(&mut full, &reference, [80, 80]);
+    let after = full.render_full(&reference, [80, 80]);
     for alpha in [0.01, 0.1, 0.25, 0.5, 0.75, 0.99, 1.] {
         let mut s = base();
         s.push_clipped_layer(alpha, &Rect::new(10., 10., 70., 70.));
         append(&mut s);
         s.pop_layer();
-        let actual = render_incremental(&mut renderer, &s, [80, 80]);
+        let actual = renderer.render_incremental(&s, [80, 80]);
         for ((a, b), c) in before.iter().zip(&after).zip(&actual) {
             let expected = (*a as f32 * (1. - alpha) + *b as f32 * alpha).round() as u8;
             assert!(
@@ -83,7 +82,7 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts(
         assert!(renderer.layer_pool_stats().backdrop_context_bytes <= 80 * 80 * 4);
         assert!(renderer.layer_frame_bytes() < 80 * 80 * 8);
     }
-    render_incremental(&mut renderer, &base(), [80, 80]);
+    renderer.render_incremental(&base(), [80, 80]);
     assert_eq!(renderer.layer_pool_stats().backdrop_context_bytes, 0);
 }
 
@@ -92,57 +91,43 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups(
     mut renderer: Renderer,
     mut full: Renderer,
 ) {
-    let mut text = TextContext::new();
     let id = ShaderEffectId::new();
     for i in 0..12 {
         let mut s = Scene::new();
-        fill_rgb(&mut s, [20 + i * 10, 80, 120], [0., 0., 100., 80.]);
+        s.fill_rgb([20 + i * 10, 80, 120], [0., 0., 100., 80.]);
         s.push_clip(&Rect::new(10., 10., 90., 70.).to_rounded_rect(8.));
         s.push_clipped_layer(0.5, &Rect::new(0., 0., 100., 80.));
-        fill_rgba(&mut s, [200, 20, 50, 128], [18., 18., 45., 45.]);
+        s.fill_rgba([200, 20, 50, 128], [18., 18., 45., 45.]);
         s.push_clipped_layer(0.4, &Rect::new(20., 20., 60., 60.));
-        s.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
+        s.append_scene(effect(id), Affine::translate((20., 20.)));
         s.pop_layer();
         s.pop_layer();
         s.pop_layer();
-        fill_rect(
-            &mut s,
-            if i % 2 == 0 {
-                Color::WHITE
-            } else {
-                Color::BLACK
-            },
-            [40., 0., 48., 80.],
-        );
-        assert_replay(&mut renderer, &mut full, &s, [100, 80], i);
+        s.fill_rect(white_if(i % 2 == 0), [40., 0., 48., 80.]);
+        renderer.assert_replay(&mut full, &s, [100, 80], [0.; 4], i);
     }
 }
 
 #[plico_test::gpu]
 fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
     let (mut partial, mut full) = renderer_pair();
-    let mut text = TextContext::new();
+
     let id = ShaderEffectId::new();
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv:vec2f)->vec4f { let c = plico_backdrop_at(uv); return vec4f(c.bgr,c.a); }",
-        true,
-    ).unwrap();
-    let effect = shader_scene(&mut text, id, source, [40., 40.], 1., 0., &[]);
+    let source = crate::render_fixture::backdrop_shader(
+        "let c = plico_backdrop_at(uv); return vec4f(c.bgr,c.a);",
+    );
+    let effect = shader_scene(id, source, [40., 40.], 1., 0., &[]);
     for i in 0..6 {
         let mut scene = Scene::new();
-        fill_rgb(&mut scene, [72, 80, 100], [0., 0., 256., 192.]);
-        fill_rect(
-            &mut scene,
-            if i == 0 { Color::WHITE } else { Color::BLACK },
-            [30., 40., 48., 54.],
-        );
+        scene.fill_rgb([72, 80, 100], [0., 0., 256., 192.]);
+        scene.fill_rect(white_if(i == 0), [30., 40., 48., 54.]);
         scene.push_clipped_layer(0.5, &Rect::new(0., 0., 256., 192.));
         scene.append_scene(effect.clone(), Affine::translate((24., 32.)));
         scene.pop_layer();
         let x = f64::from(200 + i);
-        fill_rect(&mut scene, Color::WHITE, [x, 135., x + 9., 142.]);
-        let pixels = render_incremental(&mut partial, &scene, [256, 192]);
-        assert_eq!(pixels, render_full(&mut full, &scene, [256, 192]));
+        scene.fill_rect(Color::WHITE, [x, 135., x + 9., 142.]);
+        let pixels = partial.render_incremental(&scene, [256, 192]);
+        assert_eq!(pixels, full.render_full(&scene, [256, 192]));
         if i > 0 {
             assert!(partial.scene_damage_coverage([256, 192]) < 0.2);
             assert!(partial.batch_stats().clears > 0, "expected bounded replay");

@@ -38,18 +38,13 @@ fn copy(view: &mut WidgetHarness<RichTextEditor>) -> ClipboardContent {
 }
 
 fn pixels(view: &mut WidgetHarness<RichTextEditor>) -> Vec<[u8; 4]> {
-    view.paint()
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Fill {
-                brush: peniko::Brush::Image(brush),
-                ..
-            } => Some(brush.image.data.as_ref()[..4].try_into().unwrap()),
-            _ => None,
-        })
-        .collect()
+    view.paint().collect_commands(|command| match command {
+        PaintCommand::Fill {
+            brush: peniko::Brush::Image(brush),
+            ..
+        } => Some(brush.image.data.as_ref()[..4].try_into().unwrap()),
+        _ => None,
+    })
 }
 
 #[test]
@@ -61,14 +56,11 @@ fn rich_copy_keeps_attachment_pixels_across_editors_with_colliding_urls() {
     let mut first = harness(source.clone(), [320., 120.]);
     paste(
         &mut first,
-        ClipboardContent {
-            image: Some(ClipboardImage {
-                width: 1,
-                height: 1,
-                rgba: red.to_vec(),
-            }),
-            ..Default::default()
-        },
+        ClipboardContent::image(ClipboardImage {
+            width: 1,
+            height: 1,
+            rgba: red.to_vec(),
+        }),
     );
     assert_eq!(pixels(&mut first), [red]);
     let content = copy(&mut first);

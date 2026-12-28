@@ -1,8 +1,7 @@
 //! Measure content at its natural height and clip it to the animated extent.
 
-use crate::{
-    BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Point, Scene, Size, Widget, WidgetSpec,
-};
+use crate::Point;
+use crate::widget::prelude::*;
 
 pub(super) struct Panel {
     pub(super) progress: f32,
@@ -14,10 +13,7 @@ impl Widget for Panel {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_shrink: 0.,
-            size: taffy::Size {
-                width: taffy::Dimension::percent(1.),
-                height: taffy::Dimension::auto(),
-            },
+            size: crate::style::taffy_size(taffy::Dimension::percent(1.), taffy::Dimension::auto()),
             ..taffy::Style::DEFAULT
         }
     }
@@ -60,20 +56,9 @@ impl Widget for Panel {
 }
 
 impl WidgetSpec for Panel {
-    crate::widget::mount_self!();
-
-    fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        if self.progress != widget.progress {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if self.opacity != widget.opacity {
-            dirty |= DirtyFlags::PAINT;
-        }
-        if self.open != widget.open {
-            dirty |= DirtyFlags::ACCESS;
-        }
-        *widget = self;
-        (dirty, ())
-    }
+    retain_fields!(Self {
+        LAYOUT_PAINT => progress;
+        PAINT => opacity;
+        ACCESS => open;
+    });
 }

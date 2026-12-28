@@ -19,6 +19,24 @@ struct Queue {
     error: Mutex<Option<cpal::Error>>,
 }
 impl Queue {
+    fn input<T: cpal::SizedSample>(
+        self: &Arc<Self>,
+        device: &cpal::Device,
+        config: cpal::SupportedStreamConfig,
+    ) -> std::result::Result<cpal::Stream, cpal::Error>
+    where
+        f32: cpal::FromSample<T>,
+    {
+        let sink = self.clone();
+        let errors = self.clone();
+        device.build_input_stream(
+            config.into(),
+            move |buf: &[T], _| sink.push(buf),
+            move |e| *errors.error.lock().unwrap() = Some(e),
+            None,
+        )
+    }
+
     fn push<T: cpal::Sample>(&self, input: &[T])
     where
         f32: cpal::FromSample<T>,
@@ -47,18 +65,14 @@ impl Microphone {
     pub fn start() -> Result<Self> {
         let device = cpal::default_host()
             .default_input_device()
-            .ok_or(Error::Invalid {
-                reason: "no default microphone",
-            })?;
+            .ok_or(Error::invalid("no default microphone"))?;
         let config = device
             .default_input_config()
             .map_err(std::io::Error::other)?;
         let rate = config.sample_rate();
         let channels = usize::from(config.channels());
         if !(1..=2).contains(&channels) || !(1..=768000).contains(&rate) {
-            return Err(Error::Invalid {
-                reason: "unsupported microphone format",
-            });
+            return Err(Error::invalid("unsupported microphone format"));
         }
         let capacity = rate as usize * channels;
         let queue = Arc::new(Queue {
@@ -68,38 +82,13 @@ impl Microphone {
             lost: AtomicU64::new(0),
             error: Mutex::default(),
         });
-        let sink = queue.clone();
-        let error = queue.clone();
-        let on_error = move |e| *error.error.lock().unwrap() = Some(e);
         let stream = match config.sample_format() {
-            SampleFormat::F32 => device.build_input_stream(
-                config.into(),
-                move |buf: &[f32], _| sink.push(buf),
-                on_error,
-                None,
-            ),
-            SampleFormat::I16 => device.build_input_stream(
-                config.into(),
-                move |buf: &[i16], _| sink.push(buf),
-                on_error,
-                None,
-            ),
-            SampleFormat::U16 => device.build_input_stream(
-                config.into(),
-                move |buf: &[u16], _| sink.push(buf),
-                on_error,
-                None,
-            ),
-            SampleFormat::I32 => device.build_input_stream(
-                config.into(),
-                move |buf: &[i32], _| sink.push(buf),
-                on_error,
-                None,
-            ),
+            SampleFormat::F32 => queue.input::<f32>(&device, config),
+            SampleFormat::I16 => queue.input::<i16>(&device, config),
+            SampleFormat::U16 => queue.input::<u16>(&device, config),
+            SampleFormat::I32 => queue.input::<i32>(&device, config),
             _ => {
-                return Err(Error::Invalid {
-                    reason: "unsupported microphone sample type",
-                });
+                return Err(Error::invalid("unsupported microphone sample type"));
             }
         }
         .map_err(std::io::Error::other)?;

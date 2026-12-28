@@ -3,7 +3,6 @@ mod golden;
 mod retained;
 mod viewport;
 pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
-use image::ImageEncoder as _;
 use plico_renderer::{FrameSource, Scene, TextContext, image::unpremultiply_rgba8};
 pub use retained::CaptureReuseStats;
 use retained::RetainedCapture;
@@ -74,24 +73,25 @@ impl CapturedFrame {
         let mut pixels = self.rgba().to_vec();
         unpremultiply_rgba8(&mut pixels);
         let mut writer = BufWriter::new(File::create(path)?);
-        image::codecs::png::PngEncoder::new(&mut writer).write_image(
-            &pixels,
-            self.width,
-            self.height,
-            image::ExtendedColorType::Rgba8,
-        )?;
+        plico_shell::renderer::write_rgba8_png(&mut writer, [self.width, self.height], &pixels)?;
         writer.flush()?;
         Ok(())
     }
-    pub fn width(&self) -> u32 {
-        self.width
+    plico::field_getters! {
+        (&self);
+        width: u32,
+        height: u32,
+        rgba: &[u8] => &self.rgba,
     }
-    pub fn height(&self) -> u32 {
-        self.height
+    /// Read the premultiplied RGBA8 pixel at a physical capture coordinate.
+    ///
+    /// # Panics
+    /// Panics when the coordinates are outside this frame.
+    #[track_caller]
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        plico_renderer::image::pixel_at(self.rgba(), self.width, x, y)
     }
-    pub fn rgba(&self) -> &[u8] {
-        &self.rgba
-    }
+
     pub(crate) fn rgba_mut(&mut self) -> &mut [u8] {
         Arc::make_mut(&mut self.rgba).as_mut_slice()
     }
@@ -112,15 +112,7 @@ impl CapturedFrame {
         height: u32,
         rgba: Vec<u8>,
     ) -> Result<Self, CaptureError> {
-        let expected = usize::try_from(width)
-            .ok()
-            .and_then(|width| {
-                usize::try_from(height)
-                    .ok()
-                    .and_then(|height| width.checked_mul(height))
-            })
-            .and_then(|pixels| pixels.checked_mul(4));
-        if width == 0 || height == 0 || expected != Some(rgba.len()) {
+        if rgba.is_empty() || plico_platform::rgba8_len(width, height) != Some(rgba.len()) {
             return Err(CaptureError::InvalidOptions);
         }
         Ok(Self {
@@ -228,46 +220,31 @@ pub struct CaptureSession {
     text: Option<(f64, TextContext)>,
     retained: Option<RetainedCapture>,
     reuse_stats: CaptureReuseStats,
-    force_general_pipelines: bool,
-    force_no_occlusion_culling: bool,
-    force_no_ring_splitting: bool,
+    overrides: plico_wgpu::RenderOverrides,
 }
 impl CaptureSession {
-    /// Compare captures with every quad class drawn by the general shader.
-    pub fn force_general_pipelines(&mut self, force: bool) {
+    /// Apply the same reference paths to existing and lazily created renderers.
+    pub fn override_paths(&mut self, configure: impl FnOnce(&mut plico_wgpu::RenderOverrides)) {
+        let mut next = self.overrides;
+        configure(&mut next);
         self.retained = None;
-        self.force_general_pipelines = force;
+        self.overrides = next;
         if let Some(renderer) = &mut self.renderer {
-            renderer.force_general_pipelines(force);
+            renderer.override_paths(|paths| *paths = next);
         }
     }
-    /// Disable conservative painter-order culling for pixel/performance A/Bs.
-    pub fn force_no_occlusion_culling(&mut self, force: bool) {
-        self.retained = None;
-        self.force_no_occlusion_culling = force;
-        if let Some(renderer) = &mut self.renderer {
-            renderer.force_no_occlusion_culling(force);
-        }
-    }
-    /// Disable large border-only scissor splitting for pixel/performance A/Bs.
-    pub fn force_no_ring_splitting(&mut self, force: bool) {
-        self.retained = None;
-        self.force_no_ring_splitting = force;
-        if let Some(renderer) = &mut self.renderer {
-            renderer.force_no_ring_splitting(force);
-        }
-    }
+
     /// Renderer CPU stages and GPU time from the most recent capture.
     pub fn last_frame_budget(&self) -> Option<plico_renderer::FrameBudgetSample> {
         self.renderer
-            .as_ref()
-            .map(|renderer| renderer.frame_budget())
+            .as_deref()
+            .map(plico_wgpu::Renderer::frame_budget)
     }
     /// Renderer batching and specialized-pipeline counters from the latest capture.
     pub fn last_batch_stats(&self) -> Option<plico_wgpu::FrameBatchStats> {
         self.renderer
-            .as_ref()
-            .map(|renderer| renderer.batch_stats())
+            .as_deref()
+            .map(plico_wgpu::Renderer::batch_stats)
     }
     /// Name reported by the active GPU adapter, for reproducible profiling.
     pub fn adapter_name(&self) -> Option<&str> {
@@ -278,9 +255,7 @@ impl CaptureSession {
     fn renderer(&mut self) -> Result<&mut plico_wgpu::Renderer, CaptureError> {
         if self.renderer.is_none() {
             let mut renderer = Box::new(pollster::block_on(plico_wgpu::Renderer::new())?);
-            renderer.force_general_pipelines(self.force_general_pipelines);
-            renderer.force_no_occlusion_culling(self.force_no_occlusion_culling);
-            renderer.force_no_ring_splitting(self.force_no_ring_splitting);
+            renderer.override_paths(|paths| *paths = self.overrides);
             self.renderer = Some(renderer);
         }
         Ok(self.renderer.as_deref_mut().unwrap())

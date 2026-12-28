@@ -6,11 +6,8 @@ use jni::{
 };
 use plico_renderer::{ImeEvent, ImeState, WidgetImePurpose};
 use std::collections::HashMap;
-use std::sync::{
-    Arc, LazyLock, Mutex,
-    atomic::{AtomicI64, Ordering},
-    mpsc,
-};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 
 type Destination = (mpsc::Sender<ImeEvent>, Arc<dyn Fn() + Send + Sync>);
 static CLIENTS: LazyLock<Mutex<HashMap<i64, Destination>>> = LazyLock::new(Default::default);
@@ -88,7 +85,7 @@ impl Editor {
                 .insert(token, (tx, self.wake.clone()));
             self.session = Some((s.client_id, token, rx));
             use WidgetImePurpose::*;
-            ty = match s.purpose {
+            ty = match s.input.purpose {
                 Password => 129,
                 Pin => 18,
                 Terminal => 0x80001,
@@ -103,14 +100,14 @@ impl Editor {
                 Normal => 1,
                 _ => 4,
             };
-            if s.multiline {
+            if s.input.multiline {
                 ty |= 0x20000;
             }
-            if !matches!(s.purpose, Password | Pin) {
-                surrounding = &s.surrounding_text;
+            if !matches!(s.input.purpose, Password | Pin) {
+                surrounding = &s.input.surrounding_text;
                 let offset = |i| surrounding.get(..i).unwrap_or("").encode_utf16().count() as i32;
-                cursor = offset(s.surrounding_cursor);
-                anchor = offset(s.surrounding_anchor);
+                cursor = offset(s.input.surrounding_cursor);
+                anchor = offset(s.input.surrounding_anchor);
             }
         }
         JavaVM::singleton()?.attach_current_thread(|env| {

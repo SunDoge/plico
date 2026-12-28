@@ -1,13 +1,13 @@
 #![cfg(not(target_arch = "wasm32"))]
+use plico_tree::Component;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use plico::RouterTransition;
-use plico_renderer::platform::effect::{
-    EffectCompletion, EffectId, EffectPayload, EffectResult, EffectScope,
-};
 use plico_renderer::{
     EffectRequest, FrameSource, Modifiers, PaintContext, Point, PointerButton, PointerPhase, Scene,
     TextContext, UiEvent, Widget, WidgetEventResult, WidgetGeometry,
+    platform::effect::{EffectCompletion, EffectId, EffectPayload, EffectResult, EffectScope},
+    testing::draw_frame,
 };
 use plico_tree::prelude::{Router, TreeSource, TreeView, Ui, button, column, hosted};
 
@@ -33,20 +33,12 @@ impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.router.show(ui, |ui, hidden| {
             if !hidden {
-                column()
-                    .padding(10.)
-                    .width(220.)
-                    .height(180.)
-                    .show(ui, |ui| {
-                        hosted(&self.native).width(150.).height(100.).show(ui);
-                        if self.overlay {
-                            button("Cover")
-                                .absolute(10., 10.)
-                                .width(80.)
-                                .height(80.)
-                                .show(ui);
-                        }
-                    });
+                column().padding(10.).size(220., 180.).show(ui, |ui| {
+                    hosted(&self.native).size(150., 100.).show(ui);
+                    if self.overlay {
+                        button("Cover").absolute(10., 10.).square(80.).show(ui);
+                    }
+                });
             }
         });
     }
@@ -101,13 +93,7 @@ impl Widget for Native {
     }
 }
 fn pointer(x: f64, y: f64) -> UiEvent {
-    UiEvent::mouse(
-        PointerPhase::Down,
-        Point { x, y },
-        Some(PointerButton::Primary),
-        1,
-        Modifiers::empty(),
-    )
+    PointerButton::Primary.at(PointerPhase::Down, Point { x, y })
 }
 #[test]
 fn layout_local_input_ime_and_visibility_preserve_native_instance() {
@@ -115,8 +101,7 @@ fn layout_local_input_ime_and_visibility_preserve_native_instance() {
     let native = Rc::clone(&s.view().native);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    s.render_frame(&mut scene, &mut text, (300, 220), 2.)
-        .unwrap();
+    draw_frame(&mut s, &mut scene, &mut text, (300, 220), 2.);
     assert!(!scene.commands.is_empty());
     let geometry = *native.borrow().geometries.last().unwrap();
     assert_eq!(geometry.content_size, [150., 100.]);
@@ -175,7 +160,7 @@ fn surface_routes_concurrent_view_and_widget_completions_with_their_original_ids
     }
     impl TreeView for Client {
         fn show(&mut self, ui: &mut Ui<'_>) {
-            hosted(&self.native).width(100.).height(60.).show(ui);
+            hosted(&self.native).size(100., 60.).show(ui);
         }
 
         fn take_effect(&mut self) -> Option<EffectRequest> {
@@ -233,7 +218,7 @@ fn non_text_surface_declined_key_reaches_window_fallback() {
     }
     impl TreeView for ShortcutView {
         fn show(&mut self, ui: &mut Ui<'_>) {
-            hosted(&self.surface).width(200.).height(100.).show(ui);
+            hosted(&self.surface).size(200., 100.).show(ui);
         }
         fn on_unhandled_key(&mut self, key: &plico_renderer::KeyEvent, _: Duration) -> bool {
             self.invoked = key.key == "q";
@@ -261,10 +246,10 @@ fn non_text_surface_declined_key_reaches_window_fallback() {
     source.prepare_layout(&mut text, 300, 200).unwrap();
     source.handle_event(pointer(10., 10.));
     assert!(surface.borrow().0);
-    let result = source.handle_event(UiEvent::Key(plico_renderer::KeyEvent {
-        code: "KeyQ".into(),
-        ..plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, "q", Modifiers::CONTROL)
-    }));
+    let result = source.handle_event(UiEvent::Key(
+        plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, "q", Modifiers::CONTROL)
+            .with_code("KeyQ"),
+    ));
     assert!(source.view().invoked);
     assert!(result.handled && result.consume_key_text && result.request_redraw);
 }
@@ -276,15 +261,12 @@ fn hidden_history_slot_cannot_capture_the_visible_pages_widget() {
         surfaces: [Rc<RefCell<Native>>; 2],
     }
     impl TreeView for Pages {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.router.show(ui, |ui, page| {
-                column().size_full().show(ui, |ui| {
-                    hosted(&self.surfaces[page])
-                        .key("surface")
-                        .width(if page == 0 { 100. } else { 150. })
-                        .height(80.)
-                        .show(ui);
-                });
+                column().size_full().child(
+                    hosted(&self.surfaces[page]).key("surface").size(if page == 0 { 100. } else { 150. }, 80.),
+                ).show(ui);
             });
         }
     }

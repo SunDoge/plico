@@ -1,50 +1,31 @@
 import { cargoTest, commandTest } from "./suite";
 
-if (process.platform === "linux") {
-  commandTest("default UI dependency budgets", ["python3", "scripts/check-ui-dependencies.py"]);
+function check(name: string, script: string) {
+  commandTest(name, ["python3", `scripts/check-${script}.py`]);
 }
 
-commandTest("application widget boundaries", [
-  "python3",
-  "scripts/check-widget-boundary.py",
-]);
-commandTest("legacy UI migration boundary", [
-  "python3",
-  "scripts/check-legacy-v1.py",
-]);
-commandTest("renderer backend boundaries", [
-  "python3",
-  "scripts/check-renderer-boundary.py",
-]);
-commandTest("runtime source boundaries", [
-  "python3",
-  "scripts/check-runtime-boundary.py",
-]);
+if (process.platform === "linux") check("default UI dependency budgets", "ui-dependencies");
+check("application widget boundaries", "widget-boundary");
+check("legacy UI migration boundary", "legacy-v1");
+check("renderer backend boundaries", "renderer-boundary");
+check("runtime source boundaries", "runtime-boundary");
 
+const core = [
+  "plico",
+  "plico-macros",
+  "plico-audio",
+  "plico-cli",
+  "plico-i18n",
+  "plico-platform",
+  "plico-sqlite",
+  "plico-permissionflow",
+  "plico-sf-symbols",
+  "plico-netimage",
+  "plico-app-host",
+];
 cargoTest(
   "renderer-independent Rust packages",
-  "-p",
-  "plico",
-  "-p",
-  "plico-macros",
-  "-p",
-  "plico-audio",
-  "-p",
-  "plico-cli",
-  "-p",
-  "plico-i18n",
-  "-p",
-  "plico-platform",
-  "-p",
-  "plico-sqlite",
-  "-p",
-  "plico-permissionflow",
-  "-p",
-  "plico-sf-symbols",
-  "-p",
-  "plico-netimage",
-  "-p",
-  "plico-app-host",
+  ...core.flatMap(pkg => ["-p", pkg]),
   "--all-targets",
   "--all-features",
 );

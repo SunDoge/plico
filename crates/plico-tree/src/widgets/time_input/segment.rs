@@ -1,10 +1,7 @@
-use plico_renderer::{KeyPhase, PointerPhase, PointerType, SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
+use plico_renderer::PointerType;
 
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size,
-    Widget, WidgetSpec,
-    widgets::{Button, ButtonWidget},
-};
+use crate::widgets::{Button, ButtonWidget};
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
@@ -69,17 +66,7 @@ impl Model {
 }
 
 impl Widget for SegmentWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.visual.layout(cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.visual.paint(cx, scene);
-    }
-
-    fn taffy_style(&self) -> taffy::Style {
-        self.visual.taffy_style()
-    }
+    crate::widget::delegate_widget!(visual: layout, paint, taffy_style);
 
     crate::widget::capabilities!(focusable = true, interactive = true);
 
@@ -88,7 +75,7 @@ impl Widget for SegmentWidget {
             UiEvent::Key(key)
                 if cx.focused()
                     && key.phase == KeyPhase::Down
-                    && (key.modifiers.is_empty() || key.modifiers == plico::Modifiers::SHIFT) =>
+                    && (key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT) =>
             {
                 self.model.key(&key.key)
             }
@@ -134,10 +121,11 @@ impl Widget for SegmentWidget {
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut SemanticNode) {
         self.visual.accessibility(cx, node);
         node.role = SemanticRole::SpinButton;
-        node.min_numeric_value = Some(f64::from(self.model.range.0));
-        node.max_numeric_value = Some(f64::from(self.model.range.1));
-        node.numeric_value = Some(f64::from(self.model.value));
-        node.numeric_value_step = Some(1.);
+        node.set_numeric_range(
+            f64::from(self.model.value),
+            f64::from(self.model.range.0)..=f64::from(self.model.range.1),
+            Some(1.),
+        );
         node.value.clone_from(&self.model.day_period);
     }
 }

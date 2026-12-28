@@ -4,9 +4,9 @@
 //! point, drives some frames through a source with shaping work, then drops
 //! the guard — which is what flushes the trace JSON.
 use plico::VirtualClock;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext, testing::draw_frame};
 use plico_tree::prelude::*;
-use std::time::Duration;
+
 struct Demo {
     revision: u32,
 }
@@ -37,15 +37,11 @@ fn main() {
         let mut source = TreeSource::with_clock(Demo { revision: 0 }, clock.clone());
         let mut text = TextContext::new();
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (800, 600), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
         for frame in 0..8 {
             clock.advance(Duration::from_millis(16)).unwrap();
             source.update(|view| view.revision = frame);
-            source
-                .render_frame(&mut scene, &mut text, (800, 600), 1.)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
         }
     }
     let Some(path) = path else {

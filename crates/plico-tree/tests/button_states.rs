@@ -1,9 +1,6 @@
-use std::time::Duration;
-
 use kurbo::{Point as KurboPoint, Shape};
 use peniko::Brush;
-use plico_renderer::{FrameSource, PaintCommand, Point, PointerButton, PointerPhase, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Buttons {
@@ -19,14 +16,12 @@ impl TreeView for Buttons {
         self.theme
     }
 
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
         if !self.hidden {
             let body = |ui: &mut Ui<'_>| {
-                button("Save")
-                    .size(120., 40.)
-                    .disabled(self.disabled)
-                    .show(ui);
+                button("Save").size(120., 40.).disabled(self.disabled).show(ui);
             };
             column().show(ui, |ui| {
                 if self.in_toolbar {
@@ -40,47 +35,37 @@ impl TreeView for Buttons {
 }
 
 fn pointer(phase: PointerPhase) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        Point { x: 20., y: 20. },
-        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
-        u32::from(phase == PointerPhase::Down),
-        Default::default(),
-    )
+    PointerButton::Primary.at(phase, Point::new(20., 20.))
 }
 
 fn face(ui: &TreeTester<Buttons>) -> Option<peniko::Color> {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            PaintCommand::Fill {
-                brush: Brush::Solid(color),
-                shape,
-                transform,
-                ..
-            } if shape.contains(transform.inverse() * KurboPoint::new(20., 20.))
-                && transform.transform_rect_bbox(shape.bounding_box()).width() <= 120. =>
-            {
-                Some(*color)
-            }
-            _ => None,
-        })
+    ui.scene.find_command_map(|command| match command {
+        PaintCommand::Fill {
+            brush: Brush::Solid(color),
+            shape,
+            transform,
+            ..
+        } if shape.contains(transform.inverse() * KurboPoint::new(20., 20.))
+            && transform.transform_rect_bbox(shape.bounding_box()).width() <= 120. =>
+        {
+            Some(*color)
+        }
+        _ => None,
+    })
 }
 
 #[test]
 fn hover_and_press_animate_without_declarations_or_layout_and_then_sleep() {
-    let mut ui = TreeTester::with_viewport(Buttons::default(), Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(Buttons::default(), (300., 200.));
     let declarations = ui.view().declarations;
     let idle = face(&ui);
-    let button_id = ui.find("Save").unwrap().id;
+    let button_id = ui.expect("Save").id;
     ui.dispatch_event(pointer(PointerPhase::Move));
     assert!(ui.source.has_anim());
     ui.advance(Duration::from_millis(40));
     assert_ne!(face(&ui), idle);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
-    assert_eq!(ui.find("Save").unwrap().id, button_id);
+    assert_eq!(ui.expect("Save").id, button_id);
     assert_eq!(ui.view().declarations, declarations);
 
     let hovered = face(&ui);
@@ -99,7 +84,7 @@ fn hover_and_press_animate_without_declarations_or_layout_and_then_sleep() {
 fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
     use plico_tree::style::resolve_color;
 
-    let mut ui = TreeTester::with_viewport(Buttons::default(), Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(Buttons::default(), (300., 200.));
     ui.dispatch_event(pointer(PointerPhase::Move));
     assert!(ui.source.has_anim());
     ui.set_reduced_motion(true);
@@ -111,30 +96,27 @@ fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
 
     ui.source
         .tree
-        .set_display_preferences(plico::DisplayPreferences::default());
-    ui.source
-        .update(|view| view.theme.control_hover ^= 0x111111);
-    ui.frame();
+        .set_display_preferences(DisplayPreferences::default());
+    ui.update(|view| view.theme.control_hover ^= 0x111111);
     assert_eq!(
         face(&ui),
         Some(resolve_color(ui.source.tree.theme(), Color::ControlHover))
     );
     assert!(!ui.source.has_anim());
 
-    ui.source.update(|view| view.disabled = true);
-    ui.frame();
-    assert!(ui.scene.flattened().commands.iter().any(|command| {
-        matches!(command, PaintCommand::PushLayer { alpha, .. } if (*alpha - 0.45).abs() < f32::EPSILON)
-    }));
-    assert!(ui.find("Save").unwrap().disabled);
+    ui.update(|view| view.disabled = true);
+    plico_renderer::assert_draws!(
+        ui.scene,
+        PaintCommand::PushLayer { alpha, .. }
+            if (*alpha - 0.45).abs() < f32::EPSILON
+    );
+    assert!(ui.expect("Save").disabled);
     assert!(!ui.source.has_anim());
 
-    ui.source.update(|view| view.disabled = false);
-    ui.frame();
+    ui.update(|view| view.disabled = false);
     ui.dispatch_event(pointer(PointerPhase::Leave));
     assert!(ui.source.has_anim());
-    ui.source.update(|view| view.hidden = true);
-    ui.frame();
+    ui.update(|view| view.hidden = true);
     assert!(ui.find("Save").is_none());
     assert!(!ui.source.has_anim());
 }
@@ -143,25 +125,21 @@ fn reduced_motion_theme_change_disable_and_unmount_settle_the_button() {
 fn focus_ring_fades_without_layout_and_cleans_up_on_blur() {
     use plico_renderer::SemanticAction;
 
-    let mut ui = TreeTester::with_viewport(Buttons::default(), Size::new(300., 200.));
-    let target = ui.find("Save").unwrap().id;
+    let mut ui = TreeTester::with_viewport(Buttons::default(), (300., 200.));
+    let target = ui.expect("Save").id;
     let ring = |ui: &TreeTester<Buttons>| {
-        ui.scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                PaintCommand::Stroke {
-                    style,
-                    brush: Brush::Solid(color),
-                    ..
-                } if style.width == 2. => Some(color.to_rgba8().a),
-                _ => None,
-            })
+        ui.scene.find_command_map(|command| match command {
+            PaintCommand::Stroke {
+                style,
+                brush: Brush::Solid(color),
+                ..
+            } if style.width == 2. => Some(color.to_rgba8().a),
+            _ => None,
+        })
     };
 
     assert_eq!(ring(&ui), None);
-    ui.perform_action(SemanticAction::Focus { target });
+    ui.focus(target);
     let declarations = ui.view().declarations;
     ui.advance(Duration::from_millis(32));
     assert!(matches!(ring(&ui), Some(1..=254)));
@@ -185,16 +163,13 @@ fn composed_toolbar_buttons_are_transparent_at_rest_and_hover_without_rebuilding
         in_toolbar: true,
         ..Default::default()
     };
-    let mut ui = TreeTester::with_viewport(view, Size::new(300., 200.));
+    let mut ui = TreeTester::with_viewport(view, (300., 200.));
     assert_eq!(face(&ui), None);
 
     ui.dispatch_event(pointer(PointerPhase::Move));
     let declarations = ui.view().declarations;
     ui.advance(Duration::from_millis(50));
-    assert!(matches!(
-        face(&ui).map(|color| color.to_rgba8().a),
-        Some(1..=254)
-    ));
+    std::assert_matches!(face(&ui).map(|color| color.to_rgba8().a), Some(1..=254));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.view().declarations, declarations);
     ui.advance(Duration::from_secs(1));

@@ -147,6 +147,10 @@ impl SurfaceHost for Window {
         1.
     }
     fn show(&self) {}
+    // Capture checks crop to the logical content independently of compositor policy.
+    fn supports_buffer_crop(&self) -> bool {
+        true
+    }
     fn pre_present_notify(&self) {}
 }
 

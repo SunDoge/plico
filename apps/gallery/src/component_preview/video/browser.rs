@@ -1,7 +1,6 @@
 use plico::Bitmap;
 use plico_tree::prelude::*;
-use plico_video::{BrowserVideoError, BrowserVideoPlayer};
-use std::time::Duration;
+use plico_video::{BrowserVideoError, BrowserVideoPlayer, seek_bar};
 
 struct Video {
     player: BrowserVideoPlayer,
@@ -35,7 +34,7 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
                 }
             };
             let player = &video.player;
-            player.set_presentation(video.shown && !ui.window_occluded(), ui.display_preferences().reduce_motion);
+            player.set_presentation(video.shown && !ui.window_occluded(), ui.reduced_motion());
             let frame_error = match player.take_frame() {
                 Ok(Some(frame)) => {
                     video.frame = Some(frame);
@@ -51,26 +50,19 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
                 if let Some(error) = frame_error.or_else(|| player.error()) {
                     text(error).show(ui);
                 }
-                if let Some(duration) = player.duration().filter(|duration| !duration.is_zero()) {
-                    let mut position = player.position().min(duration).as_secs_f64();
-                    if slider(
-                        "Playback position",
-                        &mut position,
-                        0.0..=duration.as_secs_f64(),
-                    ).width_full().step(0.05).retain_value_while_pressed().show(ui).changed()
-                    {
-                        let _ = player.seek(Duration::from_secs_f64(position));
-                    }
+                if let Some(at) = seek_bar("Playback position", player.position(), player.duration(),
+                    Duration::from_millis(50)).show(ui)
+                {
+                    let _ = player.seek(at);
                 }
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    if button(if player.wants_playback() { "Pause" } else { "Play" }).show(ui).clicked() {
+                control_row(8.).show(ui, |ui| {
+                    button(if player.wants_playback() { "Pause" } else { "Play" }).on_click(|| {
                         if player.wants_playback() {
                             player.pause();
                         } else {
                             player.play();
                         }
-                        ui.request_rebuild();
-                    }
+                    }).show(ui);
                     let mut muted = player.muted();
                     if switch("Mute", &mut muted).show(ui).changed() {
                         player.set_muted(muted);

@@ -12,10 +12,11 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
-    time::Duration,
 };
 use storage::{Entry, Job, Output};
 
+#[derive(plico_renderer::Defaults)]
+#[required(mode, address, directory, answer, dark)]
 pub(super) struct Picker {
     mode: Mode,
     directory: PathBuf,
@@ -52,32 +53,19 @@ impl Picker {
                     .map(PathBuf::from)
             })
             .unwrap_or_else(|| PathBuf::from("."));
-        let options = WindowOptions::new()
-            .title(title)
-            .initial_inner_size(640, 450)
-            .resizable(false);
+        let options = WindowOptions::titled(title, 640, 450).resizable(false);
         (
             options,
             Self {
-                mode: request.mode,
-                address: directory.to_string_lossy().into_owned(),
-                directory,
                 name: request.default_name.unwrap_or_default(),
-                entries: Vec::new(),
-                visible: Vec::new(),
-                selected: BTreeSet::new(),
-                show_hidden: false,
                 filters: request.filters,
-                filter: 0,
-                focus_address: false,
-                reveal_top: false,
-                loaded: false,
-                status: None,
-                overwrite: None,
-                answer,
-                dark,
-                wake: None,
-                job: None,
+                ..Self::with_defaults(
+                    request.mode,
+                    directory.to_string_lossy().into_owned(),
+                    directory,
+                    answer,
+                    dark,
+                )
             },
         )
     }
@@ -255,11 +243,7 @@ fn file_filter_keeps_directories_and_prunes_hidden_selections() {
 
 impl TreeView for Picker {
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {
@@ -294,13 +278,10 @@ impl TreeView for Picker {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let busy = self.job.is_some();
-        let parent = self
-            .directory
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .map(Path::to_owned);
+        let parent = self.directory.parent().filter(|path| !path.as_os_str().is_empty()).map(Path::to_owned);
         let mut entry = None;
         let mut go = false;
         let mut up = false;
@@ -313,51 +294,28 @@ impl TreeView for Picker {
             Mode::Directory => "Select Folder",
         };
         column().size_full().padding(18.).gap(10.).show(ui, |ui| {
-            row()
-                .width_full()
-                .align(Align::Center)
-                .gap(8.)
-                .show(ui, |ui| {
-                    up = button("Up")
-                        .disabled(busy || parent.is_none())
-                        .show(ui)
-                        .clicked();
-                    let (address, response) = text_input("Location", &mut self.address)
-                        .grow(1.)
-                        .key("location")
-                        .show_id(ui);
-                    if std::mem::take(&mut self.focus_address) {
-                        ui.request_focus(address);
-                    }
-                    go = response.submitted() | button("Go").disabled(busy).show(ui).clicked();
-                });
+            control_row(8.).width_full().show(ui, |ui| {
+                up = button("Up").disabled(busy || parent.is_none()).show(ui).clicked();
+                let (address, response) = text_input("Location", &mut self.address).grow(1.).key("location")
+                    .show_id(ui);
+                if std::mem::take(&mut self.focus_address) {
+                    ui.request_focus(address);
+                }
+                go = response.submitted() | button("Go").disabled(busy).show(ui).clicked();
+            });
             let reveal = std::mem::take(&mut self.reveal_top).then_some(0);
-            each(self.visible.as_slice())
-                .item_height(32.)
-                .height(248.)
-                .reveal(reveal)
-                .key(|&index| self.entries[index].path.as_path())
-                .show(ui, |ui, &index| {
+            each(self.visible.as_slice()).item_height(32.).height(248.).reveal(reveal)
+                .key(|&index| self.entries[index].path.as_path()).show(ui, |ui, &index| {
                     let item = &self.entries[index];
-                    let label = if item.directory {
-                        format!("{}/", item.name)
-                    } else {
-                        item.name.clone()
-                    };
+                    let label = if item.directory { format!("{}/", item.name) } else { item.name.clone() };
                     let button = button(label).width_full().disabled(busy);
-                    let button = if self.selected.contains(&index) {
-                        button.primary()
-                    } else {
-                        button.ghost()
-                    };
+                    let button = if self.selected.contains(&index) { button.primary() } else { button.ghost() };
                     if button.show(ui).clicked() {
                         entry = Some(index);
                     }
                 });
             if self.mode == Mode::Save {
-                let response = text_input("File name", &mut self.name)
-                    .width_full()
-                    .show(ui);
+                let response = text_input("File name", &mut self.name).width_full().show(ui);
                 if response.changed() {
                     self.overwrite = None;
                 }
@@ -368,45 +326,24 @@ impl TreeView for Picker {
             } else if let Some(status) = self.status.as_deref() {
                 text(status).ellipsis(true).color(Color::Danger).show(ui);
             } else if self.overwrite.is_some() {
-                text("A file with this name exists. Replace it?")
-                    .color(Color::Warning)
-                    .show(ui);
+                text("A file with this name exists. Replace it?").color(Color::Warning).show(ui);
             }
-            row()
-                .width_full()
-                .align(Align::Center)
-                .gap(8.)
-                .show(ui, |ui| {
-                    filter_changed = checkbox("Show hidden", &mut self.show_hidden)
-                        .show(ui)
-                        .changed();
-                    if !self.filters.is_empty() {
-                        let options = self
-                            .filters
-                            .iter()
-                            .enumerate()
-                            .map(|(index, item)| SelectOption::new(index, index, &item.name))
-                            .collect::<Vec<_>>();
-                        let before = self.filter;
-                        select("File type", &mut self.filter, &options)
-                            .width(160.)
-                            .show(ui);
-                        filter_changed |= before != self.filter;
-                    }
-                    spacer().grow(1.).show(ui);
-                    if button("Cancel").show(ui).clicked() {
-                        self.complete(None);
-                    }
-                    confirm |= button(primary)
-                        .primary()
-                        .disabled(
-                            busy || !self.loaded
-                                || (matches!(self.mode, Mode::Open { .. })
-                                    && self.selected.is_empty()),
-                        )
-                        .show(ui)
-                        .clicked();
-                });
+            control_row(8.).width_full().show(ui, |ui| {
+                filter_changed = checkbox("Show hidden", &mut self.show_hidden).show(ui).changed();
+                if !self.filters.is_empty() {
+                    let options = self.filters.iter().enumerate()
+                        .map(|(index, item)| SelectOption::new(index, index, &item.name)).collect::<Vec<_>>();
+                    let before = self.filter;
+                    select("File type", &mut self.filter, &options).width(160.).show(ui);
+                    filter_changed |= before != self.filter;
+                }
+                spacer().grow(1.).show(ui);
+                button("Cancel").on_click(|| self.complete(None)).show(ui);
+                confirm |= button(primary).primary().disabled(
+                    busy || !self.loaded
+                        || (matches!(self.mode, Mode::Open { .. }) && self.selected.is_empty()),
+                ).show(ui).clicked();
+            });
         });
         if filter_changed {
             self.update_visible();
@@ -420,9 +357,7 @@ impl TreeView for Picker {
         } else if confirm {
             self.confirm();
         }
-        if filter_changed || up || go || entry.is_some() || confirm {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(filter_changed || up || go || entry.is_some() || confirm);
     }
 
     fn on_unhandled_key(&mut self, key: &KeyEvent, _: Duration) -> bool {

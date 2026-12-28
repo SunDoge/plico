@@ -1,5 +1,5 @@
 use kurbo::{Affine, Rect};
-use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use peniko::{Blob, ImageAlphaType, ImageBrush};
 use plico_renderer::Scene;
 use rio_graphics::{GraphicOverlay, kitty_image_key};
 use rio_vt::ansi::graphics::{
@@ -94,13 +94,11 @@ impl TerminalGraphics {
         let Some(image) = self.images.get(&overlay.image_id) else {
             return;
         };
-        let brush = ImageBrush::new(ImageData {
-            data: Blob::new(image.pixels.clone()),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: image.width as u32,
-            height: image.height as u32,
-        });
+        let brush = ImageBrush::new(plico_renderer::image::rgba8_image(
+            [image.width as u32, image.height as u32],
+            ImageAlphaType::Alpha,
+            Blob::new(image.pixels.clone()),
+        ));
         let scale = device_scale.max(f64::EPSILON);
         let Some((destination, transform)) =
             overlay_transform(&overlay, image.width, image.height, scale)

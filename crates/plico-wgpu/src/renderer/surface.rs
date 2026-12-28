@@ -49,9 +49,7 @@ impl Renderer {
         let internal = pollster::block_on(internal.pop());
         let validation = pollster::block_on(validation.pop());
         if let Some(error) = memory.or(internal).or(validation) {
-            return Err(Error::Surface {
-                message: error.to_string(),
-            });
+            return Err(Error::surface(error.to_string()));
         }
         Ok(())
     }
@@ -75,9 +73,7 @@ impl Renderer {
                 | wgpu::TextureFormat::Bgra8Unorm
                 | wgpu::TextureFormat::Bgra8UnormSrgb
         ) {
-            return Err(Error::InvalidInput {
-                reason: "unsupported present target format".into(),
-            });
+            return Err(Error::invalid("unsupported present target format"));
         }
         let encoder = self.encode_frame(items, size, background, time)?;
         self.submit_to_view(encoder, destination, format)
@@ -133,9 +129,7 @@ impl Renderer {
                 .pipelines
                 .blit
                 .blitter(&self.device, format)
-                .ok_or_else(|| Error::InvalidInput {
-                    reason: "unsupported present target format".into(),
-                })?;
+                .ok_or_else(|| Error::invalid("unsupported present target format"))?;
             self.blitter = Some(blitter);
         }
         Ok(())

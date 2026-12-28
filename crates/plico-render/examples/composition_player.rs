@@ -5,12 +5,9 @@ use plico_desktop::{WakeCallback, WindowOptions};
 use plico_render::{Composition, new_player};
 use plico_tree::prelude::*;
 use plico_video::{FramePlayer, video};
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 
 struct Preview {
@@ -40,18 +37,14 @@ impl TreeView for Preview {
                 ui.request_rebuild();
             }
             row().gap(10.).show(ui, |ui| {
-                if button(if self.player.playing() { "Pause" } else { "Play" }).show(ui).clicked() {
+                button(if self.player.playing() { "Pause" } else { "Play" }).on_click(|| {
                     if self.player.playing() {
                         self.player.pause();
                     } else {
                         self.player.play();
                     }
-                    ui.request_rebuild();
-                }
-                if button("Rewind").show(ui).clicked() {
-                    self.player.seek(Duration::ZERO);
-                    ui.request_rebuild();
-                }
+                }).show(ui);
+                button("Rewind").on_click(|| self.player.seek(Duration::ZERO)).show(ui);
                 if checkbox("Loop", &mut self.looping).show(ui).changed() {
                     self.player.set_loop(self.looping);
                     ui.request_rebuild();
@@ -103,9 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             SystemClock::default(),
         ),
-        WindowOptions::new()
-            .title("Composition preview")
-            .initial_inner_size(540, 320),
+        WindowOptions::titled("Composition preview", 540, 320),
     )?;
     Ok(())
 }

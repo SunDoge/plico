@@ -42,28 +42,28 @@ pub use toolbar::*;
 
 use plico_renderer::{
     FrameSource, SemanticRole, SemanticToggleState,
-    testing::{Command, TestClipboard},
+    testing::{Command, Target, TestClipboard},
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 use std::cell::RefCell;
 
 #[derive(Debug)]
 enum Fixture {
-    Alert(alert::Alert),
-    Attachment(attachment::AttachmentView),
+    Alert(Alert),
+    Attachment(AttachmentView),
     Checkout(Checkout),
     Filename(FilenameState),
-    MobileBack(Box<mobile_back::Screen>),
-    MobileNavigation(mobile_navigation::Navigation),
+    MobileBack(Box<Screen>),
+    MobileNavigation(Navigation),
     Calendar(calendar::Fixture),
     Toolbar(toolbar::Fixture),
     Sidebar(sidebar::Fixture),
-    Gallery(shell::Gallery),
+    Gallery(Gallery),
     Preview(gallery::component_preview::ComponentPreview, bool),
-    Cursor(pointer::CursorDemo),
-    ScopedShortcuts(shortcuts::Scopes),
-    ToggleGroup(selection::Format),
-    Segments(selection::Segments),
+    Cursor(CursorDemo),
+    ScopedShortcuts(Scopes),
+    ToggleGroup(Format),
+    Segments(Segments),
     TextInput {
         value: String,
         multiline: bool,
@@ -109,7 +109,7 @@ impl TreeView for Fixture {
         }
     }
 
-    fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: Duration) -> bool {
         match self {
             Self::MobileBack(view) => view.on_unhandled_key(key, now),
             Self::Gallery(gallery) => gallery.0.on_unhandled_key(key, now),
@@ -120,7 +120,7 @@ impl TreeView for Fixture {
     fn on_back_gesture(
         &mut self,
         event: plico::BackGesture,
-        now: std::time::Duration,
+        now: Duration,
         preferences: plico::DisplayPreferences,
     ) -> bool {
         match self {
@@ -130,6 +130,7 @@ impl TreeView for Fixture {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui) {
         if let Self::Gallery(gallery) = self {
             return gallery.0.show(ui);
@@ -152,9 +153,7 @@ impl TreeView for Fixture {
                 if editable_text(&mut state.name).show(ui).changed {
                     state.changes += 1;
                 }
-                if button("Other").show(ui).clicked() {
-                    state.other_clicks += 1;
-                }
+                button("Other").on_click(|| state.other_clicks += 1).show(ui);
             }
             Self::Sidebar(view) => view.show(ui),
             Self::MobileBack(view) => view.show(ui),
@@ -177,13 +176,8 @@ impl TreeView for Fixture {
                 button("Outside").show(ui);
             }
             Self::DecimalField { value } => {
-                decimal_input("Amount", value, "0.01")
-                    .min("0")
-                    .max("9007199254740992.03")
-                    .show(ui);
-                if button("Reset Amount").show(ui).clicked() {
-                    "55.50".clone_into(value);
-                }
+                decimal_input("Amount", value, "0.01").min("0").max("9007199254740992.03").show(ui);
+                button("Reset Amount").on_click(|| "55.50".clone_into(value)).show(ui);
                 button("Outside").show(ui);
             }
             Self::Slider {
@@ -193,22 +187,12 @@ impl TreeView for Fixture {
                 disabled,
                 length,
             } => {
-                let (w, h) = if *vertical {
-                    (24., *length)
-                } else {
-                    (*length, 24.)
-                };
-                slider("Volume", value, 0.0..=100.0)
-                    .step(*step)
-                    .vertical(*vertical)
-                    .disabled(*disabled)
-                    .size(w, h)
+                let (w, h) = if *vertical { (24., *length) } else { (*length, 24.) };
+                slider("Volume", value, 0.0..=100.0).step(*step).vertical(*vertical).disabled(*disabled).size(w, h)
                     .show(ui);
             }
             Self::Switch { checked, disabled } => {
-                switch("Notifications", checked)
-                    .disabled(*disabled)
-                    .show(ui);
+                switch("Notifications", checked).disabled(*disabled).show(ui);
             }
         });
     }
@@ -217,14 +201,29 @@ impl TreeView for Fixture {
 thread_local! {
     static PEER_CLIPBOARD:RefCell<TestClipboard>=RefCell::default();
     static CLIPBOARD:RefCell<TestClipboard>=RefCell::default();
-    static PEER: RefCell<Option<TreeTester<Fixture>>> = const { RefCell::new(None) };
-    static UI: RefCell<Option<TreeTester<Fixture>>> = const { RefCell::new(None) };
+    static PEER: RefCell<Option<Harness>> = const { RefCell::new(None) };
+    static UI: RefCell<Option<Harness>> = const { RefCell::new(None) };
+}
+
+type Harness = TreeTester<Fixture>;
+
+fn with_ui<R>(read: impl FnOnce(&Harness) -> R) -> R {
+    UI.with_borrow(|slot| read(slot.as_ref().expect("mount a view before inspecting it")))
+}
+
+fn with_ui_mut<R>(apply: impl FnOnce(&mut Harness) -> R) -> R {
+    UI.with_borrow_mut(|slot| {
+        apply(
+            slot.as_mut()
+                .expect("mount a view before interacting with it"),
+        )
+    })
 }
 
 pub fn reset() {
     #[cfg(feature = "gpu-tests")]
     capture::clear();
-    menu::MENU.set(None);
+    MENU.set(None);
     PEER_CLIPBOARD.set(TestClipboard::default());
     CLIPBOARD.set(TestClipboard::default());
     UI.set(None);
@@ -239,23 +238,26 @@ pub fn current_fixture() -> String {
 pub fn mount_slider(initial: f64, step: f64, vertical: bool, disabled: bool, length: f64) {
     assert!((0.0..=100.).contains(&initial) && step.is_finite() && step > 0.);
     assert!((length as f32).is_finite() && length >= 1.);
-    reset();
-    UI.set(Some(TreeTester::new(Fixture::Slider {
+    mount_default(Fixture::Slider {
         value: initial,
         step,
         vertical,
         disabled,
         length: length as f32,
-    })));
+    });
 }
 
 #[tyle::export]
 pub fn mount_switch(initial: bool, disabled: bool) {
-    reset();
-    UI.set(Some(TreeTester::new(Fixture::Switch {
+    mount_default(Fixture::Switch {
         checked: initial,
         disabled,
-    })));
+    });
+}
+
+fn mount_default(view: Fixture) {
+    reset();
+    UI.set(Some(TreeTester::new(view)));
 }
 
 fn mount(view: Fixture, size: Size) {
@@ -264,44 +266,32 @@ fn mount(view: Fixture, size: Size) {
 }
 
 fn update(edit: impl FnOnce(&mut Fixture)) {
-    UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().unwrap();
-        edit(t.view_mut());
-        t.source.request_rebuild();
-        t.frame();
-    });
+    with_ui_mut(|ui| ui.update(edit))
 }
 
 #[tyle::export]
 pub fn resize(width: u32, height: u32) {
-    assert!(width > 0 && height > 0, "viewport size must be positive");
-    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().resize(width, height));
+    with_ui_mut(|ui| ui.resize(width, height));
 }
 
 #[tyle::export]
 pub fn mount_text(value: String, multiline: bool) {
-    reset();
-    UI.set(Some(TreeTester::new(Fixture::TextInput {
-        value,
-        multiline,
-    })));
+    mount_default(Fixture::TextInput { value, multiline });
 }
 
 #[tyle::export]
 pub fn mount_number(value: f64) {
-    reset();
-    UI.set(Some(TreeTester::new(Fixture::NumberField { value })));
+    mount_default(Fixture::NumberField { value });
 }
 
 #[tyle::export]
 pub fn mount_decimal(value: String) {
-    reset();
-    UI.set(Some(TreeTester::new(Fixture::DecimalField { value })));
+    mount_default(Fixture::DecimalField { value });
 }
 
 #[tyle::export]
 pub fn number_value() -> f64 {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::NumberField { value } => *value,
         _ => panic!("mount a number field first"),
     })
@@ -309,7 +299,7 @@ pub fn number_value() -> f64 {
 
 #[tyle::export]
 pub fn decimal_value() -> String {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::DecimalField { value } => value.clone(),
         _ => panic!("mount a decimal field first"),
     })
@@ -317,10 +307,5 @@ pub fn decimal_value() -> String {
 
 #[tyle::export]
 pub fn button_disabled(label: String) -> bool {
-    UI.with_borrow(|ui| {
-        ui.as_ref()
-            .unwrap()
-            .node(SemanticRole::Button, &label)
-            .disabled
-    })
+    with_ui(|ui| ui.node(SemanticRole::Button, &label).disabled)
 }

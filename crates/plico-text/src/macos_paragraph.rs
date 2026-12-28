@@ -1,11 +1,9 @@
 //! Experimental retained CoreText geometry and bounded per-line RGBA cache.
-use crate::TextAlign;
-use crate::TextSystem;
-use crate::engine::rejected;
 use crate::macos_text::{
-    Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
+    FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
 };
-use crate::{FontAsset, NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest};
+use crate::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest};
+use crate::{TextAlign, TextSystem, engine::rejected};
 use plico_cache::ByteLru;
 use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 const LIMIT: usize = 64 * 1024 * 1024;
@@ -23,7 +21,7 @@ pub struct PreparedParagraph {
 }
 
 pub(crate) struct Paragraph {
-    request: Arc<ParagraphRequest>,
+    pub(crate) request: Arc<ParagraphRequest>,
     layout: Layout,
     ink: [f64; 4],
     line_inks: Vec<Option<[f64; 4]>>,
@@ -107,10 +105,7 @@ impl NativeParagraph for Paragraph {
             .map(|r| r[0].map(|v| v as f32))
     }
     fn selection_rects(&self, range: std::ops::Range<usize>) -> Vec<[f32; 4]> {
-        if range.start > range.end
-            || !self.request.text.is_char_boundary(range.start)
-            || !self.request.text.is_char_boundary(range.end)
-        {
+        if self.request.text.get(range.clone()).is_none() {
             return Vec::new();
         }
         let range = range.start.min(self.visible_end)..range.end.min(self.visible_end);
@@ -141,38 +136,14 @@ struct Raster {
     image: peniko::ImageData,
     origin: [i32; 2],
 }
-/// Accounted layout/raster/intrinsic payload only; excludes native objects,
-/// GPU textures, bounded family names and externally retained paragraphs/images.
-/// This is not a process RSS estimate.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct MacosTextCacheStats {
-    /// Retained native paragraph entries.
-    pub layouts: usize,
-    /// Conservatively accounted Rust layout payload.
-    pub layout_bytes: usize,
-    /// Retained clipped native line images.
-    pub rasters: usize,
-    /// Accounted RGBA plus retained paragraph payload.
-    pub raster_bytes: usize,
-    /// Native bitmap generation calls since provider creation.
-    pub rasterizations: u64,
-    /// Width-only measurement cache entries, shared across wrapping constraints.
-    pub intrinsic_entries: usize,
-    /// Accounted retained width-measurement source payload.
-    pub intrinsic_bytes: usize,
-    /// Native intrinsic measurement calls since provider creation.
-    pub intrinsic_measurements: u64,
-}
 pub(crate) struct Cache {
-    pub(crate) last_layout_hit: bool,
-    layouts: ByteLru<u64, Rc<Paragraph>>,
+    pub(crate) layouts: crate::engine::Layouts,
     rasters: ByteLru<RasterKey, Raster>,
     rasterizations: u64,
-    fonts: FontCollection,
+    pub(crate) fonts: FontCollection,
     families: lru::LruCache<Arc<str>, Arc<str>>,
     #[cfg(test)]
     family_probes: u64,
-    pub(crate) font_assets: Vec<FontAsset>,
     intrinsic: ByteLru<u64, Intrinsic>,
     intrinsic_measurements: u64,
 }
@@ -181,15 +152,13 @@ impl Cache {
 
     pub(crate) fn new() -> Self {
         Self {
-            last_layout_hit: false,
-            layouts: ByteLru::new(512),
+            layouts: crate::engine::Layouts::default(),
             rasters: ByteLru::new(1024),
             rasterizations: 0,
             fonts: FontCollection::default(),
             families: lru::LruCache::new(NonZeroUsize::new(128).unwrap()),
             #[cfg(test)]
             family_probes: 0,
-            font_assets: Vec::new(),
             intrinsic: ByteLru::new(128),
             intrinsic_measurements: 0,
         }
@@ -241,13 +210,8 @@ impl Cache {
             return Err(rejected("too many CoreText rich spans"));
         }
         if request.runs.iter().any(|run| {
-            run.range.start > run.range.end
-                || run.range.end > request.text.len()
-                || !request.text.is_char_boundary(run.range.start)
-                || !request.text.is_char_boundary(run.range.end)
-                || !run.font_size.is_finite()
-                || run.font_size <= 0.
-                || run.font_size > 4096.
+            request.text.get(run.range.clone()).is_none()
+                || !crate::engine::valid_font_size(f64::from(run.font_size))
                 || run.line_height.is_some()
         }) {
             return Err(rejected(
@@ -272,16 +236,14 @@ impl Cache {
         {
             return Err(rejected("invalid CoreText paragraph width"));
         }
-        self.last_layout_hit = false;
-        let mut geometry = (*request).clone();
-        geometry.color = [0; 4];
-        let key = geometry.fingerprint();
-        if let Some(p) = self.layouts.get(&key)
-            && *p.request == geometry
-        {
-            self.last_layout_hit = true;
-            return Ok(p.clone());
-        }
+        self.cached_layout(request, 1.)
+    }
+
+    pub(crate) fn shape(
+        &mut self,
+        request: ParagraphRequest,
+        _scale: f64,
+    ) -> Result<(Paragraph, usize), ParagraphError> {
         let family = self.resolve_family(&request.family)?;
         let mut source_native = Request::new(&request.text);
         source_native.family = &family;
@@ -352,19 +314,13 @@ impl Cache {
         } else {
             source_spans.clone()
         };
-        let align = match request.align {
-            TextAlign::Start => Alignment::Start,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::End => Alignment::End,
-            TextAlign::Justify => Alignment::Justify,
-        };
         let layout = if request.wrap && !request.ellipsis {
-            Layout::with_alignment_styled(&native, &native_spans, width, height, align)
+            Layout::with_alignment_styled(&native, &native_spans, width, height, request.align)
         } else {
-            Layout::without_wrapping_styled(&native, &native_spans, width, height, align)
+            Layout::without_wrapping_styled(&native, &native_spans, width, height, request.align)
         }
         .map_err(|e| rejected(e.to_string()))?;
-        let mut source = geometry.clone();
+        let mut source = request.clone();
         source.width = None;
         source.wrap = false;
         source.align = TextAlign::Start;
@@ -442,13 +398,13 @@ impl Cache {
             });
         }
         let bytes = std::mem::size_of::<Paragraph>()
-            + geometry.family.len()
-            + geometry.text.len() * 32
+            + request.family.len()
+            + request.text.len() * 32
             + std::mem::size_of_val(layout.lines())
             + layout.lines().len() * 128
             + std::mem::size_of_val(line_inks.as_slice());
-        let p = Rc::new(Paragraph {
-            request: Arc::new(geometry),
+        let p = Paragraph {
+            request: Arc::new(request),
             layout,
             ink: ink.unwrap_or([0.; 4]),
             line_inks,
@@ -457,9 +413,8 @@ impl Cache {
             visible_lines,
             visible_end,
             visible_size,
-        });
-        self.layouts.put(key, p.clone(), bytes, LIMIT);
-        Ok(p)
+        };
+        Ok((p, bytes))
     }
     #[tracing::instrument(name = "plico_text.coretext_images", skip_all)]
     fn images(
@@ -593,38 +548,29 @@ impl Cache {
         Ok(Rc::new(images))
     }
 
-    pub(crate) fn install_font(&mut self, asset: &FontAsset) -> Result<(), ParagraphError> {
-        self.fonts
-            .register(asset.bytes(), asset.family())
-            .map_err(|e| rejected(e.to_string()))
+    pub(crate) fn backend_stats(&self) -> crate::ParagraphCacheStats {
+        let (rasters, raster_bytes) = self.rasters.stats();
+        let (intrinsic_entries, intrinsic_bytes) = self.intrinsic.stats();
+        crate::ParagraphCacheStats {
+            rasters,
+            raster_bytes,
+            rasterizations: self.rasterizations,
+            intrinsic_entries,
+            intrinsic_bytes,
+            intrinsic_measurements: self.intrinsic_measurements,
+            ..Default::default()
+        }
     }
 
     pub(crate) fn clear(&mut self) {
         self.families.clear();
-        self.layouts.clear();
+        self.layouts.entries.clear();
         self.rasters.clear();
         self.intrinsic.clear();
     }
 }
 
 impl TextSystem {
-    /// Accounted CPU cache payload, excluding external references and native library storage.
-    pub fn cache_stats(&self) -> MacosTextCacheStats {
-        let c = self.cache.borrow();
-        let (layouts, layout_bytes) = c.layouts.stats();
-        let (rasters, raster_bytes) = c.rasters.stats();
-        let (intrinsic_entries, intrinsic_bytes) = c.intrinsic.stats();
-        MacosTextCacheStats {
-            layouts,
-            layout_bytes,
-            rasters,
-            raster_bytes,
-            rasterizations: c.rasterizations,
-            intrinsic_entries,
-            intrinsic_bytes,
-            intrinsic_measurements: c.intrinsic_measurements,
-        }
-    }
     /// Rasterize only visible portions of a CoreText paragraph.
     pub fn paragraph_images(
         &mut self,
@@ -633,13 +579,7 @@ impl TextSystem {
         phase: f64,
         clip: [f64; 4],
     ) -> Result<PreparedParagraph, ParagraphError> {
-        if !crate::valid_device_scale(scale)
-            || !phase.is_finite()
-            || !(0. ..1.).contains(&phase)
-            || clip.iter().any(|v| !v.is_finite() || v.abs() > 1e9)
-            || clip[2] < clip[0]
-            || clip[3] < clip[1]
-        {
+        if !crate::valid_sampling(scale, [phase, 0.]) || !crate::raster_bounds::valid_clip(clip) {
             return Err(rejected("invalid CoreText sampling/clip"));
         }
         let mut cache = self.cache.borrow_mut();
@@ -713,7 +653,7 @@ mod tests {
 
     #[test]
     fn application_font_alias_survives_engine_reinstallation_and_cache_trim() {
-        let asset = FontAsset::from_static(include_bytes!(
+        let asset = crate::FontAsset::from_static(include_bytes!(
             "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
         ))
         .with_family("Private CoreText Fixture");
@@ -757,7 +697,7 @@ mod tests {
                 scale,
             };
             next.register_font(&asset.clone()).unwrap();
-            assert_eq!(cache.borrow().font_assets.len(), 1);
+            assert_eq!(next.cache_stats().fonts, 1);
             next.clear();
             let restored = next.layout(Arc::new(request.clone())).unwrap();
             assert_eq!(restored.metrics().width, first.metrics().width);
@@ -799,7 +739,7 @@ mod tests {
         assert!(offscreen.is_empty());
         assert_eq!(calls, c.rasterizations);
         c.clear();
-        assert_eq!(c.layouts.stats(), (0, 0));
+        assert_eq!(c.layouts.entries.stats(), (0, 0));
         assert_eq!(c.rasters.stats(), (0, 0));
         assert!(p.caret_rect(1).is_some());
         assert!(
@@ -889,13 +829,8 @@ mod tests {
             assert!(image.width <= 120 + 256 && image.height <= 80 + 64);
         }
         let mut run = crate::TextRun {
-            range: 0..1,
-            font_size: declaration.font_size * 1.5,
             font_weight: 700.,
-            font_italic: false,
-            line_height: None,
-            strikethrough: false,
-            color: [255, 0, 0, 255],
+            ..crate::TextRun::new(0..1, declaration.font_size * 1.5, [255, 0, 0, 255])
         };
         declaration.runs = Arc::from([run.clone()]);
         let styled = c.layout(Arc::new(declaration.clone())).unwrap();

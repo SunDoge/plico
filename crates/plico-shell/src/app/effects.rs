@@ -13,7 +13,7 @@ impl App {
         run: F,
     ) where
         F: FnOnce(Option<&dyn crate::system::Window>) -> T,
-        T: Future<Output = crate::EffectResult> + 'static,
+        T: Future<Output = EffectResult> + 'static,
     {
         #[cfg(any(
             target_os = "linux",
@@ -26,7 +26,7 @@ impl App {
             .as_ref()
             .and_then(|services| services.dialog_parent.as_ref())
             .map(|p| p as &dyn crate::system::Window);
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         let parent = self.state.as_ref().map(|shell| &**shell.window());
         let future = run(parent);
         self.pending_modal_effects.push(Box::pin(async move {
@@ -49,7 +49,7 @@ impl App {
         {
             let queue = host.dialogs.clone();
             return self.push_modal_effect(id, op, move |_| {
-                super::wayland_message::show(parent, dialog, queue)
+                wayland_message::show(parent, dialog, queue)
             });
         }
         match dialog {
@@ -71,13 +71,10 @@ impl App {
     ) -> Option<EffectResult> {
         match handler {
             Some(submit) => submit(self, request),
-            None => Some(EffectResult::Error {
-                code: EffectErrorCode::Unsupported,
-                message: format!(
-                    "No desktop service registered for {:?}",
-                    request.payload.op()
-                ),
-            }),
+            None => Some(EffectErrorCode::Unsupported.with_message(format!(
+                "No desktop service registered for {:?}",
+                request.payload.op()
+            ))),
         }
     }
 
@@ -99,18 +96,12 @@ impl App {
             EffectPayload::ClipboardClearIfOwned => self.clear_owned_clipboard(),
             EffectPayload::ClipboardListFormats => match self.available_clipboard_formats() {
                 Ok(formats) => EffectResult::ClipboardFormats(formats),
-                Err(message) => EffectResult::Error {
-                    code: EffectErrorCode::PlatformFailure,
-                    message,
-                },
+                Err(message) => EffectErrorCode::PlatformFailure.with_message(message),
             },
             #[cfg(feature = "clipboard")]
             EffectPayload::ClipboardRead => EffectResult::ClipboardText(self.read_clipboard_text()),
             EffectPayload::ClipboardWrite { text } => {
-                self.write_clipboard_content(crate::ClipboardContent {
-                    text: Some(text),
-                    ..Default::default()
-                })
+                self.write_clipboard_content(crate::ClipboardContent::text(text))
             }
             #[cfg(feature = "clipboard")]
             EffectPayload::ClipboardReadContent => {
@@ -131,15 +122,9 @@ impl App {
             EffectPayload::OpenUrl { url } => match allowed_external_url(&url) {
                 Some(url) => match open::that_detached(url.as_str()) {
                     Ok(()) => EffectResult::Unit,
-                    Err(error) => EffectResult::Error {
-                        code: EffectErrorCode::PlatformFailure,
-                        message: error.to_string(),
-                    },
+                    Err(error) => EffectErrorCode::PlatformFailure.with_message(error.to_string()),
                 },
-                None => EffectResult::Error {
-                    code: EffectErrorCode::InvalidRequest,
-                    message: "refused unsafe external URL".into(),
-                },
+                None => EffectErrorCode::InvalidRequest.with_message("refused unsafe external URL"),
             },
             _ => unreachable!("mismatched url effect"),
         })
@@ -171,30 +156,17 @@ impl App {
 
         Some(match request.payload {
             EffectPayload::NotificationShow(request) if request.title.trim().is_empty() => {
-                EffectResult::Error {
-                    code: EffectErrorCode::InvalidRequest,
-                    message: "notification title must not be empty".into(),
-                }
+                EffectErrorCode::InvalidRequest.with_message("notification title must not be empty")
             }
             EffectPayload::NotificationShow(request) => {
                 let app_name = self.window_options.title.clone();
-                let completion_tx = self.effect_sender();
-                let wake = self.wake_callback.clone();
+                let reply = self.deferred_reply(id, op);
                 std::thread::spawn(move || {
                     let result = match crate::system::show_notification(&app_name, request) {
                         Ok(()) => EffectResult::Unit,
-                        Err(message) => EffectResult::Error {
-                            code: EffectErrorCode::PlatformFailure,
-                            message,
-                        },
+                        Err(message) => EffectErrorCode::PlatformFailure.with_message(message),
                     };
-                    if completion_tx
-                        .send(crate::EffectCompletion { id, op, result })
-                        .is_ok()
-                        && let Some(wake) = wake
-                    {
-                        wake();
-                    }
+                    reply(result);
                 });
                 return None;
             }
@@ -240,10 +212,7 @@ impl App {
             }
             EffectPayload::WindowControl { window_id, command } => {
                 match window_id {
-                    #[cfg(all(
-                        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                        feature = "wgpu"
-                    ))]
+                    #[cfg(desktop_gpu)]
                     id if self.native_host.is_some()
                         && id.unwrap_or(self.window_key) == self.window_key
                         && command == WindowCommand::StartDragging =>
@@ -251,10 +220,7 @@ impl App {
                         self.arm_window_drag();
                     }
                     Some(window_id) => self.pending_window_commands.push((window_id, command)),
-                    #[cfg(all(
-                        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                        feature = "wgpu"
-                    ))]
+                    #[cfg(desktop_gpu)]
                     None if self.native_host.is_some()
                         || self.lifecycle.presence() == WindowPresence::SurfaceReleased =>
                     {
@@ -298,14 +264,13 @@ impl App {
                 });
                 return None;
             }
-            EffectPayload::Invalid { message, .. } => EffectResult::Error {
-                code: EffectErrorCode::InvalidRequest,
-                message,
-            },
+            EffectPayload::Invalid { message, .. } => {
+                EffectErrorCode::InvalidRequest.with_message(message)
+            }
         })
     }
 
-    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    #[cfg(desktop_target)]
     pub(super) fn complete_menu(&mut self, id: crate::EffectId, result: EffectResult) {
         self.source.complete_effect(crate::EffectCompletion {
             id,
@@ -330,20 +295,27 @@ impl App {
         changed
     }
 
-    #[cfg(any(
-        test,
-        feature = "notifications",
-        all(
-            target_os = "linux",
-            feature = "wgpu",
-            any(feature = "clipboard", feature = "wayland")
-        )
-    ))]
-    pub(super) fn effect_sender(&self) -> Sender<crate::EffectCompletion> {
-        self.effect_completions
+    #[cfg(any(linux_selection, feature = "notifications", test))]
+    pub(super) fn deferred_reply(
+        &self,
+        id: crate::EffectId,
+        op: crate::EffectOp,
+    ) -> impl FnOnce(EffectResult) + use<> {
+        let sender = self
+            .effect_completions
             .get_or_init(std::sync::mpsc::channel)
             .0
-            .clone()
+            .clone();
+        let wake = self.wake_callback.clone();
+        move |result| {
+            if sender
+                .send(crate::EffectCompletion { id, op, result })
+                .is_ok()
+                && let Some(wake) = wake
+            {
+                wake();
+            }
+        }
     }
 
     pub(super) fn poll_effect_completions(&mut self) -> bool {

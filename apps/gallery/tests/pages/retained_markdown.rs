@@ -3,8 +3,7 @@ use std::time::Duration;
 use super::support::mount;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, SemanticAction, SemanticRole, SemanticToggleState, UiEvent,
-    WheelDeltaMode,
+    FrameSource, Point, SemanticAction, SemanticRole, SemanticToggleState, UiEvent,
 };
 use plico_tree::TreeTester;
 
@@ -71,7 +70,7 @@ fn reply_finishes_keeps_paragraphs_within_the_transcript_and_becomes_idle() {
     let paragraph = &stream.document().blocks()[1].children[0];
     assert!(paragraph.spans.len() >= 3);
     let bounds = test.text_bounds(&paragraph.text).unwrap();
-    let viewport = test.find("Reply").unwrap().bounds;
+    let viewport = test.expect("Reply").bounds;
     assert!(bounds.x0 >= f64::from(viewport[0]) && bounds.x1 <= f64::from(viewport[2]));
     assert!(!test.frame_pending());
     let parsed_bytes = stream.document().parsed_bytes;
@@ -100,15 +99,10 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
                 .find_map(|child| find(tree, child, target))
         }
 
-        let target = test.find("Reply").unwrap().id;
+        let target = test.expect("Reply").id;
         let tree = &test.source.tree;
         let node = find(tree, tree.root(), target).unwrap();
-        let scroll = tree
-            .mounted_widget(node)
-            .unwrap()
-            .as_any()
-            .downcast_ref::<ScrollWidget>()
-            .unwrap();
+        let scroll = tree.get_widget::<ScrollWidget>(node).unwrap();
         (scroll.offset(), scroll.max_scroll())
     }
 
@@ -122,12 +116,9 @@ fn wheel_up_releases_follow_and_explicit_resume_returns_to_the_tail() {
         let (bottom, max) = transcript_offset(&test);
         assert!(bottom > 0. && (bottom - max).abs() < 0.1);
 
-        let event = UiEvent::scroll(
-            Point::center_of(test.find("Reply").unwrap().bounds),
-            [0., delta],
-            WheelDeltaMode::Pixel,
-        );
-        assert!(test.source.dispatch(&mut test.text, event).handled);
+        let event =
+            UiEvent::scroll_pixels(Point::center_of(test.expect("Reply").bounds), [0., delta]);
+        test.dispatch_without_frame(event).assert_handled();
         test.frame();
         assert!(test.settle_for(120, Duration::from_millis(16)));
         assert!(!test.view().markdown_chat.follow);
@@ -155,26 +146,21 @@ fn inline_anchor_and_email_activate_at_their_glyph_positions() {
 
     let links = test.text_bounds("Go to the end · Email example").unwrap();
     let y = links.center().y;
-    let text_id = test.find("Go to the end · Email example").unwrap().id;
+    let text_id = test.expect("Go to the end · Email example").id;
     let last_link_pixel = (0..links.width().ceil() as usize)
         .rev()
         .find(|x| {
             test.source
                 .pointer_target(
-                    Point {
-                        x: links.x0 + *x as f64,
-                        y,
-                    },
+                    Point::new(links.x0 + *x as f64, y),
                     plico_renderer::PointerButton::Primary,
                 )
                 .is_some_and(|(target, _)| target == text_id)
         })
         .expect("the email link should have a hit region");
     test.click_point((links.x0 + last_link_pixel as f64) as f32, y as f32);
-    assert!(
-        matches!(test.source.take_effect().map(|effect| effect.payload),
-        Some(plico_renderer::platform::EffectPayload::OpenUrl { url }) if url == "mailto:hello@example.org?subject=Markdown")
-    );
+    std::assert_matches!(test.source.take_effect().map(|effect| effect.payload),
+        Some(plico_renderer::platform::EffectPayload::OpenUrl { url }) if url == "mailto:hello@example.org?subject=Markdown");
 }
 
 #[test]
@@ -191,18 +177,11 @@ fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
         .expect("laid-out inline link")
         .bounds;
     let link = plico::drawing::Rect::new(left.into(), top.into(), right.into(), bottom.into());
-    let move_pointer = |test: &mut plico_tree::TreeTester<_>, position| {
-        test.dispatch_event(UiEvent::Pointer(plico_renderer::PointerEvent {
-            phase: plico_renderer::PointerPhase::Move,
-            position,
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+    let move_pointer = |test: &mut TreeTester<_>, position| {
+        test.dispatch_event(UiEvent::mouse_move(position));
     };
     let label = "CommonMark specification\nhttps://commonmark.org/";
-    let bounds = |test: &plico_tree::TreeTester<_>| {
+    let bounds = |test: &TreeTester<_>| {
         test.semantics()
             .node_by_role(SemanticRole::Tooltip, label, None)
             .map(|node| node.bounds)
@@ -216,12 +195,6 @@ fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
     let [left, _, right, bottom] = bounds(&test).expect("preview over link");
     assert!((f64::from((left + right) / 2.) - link.center().x).abs() < 3.);
     assert!(f64::from(bottom) <= link.y0);
-    move_pointer(
-        &mut test,
-        Point {
-            x: link.x1 + 6.,
-            y: link.center().y,
-        },
-    );
+    move_pointer(&mut test, Point::new(link.x1 + 6., link.center().y));
     assert!(bounds(&test).is_none());
 }

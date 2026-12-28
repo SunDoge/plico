@@ -41,7 +41,14 @@ impl UiKind {
     }
 }
 
+fn valid_tracks(tracks: &[UiTrack]) -> bool {
+    tracks.len() <= 1024 && tracks.iter().all(|t| t.native().valid())
+}
+
+// Common box-style setters share these targets. Variant-specific targets
+// replace the list. Value checks run for raw specs and generated methods alike.
 #[derive(Tyle, plico_macros::TyleProperties)]
+#[builder(Layout, Scroll, Grid, Button, Box, Input)]
 #[native_builder(
     Input = plico_tree::widgets::TextInput<'a>,
     Layout = plico_tree::widgets::Flex,
@@ -53,34 +60,31 @@ impl UiKind {
     Toggle = plico_tree::widgets::Toggle<'a>
 )]
 pub(crate) enum UiProperty {
-    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle)]
+    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle, check = length(*value))]
     Gap(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     Padding(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle)]
+    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle, check = length(*value))]
     Width(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle)]
+    #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle, check = length(*value))]
     Height(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
+    Square(f32),
     WidthFull,
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     HeightFull,
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     Radius(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input, Text)]
+    #[builder(Layout, Scroll, Grid, Button, Box, Input, Text, check = length(*value))]
     Grow(f32),
-    #[builder(Layout, Text, Button, Input, Toggle)]
+    #[builder(Layout, Text, Button, Input, Toggle, check = positive(*value))]
     FontSize(f32),
-    #[builder(Text, Button)]
+    #[builder(Text, Button, check = (1..=1000).contains(value))]
     Weight(u16),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Background(UiColor),
     #[builder(Layout, Text, Button, Input, name = "color")]
     #[apply(Layout = b.text_color(value.native()), Button = b.text_color(value.native()))]
     Foreground(UiColor),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Align(UiAlign),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Justify(UiJustify),
     #[builder(Button)]
     Primary,
@@ -88,13 +92,16 @@ pub(crate) enum UiProperty {
     Ghost,
     #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle)]
     Disabled(bool),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     Shrink(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingX(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
-    Border { width: f32, color: UiColor },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*width))]
+    Border {
+        width: f32,
+        color: UiColor,
+    },
+    #[builder(check = x.is_finite() && y.is_finite() && length(*blur) && unit(*opacity))]
     #[apply(all = b.elevation(shadow(*color, *x, *y, *blur, *opacity)))]
     Shadow {
         color: UiColor,
@@ -103,13 +110,11 @@ pub(crate) enum UiProperty {
         blur: f32,
         opacity: f32,
     },
-    #[builder(Text)]
+    #[builder(Text, check = positive(*value))]
     LineHeight(f32),
     #[builder(Text)]
     Ellipsis(bool),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     HoverBackground(UiColor),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     PressedBackground(UiColor),
     #[builder(Button)]
     #[apply(Button = b.aria_expanded(*value))]
@@ -120,108 +125,122 @@ pub(crate) enum UiProperty {
     ToggleState(bool),
     #[builder(Button, Scroll)]
     AriaLabel(String),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     WidthPercent(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     HeightPercent(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
-    Size { width: f32, height: f32 },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*width) && length(*height))]
+    Size {
+        width: f32,
+        height: f32,
+    },
     SizeFull,
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    AbsoluteFill,
+    FlexWidth,
+    FlexHeight,
+    #[builder(check = length(*value))]
     MinWidth(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     MinHeight(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     MaxWidth(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     MaxHeight(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = positive(*value))]
     AspectRatio(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     BoxSizing(UiBoxSizing),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingY(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingTop(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingBottom(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingLeft(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     PaddingRight(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     Margin(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginX(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginY(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginLeft(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginRight(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginTop(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = value.is_finite())]
     MarginBottom(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     Capsule(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = length(*value))]
     Circle(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Center,
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = unit(*value))]
     CornerSmoothing(f32),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Position(UiPosition),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
-    Absolute { x: f32, y: f32 },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
-    AbsoluteRight { right: f32, top: f32 },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
-    AbsoluteBottomRight { right: f32, bottom: f32 },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    #[builder(check = x.is_finite() && y.is_finite())]
+    Absolute {
+        x: f32,
+        y: f32,
+    },
+    #[builder(check = right.is_finite() && top.is_finite())]
+    AbsoluteRight {
+        right: f32,
+        top: f32,
+    },
+    #[builder(check = right.is_finite() && bottom.is_finite())]
+    AbsoluteBottomRight {
+        right: f32,
+        bottom: f32,
+    },
     Selected(bool),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Clip(bool),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Material(UiGlass),
     #[builder(Layout, Scroll, Grid, Button, Box, Input, Toggle)]
     Direction(UiDirection),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input, Text)]
+    #[builder(Layout, Scroll, Grid, Button, Box, Input, Text, check = unit(*value))]
     Opacity(f32),
     #[builder(Layout, Scroll, Grid, Button, Box, Input, Text)]
     Wrap(bool),
     #[builder(Layout, Button, Box)]
     Cursor(UiCursor),
-    #[builder(Layout)]
-    GridCell { column_index: i16, row_index: i16 },
-    #[builder(Layout)]
+    #[builder(Layout, check = *column_index != 0 && *row_index != 0)]
+    GridCell {
+        column_index: i16,
+        row_index: i16,
+    },
+    #[builder(Layout, check = *column_index != 0 && *row_index != 0 && *columns > 0 && *rows > 0)]
     GridCellSpan {
         column_index: i16,
         row_index: i16,
         columns: u16,
         rows: u16,
     },
-    #[builder(Layout)]
+    #[builder(Layout, check = *value > 0)]
     ColumnSpan(u16),
     #[builder(Layout)]
     GridArea(String),
     #[builder(Layout)]
     Reverse(bool),
-    #[builder(Layout)]
+    #[builder(Layout, check = length(*value))]
     FlexBasis(f32),
     #[builder(Layout)]
     AlignSelf(UiAlign),
-    #[builder(Layout)]
-    Translate { x: f32, y: f32 },
-    #[builder(Layout)]
+    #[builder(Layout, check = x.is_finite() && y.is_finite())]
+    Translate {
+        x: f32,
+        y: f32,
+    },
+    #[builder(Layout, check = length(*value))]
     Scale(f32),
-    #[builder(Layout)]
+    #[builder(Layout, check = length(*value))]
     Blur(f32),
     #[builder(Layout)]
     SnapAlign(UiAlign),
-    #[builder(Layout)]
+    #[builder(Layout, check = length(*value))]
     StickyHeader(f32),
     #[builder(Layout)]
     MatchedGeometry(String),
@@ -235,33 +254,33 @@ pub(crate) enum UiProperty {
     AriaLog(String),
     #[builder(Layout, Text)]
     Selectable(bool),
-    #[builder(Layout, Button)]
+    #[builder(Layout, Button, check = value.valid())]
     AnimateStyle(UiAnimation),
     #[builder(Layout, Button)]
     TrackHover,
-    #[builder(Layout, Box)]
+    #[builder(Layout, Box, check = value.valid())]
     AnimateLayout(UiAnimation),
-    #[builder(Grid)]
+    #[builder(Grid, check = valid_tracks(value))]
     GridColumns(Vec<UiTrack>),
-    #[builder(Grid)]
+    #[builder(Grid, check = valid_tracks(value))]
     GridRows(Vec<UiTrack>),
-    #[builder(Grid)]
+    #[builder(Grid, check = valid_tracks(value))]
     GridAutoRows(Vec<UiTrack>),
-    #[builder(Grid)]
+    #[builder(Grid, check = valid_tracks(value))]
     GridAutoColumns(Vec<UiTrack>),
     #[builder(Grid)]
     GridFlow(UiGridFlow),
-    #[builder(Grid)]
+    #[builder(Grid, check = length(*value))]
     ColumnGap(f32),
-    #[builder(Grid)]
+    #[builder(Grid, check = length(*value))]
     RowGap(f32),
     #[builder(Scroll)]
     Axis(UiAxis),
     #[builder(Scroll)]
     BothAxes,
-    #[builder(Scroll)]
+    #[builder(Scroll, check = value.is_finite())]
     ScrollTo(f32),
-    #[builder(Scroll)]
+    #[builder(Scroll, check = value.is_finite())]
     ScrollBy(f32),
     #[builder(Scroll)]
     Snap(UiSnap),
@@ -269,13 +288,13 @@ pub(crate) enum UiProperty {
     FitContent,
     #[builder(Scroll)]
     FitCrossAxis,
-    #[builder(Scroll)]
+    #[builder(Scroll, check = positive(*aspect_ratio) && positive(*zoom) && unit(*cross_position))]
     ZoomedContent {
         aspect_ratio: f32,
         zoom: f32,
         cross_position: f32,
     },
-    #[builder(Button)]
+    #[builder(Button, check = value.is_finite())]
     FocusRingOffset(f32),
     #[builder(Button)]
     FocusRingColor(UiColor),
@@ -295,7 +314,7 @@ pub(crate) enum UiProperty {
     BreakAll(bool),
     #[builder(Text)]
     TabularNums(bool),
-    #[builder(Text)]
+    #[builder(Text, check = (1..=6).contains(value))]
     AriaHeading(u8),
     #[builder(Text)]
     Status,
@@ -309,13 +328,22 @@ pub(crate) enum UiProperty {
     IndicatorOnly,
     #[builder(Layout, Button)]
     #[apply(all = b.track_hover())]
-    OnHover { entered: String, left: String },
+    OnHover {
+        entered: String,
+        left: String,
+    },
     #[builder(Button)]
     #[apply(Button = b.track_press())]
-    OnPress { down: String, up: String },
+    OnPress {
+        down: String,
+        up: String,
+    },
     #[builder(Button, Input)]
     #[apply(Button = b.track_focus(), Input = b.rebuild_on_focus(true))]
-    OnFocus { gained: String, lost: String },
+    OnFocus {
+        gained: String,
+        lost: String,
+    },
     #[builder(Button)]
     #[apply(Button = b.secondary_clicks())]
     OnSecondaryClick(String),
@@ -325,7 +353,7 @@ pub(crate) enum UiProperty {
     #[builder(Scroll)]
     #[apply(Scroll = b.track_offset())]
     OnScroll(String),
-    #[builder(Layout)]
+    #[builder(Layout, check = x.is_finite() && y.is_finite() && length(*scale) && motion.valid())]
     #[apply(Layout = b)]
     LivePose {
         x: f32,
@@ -333,20 +361,28 @@ pub(crate) enum UiProperty {
         scale: f32,
         motion: UiAnimation,
     },
-    #[builder(Layout)]
+    #[builder(Layout, check = unit(*alpha) && motion.valid())]
     #[apply(Layout = b)]
-    LiveOpacity { alpha: f32, motion: UiAnimation },
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
+    LiveOpacity {
+        alpha: f32,
+        motion: UiAnimation,
+    },
+    #[builder(check = value.all(length))]
     PaddingEdges(UiEdges),
-    #[builder(Layout, Scroll, Grid, Button, Box, Input)]
     Elevation(UiElevation),
-    #[builder(Scroll)]
+    #[builder(Scroll, check = start.is_finite() && end.is_finite() && start <= end)]
     #[apply(Scroll = b.reveal_range(Some((*start, *end))))]
-    RevealRange { start: f32, end: f32 },
-    #[builder(Scroll)]
+    RevealRange {
+        start: f32,
+        end: f32,
+    },
+    #[builder(Scroll, check = *extent > 0. && ((*index as f32 + 1.) * extent).is_finite())]
     #[apply(Scroll = b.reveal_item(Some(*index as usize), *extent))]
-    RevealItem { index: u32, extent: f32 },
-    #[builder(Grid)]
+    RevealItem {
+        index: u32,
+        extent: f32,
+    },
+    #[builder(Grid, check = template(columns, rows, areas).valid())]
     #[apply(Grid = b.grid_template(template(columns, rows, areas)).expect("validated grid template"))]
     GridTemplate {
         columns: Vec<UiTrack>,
@@ -370,7 +406,7 @@ pub(crate) enum UiProperty {
     #[builder(Layout, Button, Text)]
     #[apply(all = b)]
     OnLayout(String),
-    #[builder(Layout)]
+    #[builder(Layout, check = unit(*amount) && margin.all(f32::is_finite))]
     #[apply(all = b)]
     OnInView {
         amount: f32,
@@ -380,13 +416,14 @@ pub(crate) enum UiProperty {
     },
     #[builder(Layout)]
     #[apply(all = b)]
-    OnHoverWithin { entered: String, left: String },
+    OnHoverWithin {
+        entered: String,
+        left: String,
+    },
     #[builder(Input)]
     Search(bool),
     #[builder(Input)]
     Borderless,
-    #[builder(Input)]
-    PaddingZero,
     #[builder(Input)]
     ValidationError(String),
     #[builder(Input)]
@@ -407,12 +444,18 @@ pub(crate) enum UiProperty {
     #[builder(Layout)]
     #[apply(Layout = b.track_hover())]
     OnPointer(String),
-    #[builder(Layout)]
+    #[builder(Layout, check = plico::PinnedRect::new(rest.native(), shown.native()).is_some())]
     #[apply(Layout = b.pinned_rect(plico::PinnedRect::new(rest.native(), shown.native()).expect("validated pinned rectangle")))]
-    PinnedRect { rest: UiRect, shown: UiRect },
-    #[builder(Button)]
+    PinnedRect {
+        rest: UiRect,
+        shown: UiRect,
+    },
+    #[builder(Button, check = bounds.bounds().is_finite() && bounds.width > 0. && bounds.height > 0.)]
     #[apply(Button = b.custom_tooltip(message.as_str(), bounds.bounds()))]
-    CustomTooltip { message: String, bounds: UiRect },
+    CustomTooltip {
+        message: String,
+        bounds: UiRect,
+    },
     #[builder(Button)]
     TrackFocus,
     #[builder(Button)]
@@ -423,6 +466,8 @@ pub(crate) enum UiProperty {
     #[builder(Scroll)]
     #[apply(Scroll = b.track_offset())]
     OnViewport(String),
+    #[builder(check = value.all(f32::is_finite))]
+    AbsoluteInsets(UiEdges),
 }
 
 #[cfg(feature = "compiler")]
@@ -510,17 +555,7 @@ pub(crate) fn emit_builders(used: impl Fn(&str) -> bool, mut emit: impl FnMut(&s
 }
 
 fn shadow(color: UiColor, x: f32, y: f32, blur: f32, opacity: f32) -> plico::Elevation {
-    plico::Elevation {
-        contact: Some(plico::BoxShadow {
-            color: color.into(),
-            offset_x: x,
-            offset_y: y,
-            blur,
-            spread: 0.,
-            opacity,
-        }),
-        ambient: None,
-    }
+    plico::Elevation::contact(plico::BoxShadow::new([x, y], blur, opacity).color(color.into()))
 }
 
 pub(super) fn template(

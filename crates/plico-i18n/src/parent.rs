@@ -69,8 +69,7 @@ fn likely_script(language: &str) -> Option<&'static [u8]> {
     let records = exceptions.as_chunks::<3>().0;
     let index =
         records.binary_search_by_key(&(ordinal as u16), |r| u16::from_be_bytes([r[0], r[1]]));
-    Some(match index {
-        Ok(i) => &scripts.as_chunks::<4>().0[usize::from(records[i][2])],
-        Err(_) => b"Latn",
-    })
+    Some(index.map_or(b"Latn", |i| {
+        &scripts.as_chunks::<4>().0[usize::from(records[i][2])]
+    }))
 }

@@ -17,7 +17,10 @@ pub(super) struct SolidSpan {
 // reserve their AA fringe. Don't infer bounds for transforms or effects.
 fn painted_bottom(item: &Instance) -> f32 {
     let [_, y, _, h] = item.rect;
-    if item.color[3] == 2. || item.config[2] == 1. || (item.config[2] == 0. && item.uv[2] != 0.) {
+    if item.backdrop_slot().is_some()
+        || item.config[2] == 1.
+        || (item.config[2] == 0. && item.uv[2] != 0.)
+    {
         f32::INFINITY
     } else if item.config[2] == 0.
         && item.config[1] == 0.
@@ -100,7 +103,7 @@ impl SolidSpan {
         size: [u32; 2],
     ) -> bool {
         let [x, y, w, h] = item.rect;
-        if item.color[3] == 2. || item.config[2] == 1. {
+        if item.backdrop_slot().is_some() || item.config[2] == 1. {
             *span = None;
             return true;
         }
@@ -162,7 +165,7 @@ impl SolidSpan {
 #[cfg(test)]
 mod tests {
     use super::super::{DrawSource, Quad, Renderer};
-    use crate::render_fixture::render_draws;
+    use crate::render_fixture::RenderFixture;
 
     #[plico_test::gpu]
     fn clear_fills_skip_only_untouched_aligned_pixels(mut renderer: Renderer) {
@@ -189,10 +192,10 @@ mod tests {
             (overlap, row, 3),
         ] {
             let items = [&panel, &separator, &fill, &ink].map(crate::Draw::Quad);
-            renderer.force_no_occlusion_culling(true);
-            let expected = render_draws(&mut renderer, &items, size, [0.; 4]);
-            renderer.force_no_occlusion_culling(false);
-            let actual = render_draws(&mut renderer, &items, size, [0.; 4]);
+            renderer.override_paths(|o| o.no_occlusion_culling = true);
+            let expected = renderer.render_draws(&items, size, [0.; 4]);
+            renderer.override_paths(|o| o.no_occlusion_culling = false);
+            let actual = renderer.render_draws(&items, size, [0.; 4]);
             assert_eq!(renderer.batch_stats.instances, count);
             assert!(actual == expected, "clear fill changed rendered pixels");
         }
@@ -210,7 +213,7 @@ mod tests {
         for (y, count) in [(63., 2), (63.25, 3), (64., 3)] {
             let rule = Quad::new([8., y, 496., 1.], [1., 0., 0., 1.]);
             let draws = [&panel, &rule, &row].map(crate::Draw::Quad);
-            let expected = render_draws(&mut renderer, &draws, size, bg);
+            let expected = renderer.render_draws(&draws, size, bg);
             let encoder = renderer
                 .encode_frame_regions(
                     DrawSource::Borrowed(&draws),
@@ -227,10 +230,9 @@ mod tests {
     }
 
     #[plico_test::gpu]
-    fn matching_row_fills_respect_intervening_ink_and_panel_coverage() {
+    fn matching_row_fills_respect_intervening_ink_and_panel_coverage(mut renderer: Renderer) {
         let size = [512, 320];
         let bg = [0., 0., 0., 1.];
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let color = [0.2, 0.4, 0.8, 1.];
         let mut panel = Quad::new([8., 5.25, 496., 300.], color);
         panel.radii = [16.; 4];
@@ -256,7 +258,7 @@ mod tests {
         for (base, count) in [(panel, 6), (translucent, 7), (clipped, 7), (fractional, 7)] {
             let draws =
                 [&base, &first, &ink, &next, &overlap, &interior, &bottom].map(crate::Draw::Quad);
-            let expected = render_draws(&mut renderer, &draws, size, bg);
+            let expected = renderer.render_draws(&draws, size, bg);
             let encoder = renderer
                 .encode_frame_regions(
                     DrawSource::Borrowed(&draws),

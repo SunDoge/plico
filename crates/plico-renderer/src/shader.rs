@@ -64,6 +64,26 @@ fn validate_float_uniform(
 /// Shared by the effect prelude and backends drawing analytic primitives.
 pub const CAPSULE_WGSL: &str = include_str!("capsule.wgsl");
 
+/// The same fitted corner used by the analytic renderer and backdrop effects.
+pub const CONTINUOUS_CORNER_WGSL: &str = include_str!("continuous_corner.wgsl");
+
+fn effect_parts(source: &str, backdrop: bool) -> [&str; 7] {
+    let (corners, samples) = if backdrop {
+        (CONTINUOUS_CORNER_WGSL, SHADER_BACKDROP_PREFIX)
+    } else {
+        ("", "")
+    };
+    [
+        SHADER_PREFIX,
+        corners,
+        samples,
+        "\n",
+        source,
+        "\n",
+        SHADER_SUFFIX,
+    ]
+}
+
 const SHADER_PREFIX: &str = concat!(
     include_str!("capsule.wgsl"),
     r#"
@@ -265,6 +285,21 @@ pub struct ShaderEffectSource {
     builtin: Option<plico::ShaderBuiltin>,
 }
 
+impl TryFrom<plico::ShaderAsset> for ShaderEffectSource {
+    type Error = String;
+
+    fn try_from(asset: plico::ShaderAsset) -> Result<Self, Self::Error> {
+        let source = if asset.is_module() {
+            Self::new_module(asset.source())
+        } else {
+            Self::with_backdrop(asset.source(), asset.reads_backdrop())
+        }?;
+        source
+            .with_backdrop_prefilter(asset.backdrop_prefiltered())?
+            .with_builtin(asset.builtin_kind())
+    }
+}
+
 impl ShaderEffectSource {
     /// Attach framework-owned effect semantics to validated authored code.
     #[doc(hidden)]
@@ -275,10 +310,11 @@ impl ShaderEffectSource {
             return Err("builtin shader behavior requires a backdrop-reading plico_effect".into());
         }
         if builtin == Some(plico::ShaderBuiltin::LiquidGlass) {
-            let expected = format!(
-                "{SHADER_PREFIX}\n{SHADER_BACKDROP_PREFIX}\n{LIQUID_GLASS_WGSL}\n{SHADER_SUFFIX}"
-            );
-            if self.wgsl.as_ref() != expected {
+            // Verify the embedded source without allocating another shader.
+            let rest = effect_parts(LIQUID_GLASS_WGSL, true)
+                .into_iter()
+                .try_fold(self.wgsl.as_ref(), |rest, part| rest.strip_prefix(part));
+            if rest != Some("") {
                 return Err("LiquidGlass builtin behavior requires Plico's embedded source".into());
             }
         }
@@ -310,25 +346,13 @@ impl ShaderEffectSource {
     /// Backdrop). Hosts may track bounded input dependencies; unknown hosts
     /// retain conservative full damage.
     pub fn with_backdrop(source: &str, reads_backdrop: bool) -> Result<Self, String> {
-        if source.trim().is_empty() {
-            return Err("shader source must not be empty".into());
-        }
-        if source.len() > MAX_SOURCE_BYTES {
-            return Err(format!(
-                "shader source exceeds the {MAX_SOURCE_BYTES}-byte limit"
-            ));
-        }
+        Self::check_source(source)?;
         // The Plico shader prelude supplies the vertex stage, the `plico`
         // uniform and the fragment entry point; authored sources define
         // `plico_effect` against it. Backdrop readers get the backdrop
         // texture and its sampling helpers in addition.
-        let prefix = if reads_backdrop {
-            format!("{SHADER_PREFIX}\n{SHADER_BACKDROP_PREFIX}")
-        } else {
-            SHADER_PREFIX.to_owned()
-        };
         Self::validated(
-            format!("{prefix}\n{source}\n{SHADER_SUFFIX}"),
+            effect_parts(source, reads_backdrop).concat(),
             ShaderEffectInterface::PlicoEffect,
             reads_backdrop,
         )
@@ -347,6 +371,15 @@ impl ShaderEffectSource {
     /// the fullscreen pipeline does not supply vertex buffers. Fragment output
     /// must be a single `@location(0) vec4<f32>`, optionally wrapped in a struct.
     pub fn new_module(source: &str) -> Result<Self, String> {
+        Self::check_source(source)?;
+        Self::validated(
+            source.to_owned(),
+            ShaderEffectInterface::CompleteModule,
+            false,
+        )
+    }
+
+    fn check_source(source: &str) -> Result<(), String> {
         if source.trim().is_empty() {
             return Err("shader source must not be empty".into());
         }
@@ -355,11 +388,7 @@ impl ShaderEffectSource {
                 "shader source exceeds the {MAX_SOURCE_BYTES}-byte limit"
             ));
         }
-        Self::validated(
-            source.to_owned(),
-            ShaderEffectInterface::CompleteModule,
-            false,
-        )
+        Ok(())
     }
 
     fn validated(
@@ -466,7 +495,7 @@ impl ShaderEffectSource {
                     }
                 }
                 let size = module.types[variable.ty].inner.size(module.to_ctx()) as usize;
-                let capacity = UNIFORM_FLOAT_COUNT * std::mem::size_of::<f32>();
+                let capacity = UNIFORM_FLOAT_COUNT * size_of::<f32>();
                 if size > capacity {
                     return Err(format!(
                         "custom shader uniform buffer uses {size} bytes; Plico provides {capacity}"
@@ -666,6 +695,46 @@ pub struct BackdropGaussian {
 }
 
 impl ShaderEffect {
+    /// Resolve a shader in local coordinates without creating a text context or a subscene.
+    /// The physical size rounds outwards. Non-finite parameters become zero.
+    pub fn new(
+        id: ShaderEffectId,
+        source: ShaderEffectSource,
+        logical_size: [f32; 2],
+        device_scale: f64,
+        time: f32,
+        values: Arc<[f32]>,
+    ) -> Self {
+        let device_scale = device_scale.max(f64::EPSILON);
+        let values = if values.iter().all(|value| value.is_finite()) {
+            values
+        } else {
+            values
+                .iter()
+                .map(|value| if value.is_finite() { *value } else { 0.0 })
+                .collect()
+        };
+        Self {
+            id,
+            source,
+            time: if time.is_finite() { time } else { 0. },
+            values,
+            physical_size: logical_size.map(|logical| {
+                (f64::from(logical) * device_scale)
+                    .ceil()
+                    .clamp(1., f64::from(u16::MAX)) as u16
+            }),
+            logical_size,
+            device_scale: device_scale as f32,
+        }
+    }
+
+    /// Local bounds shared by backdrop reads and the visible shader output.
+    pub fn logical_rect(&self) -> kurbo::Rect {
+        let [width, height] = self.logical_size;
+        kurbo::Rect::new(0., 0., width.into(), height.into())
+    }
+
     /// Stable surface identity used by renderer backends for retained output.
     #[doc(hidden)]
     pub fn id(&self) -> ShaderEffectId {
@@ -708,13 +777,12 @@ impl ShaderEffect {
         uniforms
     }
 
-    /// Whether the effect reads its backdrop (mygo's scene.Effect.Backdrop).
-    pub fn reads_backdrop(&self) -> bool {
-        self.source.reads_backdrop
-    }
-    /// Maximum logical-pixel sigma requested for area-prefiltered backdrop levels.
-    pub fn prefilter_backdrop(&self) -> Option<f32> {
-        self.source.prefilter_backdrop.map(f32::from_bits)
+    plico::field_getters! {
+        (&self);
+        /// Whether the effect reads its backdrop (mygo's scene.Effect.Backdrop).
+        reads_backdrop: bool => self.source.reads_backdrop,
+        /// Maximum logical-pixel sigma requested for area-prefiltered backdrop levels.
+        prefilter_backdrop: Option<f32> => self.source.prefilter_backdrop.map(f32::from_bits),
     }
     /// Whether the validated builtin selects the regular material.
     #[doc(hidden)]
@@ -787,26 +855,18 @@ impl ShaderEffect {
         let cap = mix(10., glass_parameter(10., 5., 2., clarity), pane);
         (short_side.mul_add(0.035, 0.).max(1.).min(cap)) * frost / 0.42
     }
-    /// Injected animation time in seconds.
-    pub fn time(&self) -> f32 {
-        self.time
-    }
-    /// Application scalar parameters, packed into float4 values.
-    pub fn values(&self) -> &[f32] {
-        &self.values
-    }
-    /// Device pixels per logical pixel.
-    pub fn device_scale(&self) -> f32 {
-        self.device_scale
-    }
-    /// Output texture dimensions in physical pixels.
-    pub fn physical_size(&self) -> [u16; 2] {
-        self.physical_size
-    }
-
-    /// Destination dimensions in logical pixels.
-    pub fn logical_size(&self) -> [f32; 2] {
-        self.logical_size
+    plico::field_getters! {
+        (&self);
+        /// Injected animation time in seconds.
+        time: f32,
+        /// Application scalar parameters, packed into float4 values.
+        values: &[f32] => &self.values,
+        /// Device pixels per logical pixel.
+        device_scale: f32,
+        /// Output texture dimensions in physical pixels.
+        physical_size: [u16; 2],
+        /// Destination dimensions in logical pixels.
+        logical_size: [f32; 2],
     }
 }
 
@@ -821,11 +881,36 @@ pub const BACKDROP_BLUR_WGSL: &str = plico::materials::backdrop_blur_shader().so
 mod tests {
     #[test]
     fn built_in_backdrop_sources_validate_without_a_gpu() {
-        super::ShaderEffectSource::with_backdrop(super::LIQUID_GLASS_WGSL, true).unwrap();
-        super::ShaderEffectSource::with_backdrop(super::BACKDROP_BLUR_WGSL, true).unwrap();
+        ShaderEffectSource::with_backdrop(LIQUID_GLASS_WGSL, true).unwrap();
+        ShaderEffectSource::with_backdrop(BACKDROP_BLUR_WGSL, true).unwrap();
     }
 
     use super::*;
+
+    #[test]
+    fn local_effects_round_outwards_and_sanitize_parameters_before_drawing() {
+        let source =
+            ShaderEffectSource::new("fn plico_effect(uv: vec2f) -> vec4f { return vec4f(1.); }")
+                .unwrap();
+        let id = ShaderEffectId::new();
+        let effect = ShaderEffect::new(
+            id,
+            source.clone(),
+            [10.5, 0.5],
+            1.25,
+            f32::INFINITY,
+            [3., f32::NAN].into(),
+        );
+        assert_eq!(effect.id, id);
+        assert_eq!(effect.physical_size, [14, 1]);
+        assert_eq!(effect.time, 0.);
+        assert_eq!(&*effect.values, &[3., 0.]);
+        let mut scene = crate::Scene::from(effect);
+        assert_eq!(scene.commands.len(), 1);
+        let empty = ShaderEffect::new(id, source, [0., 10.], 1., 0., [].into());
+        scene.draw_shader_effect(empty, kurbo::Affine::IDENTITY);
+        assert_eq!(scene.commands.len(), 1);
+    }
 
     #[test]
     fn backdrop_prelude_accepts_the_public_sampling_helper() {
@@ -852,15 +937,14 @@ mod tests {
         )
         .unwrap();
         let values: Vec<f32> = (0..PARAMETER_COUNT).map(|i| i as f32 + 0.25).collect();
-        let mut effect = ShaderEffect {
-            id: ShaderEffectId::new(),
+        let mut effect = ShaderEffect::new(
+            ShaderEffectId::new(),
             source,
-            time: 3.5,
-            values: values.clone().into(),
-            physical_size: [640, 360],
-            logical_size: [320.0, 180.0],
-            device_scale: 2.0,
-        };
+            [320., 180.],
+            2.,
+            3.5,
+            values.clone().into(),
+        );
         let uniforms = effect.uniform_words();
         assert_eq!(&uniforms[..4], &[640., 360., 3.5, 2.]);
         assert_eq!(&uniforms[4..], values.as_slice());
@@ -1052,15 +1136,8 @@ struct Uniforms { size: vec2<f32>, time: f32, speed: f32 };
         )
         .unwrap();
         let values: Arc<[f32]> = [0.0, 0.0, 0.0, 0.75].into();
-        let effect = ShaderEffect {
-            id: ShaderEffectId::new(),
-            source,
-            time: 2.5,
-            values,
-            physical_size: [640, 360],
-            logical_size: [320.0, 180.0],
-            device_scale: 2.0,
-        };
+        let effect =
+            ShaderEffect::new(ShaderEffectId::new(), source, [320., 180.], 2., 2.5, values);
         let uniforms = effect.uniform_words();
         assert_eq!(&uniforms[..4], &[640.0, 360.0, 2.5, 0.75]);
     }
@@ -1076,15 +1153,14 @@ struct Uniforms { size: vec2<f32>, time: f32, speed: f32 };
             values[1] = frost;
             values[13] = style;
             values[14] = clarity;
-            ShaderEffect {
-                id: ShaderEffectId::new(),
-                source: source.clone(),
-                time: 0.,
-                values: values.into(),
-                physical_size: [size[0] as u16 * 2, size[1] as u16 * 2],
-                logical_size: size,
-                device_scale: 2.,
-            }
+            ShaderEffect::new(
+                ShaderEffectId::new(),
+                source.clone(),
+                size,
+                2.,
+                0.,
+                values.into(),
+            )
         };
         let custom = effect([80., 36.], 0.5, 0., 0.);
         assert!((custom.backdrop_gaussian().unwrap() - 6.2).abs() < 1e-5);

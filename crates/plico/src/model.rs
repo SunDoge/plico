@@ -68,21 +68,13 @@ impl Color {
     /// Scale the alpha channel of a literal sRGB or RGBA color by `alpha` in `0..=1`.
     /// For semantic theme tokens, resolve through [`crate::Theme::with_alpha`].
     pub fn with_alpha(self, alpha: f32) -> Self {
-        let scale = alpha.clamp(0., 1.);
-        match self {
-            Self::Literal(rgb) => Self::rgba(
-                ((rgb >> 16) & 255) as u8,
-                ((rgb >> 8) & 255) as u8,
-                (rgb & 255) as u8,
-                (scale * 255.).round().clamp(0., 255.) as u8,
-            ),
-            Self::Rgba(rgba) => {
-                let [r, g, b, a] = rgba.to_be_bytes();
-                let next = (f32::from(a) * scale).round().clamp(0., 255.) as u8;
-                Self::rgba(r, g, b, next)
-            }
-            other => other,
-        }
+        let rgba = match self {
+            Self::Literal(rgb) => (rgb << 8) | 255,
+            Self::Rgba(rgba) => rgba,
+            token => return token,
+        };
+        let [r, g, b, a] = rgba.to_be_bytes();
+        Self::rgba(r, g, b, (f32::from(a) * alpha.clamp(0., 1.)).round() as u8)
     }
 }
 /// Logical corner radii in clockwise order, starting at the top left.
@@ -276,6 +268,28 @@ pub struct BoxShadow {
     pub opacity: f32,
 }
 impl BoxShadow {
+    /// A black shadow offset from the face, with no spread.
+    pub const fn new([offset_x, offset_y]: [f32; 2], blur: f32, opacity: f32) -> Self {
+        Self {
+            offset_x,
+            offset_y,
+            blur,
+            spread: 0.,
+            color: Color::Literal(0),
+            opacity,
+        }
+    }
+
+    pub const fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub const fn spread(mut self, spread: f32) -> Self {
+        self.spread = spread;
+        self
+    }
+
     pub fn valid(self) -> bool {
         [self.offset_x, self.offset_y, self.spread]
             .into_iter()
@@ -301,11 +315,20 @@ pub struct TextSpan {
     pub color: Option<Color>,
 }
 impl TextSpan {
+    /// Style a byte range, inheriting the paragraph size and optional foreground.
+    pub fn new(range: std::ops::Range<usize>, weight: u16, color: Option<Color>) -> Self {
+        Self {
+            range,
+            weight,
+            color,
+            italic: false,
+            strikethrough: false,
+            font_size_percent: None,
+        }
+    }
+
     pub fn valid_for(&self, text: &str) -> bool {
-        self.range.start <= self.range.end
-            && self.range.end <= text.len()
-            && text.is_char_boundary(self.range.start)
-            && text.is_char_boundary(self.range.end)
+        text.get(self.range.clone()).is_some()
             && (1..=1000).contains(&self.weight)
             && self.font_size_percent != Some(0)
     }

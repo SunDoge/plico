@@ -1,7 +1,7 @@
 use super::*;
 use plico_renderer::{
-    GesturePhase, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    WHEEL_LINE_DELTA, WheelDeltaMode, WheelEvent, style::CursorStyle,
+    KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, WHEEL_LINE_DELTA,
+    WheelDeltaMode, WheelEvent, style::CursorStyle,
 };
 use std::cell::Cell;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -65,12 +65,12 @@ pub(super) fn point(lp: LPARAM) -> POINT {
 }
 pub(super) fn modifiers() -> Modifiers {
     let pressed = |vk: u16| unsafe { GetKeyState(vk as i32) < 0 };
-    let mut mods = Modifiers::empty();
-    mods.set(Modifiers::CONTROL, pressed(VK_CONTROL));
-    mods.set(Modifiers::SHIFT, pressed(VK_SHIFT));
-    mods.set(Modifiers::ALT, pressed(VK_MENU));
-    mods.set(Modifiers::META, pressed(VK_LWIN) || pressed(VK_RWIN));
-    mods
+    Modifiers::from_pressed(
+        pressed(VK_SHIFT),
+        pressed(VK_CONTROL),
+        pressed(VK_MENU),
+        pressed(VK_LWIN) || pressed(VK_RWIN),
+    )
 }
 
 // Set 1 non-extended scan codes share the PC evdev numbering. Map E0 keys
@@ -155,7 +155,7 @@ fn key(vk: u16, lp: LPARAM, down: bool, mods: Modifiers) -> KeyEvent {
     }
     let text = translate(&state);
     let mut e = KeyEvent::logical(
-        if down { KeyPhase::Down } else { KeyPhase::Up },
+        KeyPhase::from_pressed(down),
         text.clone().unwrap_or_else(|| plain.clone()),
         mods,
     );
@@ -173,14 +173,13 @@ fn key(vk: u16, lp: LPARAM, down: bool, mods: Modifiers) -> KeyEvent {
 pub(super) fn message(h: HWND, i: &Inbox, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     let s = &i.input;
     let pointer = |phase, button| {
-        i.push(UiEvent::Pointer(PointerEvent {
+        i.push(UiEvent::mouse(
             phase,
-            position: s.position.get(),
+            s.position.get(),
             button,
-            buttons: s.buttons.get(),
-            properties: Default::default(),
-            modifiers: modifiers(),
-        }));
+            s.buttons.get(),
+            modifiers(),
+        ));
     };
     // SAFETY: only invoked by the owner window procedure. Native calls can
     // re-enter it, so no queue borrow is held while calling user32.
@@ -206,21 +205,21 @@ pub(super) fn message(h: HWND, i: &Inbox, m: u32, wp: WPARAM, lp: LPARAM) -> Opt
                     ScreenToClient(h, &mut p);
                 }
                 let scale = GetDpiForWindow(h).max(1) as f64 / 96.;
-                let position = Point {
-                    x: p.x as f64 / scale,
-                    y: p.y as f64 / scale,
-                };
+                let position = Point::new(p.x as f64 / scale, p.y as f64 / scale);
                 s.position.set(position);
                 if wheel {
                     let delta = (wp >> 16) as i16 as f64 / 120. * WHEEL_LINE_DELTA;
-                    i.push(UiEvent::Wheel(WheelEvent {
-                        position,
-                        modifiers: modifiers(),
-                        phase: GesturePhase::Changed,
-                        delta_mode: WheelDeltaMode::Line,
-                        delta_x: if m == WM_MOUSEHWHEEL { delta } else { 0. },
-                        delta_y: if m == WM_MOUSEWHEEL { -delta } else { 0. },
-                    }));
+                    i.push(UiEvent::Wheel(
+                        WheelEvent::new(
+                            position,
+                            [
+                                if m == WM_MOUSEHWHEEL { delta } else { 0. },
+                                if m == WM_MOUSEWHEEL { -delta } else { 0. },
+                            ],
+                            WheelDeltaMode::Line,
+                        )
+                        .modifiers(modifiers()),
+                    ));
                 } else if m == WM_MOUSEMOVE {
                     if !s.inside.replace(true) {
                         TrackMouseEvent(&mut TRACKMOUSEEVENT {
@@ -239,19 +238,19 @@ pub(super) fn message(h: HWND, i: &Inbox, m: u32, wp: WPARAM, lp: LPARAM) -> Opt
                         WM_MBUTTONDOWN | WM_MBUTTONUP => PointerButton::Auxiliary,
                         _ => PointerButton::Other(2 + (wp >> 16) as u16),
                     };
-                    if matches!(
+                    let down = matches!(
                         m,
                         WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN
-                    ) {
+                    );
+                    if down {
                         SetCapture(h);
-                        s.buttons.set(s.buttons.get() | button.mask());
-                        pointer(PointerPhase::Down, Some(button));
-                    } else {
-                        s.buttons.set(s.buttons.get() & !button.mask());
-                        pointer(PointerPhase::Up, Some(button));
-                        if s.buttons.get() == 0 && GetCapture() == h {
-                            ReleaseCapture();
-                        }
+                    }
+                    let mut buttons = s.buttons.get();
+                    let phase = button.transition(&mut buttons, down);
+                    s.buttons.set(buttons);
+                    pointer(phase, Some(button));
+                    if !down && s.buttons.get() == 0 && GetCapture() == h {
+                        ReleaseCapture();
                     }
                 }
                 return Some(matches!(m, WM_XBUTTONDOWN | WM_XBUTTONUP) as isize);

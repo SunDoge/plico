@@ -1,31 +1,23 @@
 #![cfg(feature = "wgpu")]
 
-use std::time::Duration;
-
 use plico::VirtualClock;
 use plico_desktop::{CaptureOptions, CaptureSession};
-use plico_tree::{TreeSource, prelude::*};
+use plico_tree::prelude::*;
 
 struct Card(usize);
 
 impl TreeView for Card {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let (size, color, opacity) = [
             ([96., 40.], 0x441077, 1.),
             ([224., 148.], 0x4491cc, 0.55),
             ([110., 180.], 0xec813f, 0.8),
         ][self.0];
-        column().align(Align::Start).show(ui, |ui| {
-            column()
-                .size(size[0], size[1])
-                .radius(14.)
-                .background(Color::Literal(color))
-                .opacity(opacity)
-                .animate_style(Animation::SMOOTH)
-                .show(ui, |ui| {
-                    text("Motion").show(ui);
-                });
-        });
+        column().align(Align::Start).child(
+            column().size(size[0], size[1]).radius(14.).background(Color::Literal(color)).opacity(opacity)
+                .animate_style(Animation::SMOOTH).child(text("Motion")),
+        ).show(ui);
     }
 }
 

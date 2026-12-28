@@ -1,6 +1,6 @@
-use crate::image_fixture::pixel_at as pixel;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-use crate::render_fixture::render_draws;
+#[cfg(linux_text)]
+use crate::render_fixture::RenderFixture;
+use plico_renderer::image::pixel_at as pixel;
 use plico_wgpu::{DEFAULT_MATERIAL, Quad, Renderer};
 
 fn near(actual: [u8; 4], expected: [u8; 4]) {
@@ -86,7 +86,7 @@ fn quads_alpha_clip_border_resize_and_runtime_material_are_correct(mut renderer:
     );
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
@@ -94,7 +94,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
         Draw,
         text::{TextRequest, TextRun},
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let size = [420, 96];
     let mut request = TextRequest::new("Sss 中文 日本語 café e\u{301} 👩‍💻");
     request.family = "Noto Sans, Noto Sans CJK SC, sans-serif";
@@ -106,8 +106,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
     assert_eq!(double.scale, 2.);
     assert!((layout.logical_size[0] - double.logical_size[0]).abs() < 6.);
     assert!((layout.baseline - double.baseline).abs() < 2.);
-    let outside = render_draws(
-        &mut renderer,
+    let outside = renderer.render_draws(
         &[Draw::Text(TextRun::new(
             &layout,
             [10_000., 10_000.],
@@ -123,7 +122,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
         "invisible glyphs were rasterized/uploaded"
     );
     let run = TextRun::new(&layout, [8., 8.], [0., 0., 0., 1.]);
-    let pixels = render_draws(&mut renderer, &[Draw::Text(run)], size, [1.; 4]);
+    let pixels = renderer.render_draws(&[Draw::Text(run)], size, [1.; 4]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] < 100));
     let warm = renderer.text_stats();
     assert_eq!(
@@ -136,16 +135,11 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
     // Changing monochrome tint does not change the glyph cache or its uploaded bytes.
     let mut red = run;
     red.color = [1., 0., 0., 1.];
-    let red_pixels = render_draws(&mut renderer, &[Draw::Text(red)], size, [1.; 4]);
+    let red_pixels = renderer.render_draws(&[Draw::Text(red)], size, [1.; 4]);
     assert_ne!(red_pixels, pixels);
     assert_eq!(warm.uploaded_bytes, renderer.text_stats().uploaded_bytes);
     let cover = Quad::new([0., 0., 420., 96.], [0., 0., 1., 1.]);
-    let covered = render_draws(
-        &mut renderer,
-        &[Draw::Text(run), Draw::Quad(&cover)],
-        size,
-        [1.; 4],
-    );
+    let covered = renderer.render_draws(&[Draw::Text(run), Draw::Quad(&cover)], size, [1.; 4]);
     assert!(
         covered
             .as_chunks::<4>()
@@ -155,8 +149,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
         "text ignored painter order"
     );
     for offset in [0., 0.25, 0.5, 0.75] {
-        let _ = render_draws(
-            &mut renderer,
+        let _ = renderer.render_draws(
             &[Draw::Text(TextRun::new(
                 &layout,
                 [8. + offset, 8.],
@@ -169,8 +162,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
     let warm = renderer.text_stats();
     for frame in 0..60 {
         let offset = (frame % 4) as f64 / 4.;
-        let _ = render_draws(
-            &mut renderer,
+        let _ = renderer.render_draws(
             &[Draw::Text(TextRun::new(
                 &layout,
                 [8. + offset, 8. + offset],
@@ -186,7 +178,7 @@ fn text_is_ordered_dpi_aware_culled_and_upload_stable() {
 
 /// Integer physical-pixel scrolls must translate coverage, not reshape or
 /// change glyph weight, even when layout was built at a fractional DPI.
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
@@ -194,7 +186,7 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         Draw,
         text::{TextRequest, TextRun},
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let size = [400, 160];
     for scale in [1., 1.25, 1.5, 2.] {
         let mut request = TextRequest::new("Sss 中文 日本語");
@@ -204,8 +196,7 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         let layout = renderer.layout_text(&request).unwrap();
         assert_eq!(layout.missing_glyphs, 0);
         let origin = [32.25, 48.];
-        let baseline = render_draws(
-            &mut renderer,
+        let baseline = renderer.render_draws(
             &[Draw::Text(TextRun::new(&layout, origin, [0., 0., 0., 1.]))],
             size,
             [1.; 4],
@@ -219,8 +210,7 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
         );
         let warm = renderer.text_stats();
         for [dx, dy] in [[7, 9], [-40, -31], [0, 17], [0, 0]] {
-            let image = render_draws(
-                &mut renderer,
+            let image = renderer.render_draws(
                 &[Draw::Text(TextRun::new(
                     &layout,
                     [origin[0] + f64::from(dx), origin[1] + f64::from(dy)],
@@ -247,21 +237,21 @@ fn native_text_scroll_preserves_pixels_and_atlas_at_fractional_dpi() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn invalid_text_clip_is_rejected_with_or_without_occlusion() {
     use plico_wgpu::text::{TextRequest, TextRun};
     use plico_wgpu::{Draw, Error};
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let layout = renderer.layout_text(&TextRequest::new("Clip")).unwrap();
     let size = [96, 72];
     let cover = Quad::new([-4., -4., 104., 80.], [0.2, 0.4, 0.8, 1.]);
     let mut text = TextRun::new(&layout, [20., 25.], [0., 0., 0., 1.]);
 
     for occlusion in [false, true] {
-        renderer.force_no_occlusion_culling(!occlusion);
+        renderer.override_paths(|o| o.no_occlusion_culling = !occlusion);
         for clip in [None, Some([0., 0., 96., 72.])] {
             text.clip = clip;
             text.clip_radii = [4.; 4];

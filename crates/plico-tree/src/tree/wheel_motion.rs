@@ -80,8 +80,6 @@ impl Tree {
             if pod.widget_ref::<ScrollWidget>().is_some() {
                 let reply = self.inner.dispatch_to(id, event);
                 if reply.handled {
-                    self.needs_rebuild |= reply.request_rebuild;
-                    self.needs_paint |= reply.request_layout || reply.request_paint;
                     return Some(reply);
                 }
             }

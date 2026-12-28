@@ -1,7 +1,6 @@
 use super::{PAPER, VIOLET};
 use plico::ImageAsset;
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 static SHEET: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/toggle.webp"));
 const COLUMNS: u32 = 8;
@@ -37,7 +36,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
         |(checked, playback), ui| {
             column().size(198., 218.).background(PAPER).radius(14.).show(ui, |ui| {
                 let now = ui.now();
-                let calm = ui.display_preferences().reduce_motion;
+                let calm = ui.reduced_motion();
                 let rest = if *checked { LAST } else { 0 };
                 let frame = if calm { rest } else { playback.map_or(rest, |clip| clip.frame(now)) };
                 if let Some(clip) = playback.filter(|clip| !calm && frame != clip.last) {
@@ -47,7 +46,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                 } else {
                     *playback = None;
                 }
-                if switch_base("Notifications", *checked).size(108., 54.).absolute(45., 92.).radius(27.)
+                switch_base("Notifications", *checked).size(108., 54.).absolute(45., 92.).radius(27.)
                     .focus_ring_color(VIOLET).show_children(ui, |ui| {
                         column().size(CELL_W, CELL_H).absolute(-21., -88.6).clip(true).show(ui, |ui| {
                             let width = CELL_W * COLUMNS as f32;
@@ -55,20 +54,16 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                             column().absolute(0., 0.).size(width, height).translate(
                                 -CELL_W * (frame % COLUMNS) as f32,
                                 -CELL_H * (frame / COLUMNS) as f32,
-                            ).show(ui, |ui| {
-                                image(&SHEET).size(width, height).show(ui);
-                            });
+                            ).child(image(&SHEET).size(width, height)).show(ui);
                         });
-                    }).clicked()
-                {
+                    }).on_click(ui, || {
                     *checked = !*checked;
                     *playback = (!calm).then_some(Playback {
                         start: now,
                         first: if *checked { frame } else { frame.min(REVERSE_LAST) },
                         last: if *checked { LAST } else { 0 },
                     });
-                    ui.request_rebuild();
-                }
+                });
             });
         },
     );

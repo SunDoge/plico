@@ -1,5 +1,4 @@
 //! Storm progress and completion artwork adapted from Sakuga VFX (MIT).
-use std::time::Duration;
 
 use plico::{
     ImageAsset, NumericRange,
@@ -71,7 +70,7 @@ impl State {
 pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         let now = ui.now();
-        let calm = ui.display_preferences().reduce_motion;
+        let calm = ui.reduced_motion();
         let previous = state.value;
         let speed = state.sample(now, calm);
         if state.value == 1. && previous < 1. {
@@ -99,18 +98,10 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
                     }).show(ui);
                 }
             }
-            column().absolute(22., 107.).width(220.).radius(7.).background(PAPER).border(2.6, INK).show(ui, |ui| {
-                progress_bar(
-                    ui,
-                    "Upload",
-                    state.value as f32,
-                    ProgressOptions {
-                        fill: if state.value == 1. { PINK } else { LAVENDER },
-                        track: PAPER,
-                        ..Default::default()
-                    },
-                );
-            });
+            column().absolute(22., 107.).width(220.).radius(7.).background(PAPER).border(2.6, INK).child(
+                progress_bar("Upload", state.value as f32)
+                    .colors(if state.value == 1. { PINK } else { LAVENDER }, PAPER),
+            ).show(ui);
             column().absolute(22., 133.).show(ui, |ui| {
                 if state.value == 1. {
                     text("Complete ✓").font_size(14.).weight(760).color(INK).show(ui);
@@ -118,15 +109,7 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
                     fmt!("{:.0}%", state.value * 100.).font_size(14.).weight(760).color(INK).show(ui);
                 }
             });
-            let range = NumericRange {
-                min: 0.,
-                max: 1.,
-                step: 0.01,
-                value: state.target,
-                high: None,
-                vertical: false,
-                reversed: false,
-            };
+            let range = NumericRange::new(state.target, 0. ..=1., 0.01);
             let mut desired = range.snap_to_grid(state.target);
             if slider("Upload completion", &mut desired, range.min..=range.max).step(range.step).absolute(91., 163.)
                 .size(149., 43.).show(ui).changed()
@@ -137,26 +120,20 @@ pub(crate) fn storm_progress(ui: &mut Ui<'_>) {
                 state.completed = None;
                 ui.request_rebuild();
             }
-            if button(if state.playing_since.is_some() { "Pause" } else { "Play" }).absolute(23., 165.)
-                .size(60., 40.).show(ui).clicked()
-            {
-                state.toggle_play(now);
-                ui.request_rebuild();
-            }
+            button(if state.playing_since.is_some() { "Pause" } else { "Play" }).absolute(23., 165.).size(60., 40.)
+                .on_click(|| state.toggle_play(now)).show(ui);
         });
     });
 }
 
+#[rustfmt::skip]
 fn lettering(ui: &mut Ui<'_>, asset: &ImageAsset, center: Point, size: f32, age: f64, life: f64) {
     let t = age / life;
     let settle = 0.55 + 0.45 * ease_out(age * 9.) + 0.16 * (-age * 6.).exp() * (age * 28.).sin();
     let width = size * settle as f32;
     let height = width * 0.58;
-    image(asset)
-        .absolute(center.x as f32 - width / 2., center.y as f32 - height / 2.)
-        .size(width, height)
-        .opacity((1. - ((t - 0.7) / 0.3).clamp(0., 1.).powi(2)) as f32)
-        .show(ui);
+    image(asset).absolute(center.x as f32 - width / 2., center.y as f32 - height / 2.).size(width, height)
+        .opacity((1. - ((t - 0.7) / 0.3).clamp(0., 1.).powi(2)) as f32).show(ui);
 }
 
 fn paint_storm(

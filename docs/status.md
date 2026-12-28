@@ -52,9 +52,9 @@ X11 支持 XIM 预编辑和提交（行内预编辑取决于输入法设置）�
 Linux、Windows 和 macOS 桌面宿主的正常依赖树不再包含 Winit。wgpu 的 Wayland 交换链回归测试通过直接连接合成器创建测试窗口。
 独立构建的 `plico-window-wayland` 也启用 wgpu 的 Wayland 呈现反馈与 Vulkan 交换链支持，无需引入 Winit。
 
-Windows 可用 `cargo run --locked -p plico-window-win32 --example win32-counter` 运行原生 Win32 示例。直接依赖 `plico-window-win32` 并调用 `run_source(TreeSource::new(view), options)` 即可使用不依赖 Winit 的单窗口路径。多窗口宿主可通过 `Win32Loop` 实现的 `Driver` 接口分别管理窗口、模态对话框和弹出窗口。
+Windows 可用 `cargo run --locked -p plico-window-win32 --example win32-counter` 运行原生 Win32 示例。直接依赖 `plico-window-win32` 并调用 `run_source(TreeSource::for_window(view, &options), options)` 即可使用不依赖 Winit 的单窗口路径。多窗口宿主可通过 `Win32Loop` 实现的 `Driver` 接口分别管理窗口、模态对话框和弹出窗口。
 
-Windows 应用继续使用默认的 `plico_desktop::run_source`，无需额外 feature。它与 Linux 共用多窗口宿主。默认配置自动注册剪贴板和无障碍服务，WebView2 需启用 `windows-webview`。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
+Windows 应用可以直接使用 `plico_desktop::run_tree`，无需额外 feature。它与 Linux 共用多窗口宿主。默认配置自动注册剪贴板和无障碍服务，WebView2 需启用 `windows-webview`。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
 
 在交互式 Windows 11 桌面上运行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`，再运行 `bun run test:rust -p plico-shell --test native_windows -- --ignored --test-threads=1`。GNU 工具链需将 x64 WebView2Loader.dll 放在测试程序旁或加入搜索路径。透明弹窗依赖 DirectComposition。
 
@@ -182,17 +182,18 @@ Windows Snap UI 尚待物理平台验收。详见 [窗口轮廓](window-corners.
 - macOS 使用同一个 `Blurred` 选项。AppKit 的 `NSVisualEffectView` 使用 `BehindWindow` 和
   `Sidebar` 材质，位于 Metal 画布和 WebView 下方，随窗口大小和激活状态变化。
   系统开启“降低透明度”时示例使用实色。macOS 目前仅做 Rust 交叉检查，尚未实机验收。
-- `run_tree(view, options)` 自动接入系统时钟，非实色窗口保留清屏透明度。使用自定义源时可用
+- `run_tree(view, options)` 自动接入系统时钟，非实色窗口保留清屏透明度。自行托管窗口时用
+  `TreeSource::for_window(view, &options)`，自定义时钟时用
   `TreeSource::with_clock(view, clock).with_transparent_background()`。根容器使用透明或
   半透明背景；不透明的全窗填充会遮住系统材质。
 - 面板使用 `.material(LiquidGlass::window())`。应用内的内容参与 WGSL 折射，
   透明区域保留系统背景，`frost` 和染色控制遮盖程度。桌面像素只由系统合成器处理。
   普通 `LiquidGlass::regular()` 保持原有的不透明面板输出。关闭透明效果时应同时给根容器绘制实色背景。
 
-在 Wayland 桌面运行 `scripts/test-window-glass.sh`，用嵌套 KWin、mpv 棋盘格和 Spectacle
+在 Wayland 桌面运行 `scripts/test-window-glass.sh`，用嵌套 KWin、独立的棋盘格窗口和 Spectacle
 对比模糊开关前后的窗口像素。也可用 `bash scripts/test-window-glass.sh --fakeland`
 在独立合成器中运行并直接截图，不依赖 Spectacle。每次测试使用新目录，缺失截图会失败。
-脚本还依赖 qdbus6、ImageMagick 7、dbus-run-session。
+脚本还依赖 qdbus6、ImageMagick 7、dbus-run-session，棋盘格由独立的 Python 3 进程用 PyGObject 和 GTK 4 的 Cairo 渲染器绘制。
 KWin 6.3.6 下已验证带系统标题栏的窗口。透明度和应用内折射另有离屏像素测试。
 
 原生调用位于 `plico-window-wayland` 和 `plico-shell::window_backdrop`，KDE 使用 `wayland-protocols-plasma`，macOS 使用 `objc2-app-kit`，Windows 使用 `windows-sys`。
@@ -291,8 +292,8 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 `number_input` 复用原生编辑器的 opt-in navigation 通道处理 Up/Down，焦点边沿由声明态记录，
 因此离开输入框时可恢复／格式化暂存文字；按钮和键盘共用按 step 小数位取整的有界更新路径。
 
-只读数值组件通过组合容器上的共享 `semantic_range` 写入名称和 `NumericRange`；`meter` 与
-`progress` 因而向原生无障碍桥暴露 role、min/max/value，而视觉仍由普通 Rust children 组合。
+只读数值组件通过组合容器上的共享 `semantic_range` 写入名称和 `NumericRange`；`gauge` 与
+`progress_bar` 因而向原生无障碍桥暴露 role、min/max/value，而视觉仍由普通 Rust children 组合。
 
 原生输入的 find-navigation 模式把 Escape、Shift+Enter、Primary+G 与 F3 转成声明响应；
 `find_bar` 复用它完成关闭和双向循环跳转，首次自动聚焦时全选旧查询，匹配计数使用 status 角色。

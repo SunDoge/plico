@@ -43,6 +43,8 @@ impl LineChange {
 /// This host-owned handle is not serialized across a reload boundary.
 #[derive(Clone)]
 pub struct CodeEditorState(pub(crate) Arc<Mutex<Document>>);
+#[derive(plico::Defaults)]
+#[required(buffer)]
 pub(crate) struct Document {
     pub buffer: Buffer,
     pub anchor: usize,
@@ -55,23 +57,15 @@ pub(crate) struct Document {
 }
 impl CodeEditorState {
     pub fn new(text: &str) -> Self {
-        Self(Arc::new(Mutex::new(Document {
-            buffer: Buffer::new(text),
-            anchor: 0,
-            head: 0,
-            revision: 0,
-            changes: VecDeque::new(),
-            index: Default::default(),
-            semantic: Vec::new(),
-            generation: 0,
-        })))
+        Self(Arc::new(Mutex::new(Document::with_defaults(Buffer::new(
+            text,
+        )))))
     }
-    /// Explicit text export. Rendering and ordinary edits do not call this.
-    pub fn text(&self) -> String {
-        self.0.lock().unwrap().buffer.to_string()
-    }
-    pub fn revision(&self) -> u64 {
-        self.0.lock().unwrap().revision
+    plico::field_getters! {
+        (&self);
+        /// Explicit text export. Rendering and ordinary edits do not call this.
+        text: String => self.0.lock().unwrap().buffer.to_string(),
+        revision: u64 => self.0.lock().unwrap().revision,
     }
     pub(crate) fn snapshot_since(&self, revision: Option<u64>) -> Option<DocumentSnapshot> {
         let d = self.0.lock().unwrap();

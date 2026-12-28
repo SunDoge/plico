@@ -88,6 +88,7 @@ pub struct LiquidGlass {
     /// Opaque replacement when enabled is false; no shader is declared.
     pub fallback: Color,
 }
+
 impl Default for LiquidGlass {
     fn default() -> Self {
         Self {
@@ -108,21 +109,49 @@ impl Default for LiquidGlass {
         }
     }
 }
+
+/// Parameters specific to one face of a glass control. Keeping these together
+/// prevents mixing the uniforms of unrelated lenses, panels and controls.
+#[doc(hidden)]
 #[derive(Clone, Copy)]
-pub(crate) enum GlassFace {
+pub enum GlassFace {
+    Pane {
+        smoothing: f32,
+        feedback: Option<[f32; 2]>,
+    },
     Trigger,
-    SelectPanel,
-    MorphPanel,
+    SelectPanel {
+        opening: f32,
+    },
+    MorphPanel {
+        frost: f32,
+        expanded: bool,
+    },
     ControlLens(f32),
-    ClearButton { growth: [f32; 2], press: f32 },
-    Group(bool),
+    ClearButton {
+        growth: [f32; 2],
+        press: f32,
+    },
+    Group {
+        vertical: bool,
+        feedback: [f32; 2],
+    },
+    Droplet {
+        separation: f32,
+        grow: [f32; 2],
+        shape: [f32; 3],
+    },
 }
 
-#[derive(Clone, Copy, Default)]
-struct Droplet {
-    separation: f32,
-    grow: [f32; 2],
-    shape: [f32; 3],
+impl GlassFace {
+    /// Use the same contour for the refractive surface and the opaque fallback.
+    pub fn smoothing(self) -> f32 {
+        match self {
+            Self::Pane { smoothing, .. } => smoothing,
+            Self::MorphPanel { .. } => 1.,
+            _ => 0.,
+        }
+    }
 }
 
 mod popup_list;
@@ -134,6 +163,15 @@ mod popup_morph;
 pub use popup_morph::{PopupMorph, PopupMorphPose};
 
 impl LiquidGlass {
+    /// Tint a preset and use the same color as the opaque fallback when
+    /// transparency is disabled. Other optical properties are preserved.
+    pub fn tinted(mut self, color: Color, opacity: f32) -> Self {
+        self.tint = color;
+        self.tint_opacity = opacity;
+        self.fallback = color;
+        self
+    }
+
     /// Native accessibility requests take precedence over material options.
     pub fn follow_preferences(mut self, preferences: crate::DisplayPreferences) -> Self {
         self.enabled &= !preferences.reduce_transparency;
@@ -225,13 +263,13 @@ impl LiquidGlass {
         radius: f32,
         corner_smoothing: f32,
     ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
+        self.resolve_face(
             theme,
-            [0.; 2],
-            [radius, corner_smoothing],
-            None,
-            None,
-            None,
+            radius,
+            GlassFace::Pane {
+                smoothing: corner_smoothing,
+                feedback: None,
+            },
         )
     }
 
@@ -244,142 +282,28 @@ impl LiquidGlass {
         hover: f32,
         press: f32,
     ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
+        self.resolve_face(
             theme,
-            [0.; 2],
-            [radius, corner_smoothing],
-            Some([hover, press]),
-            None,
-            None,
-        )
-    }
-
-    /// Resolve the trigger and panel faces of an attached, stretched glass menu.
-    #[doc(hidden)]
-    pub fn popup_shader_surfaces(self, theme: &Theme, radii: [f32; 2]) -> [GlassShaderSurface; 2] {
-        let glass = self.validated();
-        [GlassFace::Trigger, GlassFace::SelectPanel].map(|face| {
-            let radius = if matches!(face, GlassFace::Trigger) {
-                radii[0]
-            } else {
-                radii[1]
-            };
-            glass.resolve_surface(theme, [0.; 2], [radius, 0.], None, None, Some(face))
-        })
-    }
-
-    #[doc(hidden)]
-    pub fn popup_morph_surface(self, theme: &Theme, radius: f32) -> GlassShaderSurface {
-        self.validated().resolve_surface(
-            theme,
-            [0.; 2],
-            [radius, 1.],
-            None,
-            None,
-            Some(GlassFace::MorphPanel),
+            radius,
+            GlassFace::Pane {
+                smoothing: corner_smoothing,
+                feedback: Some([hover, press]),
+            },
         )
     }
 
     #[doc(hidden)]
-    pub fn button_group_shader_surface(
-        self,
-        theme: &Theme,
-        radius: f32,
-        vertical: bool,
-        feedback: [f32; 2],
-    ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
-            theme,
-            [0.; 2],
-            [radius, 0.],
-            Some(feedback),
-            None,
-            Some(GlassFace::Group(vertical)),
-        )
-    }
-
-    #[doc(hidden)]
-    pub fn clear_button_shader_surface(
-        self,
-        theme: &Theme,
-        radius: f32,
-        growth: [f32; 2],
-        press: f32,
-    ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
-            theme,
-            [0.; 2],
-            [radius, 0.],
-            None,
-            None,
-            Some(GlassFace::ClearButton { growth, press }),
-        )
-    }
-
-    /// Resolve a deformable slider or switch lens.
-    #[doc(hidden)]
-    pub fn control_lens_shader_surface(
-        self,
-        theme: &Theme,
-        radius: f32,
-        deformation: f32,
-    ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
-            theme,
-            [0.; 2],
-            [radius, 0.],
-            None,
-            None,
-            Some(GlassFace::ControlLens(deformation)),
-        )
-    }
-
-    /// Resolve the connected lenses of a glass action control.
-    #[doc(hidden)]
-    pub fn droplet_shader_surface(
-        self,
-        theme: &Theme,
-        separation: f32,
-        grow: [f32; 2],
-        shape: [f32; 3],
-    ) -> GlassShaderSurface {
-        self.validated().resolve_surface(
-            theme,
-            [0.; 2],
-            [24., 0.],
-            None,
-            Some(Droplet {
-                separation,
-                grow,
-                shape,
-            }),
-            None,
-        )
-    }
-
-    fn resolve_surface(
-        self,
-        theme: &Theme,
-        _viewport: [f32; 2],
-        [radius, corner_smoothing]: [f32; 2],
-        feedback: Option<[f32; 2]>,
-        droplet: Option<Droplet>,
-        face: Option<GlassFace>,
-    ) -> GlassShaderSurface {
-        let options = self;
+    pub fn resolve_face(self, theme: &Theme, radius: f32, face: GlassFace) -> GlassShaderSurface {
+        use GlassFace::*;
+        let options = self.validated();
         let animated = options.animated && !options.reduce_motion;
-        let tint = theme.resolve(options.tint);
-        let surface = theme.surface;
-        let brightness = (((surface >> 16) & 255) as f32 * 0.2126
-            + ((surface >> 8) & 255) as f32 * 0.7152
-            + (surface & 255) as f32 * 0.0722)
-            / 255.;
+        let [red, green, blue] = theme.shader_rgb(options.tint);
         let style = match face {
-            Some(GlassFace::Trigger) => 4.,
-            Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 5.,
-            Some(GlassFace::ClearButton { .. } | GlassFace::Group(_)) => 6.,
-            Some(GlassFace::ControlLens(_)) => 7.,
-            None => match options.style {
+            Trigger => 4.,
+            SelectPanel { .. } | MorphPanel { .. } => 5.,
+            ClearButton { .. } | Group { .. } => 6.,
+            ControlLens(_) => 7.,
+            Pane { .. } | Droplet { .. } => match options.style {
                 GlassStyle::Custom => 0.,
                 GlassStyle::Regular | GlassStyle::Window => 1.,
                 GlassStyle::Clear => 2.,
@@ -387,45 +311,69 @@ impl LiquidGlass {
                 GlassStyle::Reflection => 8.,
             },
         };
-        let feedback = feedback.filter(|_| options.interactive);
         let amounts = match face {
-            Some(GlassFace::ClearButton { press, .. }) => [0., press],
-            _ => feedback.unwrap_or([0.; 2]),
+            ClearButton { press, .. } => [0., press],
+            Pane {
+                feedback: Some(feedback),
+                ..
+            }
+            | Group { feedback, .. }
+                if options.interactive =>
+            {
+                feedback
+            }
+            _ => [0.; 2],
         };
-        let optics = droplet.unwrap_or_default();
-        // A fixed two-DIP canvas margin encloses MyGO's 1.1/0.45-DIP growth.
-        let outset = if matches!(face, Some(GlassFace::MorphPanel)) || droplet.is_some() {
-            44.
-        } else if matches!(
-            face,
-            Some(GlassFace::ClearButton { .. } | GlassFace::Group(_))
-        ) {
-            36.
-        } else if matches!(face, Some(GlassFace::SelectPanel)) {
-            28.
-        } else if matches!(face, Some(GlassFace::Trigger)) {
-            18.
-        } else if feedback.is_some() {
-            2.
-        } else if radius > 0. && face.is_none() {
+        let outset = match face {
+            MorphPanel { .. } | Droplet { .. } => 44.,
+            ClearButton { .. } | Group { .. } => 36.,
+            SelectPanel { .. } => 28.,
+            Trigger => 18.,
+            // A fixed two-DIP canvas margin encloses MyGO's 1.1/0.45-DIP growth.
+            Pane {
+                feedback: Some(_), ..
+            } if options.interactive => 2.,
             // Like MyGO's effect quad, leave room for edge coverage outside the pane.
-            1.
-        } else {
-            0.
+            Pane { .. } if radius > 0. => 1.,
+            _ => 0.,
         };
-        let max_sigma = if matches!(face, Some(GlassFace::SelectPanel | GlassFace::MorphPanel)) {
-            5.
-        } else {
-            match options.style {
+        let max_sigma = match face {
+            SelectPanel { .. } | MorphPanel { .. } => 5.,
+            _ => match options.style {
                 GlassStyle::Custom => 0.6 + options.frost * 5.,
                 GlassStyle::Regular | GlassStyle::Window => 10. * options.frost / 0.42,
                 GlassStyle::Clear | GlassStyle::Lens => options.frost / 0.42,
                 GlassStyle::Reflection => 6.,
-            }
+            },
         };
-        let face_geometry = match face {
-            Some(GlassFace::ClearButton { growth: [x, y], .. }) => [x, y, 0.],
-            _ => optics.shape,
+        let (separation, grow, geometry) = match face {
+            Droplet {
+                separation,
+                grow,
+                shape,
+            } => (separation, grow, shape),
+            ClearButton { growth: [x, y], .. } => (0., [0.; 2], [x, y, 0.]),
+            _ => (0., [0.; 2], [0.; 3]),
+        };
+        let clarity = match face {
+            SelectPanel { opening } => opening,
+            MorphPanel { frost, .. } => frost,
+            _ => options.clarity,
+        };
+        // The shader reserves this word for per-face data. Regular panes
+        // use it for composition over the native window backdrop.
+        let detail = match face {
+            Pane { .. } if options.style == GlassStyle::Window => 1.,
+            ControlLens(press) => press,
+            MorphPanel { expanded, .. } => f32::from(expanded),
+            Group { vertical, .. } => {
+                if vertical {
+                    -2.
+                } else {
+                    -1.
+                }
+            }
+            _ => 0.,
         };
         GlassShaderSurface {
             blur_sigma: max_sigma,
@@ -440,45 +388,30 @@ impl LiquidGlass {
                 options.saturation,
                 options.rim,
                 options.bevel,
-                ((tint >> 16) & 255) as f32 / 255.,
-                ((tint >> 8) & 255) as f32 / 255.,
-                (tint & 255) as f32 / 255.,
-                optics.separation,
-                corner_smoothing,
+                red,
+                green,
+                blue,
+                separation,
+                face.smoothing(),
                 style,
-                match face {
-                    Some(GlassFace::SelectPanel | GlassFace::MorphPanel) => 0.,
-                    _ => options.clarity,
-                },
-                f32::from(brightness < 0.5),
+                clarity,
+                f32::from(theme.surface_brightness() / 255. < 0.5),
                 amounts[0],
                 amounts[1],
-                outset - optics.grow[0],
-                outset - optics.grow[1],
+                outset - grow[0],
+                outset - grow[1],
                 max_sigma,
                 1.,
-                match face {
-                    Some(GlassFace::MorphPanel) => 2.,
-                    _ => 0.,
+                if matches!(face, MorphPanel { .. }) {
+                    2.
+                } else {
+                    0.
                 },
-                match face {
-                    // Face-specific parameter. Regular panes reserve it for
-                    // composition over a native window backdrop.
-                    None if options.style == GlassStyle::Window && droplet.is_none() => 1.,
-                    Some(GlassFace::ControlLens(press)) => press,
-                    Some(GlassFace::Group(vertical)) => {
-                        if vertical {
-                            -2.
-                        } else {
-                            -1.
-                        }
-                    }
-                    _ => 0.,
-                },
-                f32::from(droplet.is_some()),
-                face_geometry[0],
-                face_geometry[1],
-                face_geometry[2],
+                detail,
+                f32::from(matches!(face, Droplet { .. })),
+                geometry[0],
+                geometry[1],
+                geometry[2],
             ],
         }
     }
@@ -492,46 +425,45 @@ pub struct Elevation {
     pub contact: Option<BoxShadow>,
     pub ambient: Option<BoxShadow>,
 }
-const fn shadow(y: f32, blur: f32, spread: f32, opacity: f32, color: u32) -> BoxShadow {
-    BoxShadow {
-        offset_x: 0.,
-        offset_y: y,
-        blur,
-        spread,
-        opacity,
-        color: Color::Literal(color),
-    }
-}
 impl Elevation {
+    /// A single shadow with no ambient lobe.
+    pub const fn contact(shadow: BoxShadow) -> Self {
+        Self {
+            contact: Some(shadow),
+            ambient: None,
+        }
+    }
+
     pub const NONE: Self = Self {
         contact: None,
         ambient: None,
     };
-    pub const SUBTLE: Self = Self {
-        contact: Some(shadow(1., 6., 0., 0.06, 0)),
-        ambient: None,
-    };
+    pub const SUBTLE: Self = Self::contact(BoxShadow::new([0., 1.], 6., 0.06));
     pub const CONTROL: Self = Self {
-        contact: Some(shadow(1., 3., 0., 0.12, 0)),
-        ambient: Some(shadow(4., 10., -2., 0.14, 0)),
+        contact: Some(BoxShadow::new([0., 1.], 3., 0.12)),
+        ambient: Some(BoxShadow::new([0., 4.], 10., 0.14).spread(-2.)),
     };
     pub const PANEL: Self = Self {
-        contact: Some(shadow(2., 6., -2., 0.11, 0)),
-        ambient: Some(shadow(10., 24., -6., 0.16, 0x344d63)),
+        contact: Some(BoxShadow::new([0., 2.], 6., 0.11).spread(-2.)),
+        ambient: Some(
+            BoxShadow::new([0., 10.], 24., 0.16)
+                .spread(-6.)
+                .color(Color::Literal(0x344d63)),
+        ),
     };
     pub const FLOATING: Self = Self {
-        contact: Some(shadow(1., 3., 0., 0.06, 0)),
-        ambient: Some(shadow(12., 32., -4., 0.12, 0)),
+        contact: Some(BoxShadow::new([0., 1.], 3., 0.06)),
+        ambient: Some(BoxShadow::new([0., 12.], 32., 0.12).spread(-4.)),
     };
     #[doc(hidden)]
     pub const LIQUID_POPUP: Self = Self {
-        contact: Some(shadow(3., 5., 0., 0.045, 0)),
-        ambient: Some(shadow(20., 24., 0., 0.105, 0)),
+        contact: Some(BoxShadow::new([0., 3.], 5., 0.045)),
+        ambient: Some(BoxShadow::new([0., 20.], 24., 0.105)),
     };
 
     pub const OVERLAY: Self = Self {
-        contact: Some(shadow(1., 3., 0., 0.07, 0)),
-        ambient: Some(shadow(16., 40., -6., 0.14, 0)),
+        contact: Some(BoxShadow::new([0., 1.], 3., 0.07)),
+        ambient: Some(BoxShadow::new([0., 16.], 40., 0.14).spread(-6.)),
     };
 }
 
@@ -590,7 +522,7 @@ impl BackdropBlur {
         edge: Option<ScrollEdgeSide>,
     ) -> (crate::ShaderAsset, [f32; 8]) {
         let options = self.validated();
-        let tint = theme.resolve(options.tint);
+        let [red, green, blue] = theme.shader_rgb(options.tint);
         let mode = match edge {
             None => 0.,
             Some(ScrollEdgeSide::Top) => 1.,
@@ -605,9 +537,9 @@ impl BackdropBlur {
                 mode,
                 options.tint_opacity,
                 0.,
-                ((tint >> 16) & 255) as f32 / 255.,
-                ((tint >> 8) & 255) as f32 / 255.,
-                (tint & 255) as f32 / 255.,
+                red,
+                green,
+                blue,
                 0.,
             ],
         )

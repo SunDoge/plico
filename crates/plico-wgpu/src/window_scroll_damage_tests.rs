@@ -2,10 +2,11 @@ use super::{
     native_tests::{Drawable, hold_acquire},
     *,
 };
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
 use crate::scene::scroll_damage_tests::{HorizontalCards, ScrollingCards, wheel};
 use kurbo::{Affine, Rect};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, TextContext};
+use plico_renderer::{FrameSource, TextContext, testing::draw_frame};
 
 use std::time::Duration;
 
@@ -34,14 +35,11 @@ fn native_window_scroll_damage_matches_full_pixels() {
     }
     for offset in [0.25, 6.25, 9.25, 9.5, 2.5] {
         let mut scene = Scene::new();
-        scene.fill_shape(
-            Color::from_rgb8(240, 245, 250),
-            &Rect::new(0., 0., width, height),
-        );
+        scene.fill_rgb([240, 245, 250], [0., 0., width, height]);
         scene.push_clip(&clip);
         scene.append_cached_scene(content.clone(), Affine::translate((0., -offset)));
         scene.pop_layer();
-        scene.fill_shape(Color::from_rgb8(15, 20, 30), &Rect::new(0., 0., width, 10.));
+        scene.fill_rgb([15, 20, 30], [0., 0., width, 10.]);
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
         let (presented_size, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
         assert_eq!(presented_size, size);
@@ -59,7 +57,7 @@ fn native_window_scroll_damage_matches_full_pixels() {
     let mut submitted = Vec::new();
     for delta in [0., 2., 3., 4., 6., -2., -3., 0.5, 4.] {
         if delta != 0. {
-            assert!(source.handle_event(wheel(delta)).handled);
+            source.handle_event(wheel(delta)).assert_handled();
         }
         draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         assert!(gpu.present(&scene, Color::WHITE).unwrap());
@@ -110,11 +108,9 @@ fn verify_diagonal_wheel(gpu: &mut WgpuWindow, size: [u32; 2]) {
                 unreachable!()
             };
             event.delta_x = x;
-            assert!(
-                source
-                    .handle_event(plico_renderer::UiEvent::Wheel(event))
-                    .handled
-            );
+            source
+                .handle_event(plico_renderer::UiEvent::Wheel(event))
+                .assert_handled();
         }
         draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         assert!(gpu.present(&scene, Color::WHITE).unwrap());

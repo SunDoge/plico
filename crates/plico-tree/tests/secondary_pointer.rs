@@ -1,11 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use plico::ViewInput;
-use plico_renderer::{
-    Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties,
-    UiEvent,
-};
-use plico_tree::{TreeTester, prelude::*};
+use plico_renderer::{PointerEvent, PointerId, PointerProperties};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Demo {
@@ -56,7 +53,7 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
     let send = |ui: &mut TreeTester<Demo>, label, phase, button| {
         ui.dispatch_event(UiEvent::mouse(
             phase,
-            Point::center_of(ui.find(label).unwrap().bounds),
+            Point::center_of(ui.expect(label).bounds),
             Some(button),
             0,
             Modifiers::empty(),
@@ -78,10 +75,8 @@ fn raw_secondary_events_reach_widgets_and_secondary_clicks_keep_primary_capture(
     assert_eq!(ui.view().clicks, 1);
 
     send(&mut ui, "Target", down, secondary);
-    ui.source.update(|view| view.button_visible = false);
-    ui.frame();
-    ui.source.update(|view| view.button_visible = true);
-    ui.frame();
+    ui.update(|view| view.button_visible = false);
+    ui.update(|view| view.button_visible = true);
     send(&mut ui, "Target", up, secondary);
     assert_eq!(ui.view().secondary_clicks, 1);
 }
@@ -92,7 +87,7 @@ fn another_pointer_cannot_release_or_cancel_a_button_press() {
         button_visible: true,
         ..Default::default()
     });
-    let position = Point::center_of(ui.find("Target").unwrap().bounds);
+    let position = Point::center_of(ui.expect("Target").bounds);
     let send = |ui: &mut TreeTester<Demo>, phase, button, device| {
         ui.dispatch_event(UiEvent::Pointer(PointerEvent {
             phase,

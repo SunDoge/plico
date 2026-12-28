@@ -1,7 +1,5 @@
-use plico::{Bitmap, ImageAsset, ImageFit};
-use plico_renderer::{FrameSource as _, SemanticRole};
-use plico_tree::testing::TestView;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico::{Bitmap, ImageAsset};
+use plico_tree::testing::prelude::*;
 
 fn test_png() -> &'static ImageAsset {
     use std::sync::OnceLock;
@@ -19,35 +17,26 @@ fn test_png() -> &'static ImageAsset {
 
 #[test]
 fn embedded_image_reaches_offscreen_pixels() {
-    let view = TestView(|ui| {
-        column().padding(30.).show(ui, |ui| {
-            image(test_png())
-                .size(40., 40.)
-                .aria_label("Embedded image")
-                .show(ui);
-        });
+    let ui = TreeTester::render((100., 100.), |ui| {
+        column()
+            .padding(30.)
+            .child(image(test_png()).square(40.).aria_label("Embedded image"))
+            .show(ui);
     });
-    let ui = TreeTester::with_viewport(view, Size::new(100., 100.));
     let semantics = ui.semantics();
     let image = semantics.expect_node(SemanticRole::Image, "Embedded image");
     assert_eq!(image.bounds, [30., 30., 70., 70.]);
-    let raster_sizes: Vec<_> = ui
-        .scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| {
-            if let plico_renderer::PaintCommand::Fill {
-                brush: peniko::Brush::Image(brush),
-                ..
-            } = command
-            {
-                Some([brush.image.width, brush.image.height])
-            } else {
-                None
-            }
-        })
-        .collect();
+    let raster_sizes: Vec<_> = ui.scene.collect_commands(|command| {
+        if let PaintCommand::Fill {
+            brush: peniko::Brush::Image(brush),
+            ..
+        } = command
+        {
+            Some([brush.image.width, brush.image.height])
+        } else {
+            None
+        }
+    });
     assert_eq!(raster_sizes, [[1, 1]]);
 
     let img = plico_shell::renderer::render_to_image(&ui.scene, 100, 100, ui.source.base_color())
@@ -113,14 +102,6 @@ fn equal_length_replacements_after_source_drop_invalidate_both_image_widgets() {
 
 #[test]
 fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
-    struct App(ImageAsset);
-    impl TreeView for App {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            row().padding(8.).show(ui, |ui| {
-                avatar("Ada Lovelace").image(&self.0).size(40.).show(ui);
-            });
-        }
-    }
     // The square center is green, with red and blue outer thirds.
     let photo = ::image::RgbImage::from_fn(120, 40, |x, _| {
         ::image::Rgb(match x {
@@ -133,9 +114,15 @@ fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
     photo
         .write_to(&mut bytes, ::image::ImageFormat::Png)
         .unwrap();
-    let ui = TreeTester::with_viewport(
-        App(ImageAsset::from_bytes(bytes.get_ref())),
-        Size::new(64., 64.),
+    let ui = TreeTester::render_with(
+        (64., 64.),
+        ImageAsset::from_bytes(bytes.get_ref()),
+        |state: &mut ImageAsset, ui| {
+            row()
+                .padding(8.)
+                .child(avatar("Ada Lovelace").image(&*state).size(40.))
+                .show(ui);
+        },
     );
     let semantic = ui.semantics();
     assert!(
@@ -164,32 +151,14 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
         size: f32,
     }
     impl TreeView for App {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            row()
-                .padding(4.)
-                .gap(4.)
-                .align(Align::Start)
-                .background(Color::Literal(0))
-                .show(ui, |ui| {
-                    let [x, y] = self.position;
-                    let radius = if self.fit == ImageFit::Cover {
-                        self.size / 2.
-                    } else {
-                        0.
-                    };
-                    image(&self.asset)
-                        .size(self.size, self.size)
-                        .fit(self.fit)
-                        .object_position(x, y)
-                        .radius(radius)
-                        .show(ui);
-                    svg(&SVG)
-                        .size(self.size, self.size)
-                        .fit(self.fit)
-                        .object_position(x, y)
-                        .radius(radius)
-                        .show(ui);
-                });
+            row().padding(4.).gap(4.).align(Align::Start).background(Color::Literal(0)).show(ui, |ui| {
+                let [x, y] = self.position;
+                let radius = if self.fit == ImageFit::Cover { self.size / 2. } else { 0. };
+                image(&self.asset).square(self.size).fit(self.fit).object_position(x, y).radius(radius).show(ui);
+                svg(&SVG).square(self.size).fit(self.fit).object_position(x, y).radius(radius).show(ui);
+            });
         }
     }
     let bitmap = ::image::RgbImage::from_fn(24, 8, |x, _| {
@@ -255,7 +224,7 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
                 position,
                 size: size as f32,
             },
-            Size::new(width as f32, height as f32),
+            (width as f32, height as f32),
         );
         let rendered = plico_shell::renderer::render_to_image(
             &ui.scene,
@@ -279,23 +248,16 @@ fn svg_and_bitmap_share_fit_position_and_clipping() {
 
 #[test]
 fn an_unsized_picture_tracks_its_source_dimensions() {
-    struct Pics {
-        wide: bool,
-    }
-    impl TreeView for Pics {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            row().align(Align::Start).show(ui, |ui| {
+    let mut ui = TreeTester::render_with((120., 80.), false, |wide: &mut bool, ui| {
+        row().align(Align::Start).show(ui, |ui| {
                 image(test_png()).aria_label("Raster").show(ui);
-                let width = if self.wide { 31 } else { 12 };
+                let width = if *wide { 31 } else { 12 };
                 svg_source(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="9"><rect width="10" height="9"/></svg>"#))
                     .aria_label("Vector").show(ui);
             });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Pics { wide: false }, Size::new(120., 80.));
+    });
     for (wide, expected) in [(false, 12.), (true, 31.)] {
-        ui.source.update(|view| view.wide = wide);
-        ui.frame();
+        ui.set_model(wide);
         let semantics = ui.semantics();
         let size = |name| {
             let [left, top, right, bottom] =
@@ -318,19 +280,13 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
         gray: bool,
     }
     impl TreeView for Pictures {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             row().gap(0.).show(ui, |ui| {
-                image(&self.asset)
-                    .size(12., 12.)
-                    .grayscale(self.gray)
-                    .show(ui);
-                svg(&SVG).size(12., 12.).grayscale(self.gray).show(ui);
-                icon(&SVG)
-                    .size(12., 12.)
-                    .color(Color::Literal(0x00ff00))
-                    .grayscale(self.gray)
-                    .show(ui);
-                image(&self.asset).size(12., 12.).show(ui);
+                image(&self.asset).square(12.).grayscale(self.gray).show(ui);
+                svg(&SVG).square(12.).grayscale(self.gray).show(ui);
+                icon(&SVG).square(12.).color(Color::Literal(0x00ff00)).grayscale(self.gray).show(ui);
+                image(&self.asset).square(12.).show(ui);
             });
         }
     }
@@ -344,16 +300,15 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
             asset: ImageAsset::from_bytes(png.get_ref()),
             gray: false,
         },
-        Size::new(48., 12.),
+        (48., 12.),
     );
     ui.source = ui.source.with_background(peniko::Color::TRANSPARENT);
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut uploads = None;
     for general in [true, false] {
-        renderer.force_general_pipelines(general);
+        renderer.override_paths(|o| o.general_pipelines = general);
         for gray in [false, true, false] {
-            ui.source.update(|app| app.gray = gray);
-            ui.frame();
+            ui.update(|app| app.gray = gray);
             let pixels = renderer
                 .render_scene(&ui.scene, [48, 12], [0.; 4], true)
                 .unwrap();
@@ -376,7 +331,7 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
                     "gray={gray} x={x} pixel={pixel:?}"
                 );
             }
-            let current = renderer.image_cache_stats().2;
+            let current = renderer.image_uploads();
             assert_eq!(current, *uploads.get_or_insert(current));
         }
     }
@@ -385,22 +340,12 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
 #[cfg(feature = "wgpu")]
 #[test]
 fn streaming_bitmap_updates_pixels_and_reuses_unchanged_uploads() {
-    struct Video {
-        picture: Bitmap,
-    }
-    impl TreeView for Video {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            bitmap(&self.picture)
-                .size(8., 8.)
-                .aria_label("Camera")
-                .show(ui);
-        }
-    }
-    let mut ui = TreeTester::with_viewport(
-        Video {
-            picture: Bitmap::from_rgba(1, 1, vec![255, 0, 0, 255]).unwrap(),
+    let mut ui = TreeTester::render_with(
+        (8., 8.),
+        Bitmap::from_rgba(1, 1, vec![255, 0, 0, 255]).unwrap(),
+        |picture: &mut Bitmap, ui| {
+            bitmap(picture).square(8.).aria_label("Camera").show(ui);
         },
-        Size::new(8., 8.),
     );
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut bindings = 0;
@@ -415,14 +360,14 @@ fn streaming_bitmap_updates_pixels_and_reuses_unchanged_uploads() {
     {
         if i >= 2 {
             ui.source
-                .update(|app| app.picture.update_rgba(1, 1, color.to_vec()).unwrap());
+                .update(|app| app.model.update_rgba(1, 1, color.to_vec()).unwrap());
         }
         ui.frame();
         let pixels = renderer
             .render_scene(&ui.scene, [8, 8], [0.; 4], false)
             .unwrap();
         assert_eq!(&pixels[4 * 36..4 * 37], &color);
-        assert_eq!(renderer.image_cache_stats().2, [1, 1, 2, 3][i]);
+        assert_eq!(renderer.image_uploads(), [1, 1, 2, 3][i]);
         if i == 0 {
             bindings = renderer.image_binding_stats().1;
         }

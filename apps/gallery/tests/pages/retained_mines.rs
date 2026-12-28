@@ -1,13 +1,13 @@
-use super::support::{center, mount};
+use super::support::mount;
 
 use std::time::Duration;
 
 use gallery::{Page, mines::Status, retained_gallery::RetainedGallery};
-use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, Modifiers, PointerButton, PointerPhase, SemanticAction, SemanticRole, UiEvent,
+    testing::draw_frame,
 };
-use plico_tree::{Size, TreeSource, TreeTester};
+use plico_tree::{TreeSource, TreeTester};
 
 fn page() -> TreeTester<RetainedGallery> {
     mount(Page::Mines, 1120., 820.)
@@ -18,11 +18,10 @@ fn tile(ui: &TreeTester<RetainedGallery>, label: &str) -> plico_renderer::Semant
 }
 
 fn right(ui: &mut TreeTester<RetainedGallery>, phase: PointerPhase, bounds: [f32; 4]) {
-    ui.dispatch_event(UiEvent::mouse(
+    ui.dispatch_event(UiEvent::mouse_button(
         phase,
-        center(bounds),
-        Some(PointerButton::Secondary),
-        if phase == PointerPhase::Down { 2 } else { 0 },
+        plico_renderer::Point::center_of(bounds),
+        PointerButton::Secondary,
         Modifiers::empty(),
     ));
 }
@@ -51,8 +50,7 @@ fn preset_secondary_click_and_keyboard_play_reach_the_game_model() {
     let flagged = tile(&ui, "Row 5, column 5: flagged");
     assert_eq!(flagged.id, center.id);
 
-    ui.press_key("ArrowRight");
-    ui.press_key("Enter");
+    ui.press_keys(&["ArrowRight", "Enter"]);
     assert!(ui.view().mines.cells[1].open);
     assert_eq!(ui.view().mines.status, Status::Running);
     ui.press_key("r");
@@ -66,13 +64,8 @@ fn preset_secondary_click_and_keyboard_play_reach_the_game_model() {
 fn input_fields_follow_numeric_editing_navigation_and_submission() {
     let mut ui = page();
     let id = ui.node_id(SemanticRole::TextInput, "COLUMNS");
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: id })
-    );
-    ui.press_key("Home");
-    ui.press_key("Delete");
-    ui.press_key("Delete");
+    assert!(ui.handle_action(SemanticAction::Focus { target: id }));
+    ui.press_keys(&["Home", "Delete", "Delete"]);
     ui.dispatch_event(UiEvent::TextInput("9".into()));
     assert_eq!(ui.view().mines.columns, 9);
     ui.press_key("ArrowUp");
@@ -84,8 +77,7 @@ fn input_fields_follow_numeric_editing_navigation_and_submission() {
 #[test]
 fn win_reveals_the_result_and_settles_animation() {
     let mut ui = page();
-    ui.source.update(|view| view.mines.configure(9, 9, 0));
-    ui.frame();
+    ui.update(|view| view.mines.configure(9, 9, 0));
     ui.click_button("Row 5, column 5: hidden");
     assert_eq!(ui.view().mines.status, Status::Won);
     assert!(ui.frame_pending());
@@ -102,7 +94,7 @@ fn reveal_wave_keeps_tile_identity_and_does_not_run_layout() {
     let clock = plico::VirtualClock::default();
     let mut view = super::gallery_at(Page::Mines);
     view.mines.configure(30, 16, 99);
-    let mut source = plico_tree::TreeSource::with_clock(view, clock.clone());
+    let mut source = TreeSource::with_clock(view, clock.clone());
     let mut text = plico_renderer::TextContext::new();
     let mut scene = plico_renderer::Scene::new();
     let mut frame = |source: &mut TreeSource<RetainedGallery>| {
@@ -143,11 +135,10 @@ fn dense_boards_fit_a_minimum_window() {
         let mut gallery = super::gallery_at(Page::Mines);
         gallery.shell.navigation.collapsed = true;
         gallery.mines.configure(columns, rows, mines);
-        let ui = TreeTester::with_viewport(gallery, Size::new(640., 740.));
+        let ui = TreeTester::with_viewport(gallery, (640., 740.));
         let snapshot = ui.semantics();
         let cells: Vec<_> = snapshot
-            .exposed_nodes()
-            .into_iter()
+            .exposed()
             .filter(|node| {
                 node.label
                     .as_deref()
@@ -169,15 +160,13 @@ fn dense_boards_fit_a_minimum_window() {
 #[test]
 fn victory_particles_move_without_replacing_or_laying_out_the_board() {
     let mut ui = page();
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.mines.configure(9, 9, 0);
         view.mines.reveal(40);
     });
-    ui.frame();
     let cells = |ui: &TreeTester<RetainedGallery>| {
         ui.semantics()
-            .exposed_nodes()
-            .into_iter()
+            .exposed()
             .filter(|node| {
                 node.label
                     .as_deref()
@@ -202,15 +191,11 @@ fn reduced_motion_result_has_no_animation_polling() {
     let mut ui = page();
     ui.source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    ui.source.update(|view| {
+        .set_display_preferences(plico::DisplayPreferences::REDUCED_MOTION);
+    ui.update(|view| {
         view.mines.configure(9, 9, 0);
         view.mines.reveal(40);
     });
-    ui.frame();
     assert!(ui.has_text("Field cleared"));
     assert!(!ui.frame_pending());
     assert!(ui.source.animation_deadline().is_none());

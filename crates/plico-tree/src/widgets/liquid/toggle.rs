@@ -5,7 +5,7 @@ use plico::BoxShadow;
 use super::{PRESS_SPRING, control_lens, spring};
 use crate::{
     Align, Color, Elevation, LiquidGlass, Ui,
-    widgets::{DragEnd, box_, checkbox_base, column, drag_area, icon, row, text},
+    widgets::{DragEnd, box_, checkbox_base, column, control_row, drag_area, icon, row, text},
 };
 
 const HEIGHT: f32 = 28.;
@@ -70,16 +70,14 @@ fn show(ui: &mut Ui<'_>, label: &str, description: Option<&str>, checked: &mut b
             if !response.pressed {
                 *grab = Grab::default();
             }
-            if *checked != before {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(*checked != before);
 
             let following = response.pressed && dragged;
             let on = ui.animate_to(position, if following { spring(40., 1.) } else { spring(15., 0.7) });
             let held = response.pressed && grab.on_indicator
                 || !following && (on - position).abs() > 0.08;
             let press = ui.animate_to(f32::from(held), PRESS_SPRING);
-            row().align(Align::Center).gap(12.).show(ui, |ui| {
+            control_row(12.).show(ui, |ui| {
                 indicator(ui, on, press);
                 column().show(ui, |ui| {
                     text(label).font_size(13.).weight(500).semantic_hidden().show(ui);
@@ -97,7 +95,7 @@ fn indicator(ui: &mut Ui<'_>, position: f32, phase: f32) {
     let dark = ui.theme().surface & 255 < 128;
     let track = Color::Literal(if dark { 0x34353b } else { 0xc6c5c9 });
     row().size(WIDTH, HEIGHT).radius(HEIGHT * 0.5).background(track).show(ui, |ui| {
-        box_().absolute(0., 0.).size_full().radius(HEIGHT * 0.5).background(
+        box_().absolute_fill().radius(HEIGHT * 0.5).background(
             ui.theme().with_alpha(Color::Literal(0x3291ff), position.clamp(0., 1.))).show(ui);
         let rest_h = 51. * UNIT;
         let rest_w = 81. * UNIT;
@@ -110,27 +108,12 @@ fn indicator(ui: &mut Ui<'_>, position: f32, phase: f32) {
         let scale = 51. * 1.55 / 120.;
         let radius = (h * 0.5 - UNIT).max(0.);
         let bend = (6. * scale + (26. - 6. * scale) * press) * (0.06 + 0.94 * press) * UNIT;
-        let material = LiquidGlass {
-            tint: Color::Literal(0xffffff),
-            tint_opacity: 1. - press,
-            bevel: (51. * 0.42 + (62. * scale - 51. * 0.42) * press) * UNIT,
-            rim: 0.55 * (0.04 + 0.96 * press),
-            fallback: Color::Literal(0xffffff),
-            ..LiquidGlass::lens()
-        };
-        row().absolute(x, (HEIGHT - h) * 0.5).size(w, h).radius(radius).corner_smoothing(0.).elevation(Elevation {
-            contact: Some(BoxShadow {
-                offset_x: 0.,
-                offset_y: (11. + 11. * press) * scale * UNIT,
-                blur: (20.4 + 13.6 * press) * scale * UNIT,
-                spread: 0.,
-                opacity: 0.12 * (0.55 + 0.45 * press) * press,
-                color: Color::Literal(0x000000),
-            }),
-            ambient: None,
-        }).show(ui, |ui| {
-            control_lens(ui, material, radius, bend);
-        });
+        let material = super::thumb_glass(51., scale, UNIT, press);
+        row().absolute(x, (HEIGHT - h) * 0.5).size(w, h).radius(radius).corner_smoothing(0.)
+            .elevation(Elevation::contact(BoxShadow::new([0., (11. + 11. * press) * scale * UNIT],
+                (20.4 + 13.6 * press) * scale * UNIT, 0.12 * (0.55 + 0.45 * press) * press))).show(ui, |ui| {
+                    control_lens(ui, material, radius, bend);
+                });
     });
 }
 
@@ -158,12 +141,12 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
             let dark = ui.theme().surface & 255 < 128;
             let track = ui.theme().with_alpha(if dark { Color::Literal(0xffffff) } else { Color::Literal(0) },
                 if dark { 0.06 } else { 0.055 });
-            row().size(SIZE, SIZE).radius(radius).corner_smoothing(0.).background(track).justify(crate::Justify::Center)
+            row().square(SIZE).radius(radius).corner_smoothing(0.).background(track).justify(crate::Justify::Center)
                 .align(Align::Center).show(ui, |ui| {
-                    box_().absolute(0., 0.).size_full().radius(radius).corner_smoothing(0.)
+                    box_().absolute_fill().radius(radius).corner_smoothing(0.)
                         .background(ui.theme().with_alpha(Color::Literal(0x3291ff), on)).show(ui);
                     let glyph = ui.theme().with_alpha(Color::Literal(0xffffff), on);
-                    icon(&plico::icons::CHECK).size(13., 13.).color(glyph).show(ui);
+                    icon(&plico::icons::CHECK).square(13.).color(glyph).show(ui);
                     if !ui.display_preferences().reduce_transparency {
                         let press = phase.clamp(0., 1.);
                         let cap = SIZE * 1.2 * (1. + 0.18 * phase.clamp(-0.12, 1.15));
@@ -175,7 +158,7 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
                             rim: 0.55,
                             ..LiquidGlass::lens()
                         };
-                        box_().absolute(offset, offset).size(cap, cap).with(ui, |ui| {
+                        box_().absolute(offset, offset).square(cap).with(ui, |ui| {
                             let bend = 37. * 1.18 * (0.55 + 0.45 * press) * SIZE / 100.;
                             control_lens(ui, material, radius, bend);
                         });
@@ -183,5 +166,5 @@ fn checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool, radius: f32) {
                 });
             text(label).font_size(13.).weight(500).semantic_hidden().show(ui);
         });
-    response.response.toggle_on_click(ui, checked);
+    response.toggle_on_click(ui, checked);
 }

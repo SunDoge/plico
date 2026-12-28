@@ -1,7 +1,7 @@
 use super::*;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-use crate::render_fixture::render_incremental;
-use crate::render_fixture::{render_against, render_full};
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
+use crate::render_fixture::{RenderFixture, assert_pixels, white_if};
 use kurbo::{Affine, Rect};
 use peniko::Color;
 use plico_renderer::Scene;
@@ -41,7 +41,7 @@ fn ordered_atlas_placement_finds_the_first_available_pixel() {
 fn prepared_layer_index_matches_linear_traversal(mut renderer: Renderer) {
     let mut scene = Scene::new();
     let fill = |scene: &mut Scene, rect: &Rect| {
-        scene.fill_shape(peniko::Color::WHITE, rect);
+        scene.fill_shape(Color::WHITE, rect);
     };
     for row in 0..4 {
         for i in 0..1024 {
@@ -68,25 +68,23 @@ fn prepared_layer_index_matches_linear_traversal(mut renderer: Renderer) {
 }
 
 fn card_cover(color: [u8; 4]) -> peniko::ImageBrush {
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::{Blob, ImageAlphaType, ImageBrush};
 
-    ImageBrush::new(ImageData {
-        data: Blob::new(std::sync::Arc::new(color.repeat(64 * 64))),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width: 64,
-        height: 64,
-    })
+    ImageBrush::new(plico_renderer::image::rgba8_image(
+        [64, 64],
+        ImageAlphaType::Alpha,
+        Blob::new(std::sync::Arc::new(color.repeat(64 * 64))),
+    ))
 }
 
 fn card_scene(
     count: usize,
     cover: &peniko::ImageBrush,
     second: Option<&peniko::ImageBrush>,
-) -> plico_renderer::Scene {
+) -> Scene {
     use kurbo::Stroke;
 
-    let mut cards = plico_renderer::Scene::new();
+    let mut cards = Scene::new();
     for i in 0..count {
         let x = (i % 8) as f64 * 24.;
         let y = (i / 8) as f64 * 24.;
@@ -113,9 +111,9 @@ fn card_scene(
     cards
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
-    use plico_renderer::{PaintCommand, paragraph::request_from_paint, style::Paint};
+#[cfg(linux_text)]
+fn titled_cards(count: u32, changed: bool) -> Scene {
+    use plico_renderer::testing::plain_paragraph;
     use std::sync::Arc;
 
     let mut cards = Scene::new();
@@ -125,29 +123,22 @@ fn titled_cards(count: u32, changed: bool) -> plico_renderer::Scene {
         let clip = Rect::new(x, y + 5., x + 76., y + 35.);
         cards.push_clipped_layer(0.75, &clip);
         cards.fill_shape(Color::WHITE, &clip.to_rounded_rect(4.));
-        let request = request_from_paint(
-            &Paint {
-                text: Some(if changed && i == 0 {
-                    "Renamed".into()
-                } else {
-                    format!("Card {i}").into()
-                }),
-                font_size: 13.,
-                ..Default::default()
+        let request = plain_paragraph(
+            if changed && i == 0 {
+                "Renamed".to_owned()
+            } else {
+                format!("Card {i}")
             },
+            13.,
             None,
-        )
-        .unwrap();
-        cards.commands.push(PaintCommand::Paragraph {
-            request: Arc::new(request),
-            transform: Affine::translate((x + 6.125, y + 11.)),
-        });
+        );
+        cards.draw_paragraph(Arc::new(request), Affine::translate((x + 6.125, y + 11.)));
         cards.pop_layer();
     }
     cards
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[plico_test::gpu]
 fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     let cards = titled_cards(4, false);
@@ -165,15 +156,10 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((x, y)));
         atlas.trim_native_atlas();
-        let actual = render_full(&mut atlas, &scene, [352, 48]);
-        let expected = render_full(&mut separate, &scene, [352, 48]);
-        let max = actual
-            .iter()
-            .zip(&expected)
-            .map(|(a, b)| a.abs_diff(*b))
-            .max()
-            .unwrap();
-        assert_eq!(max, 0, "offset {x},{y}");
+        let actual = atlas.render_full(&scene, [352, 48]);
+        let expected = separate.render_full(&scene, [352, 48]);
+        assert!(!actual.is_empty());
+        assert_pixels!(actual, expected, 0, "offset {x},{y}");
         assert_eq!(
             atlas.batch_stats().layer_color_passes,
             passes,
@@ -183,12 +169,11 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[plico_test::gpu]
-fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
+fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit(mut atlas: Renderer) {
     let size = [352, 680];
-    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
-    render_full(&mut atlas, &titled_cards(MAX_TILES as u32, false), size);
+    atlas.render_full(&titled_cards(MAX_TILES as u32, false), size);
     assert_eq!(
         atlas.batch_stats().layer_atlas_content_draws,
         MAX_TILES as u64
@@ -196,18 +181,18 @@ fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
 
     atlas.trim_native_atlas();
     let overflow = titled_cards(MAX_TILES as u32 + 1, false);
-    let actual = render_full(&mut atlas, &overflow, size);
+    let actual = atlas.render_full(&overflow, size);
     assert_eq!(atlas.batch_stats().layer_atlas_content_draws, 0);
     assert_eq!(atlas.batch_stats().layer_color_passes, 1);
     assert!(atlas.text_stats().cached_glyphs > 0);
 
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = crate::render_fixture::fresh_renderer();
     reference.force_separate_layers = true;
-    let expected = render_full(&mut reference, &overflow, size);
+    let expected = reference.render_full(&overflow, size);
     assert!(actual == expected);
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[plico_test::gpu]
 fn retained_title_rasters_survive_glyph_atlas_eviction() {
     let cards = titled_cards(4, false);
@@ -220,8 +205,8 @@ fn retained_title_rasters_survive_glyph_atlas_eviction() {
         cached.trim_native_atlas();
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        let actual = render_full(&mut cached, &scene, [352, 48]);
-        let expected = render_full(&mut reference, &scene, [352, 48]);
+        let actual = cached.render_full(&scene, [352, 48]);
+        let expected = reference.render_full(&scene, [352, 48]);
         assert!(actual == expected, "offset {y}");
         assert_eq!(cached.batch_stats().layer_color_passes, passes);
         assert_eq!(cached.text_stats().cached_glyphs == 0, passes == 0);
@@ -237,8 +222,8 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     for (y, passes) in [(0., 1), (1., 0), (1.25, 1), (2., 1), (3., 0)] {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        let actual = render_full(&mut atlas, &scene, [192, 64]);
-        let expected = render_full(&mut separate, &scene, [192, 64]);
+        let actual = atlas.render_full(&scene, [192, 64]);
+        let expected = separate.render_full(&scene, [192, 64]);
         assert!(actual == expected, "frame at offset {y}");
         assert_eq!(
             atlas.batch_stats().layer_color_passes,
@@ -248,28 +233,28 @@ fn atlas_reuses_integer_scroll_without_reusing_a_different_sampling_phase() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
+#[cfg(linux_text)]
+fn sparse_damage_title_frames(marker_x: f64) -> [Scene; 2] {
     let cards = titled_cards(96, false);
     [Color::from_rgb8(12, 34, 56), Color::WHITE].map(|color| {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::IDENTITY);
-        scene.fill_shape(color, &Rect::new(marker_x, 16., marker_x + 3., 19.));
+        scene.fill_rect(color, [marker_x, 16., marker_x + 3., 19.]);
         scene
     })
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[plico_test::gpu]
 fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
     let size = [400, 960];
     for (marker_x, reserved) in [(16., 1), (380., 0)] {
         let [before, after] = sparse_damage_title_frames(marker_x);
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut renderer = crate::render_fixture::fresh_renderer();
         renderer.force_separate_layers = true;
-        render_incremental(&mut renderer, &before, size);
+        renderer.render_incremental(&before, size);
         assert_eq!(renderer.batch_stats().layer_color_passes, 96);
-        let actual = render_incremental(&mut renderer, &after, size);
+        let actual = renderer.render_incremental(&after, size);
         assert_eq!(renderer.batch_stats().layer_color_passes, 0);
         assert_eq!(
             renderer.layer_used.iter().filter(|used| **used).count(),
@@ -277,14 +262,14 @@ fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
         );
         assert_eq!(renderer.layer_pool_stats().entries, 96);
 
-        let expected = render_full(&mut renderer, &after, size);
+        let expected = renderer.render_full(&after, size);
         assert!(actual == expected);
         assert_eq!(renderer.batch_stats().layer_color_passes, 0);
         assert_eq!(renderer.layer_used.iter().filter(|used| **used).count(), 96);
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[plico_test::gpu]
 fn image_source_walk_skips_text_only_layers(mut renderer: Renderer) {
     let mut cards = titled_cards(96, false);
@@ -294,10 +279,7 @@ fn image_source_walk_skips_text_only_layers(mut renderer: Renderer) {
             cards.append_cached_scene(card_scene(1, &cover, None), Affine::translate((360., 8.)));
         }
         let prepared = renderer.prepare_scene(&cards, [400, 960]).unwrap();
-        assert_eq!(
-            super::DrawSource::Prepared(&prepared).layers().count(),
-            96 + count
-        );
+        assert_eq!(DrawSource::Prepared(&prepared).layers().count(), 96 + count);
         let mut visited = Vec::new();
         prepared.visit_image_sources(&mut |id| visited.push(id));
         assert_eq!(visited, vec![cover.image.data.id(); count]);
@@ -315,11 +297,7 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
                 let x = 8. + index as f64 * 48.;
                 let clip = Rect::new(x, 16., x + 28., 44.);
                 scene.push_clipped_layer(0.6, &clip);
-                let color = if frame > 0 && index == edited {
-                    Color::BLACK
-                } else {
-                    Color::WHITE
-                };
+                let color = white_if(!(frame > 0 && index == edited));
                 for (rect, color) in [
                     (clip, color),
                     (clip.inset(-4.), Color::from_rgb8(92, 34, 151)),
@@ -330,15 +308,10 @@ fn disjoint_partial_damage_keeps_untouched_atlas_tiles_available() {
             }
             if frame == 2 {
                 let overlay_x = 16. + (7 - edited) as f64 * 48.;
-                scene.fill_shape(
-                    Color::from_rgba8(23, 94, 192, 128),
-                    &Rect::new(overlay_x, 22., overlay_x + 4., 26.),
-                );
+                scene.fill_rgba([23, 94, 192, 128], [overlay_x, 22., overlay_x + 4., 26.]);
             }
-            let actual = atlas
-                .render_scene(&scene, size, [0.; 4], frame > 0)
-                .unwrap();
-            let expected = render_full(&mut separate, &scene, size);
+            let actual = atlas.read_scene(&scene, size, [0.; 4], frame > 0);
+            let expected = separate.render_full(&scene, size);
             assert!(actual == expected);
             if frame > 0 {
                 assert!(atlas.scene_damage_coverage(size) < 0.1);
@@ -360,8 +333,8 @@ fn layered_cards_keep_order_across_texture_runs_and_partial_repaint() {
     let second = card_cover([41, 112, 199, 230]);
     for (alternate, draws, clears) in [(&first, 12, 0), (&second, 8, 1)] {
         let cards = card_scene(8, &cover, Some(alternate));
-        let actual = render_full(&mut atlas, &cards, [192, 32]);
-        let expected = render_full(&mut separate, &cards, [192, 32]);
+        let actual = atlas.render_full(&cards, [192, 32]);
+        let expected = separate.render_full(&cards, [192, 32]);
         assert!(
             actual == expected,
             "layered cards differ from dedicated color passes"
@@ -387,23 +360,20 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
                 let clip = Rect::new(x, y, x + 20., y + 20.);
                 scene.push_clipped_layer(0.5, &clip);
                 let color = if different && i % 2 == 0 {
-                    peniko::Color::from_rgb8(88, 42, 31)
+                    Color::from_rgb8(88, 42, 31)
                 } else {
-                    peniko::Color::BLACK
+                    Color::BLACK
                 };
                 if gradients && i % 2 == 1 {
                     let gradient = peniko::Gradient::new_linear((x, y), (x + 20., y + 20.))
-                        .with_stops([
-                            peniko::Color::WHITE,
-                            peniko::Color::from_rgba8(90, 41, 200, 140),
-                        ]);
+                        .with_stops([Color::WHITE, Color::from_rgba8(90, 41, 200, 140)]);
                     for rect in [clip, clip.inset(-3.)] {
                         scene.fill_shape(&gradient, &rect);
                     }
                     scene.pop_layer();
                     continue;
                 }
-                scene.fill_shape(peniko::Color::WHITE, &clip);
+                scene.fill_shape(Color::WHITE, &clip);
                 let inner = clip.inset(-3.);
                 if mixed_geometry && i % 2 == 1 {
                     scene.fill_shape(color, &inner.to_rounded_rect(3.));
@@ -440,7 +410,7 @@ fn atlas_uploads_respect_pass_boundaries_and_retained_tiles() {
                 let encoder = renderer.encode_scene_plan(plan).unwrap();
                 let pixels = renderer.read_frame(encoder, size).unwrap();
                 if label == "partial" {
-                    let expected = render_full(&mut reference, frame, size);
+                    let expected = reference.render_full(frame, size);
                     assert!(pixels == expected, "{count} tiles, {label}, frame {i}");
                 }
                 if i < 2 {
@@ -485,6 +455,9 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
     use peniko::{Gradient, InterpolationAlphaSpace};
 
     let (mut atlas, mut separate) = Renderer::layer_test_pair();
+    // This assertion targets steady-state batching. Until both class pipelines
+    // are ready, the atlas deliberately emits separate fallback draws.
+    atlas.wait_for_class_pipelines();
     let size = [160, 96];
     for frame in 0..3 {
         let mut scene = Scene::new();
@@ -513,15 +486,10 @@ fn atlas_batches_linear_gradients_and_borders_with_their_original_pipelines() {
             }
             scene.pop_layer();
         }
-        let actual = render_full(&mut atlas, &scene, size);
-        let expected = render_full(&mut separate, &scene, size);
-        let max = actual
-            .iter()
-            .zip(&expected)
-            .map(|(a, b)| a.abs_diff(*b))
-            .max()
-            .unwrap();
-        assert_eq!(max, 0, "frame {frame}");
+        let actual = atlas.render_full(&scene, size);
+        let expected = separate.render_full(&scene, size);
+        assert!(!actual.is_empty());
+        assert_pixels!(actual, expected, 0, "frame {frame}");
         let stats = atlas.batch_stats();
         assert_eq!(stats.layer_atlas_content_draws, 2);
         assert_eq!(stats.layer_color_passes, 1);
@@ -546,7 +514,7 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
                 &Rect::new(x + 4., y + 4., x + width - 1., y + height).to_rounded_rect(3.75),
             );
         } else {
-            tiles.push_clip(&Rect::new(x, y + 4., x + width - 1., y + height + 3.));
+            tiles.clip_rect([x, y + 4., x + width - 1., y + height + 3.]);
         }
         tiles.fill_shape(
             Color::from_rgba8(211, 69, 42, 113 + index as u8 % 16),
@@ -567,8 +535,8 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
         scene.append_cached_scene(tiles.clone(), Affine::translate((offset, 0.)));
         let size = [256, 128];
         let background = [0.1, 0.3, 0.2, 1.];
-        let actual = render_against(&mut atlas, &scene, size, background);
-        let expected = render_against(&mut separate, &scene, size, background);
+        let actual = atlas.render_against(&scene, size, background);
+        let expected = separate.render_against(&scene, size, background);
         assert_eq!(actual, expected);
         assert_eq!(atlas.batch_stats().layer_atlas_content_draws, draws);
         if offset == 0. {
@@ -579,17 +547,15 @@ fn plain_tile_batch_preserves_integer_clips_and_fractional_fallback() {
 
 #[plico_test::gpu]
 fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
-    use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+    use peniko::{Blob, ImageAlphaType, ImageBrush};
     use std::sync::Arc;
 
     let image = |color: [u8; 4]| {
-        ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(color.repeat(128 * 128))),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width: 128,
-            height: 128,
-        })
+        ImageBrush::new(plico_renderer::image::rgba8_image(
+            [128, 128],
+            ImageAlphaType::Alpha,
+            Blob::new(Arc::new(color.repeat(128 * 128))),
+        ))
     };
     let red = image([212, 58, 22, 214]);
     let blue = image([32, 25, 219, 180]);
@@ -623,8 +589,8 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
             scene.pop_layer();
         }
         let size = [144, 24];
-        let actual = render_full(&mut atlas, &scene, size);
-        let expected = render_full(&mut separate, &scene, size);
+        let actual = atlas.render_full(&scene, size);
+        let expected = separate.render_full(&scene, size);
         assert_eq!(actual, expected);
         let stats = atlas.batch_stats();
         assert_eq!(stats.layer_color_passes, 1);
@@ -668,9 +634,9 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
             let clip = Rect::new(x, y, x + 20., y + h);
             scene.push_clipped_layer(0.5, &clip);
             for (color, rect) in [
-                (peniko::Color::WHITE, clip),
+                (Color::WHITE, clip),
                 (
-                    peniko::Color::from_rgb8(index as u8 * 3, 20, 90),
+                    Color::from_rgb8(index as u8 * 3, 20, 90),
                     Rect::new(x + 2., y + 2., x + 18., y + h - 2.),
                 ),
             ] {
@@ -693,8 +659,8 @@ fn indexed_layer_atlas_matches_separate_layers_after_reorder_and_growth() {
             assert_eq!(atlas.batch_stats().layer_color_passes, 0);
             continue;
         }
-        let actual = render_full(&mut atlas, &scene, size);
-        let expected = render_full(&mut separate, &scene, size);
+        let actual = atlas.render_full(&scene, size);
+        let expected = separate.render_full(&scene, size);
         assert_eq!(actual, expected);
         assert_eq!(atlas.batch_stats().layer_color_passes, passes);
         assert_eq!(atlas.batch_stats().layer_atlas_instance_writes, passes);
@@ -734,7 +700,7 @@ fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
         (first, Color::BLACK),
         (retained, Color::from_rgb8(8, 34, 100)),
     ]);
-    render_against(&mut renderer, &initial, size, background);
+    renderer.render_against(&initial, size, background);
     assert_eq!(renderer.batch_stats().layer_atlas_copied_pixels, 0);
     let atlas = renderer.layer_atlas.as_ref().unwrap();
     let [old_width, old_height] = atlas.target.as_ref().unwrap().size;
@@ -745,8 +711,8 @@ fn atlas_growth_copies_only_the_retained_tile_at_its_existing_origin() {
         (retained, Color::from_rgb8(8, 34, 100)),
         (new, Color::BLACK),
     ]);
-    let actual = render_against(&mut renderer, &changed, size, background);
-    let expected = render_against(&mut separate, &changed, size, background);
+    let actual = renderer.render_against(&changed, size, background);
+    let expected = separate.render_against(&changed, size, background);
     assert_eq!(actual, expected);
     let stats = renderer.batch_stats();
     let original_pixels = u64::from(old_width) * u64::from(old_height);

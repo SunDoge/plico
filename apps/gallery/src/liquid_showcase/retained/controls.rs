@@ -63,11 +63,10 @@ fn deployment(ui: &mut Ui<'_>, demo: &mut Showcase) {
         demo.deployment_due = Some(now + Duration::from_millis(1400));
         ui.request_rebuild();
     }
-    if button("Start over").icon(&crate::icons::ROTATE_CCW).ghost().show(ui).clicked() {
+    button("Start over").icon(&crate::icons::ROTATE_CCW).ghost().on_click(|| {
         demo.deployment_due = None;
         demo.deployed = false;
-        ui.request_rebuild();
-    }
+    }).show(ui);
 }
 
 #[rustfmt::skip]
@@ -81,18 +80,8 @@ fn show_badge_demo(ui: &mut Ui<'_>, demo: &Showcase, width: f32) {
         let month = demo.clock_readout.map_or(10, |(_, _, month)| month as usize);
         text(MONTHS[month]).font_size(24.).weight(600).show(ui);
         text("Sliders, switches and checkboxes, now in liquid glass.").font_size(14.).color(Color::Muted).show(ui);
-        row().absolute_right(-10., -10.).show(ui, |ui| {
-            liquid::badge_with_material(
-                "New",
-                64.,
-                LiquidGlass {
-                    tint: Color::Literal(0xea580c),
-                    tint_opacity: 0.68,
-                    fallback: Color::Literal(0xea580c),
-                    ..LiquidGlass::regular()
-                },
-            ).show(ui);
-        });
+        row().absolute_right(-10., -10.).child(liquid::badge_with_material("New", 64.,
+            LiquidGlass::regular().tinted(Color::Literal(0xea580c), 0.68))).show(ui);
     });
 }
 
@@ -111,8 +100,8 @@ fn alarm(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32, compact: bool) {
     let layout = if wide { row() } else { column() };
     layout.align(Align::Center).gap(if compact { 8. } else { 24. }).show(ui, |ui| {
         column().align(if wide { Align::Start } else { Align::Center }).gap(4.).show(ui, |ui| {
-            row().gap(8.).align(Align::Center).show(ui, |ui| {
-                svg(&crate::icons::ALARM_CLOCK).size(20., 20.).color(Color::Muted).show(ui);
+            control_row(8.).show(ui, |ui| {
+                svg(&crate::icons::ALARM_CLOCK).square(20.).color(Color::Muted).show(ui);
                 text("Time to wake up").font_size(if compact { 15. } else { 18. }).color(Color::Muted).show(ui);
             });
             let (hour, minute, _) = demo.clock_readout.unwrap_or((7, 0, 10));
@@ -121,7 +110,7 @@ fn alarm(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32, compact: bool) {
         let track = (width - 48.).clamp(132., 288.);
         let height = if compact { 48. } else { 96. };
         column().gap(if compact { 8. } else { 12. }).show(ui, |ui| {
-            button("Snooze").width(track).height(height).radius(height * 0.5).background(Color::Literal(0xf97316))
+            button("Snooze").size(track, height).radius(height * 0.5).background(Color::Literal(0xf97316))
                 .text_color(Color::Literal(0xffffff)).pressed_background(Color::Literal(0xea580c)).show(ui);
             let state = if demo.confirmed { liquid::ActionState::Success } else { liquid::ActionState::Idle };
             if liquid::slide_to_confirm_xl(ui, "Slide to stop", state, track) {
@@ -141,10 +130,10 @@ fn brightness(ui: &mut Ui<'_>, demo: &mut Showcase, width: f32) {
             text("Brightness").font_size(13.).weight(500).show(ui);
             fmt!("{:.0}", demo.brightness).font_size(13.).color(Color::Muted).show(ui);
         });
-        row().gap(16.).align(Align::Center).show(ui, |ui| {
-            svg(&crate::icons::MOON).size(16., 16.).color(Color::Muted).show(ui);
+        control_row(16.).show(ui, |ui| {
+            svg(&crate::icons::MOON).square(16.).color(Color::Muted).show(ui);
             liquid::glass_slider(ui, "Brightness", &mut demo.brightness, 0.0..=100., 1., width - 64.);
-            svg(&crate::icons::SUN).size(16., 16.).color(Color::Muted).show(ui);
+            svg(&crate::icons::SUN).square(16.).color(Color::Muted).show(ui);
         });
     });
 }
@@ -181,20 +170,10 @@ fn message_group(
     preview: Option<u64>,
     width: f32,
 ) {
-    let white = LiquidGlass {
-        tint: Color::Literal(0xffffff),
-        tint_opacity: 1.,
-        fallback: Color::Literal(0xffffff),
-        ..LiquidGlass::clear()
-    };
-    let black = LiquidGlass {
-        tint: Color::Literal(0x171717),
-        tint_opacity: 1.,
-        fallback: Color::Literal(0x171717),
-        ..LiquidGlass::clear()
-    };
+    let white = LiquidGlass::clear().tinted(Color::Literal(0xffffff), 1.);
+    let black = LiquidGlass::clear().tinted(Color::Literal(0x171717), 1.);
     let labels = width > 440.;
-    row().gap(8.).align(Align::Center).show(ui, |ui| {
+    control_row(8.).show(ui, |ui| {
         liquid::button_group(false).gap(0.).material(black).show(ui, |ui| {
             message_button(ui, "Back", &crate::icons::ARROW_LEFT, false, Color::Literal(0xffffff));
         });
@@ -219,7 +198,7 @@ fn message_group(
             MenuItem::separator(),
             MenuItem::new("Delete", "Delete").icon(&crate::icons::TRASH).destructive(true),
         ];
-        row().width(36.).height(36.).show(ui, |ui| {
+        row().square(36.).show(ui, |ui| {
             if let Some(action) = menu("More", &mut popup.open).glass().icon_trigger(&crate::icons::ELLIPSIS)
                 .over_anchor(true).preview(preview).material(white).show(ui, &items)
             {
@@ -237,9 +216,9 @@ fn message_button(
     visible: bool,
     color: Color,
 ) -> bool {
-    button_base(label).height(32.).min_width(32.).radius(16.).gap(8.).align(Align::Center).justify(Justify::Center)
+    button_base(label).height(32.).min_width(32.).radius(16.).gap(8.).center()
         .padding_x(if visible { 14. } else { 0. }).show_children(ui, |ui| {
-            svg(icon).size(16., 16.).color(color).show(ui);
+            svg(icon).square(16.).color(color).show(ui);
             if visible {
                 text(label).font_size(14.).weight(600).color(color).semantic_hidden().show(ui);
             }
@@ -261,7 +240,7 @@ fn command_menus(ui: &mut Ui<'_>, demo: &mut Showcase, panels: &mut Panels, prev
             ("Actions", &mut panels.actions, false),
         ] {
             let preview = popup.preview(if centered { preview } else { None });
-            row().key(label).width(84.).height(36.).show(ui, |ui| {
+            row().key(label).size(84., 36.).show(ui, |ui| {
                 if let Some(action) = menu(label, &mut popup.open).glass().over_anchor(centered).preview(preview)
                     .show(ui, &items)
                 {
@@ -288,9 +267,8 @@ fn reminder(ui: &mut Ui<'_>, demo: &mut Showcase, popup: &mut Popup, preview: Op
             let mut choice = None;
             column().gap(6.).padding_top(4.).show(ui, |ui| {
                 for (index, (label, icon)) in times.into_iter().enumerate() {
-                    if button(label).key(index).icon(icon).width_full().height(40.).radius(20.).show(ui).clicked() {
-                        choice = Some(index);
-                    }
+                    button(label).key(index).icon(icon).size(FULL, 40.).radius(20.).on_click(|| choice = Some(index))
+                        .show(ui);
                 }
             });
             choice

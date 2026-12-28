@@ -1,6 +1,5 @@
 use plico::{AttachmentPoint, Motion};
-use plico_renderer::{SemanticAction, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 struct Room {
     open: bool,
@@ -10,32 +9,20 @@ struct Room {
 }
 
 impl TreeView for Room {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .padding_x(20.)
-            .padding_top(138.)
-            .translate(0., self.anchor_offset)
-            .show(ui, |ui| {
-                anchored_popover("Room", &mut self.open)
-                    .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
-                    .edge_margin(8.)
-                    .gap(6.)
-                    .material(LiquidGlass {
-                        enabled: false,
-                        ..Default::default()
-                    })
-                    .max_height(self.max_height)
-                    .motion(Motion::None)
-                    .focus_on_open(false)
-                    .show(ui, |ui| {
-                        for index in 0..self.rows {
-                            button(format!("Row {index}"))
-                                .key(index)
-                                .height(32.)
-                                .show(ui);
-                        }
-                    });
+        column().padding_x(20.).padding_top(138.).translate(0., self.anchor_offset).show(ui, |ui| {
+            anchored_popover("Room", &mut self.open)
+                .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart).edge_margin(8.).gap(6.)
+                .material(LiquidGlass {
+                enabled: false,
+                ..Default::default()
+            }).max_height(self.max_height).motion(Motion::None).focus_on_open(false).show(ui, |ui| {
+                for index in 0..self.rows {
+                    button(format!("Row {index}")).key(index).height(32.).show(ui);
+                }
             });
+        });
     }
 }
 
@@ -54,9 +41,9 @@ fn content_fits_available_room_and_can_reveal_its_last_button() {
                 anchor_offset,
                 max_height,
             },
-            Size::new(400., 330.),
+            (400., 330.),
         );
-        let trigger = ui.find("Room").unwrap();
+        let trigger = ui.expect("Room");
         let bounds = ui.node_bounds(SemanticRole::Dialog, "Room");
         assert!(
             (bounds[1] - (trigger.bounds[3] + 6.).max(8.)).abs() < 1.,
@@ -69,9 +56,9 @@ fn content_fits_available_room_and_can_reveal_its_last_button() {
         }
         assert!(bounds[3] - bounds[1] <= max_height);
         let label = format!("Row {}", rows - 1);
-        let last = ui.find(&label).unwrap().id;
-        ui.perform_action(SemanticAction::Focus { target: last });
-        let last = ui.find(&label).unwrap().bounds;
+        let last = ui.expect(&label).id;
+        ui.focus(last);
+        let last = ui.expect(&label).bounds;
         assert!(
             last[1] >= bounds[1] && last[3] <= bounds[3] + 0.5,
             "{last:?}, {bounds:?}"

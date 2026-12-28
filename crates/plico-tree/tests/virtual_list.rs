@@ -1,12 +1,9 @@
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, UiEvent, WheelDeltaMode, WheelEvent,
-};
-use plico_tree::testing::TestView;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 const ROW_HEIGHT: f32 = 30.;
 const VIEWPORT_HEIGHT: f32 = 180.;
 
+#[derive(Default)]
 struct List {
     count: usize,
     reveal: Option<usize>,
@@ -30,21 +27,11 @@ impl TreeView for List {
 }
 
 impl List {
+    #[rustfmt::skip]
     fn list(&mut self, ui: &mut Ui<'_>) {
-        each(0..self.count)
-            .item_height(ROW_HEIGHT)
-            .height(VIEWPORT_HEIGHT)
-            .reveal(self.reveal)
-            .show(ui, |ui, index| {
-                if button(format!("Row {index}"))
-                    .height(24.)
-                    .width_full()
-                    .show(ui)
-                    .clicked()
-                {
-                    self.clicked = Some(index);
-                }
-            });
+        each(0..self.count).item_height(ROW_HEIGHT).height(VIEWPORT_HEIGHT).reveal(self.reveal).show(ui, |ui, index| {
+            button(format!("Row {index}")).size(FULL, 24.).on_click(|| self.clicked = Some(index)).show(ui);
+        });
     }
 }
 
@@ -53,40 +40,31 @@ fn mount(reveal: Option<usize>) -> TreeTester<List> {
         List {
             count: 100_000,
             reveal,
-            declarations: 0,
-            clicked: None,
-            split: false,
+            ..Default::default()
         },
-        Size::new(240., VIEWPORT_HEIGHT),
+        (240., VIEWPORT_HEIGHT),
     )
 }
 
 fn wheel<V: TreeView>(test: &mut TreeTester<V>, delta_y: f64) {
     test.source.prepare_for_event(&mut test.text).unwrap();
-    assert!(
-        test.source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 20., y: 20. },
-                delta_x: 0.,
-                delta_y,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Modifiers::empty(),
-            }))
-            .handled
-    );
+    test.handle_event(UiEvent::scroll_pixels(
+        Point { x: 20., y: 20. },
+        [0., delta_y],
+    ))
+    .assert_handled();
 }
 
 #[test]
 fn input_flush_mounts_the_new_window_before_the_next_pointer_event() {
     let mut test = mount(None);
-    let row = test.find("Row 2").unwrap();
+    let row = test.expect("Row 2");
     let declarations = test.view().declarations;
     wheel(&mut test, 5.);
     test.frame();
     assert_eq!(test.view().declarations, declarations);
     assert_eq!(test.source.tree.last_layout_runs(), 0);
-    let after = test.find("Row 2").unwrap();
+    let after = test.expect("Row 2");
     assert_eq!(after.id, row.id);
     assert_eq!(after.bounds[1], row.bounds[1] - 5.);
 
@@ -96,35 +74,33 @@ fn input_flush_mounts_the_new_window_before_the_next_pointer_event() {
     assert_eq!(test.view().declarations, declarations + 1);
 
     // Host input can arrive twice before it renders another frame.
-    for event in UiEvent::click(Point { x: 20., y: 70. }) {
+    for event in UiEvent::click(Point::new(20., 70.)) {
         test.source.prepare_for_event(&mut test.text).unwrap();
 
-        assert!(test.source.handle_event(event).handled);
+        test.handle_event(event).assert_handled();
     }
     test.frame();
     assert_eq!(test.view().clicked, Some(52));
     assert!(!test.has_text("Row 2"));
-    assert_eq!(test.find("Row 52").unwrap().bounds[1], 60.);
+    assert_eq!(test.expect("Row 52").bounds[1], 60.);
     assert!(test.semantics().nodes.len() < 32);
 }
 
 #[test]
 fn reveal_and_truncation_recompute_the_window_in_the_same_frame() {
     let mut test = mount(Some(99_999));
-    assert_eq!(test.find("Row 99999").unwrap().bounds[1], 150.);
+    assert_eq!(test.expect("Row 99999").bounds[1], 150.);
     assert!(!test.has_text("Row 0"));
 
-    test.source.update(|list| {
+    test.update(|list| {
         list.count = 80;
         list.reveal = None;
     });
-    test.frame();
-    assert_eq!(test.find("Row 79").unwrap().bounds[1], 150.);
+    assert_eq!(test.expect("Row 79").bounds[1], 150.);
     assert!(!test.has_text("Row 99999"));
 
-    test.source.update(|list| list.reveal = Some(0));
-    test.frame();
-    assert_eq!(test.find("Row 0").unwrap().bounds[1], 0.);
+    test.update(|list| list.reveal = Some(0));
+    assert_eq!(test.expect("Row 0").bounds[1], 0.);
     assert!(!test.has_text("Row 79"));
 }
 
@@ -142,7 +118,7 @@ fn a_large_wheel_delta_replaces_the_visible_rows_without_mounting_the_list() {
     test.frame();
 
     // A 5,000 px displacement lands partway into row 166 at 30 px per row.
-    let row = test.find("Row 167").unwrap();
+    let row = test.expect("Row 167");
     assert_eq!(row.bounds[1], 10.);
     assert!(row_zero(&test).is_none());
     assert!(test.semantics().nodes.len() < 32);
@@ -155,16 +131,14 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     let mut ui = TreeTester::with_viewport(
         List {
             count: 2_048,
-            reveal: None,
-            declarations: 0,
-            clicked: None,
             split: true,
+            ..Default::default()
         },
-        Size::new(960., 740.),
+        (960., 740.),
     );
-    let row = ui.find("Row 0").unwrap();
+    let row = ui.expect("Row 0");
     assert_eq!([row.bounds[0], row.bounds[2]], [224., 960.]);
-    ui.dispatch_event(UiEvent::mouse_move(Point { x: 260., y: 30. }));
+    ui.dispatch_event(UiEvent::mouse_move(Point::new(260., 30.)));
     let scene = ui.scene.flattened();
     let mut thumb = None;
     for command in &scene.commands {
@@ -181,87 +155,53 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     }
     assert_eq!(thumb.unwrap().x1, 957.);
 
-    assert!(
-        ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: Point { x: 250., y: 20. },
-            delta_x: 0.,
-            delta_y: 3_200.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }))
-        .handled
-    );
+    ui.dispatch_event(UiEvent::scroll_pixels(
+        Point { x: 250., y: 20. },
+        [0., 3_200.],
+    ))
+    .assert_handled();
     assert!(!ui.has_text("Row 0"));
     assert!(ui.has_text("Row 107"));
 }
 
 #[test]
 fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
-    let view = TestView(|ui| {
+    #[rustfmt::skip]
+    fn card(ui: &mut Ui<'_>, index: usize, slot: i32) {
+        column().key(slot).size(176., 220.).padding(1.).show(ui, |ui| {
+            let cover = column().size(FULL, 156.).child(box_().size_full().background(Color::Control));
+            button_base(format!("Card {index}/{slot}")).size(FULL, 156.).child(cover).show(ui);
+            column().width_full().grow(1.).padding(10.).gap(6.).show(ui, |ui| {
+                text("Example game").ellipsis(true).show(ui);
+                row().width_full().gap(6.).show(ui, |ui| {
+                    text("Last played yesterday").grow(1.).ellipsis(true).show(ui);
+                    text("1 hour").show(ui);
+                });
+            });
+        });
+    }
+
+    #[rustfmt::skip]
+    fn library(ui: &mut Ui<'_>) {
         row().size_full().show(ui, |ui| {
             box_().width(180.).shrink(0.).show(ui);
-            column()
-                .width(780.)
-                .height_full()
-                .padding(16.)
-                .show(ui, |ui| {
-                    text("Library").font_size(24.).show(ui);
-                    each(0..2048)
-                        .item_height(224.)
-                        .height(660.)
-                        .show(ui, |ui, index| {
-                            row().width_full().height(220.).gap(12.).show(ui, |ui| {
-                                for card in 0..4 {
-                                    column().key(card).size(176., 220.).padding(1.).show(
-                                        ui,
-                                        |ui| {
-                                            button_base(format!("Card {index}/{card}"))
-                                                .width_full()
-                                                .height(156.)
-                                                .show_children(ui, |ui| {
-                                                    column().width_full().height(156.).show(
-                                                        ui,
-                                                        |ui| {
-                                                            box_()
-                                                                .size_full()
-                                                                .background(Color::Control)
-                                                                .show(ui);
-                                                        },
-                                                    );
-                                                });
-                                            column()
-                                                .width_full()
-                                                .grow(1.)
-                                                .padding(10.)
-                                                .gap(6.)
-                                                .show(ui, |ui| {
-                                                    text("Example game").ellipsis(true).show(ui);
-                                                    row().width_full().gap(6.).show(ui, |ui| {
-                                                        text("Last played yesterday")
-                                                            .grow(1.)
-                                                            .ellipsis(true)
-                                                            .show(ui);
-                                                        text("1 hour").show(ui);
-                                                    });
-                                                });
-                                        },
-                                    );
-                                }
-                            });
-                        });
+            column().size(780., FULL).padding(16.).show(ui, |ui| {
+                text("Library").font_size(24.).show(ui);
+                each(0..2048).item_height(224.).height(660.).show(ui, |ui, index| {
+                    row().size(FULL, 220.).gap(12.).show(ui, |ui| {
+                        for slot in 0..4 {
+                            card(ui, index, slot);
+                        }
+                    });
                 });
+            });
         });
-    });
+    }
 
-    let mut ui = TreeTester::with_viewport(view, Size::new(960., 740.));
-    let before = ui.find("Card 2/0").unwrap();
-    ui.send_event(UiEvent::scroll(
-        Point { x: 350., y: 220. },
-        [0., 898.],
-        WheelDeltaMode::Pixel,
-    ));
-    let moved = ui.find("Card 2/0").unwrap();
+    let mut ui = TreeTester::render((960., 740.), library);
+    let before = ui.expect("Card 2/0");
+    ui.send_event(UiEvent::scroll_pixels(Point::new(350., 220.), [0., 898.]));
+    let moved = ui.expect("Card 2/0");
     assert_eq!(before.id, moved.id);
     assert_eq!(moved.bounds[1], before.bounds[1] - 898.);
     assert!(ui.find("Card 8/0").is_some());
@@ -278,18 +218,18 @@ fn wheel_input_updates_geometry_without_projecting_semantics_per_event() {
     let original = test.semantics();
     test.source.set_semantics_enabled(true);
     assert!(std::sync::Arc::ptr_eq(&original, &test.semantics()));
-    let y = test.find("Row 2").unwrap().bounds[1];
+    let y = test.expect("Row 2").bounds[1];
     wheel(&mut test, 5.);
-    let next = UiEvent::scroll(Point { x: 20., y: 20. }, [0., 5.], WheelDeltaMode::Pixel);
+    let next = UiEvent::scroll_pixels(Point::new(20., 20.), [0., 5.]);
     test.source
         .prepare_for_input(&mut test.text, &next)
         .unwrap();
     assert!(test.source.semantic_snapshot().is_none());
     test.source.prepare_for_event(&mut test.text).unwrap();
-    assert_eq!(test.find("Row 2").unwrap().bounds[1], y - 5.);
-    assert!(test.source.handle_event(next).handled);
+    assert_eq!(test.expect("Row 2").bounds[1], y - 5.);
+    test.handle_event(next).assert_handled();
     test.frame();
-    assert_eq!(test.find("Row 2").unwrap().bounds[1], y - 10.);
+    assert_eq!(test.expect("Row 2").bounds[1], y - 10.);
 }
 
 struct Builds {
@@ -300,24 +240,16 @@ struct Builds {
 
 impl TreeView for Builds {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.mounted = 0;
-        let items = each(&self.names).key(|name| name.as_str());
-        let items = if self.fixed {
+        let items = each(&self.names).key(|name| name.as_str()).when(self.fixed, |items| {
             items.item_height(30.).height(180.).overscan(0)
-        } else {
-            items
-        };
+        });
         items.show(ui, |ui, name| {
             self.mounted += 1;
-            let height = if self.fixed || name.ends_with('0') {
-                30.
-            } else {
-                40.
-            };
-            column().height(height).show(ui, |ui| {
-                text(name.as_str()).show(ui);
-            });
+            let height = if self.fixed || name.ends_with('0') { 30. } else { 40. };
+            column().height(height).child(text(name.as_str())).show(ui);
         });
     }
 }
@@ -329,17 +261,16 @@ fn builds(fixed: bool) -> TreeTester<Builds> {
             mounted: 0,
             fixed,
         },
-        Size::new(240., 180.),
+        (240., 180.),
     )
 }
 
 #[test]
 fn each_preserves_business_identity_and_only_visits_the_fixed_window() {
     let mut test = builds(true);
-    let before = test.find("Build 2").unwrap();
-    test.source.update(|view| view.names.swap(1, 2));
-    test.frame();
-    let moved = test.find("Build 2").unwrap();
+    let before = test.expect("Build 2");
+    test.update(|view| view.names.swap(1, 2));
+    let moved = test.expect("Build 2");
     assert_eq!(before.id, moved.id);
     assert_eq!(before.bounds[1] - moved.bounds[1], 30.);
     wheel(&mut test, 3005.);
@@ -347,15 +278,14 @@ fn each_preserves_business_identity_and_only_visits_the_fixed_window() {
     assert!(test.find("Build 2").is_none());
     assert!(test.find("Build 100").is_some());
     assert_eq!(test.view().mounted, 7);
-    test.source.update(|view| view.names.clear());
-    test.frame();
+    test.update(|view| view.names.clear());
     assert_eq!(test.view().mounted, 0);
 }
 
 #[test]
 fn each_measures_mixed_rows_and_tracks_the_parent_viewport() {
     let mut test = builds(false);
-    let y = |test: &mut TreeTester<Builds>, name| test.find(name).unwrap().bounds[1];
+    let y = |test: &mut TreeTester<Builds>, name| test.expect(name).bounds[1];
     assert_eq!(y(&mut test, "Build 1") - y(&mut test, "Build 0"), 30.);
     assert_eq!(y(&mut test, "Build 2") - y(&mut test, "Build 1"), 40.);
     let mounted = test.view().mounted;
@@ -380,16 +310,12 @@ fn each_reuses_overscan_on_direction_changes_and_refills_on_large_jumps() {
         #[component]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.declarations += 1;
-            let list = each(&self.ids);
-            let list = if self.fixed {
-                list.item_height(30.)
-            } else {
-                list
-            };
+            let list = each(&self.ids).when(self.fixed, |list| list.item_height(30.));
             list.show(ui, |ui, id| {
-                column().height(30.).show(ui, |ui| {
-                    text(format!("Order {id}")).show(ui);
-                });
+                column()
+                    .height(30.)
+                    .child(text(format!("Order {id}")))
+                    .show(ui);
             });
         }
     }
@@ -400,17 +326,17 @@ fn each_reuses_overscan_on_direction_changes_and_refills_on_large_jumps() {
                 fixed,
                 declarations: 0,
             },
-            Size::new(240., 180.),
+            (240., 180.),
         );
         test.frame();
-        let before = test.find("Order 3").unwrap();
+        let before = test.expect("Order 3");
         let declarations = test.view().declarations;
         for delta in [48., -16.] {
             wheel(&mut test, delta);
             test.frame();
         }
         assert_eq!(test.view().declarations, declarations);
-        let moved = test.find("Order 3").unwrap();
+        let moved = test.expect("Order 3");
         assert_eq!(before.id, moved.id);
         assert_eq!(before.bounds[1] - moved.bounds[1], 32.);
         wheel(&mut test, 3000.);
@@ -431,41 +357,24 @@ struct Dashboard {
 
 impl TreeView for Dashboard {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().show(ui, |ui| {
             column().width_full().show(ui, |ui| {
                 box_().height(self.header).show(ui);
-                each(&self.ids)
-                    .key(|id| *id)
-                    .item_height(30.)
-                    .show(ui, |ui, id| {
-                        text(format!("A {id}")).show(ui);
-                    });
-                column().height(60.).show(ui, |ui| {
-                    text("Divider").show(ui);
+                each(&self.ids).key(|id| *id).item_height(30.).show(ui, |ui, id| {
+                    text(format!("A {id}")).show(ui);
                 });
+                column().height(60.).child(text("Divider")).show(ui);
                 ui.memo(self.measured, |ui| {
                     let list = each(&self.ids);
-                    let list = if self.measured {
-                        list
-                    } else {
-                        list.item_height(30.)
-                    };
+                    let list = if self.measured { list } else { list.item_height(30.) };
                     list.show(ui, |ui, id| {
-                        column()
-                            .height(if self.measured && id % 2 == 1 {
-                                40.
-                            } else {
-                                30.
-                            })
-                            .show(ui, |ui| {
-                                text(format!("B {id}")).show(ui);
-                            });
+                        column().height(if self.measured && id % 2 == 1 { 40. } else { 30. })
+                            .child(text(format!("B {id}"))).show(ui);
                     });
                 });
-                column().height(60.).show(ui, |ui| {
-                    text("Footer").show(ui);
-                });
+                column().height(60.).child(text("Footer")).show(ui);
             });
         });
     }
@@ -480,29 +389,28 @@ fn embedded_lists_share_one_viewport_across_headers_and_memo_boundaries() {
             header: 90.,
             measured: false,
         },
-        Size::new(240., 180.),
+        (240., 180.),
     );
     assert_eq!(t.scroll_offsets(ScrollAxis::Vertical), [0.]);
-    assert_eq!(t.find("A 0").unwrap().bounds[1], 90.);
+    assert_eq!(t.expect("A 0").bounds[1], 90.);
     assert!(!t.has_text("A 30"));
     assert!(!t.has_text("B 0"));
     wheel(&mut t, 90_030.);
     t.frame();
-    assert_eq!(t.find("A 2999").unwrap().bounds[1], 30.);
-    assert_eq!(t.find("Divider").unwrap().bounds[1], 60.);
-    assert_eq!(t.find("B 0").unwrap().bounds[1], 120.);
+    assert_eq!(t.expect("A 2999").bounds[1], 30.);
+    assert_eq!(t.expect("Divider").bounds[1], 60.);
+    assert_eq!(t.expect("B 0").bounds[1], 120.);
     assert!(!t.has_text("A 0"));
     wheel(&mut t, 90000.);
     t.frame();
     assert!(t.has_text("B 2999"));
-    assert_eq!(t.find("Footer").unwrap().bounds[1], 120.);
+    assert_eq!(t.expect("Footer").bounds[1], 120.);
     wheel(&mut t, -200000.);
     t.frame();
-    t.source.update(|v| v.header = 300.);
-    t.frame();
+    t.update(|v| v.header = 300.);
     assert!(!t.has_text("A 0"));
     t.resize(240, 600);
-    assert_eq!(t.find("A 0").unwrap().bounds[1], 300.);
+    assert_eq!(t.expect("A 0").bounds[1], 300.);
     assert!(t.has_text("A 9"));
 }
 
@@ -514,73 +422,61 @@ fn embedded_measured_rows_reuse_the_outer_offset() {
             header: 60.,
             measured: true,
         },
-        Size::new(240., 180.),
+        (240., 180.),
     );
     wheel(&mut t, 3120.);
     t.frame();
-    assert_eq!(t.find("B 1").unwrap().bounds[1], 30.);
-    assert_eq!(t.find("B 2").unwrap().bounds[1], 70.);
+    assert_eq!(t.expect("B 1").bounds[1], 30.);
+    assert_eq!(t.expect("B 2").bounds[1], 70.);
     wheel(&mut t, 350.);
     t.frame();
     assert!(t.has_text("B 10"));
     assert!(!t.has_text("B 0"));
     wheel(&mut t, -350.);
     t.frame();
-    assert_eq!(t.find("B 2").unwrap().bounds[1], 70.);
+    assert_eq!(t.expect("B 2").bounds[1], 70.);
 }
 
 #[test]
 fn embedded_rows_recover_from_truncation_and_keep_explicit_viewports_independent() {
     use plico_tree::widgets::ScrollAxis;
-    struct Nested(Vec<usize>);
-    impl TreeView for Nested {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size_full().show(ui, |ui| {
-                each(&self.0).item_height(30.).show(ui, |ui, id| {
-                    text(format!("Record {id}")).show(ui);
-                });
-                each(&self.0)
-                    .height(90.)
-                    .item_height(30.)
-                    .show(ui, |ui, id| {
-                        text(format!("Inner {id}")).show(ui);
-                    });
+    #[component]
+    #[rustfmt::skip]
+    fn show(ids: &mut Vec<usize>, ui: &mut Ui<'_>) {
+        scroll().size_full().show(ui, |ui| {
+            each(ids.as_slice()).item_height(30.).show(ui, |ui, id| {
+                text(format!("Record {id}")).show(ui);
             });
-        }
+            each(ids.as_slice()).height(90.).item_height(30.).show(ui, |ui, id| {
+                text(format!("Inner {id}")).show(ui);
+            });
+        });
     }
-    let mut t = TreeTester::with_viewport(Nested((0..1000).collect()), Size::new(240., 180.));
+    let mut t = TreeTester::render_with((240., 180.), (0..1000).collect(), show);
     wheel(&mut t, 15000.);
     t.frame();
     assert!(t.has_text("Record 500"));
-    t.source.update(|v| v.0.truncate(5));
-    t.frame();
+    t.update(|v| v.model.truncate(5));
     assert_eq!(t.scroll_offsets(ScrollAxis::Vertical).len(), 2);
-    assert!(t.has_text("Record 4"));
-    assert!(t.has_text("Inner 0"));
-    t.source.update(|v| v.0.clear());
-    t.frame();
+    t.assert_texts(&["Record 4", "Inner 0"]);
+    t.update(|v| v.model.clear());
     assert_eq!(t.scroll_offsets(ScrollAxis::Vertical), [0., 0.]);
-    t.source.update(|v| v.0.extend(0..1000));
-    t.frame();
+    t.update(|v| v.model.extend(0..1000));
     assert!(t.has_text("Record 0"));
     assert!(!t.has_text("Record 500"));
 }
 
 #[test]
 fn embedded_short_measured_rows_cover_first_frame() {
-    struct Dense;
-    impl TreeView for Dense {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size_full().show(ui, |ui| {
-                each(&[(); 1000]).show(ui, |ui, _| {
-                    box_().height(16.).show(ui);
-                });
+    #[component]
+    fn show(ui: &mut Ui<'_>) {
+        scroll().size_full().show(ui, |ui| {
+            each(&[(); 1000]).show(ui, |ui, _| {
+                box_().height(16.).show(ui);
             });
-        }
+        });
     }
-    let t = TreeTester::with_viewport(Dense, Size::new(240., 640.));
+    let t = TreeTester::render((240., 640.), show);
     assert!(!t.frame_pending());
 }
 
@@ -592,23 +488,17 @@ fn each_indexed_reveals_a_grouped_slice_without_a_viewport_observer() {
     }
     impl TreeView for Groups {
         #[component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().show(ui, |ui| {
                 box_().height(40.).shrink(0.).show(ui);
-                each(&self.names)
-                    .key(|name| name.as_str())
-                    .estimated_item_height(30.)
-                    .reveal(self.reveal.take())
+                each(&self.names).key(|name| name.as_str()).estimated_item_height(30.).reveal(self.reveal.take())
                     .show_indexed(ui, |ui, i, name| {
-                        if i.is_multiple_of(10) {
-                            row().height(20.).show(ui, |ui| {
-                                text(format!("Group {}", i / 10)).show(ui);
-                            });
-                        }
-                        row().height(28.).show(ui, |ui| {
-                            text(name.as_str()).show(ui);
-                        });
-                    });
+                    if i.is_multiple_of(10) {
+                        row().height(20.).child(text(format!("Group {}", i / 10))).show(ui);
+                    }
+                    row().height(28.).child(text(name.as_str())).show(ui);
+                });
             });
         }
     }
@@ -617,15 +507,14 @@ fn each_indexed_reveals_a_grouped_slice_without_a_viewport_observer() {
             names: (0..1000).map(|i| format!("Entry {i}")).collect(),
             reveal: Some(950),
         },
-        Size::new(240., 220.),
+        (240., 220.),
     );
     assert!(!t.has_text("Entry 0"));
     assert!(t.has_text("Group 95"));
-    let bounds = t.find("Entry 950").unwrap().bounds;
+    let bounds = t.expect("Entry 950").bounds;
     assert!(bounds[1] >= 40. && bounds[3] <= 220., "{bounds:?}");
-    t.source.update(|view| view.reveal = Some(0));
-    t.frame();
-    assert_eq!(t.find("Group 0").unwrap().bounds[1], 40.);
+    t.update(|view| view.reveal = Some(0));
+    assert_eq!(t.expect("Group 0").bounds[1], 40.);
 }
 
 #[test]
@@ -646,7 +535,7 @@ fn each_range_keeps_a_dragged_row_outside_the_reported_window() {
             self.range = range;
         }
     }
-    let mut t = TreeTester::with_viewport(Drag::default(), Size::new(240., 180.));
+    let mut t = TreeTester::with_viewport(Drag::default(), (240., 180.));
     assert_eq!(t.view().mounted.len(), t.view().range.len());
     wheel(&mut t, 3000.);
     t.frame();
@@ -658,27 +547,22 @@ fn each_range_keeps_a_dragged_row_outside_the_reported_window() {
 
 #[test]
 fn each_reveals_in_the_enclosing_scroll_after_a_header() {
-    struct Nested;
-    impl TreeView for Nested {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size_full().show(ui, |ui| {
-                box_().height(70.).show(ui);
-                each(0..1000)
-                    .item_height(30.)
-                    .reveal(Some(500))
-                    .show(ui, |ui, i| {
-                        text(format!("Entry {i}")).show(ui);
-                    });
+    #[component]
+    #[rustfmt::skip]
+    fn show(ui: &mut Ui<'_>) {
+        scroll().size_full().show(ui, |ui| {
+            box_().height(70.).show(ui);
+            each(0..1000).item_height(30.).reveal(Some(500)).show(ui, |ui, i| {
+                text(format!("Entry {i}")).show(ui);
             });
-        }
+        });
     }
-    let t = TreeTester::with_viewport(Nested, Size::new(240., 180.));
+    let t = TreeTester::render((240., 180.), show);
     assert_eq!(
         t.scroll_offsets(ScrollAxis::Vertical),
         [70. + 501. * 30. - 180.]
     );
-    assert_eq!(t.find("Entry 500").unwrap().bounds[1], 150.);
+    assert_eq!(t.expect("Entry 500").bounds[1], 150.);
 }
 
 #[test]
@@ -689,13 +573,10 @@ fn keyed_moves_only_schedule_frames_when_enabled() {
     }
     impl TreeView for Moves {
         #[component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            let rows = each(&self.names).key(|name| *name).item_height(30.);
-            let rows = if self.animate {
-                rows.animate_moves(plico::Animation::SMOOTH)
-            } else {
-                rows
-            };
+            let rows = each(&self.names).key(|name| *name).item_height(30.)
+                .when(self.animate, |rows| rows.animate_moves(Animation::SMOOTH));
             rows.show(ui, |ui, name| {
                 text(*name).show(ui);
             });
@@ -707,24 +588,23 @@ fn keyed_moves_only_schedule_frames_when_enabled() {
                 names: ["A", "B"],
                 animate,
             },
-            Size::new(240., 180.),
+            (240., 180.),
         );
-        let first = t.find("A").unwrap();
-        t.source.update(|v| v.names.swap(0, 1));
-        t.frame();
+        let first = t.expect("A");
+        t.update(|v| v.names.swap(0, 1));
         assert_eq!(t.frame_pending(), animate);
         if animate {
-            t.advance(std::time::Duration::from_millis(50));
-            let dy = t.find("A").unwrap().bounds[1] - first.bounds[1];
+            t.advance(Duration::from_millis(50));
+            let dy = t.expect("A").bounds[1] - first.bounds[1];
             assert!(dy > 0. && dy < 30., "dy={dy}");
             for _ in 0..120 {
                 if !t.frame_pending() {
                     break;
                 }
-                t.advance(std::time::Duration::from_millis(16));
+                t.advance(Duration::from_millis(16));
             }
         }
-        let last = t.find("A").unwrap();
+        let last = t.expect("A");
         assert_eq!(first.id, last.id);
         assert_eq!(last.bounds[1] - first.bounds[1], 30.);
         assert!(!t.frame_pending());
@@ -733,26 +613,18 @@ fn keyed_moves_only_schedule_frames_when_enabled() {
 
 #[test]
 fn sparse_height_hints_cover_unmounted_rows_and_yield_to_measurements() {
-    struct Groups;
-    impl TreeView for Groups {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            each(0..100)
-                .height(180.)
-                .estimated_item_height(30.)
-                .item_height_hints(&[(0, 40.), (80, 50.)])
-                .show(ui, |ui, i| {
-                    box_()
-                        .height(if i == 0 || i == 80 { 50. } else { 30. })
-                        .show(ui);
-                });
-        }
+    #[component]
+    #[rustfmt::skip]
+    fn show(ui: &mut Ui<'_>) {
+        each(0..100).height(180.).estimated_item_height(30.)
+            .item_height_hints(&[(0, 40.), (80, 50.)]).show(ui, |ui, i| {
+                box_().height(if i == 0 || i == 80 { 50. } else { 30. }).show(ui);
+            });
     }
-    let mut t = TreeTester::with_viewport(Groups, Size::new(240., 180.));
+    let mut t = TreeTester::render((240., 180.), show);
     for _ in 0..2 {
-        let (_, _, range) = t.scroll_viewports(plico_tree::widgets::ScrollAxis::Vertical)[0];
+        let (_, _, range) = t.scroll_viewports(ScrollAxis::Vertical)[0];
         assert_eq!(range, 3000. + 40. - 180.);
-        t.source.update(|_| {});
-        t.frame();
+        t.update(|_| {});
     }
 }

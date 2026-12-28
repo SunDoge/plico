@@ -35,9 +35,6 @@ impl Peer {
     }
 }
 impl FrameSource for Peer {
-    fn base_color(&self) -> peniko::Color {
-        peniko::Color::BLACK
-    }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
         let mut r = EventResponse::default();
         match event {

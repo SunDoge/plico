@@ -1,8 +1,8 @@
 use super::*;
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn demo() -> TreeTester<Workspace> {
-    TreeTester::with_viewport(Workspace::new(true, false), Size::new(1200., 800.))
+    TreeTester::with_viewport(Workspace::new(true, false), (1200., 800.))
 }
 
 #[test]
@@ -45,8 +45,7 @@ fn palette_filters_then_runs_the_selected_split() {
     let mut ui = demo();
     ui.click_button("Command palette");
     ui.type_text("split");
-    ui.press_key("ArrowDown");
-    ui.press_key("Enter");
+    ui.press_keys(&["ArrowDown", "Enter"]);
     assert!(ui.view().dialog.is_none());
     let Layout::Split { a, .. } = &ui.view().tabs[0].layout else {
         panic!()
@@ -125,7 +124,7 @@ fn sidebar_slides_on_virtual_time_and_can_reverse() {
 fn collapsed_sidebar_returns_keyboard_shortcuts_to_the_terminal() {
     let mut ui = demo();
     ui.click_button("Toggle sidebar");
-    ui.advance(std::time::Duration::from_millis(260));
+    ui.advance(Duration::from_millis(260));
     assert!(ui.source.tree.focused().is_some());
 }
 
@@ -133,7 +132,7 @@ fn collapsed_sidebar_returns_keyboard_shortcuts_to_the_terminal() {
 fn opacity_sliders_are_independent_and_disabled_when_glass_is_off() {
     let mut ui = demo();
     ui.click_button("Settings");
-    ui.advance(std::time::Duration::from_millis(300));
+    ui.advance(Duration::from_millis(300));
     let adjust = |ui: &mut TreeTester<Workspace>, label: &str, fraction: f32| {
         let [x, y, right, bottom] = ui
             .semantics()
@@ -167,7 +166,7 @@ fn find_searches_active_pane_and_returns_keyboard_to_shell() {
     ui.click_button("Command palette");
     ui.type_text("find in terminal");
     ui.press_key("Enter");
-    ui.advance(std::time::Duration::from_millis(200));
+    ui.advance(Duration::from_millis(200));
     ui.frame();
     ui.type_text("ABC42");
     ui.frame();
@@ -190,7 +189,7 @@ fn find_shortcut_does_not_resize_or_send_keys_to_the_pty() {
     let id = ui.view().tabs[0].active;
     let terminal = ui.view().panes[&id].terminal.clone();
     let label = format!("Terminal {id}");
-    let bounds = ui.find(&label).unwrap().bounds;
+    let bounds = ui.expect(&label).bounds;
     let primary = Modifiers::PRIMARY;
     dispatch(
         &mut ui.source,
@@ -203,7 +202,7 @@ fn find_shortcut_does_not_resize_or_send_keys_to_the_pty() {
     ui.frame();
     ui.type_text("hello");
     assert_eq!(terminal.borrow().search_query(), "hello");
-    assert_eq!(ui.find(&label).unwrap().bounds, bounds);
+    assert_eq!(ui.expect(&label).bounds, bounds);
     assert!(terminal.borrow_mut().take_input().is_empty());
     ui.click_button("Done");
     assert!(terminal.borrow().search_query().is_empty());
@@ -214,17 +213,17 @@ fn tab_strip_and_sidebar_share_one_continuous_terminal_layout() {
     use std::time::Duration;
     let mut ui = demo();
     let label = format!("Terminal {}", ui.view().tabs[0].active);
-    let start = ui.find(&label).unwrap();
+    let start = ui.expect(&label);
     ui.click_button("Toggle sidebar");
     ui.advance(Duration::from_millis(90));
-    let mid = ui.find(&label).unwrap();
+    let mid = ui.expect(&label);
     let width = |b: [f32; 4]| b[2] - b[0];
     assert!((width(mid.bounds) - width(start.bounds)).abs() < 0.1);
     assert!(ui.find("New session").is_some());
     ui.advance(Duration::from_millis(120));
-    let near = ui.find(&label).unwrap();
+    let near = ui.expect(&label);
     ui.advance(Duration::from_millis(40));
-    let end = ui.find(&label).unwrap();
+    let end = ui.expect(&label);
     for node in [&mid, &near, &end] {
         assert_eq!(node.id, start.id);
     }
@@ -235,8 +234,8 @@ fn tab_strip_and_sidebar_share_one_continuous_terminal_layout() {
     assert!((near.bounds[1] - end.bounds[1]).abs() < 1.);
     ui.click_button("Toggle sidebar");
     ui.advance(Duration::from_millis(90));
-    let opening = ui.find(&label).unwrap();
+    let opening = ui.expect(&label);
     assert!(opening.bounds[1] < end.bounds[1] && opening.bounds[1] > start.bounds[1]);
     ui.advance(Duration::from_millis(180));
-    assert_eq!(ui.find(&label).unwrap().bounds, start.bounds);
+    assert_eq!(ui.expect(&label).bounds, start.bounds);
 }

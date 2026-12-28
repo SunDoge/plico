@@ -15,6 +15,88 @@ impl Instance {
             ..bytemuck::Zeroable::zeroed()
         }
     }
+    fn rounded(q: &Quad, size: [u32; 2]) -> Self {
+        Self {
+            radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
+            ..Self::for_quad(q, size)
+        }
+    }
+
+    fn shape(q: &Quad, size: [u32; 2], erase: bool) -> Self {
+        use crate::QuadGeometry::*;
+        let sigma = q.shadow_sigma;
+        let shadow = || {
+            [
+                4. * sigma,
+                sigma,
+                q.rect[2] - 8. * sigma,
+                q.rect[3] - 8. * sigma,
+            ]
+        };
+        let mut border = q.border_color;
+        let mut uv = [0.; 4];
+        let mut local = [q.rect[2], q.rect[3]];
+        // Select the shader variant and its payload together. A slot's meaning
+        // depends on the variant (e.g. width vs. radius, gradient vs. hole).
+        let (width, kind, parameter, gradient) = match q.geometry {
+            EllipticalRing { axes, inner_ratio } => (inner_ratio, 7., 0., axes),
+            CircularArc {
+                directions,
+                center,
+                radius,
+                half_width,
+                round,
+                long,
+            } => {
+                border = [center[0], center[1], radius, 0.];
+                let flags = f32::from(round) + 2. * f32::from(long);
+                (half_width, 8., flags, directions)
+            }
+            OuterShadowCutout { rect, radius } => {
+                border = rect;
+                (
+                    radius,
+                    Self::OUTER_SHADOW,
+                    q.shadow_smoothing,
+                    q.shadow_hole.unwrap_or_else(shadow),
+                )
+            }
+            AxisAligned | Rotated(_) => {
+                if let Rotated(values) = q.geometry {
+                    uv = values;
+                    local = [uv[2], uv[3]];
+                }
+                if let Some(hole) = q.shadow_hole {
+                    (sigma, 6., q.shadow_smoothing, hole)
+                } else if sigma > 0. || q.shadow_smoothing > 0. {
+                    (q.border_width, 5., q.shadow_smoothing, shadow())
+                } else {
+                    (
+                        q.border_width,
+                        f32::from(q.material),
+                        q.parameter,
+                        q.gradient,
+                    )
+                }
+            }
+        };
+        Self {
+            radii: shrink_radii(local, q.radii),
+            color: q.colors[0],
+            color2: q.colors[1],
+            border,
+            config: [q.radii[0], width, kind, parameter],
+            uv,
+            gradient,
+            clip_params: [
+                f32::from(q.clip_antialias),
+                f32::from(q.gradient_premultiplied),
+                0.,
+                if erase { Self::ERASE } else { 0. },
+            ],
+            ..Self::for_quad(q, size)
+        }
+    }
 }
 
 // Fuse only adjacent source-over draws. Keep both scene commands intact for
@@ -88,7 +170,7 @@ fn draw_clip_contour(draw: crate::Draw<'_>) -> ([f32; 4], Option<[f32; 4]>) {
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
             ([0.; 4], None)
         }
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         crate::Draw::Text(run) => (adjusted(run.clip, run.clip_radii), run.clip_contour),
     }
 }
@@ -110,7 +192,7 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
         crate::Draw::ExternalImage(image) => image.quad.validate(),
         crate::Draw::Layer(layer) => layer.quad.validate(),
         crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => Ok(()),
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         crate::Draw::Text(run) => run.validated_clip(_size).map(|_| ()),
     }
 }
@@ -119,9 +201,7 @@ fn validate_mask_rect(rect: [f32; 4], size: [u32; 2]) -> Result<()> {
     if !rect.iter().all(|v| v.is_finite() && v.fract() == 0.)
         || rect[2..] != size.map(|value| value as f32)
     {
-        return Err(Error::InvalidInput {
-            reason: "invalid mask rectangle".into(),
-        });
+        return Err(Error::invalid("invalid mask rectangle"));
     }
     Ok(())
 }
@@ -177,7 +257,7 @@ impl Renderer {
         background_count: usize,
         regions: Option<&[[u32; 4]]>,
     ) -> Result<PreparedInstances> {
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         {
             let result = self.encode_items(items, size, origin, encoder, background_count, regions);
             let result = if matches!(
@@ -199,10 +279,10 @@ impl Renderer {
             self.upload_glyphs();
             Ok(instances)
         }
-        #[cfg(not(all(target_os = "linux", feature = "system-text")))]
+        #[cfg(not(linux_text))]
         self.encode_items(items, size, origin, encoder, background_count, regions)
     }
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     pub(super) fn prepare_layer_text(
         &mut self,
         items: DrawSource<'_>,
@@ -218,7 +298,7 @@ impl Renderer {
         Ok(())
     }
 
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     fn warm_layer_text(
         &mut self,
         items: DrawSource<'_>,
@@ -303,10 +383,7 @@ impl Renderer {
         } else {
             self.trim_positioned_glyph_cache();
         }
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "system-text"
-        ))]
+        #[cfg(native_text)]
         self.trim_text_cache();
         self.device
             .poll(wgpu::PollType::Poll)
@@ -338,7 +415,7 @@ impl Renderer {
                     .layer_pool
                     .iter()
                     .filter_map(|slot| slot.as_ref()?.contents.as_ref()?.local.as_deref())
-                    .map(super::layer_content::Content::bytes)
+                    .map(layer_content::Content::bytes)
                     .sum::<usize>(),
         )
     }
@@ -409,7 +486,7 @@ impl Renderer {
     ) -> Result<PreparedInstances> {
         // A child layer may grow the shared atlas in the middle of this batch.
         // Use one denominator for the whole batch and fix up only on growth.
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         let uv_height = self.atlas_texture.texture.height() as f32;
         let mut instances = std::mem::take(&mut self.pass_scratch.instances);
         instances.clear();
@@ -422,7 +499,7 @@ impl Renderer {
             occlusion::Plan::default,
         );
         let plan = &mut self.occlusion_scratch[depth];
-        if self.force_no_occlusion_culling {
+        if self.overrides.no_occlusion_culling {
             plan.clear();
         } else {
             let target = occlusion::replay_target(depth, origin, size, regions);
@@ -435,7 +512,7 @@ impl Renderer {
         let mut batched_layers = if depth == 0 {
             self.encode_atlas_layers(items, size, encoder, regions.is_some())?
         } else {
-            super::layer_atlas::AtlasLayers::default()
+            layer_atlas::AtlasLayers::default()
         };
         // A backend without in-pass timestamp queries can still collect each
         // filter's endpoints by giving it an individual pass.
@@ -459,9 +536,9 @@ impl Renderer {
             let previous_fill = pending_fill.take();
             let (analytic_clip, contour_rect) = draw_clip_contour(item);
             if analytic_clip != [0.; 4] && active_mask.is_some() {
-                return Err(Error::InvalidInput {
-                    reason: "analytic rounded clip cannot share a coverage mask".into(),
-                });
+                return Err(Error::invalid(
+                    "analytic rounded clip cannot share a coverage mask",
+                ));
             }
             let visibility = self.occlusion_scratch[depth].visibility(index);
             if visibility == Visibility::Culled {
@@ -510,9 +587,6 @@ impl Renderer {
                         continue;
                     }
                     let erase = matches!(item, crate::Draw::Erase(_));
-                    if erase {
-                        self.ensure_erase_pipeline();
-                    }
                     if !erase
                         && !q.material
                         && q.shadow_sigma == 0.
@@ -527,105 +601,7 @@ impl Renderer {
                             continue;
                         }
                     }
-                    let mut border = q.border_color;
-                    let mut cast_radius = None;
-                    let (orientation, curve) = match q.geometry {
-                        crate::QuadGeometry::AxisAligned => ([0.; 4], None),
-                        crate::QuadGeometry::OuterShadowCutout { rect, radius } => {
-                            border = rect;
-                            cast_radius = Some(radius);
-                            ([0.; 4], None)
-                        }
-                        crate::QuadGeometry::Rotated(values) => (values, None),
-                        crate::QuadGeometry::EllipticalRing { axes, inner_ratio } => {
-                            ([0.; 4], Some((7., inner_ratio, 0., axes)))
-                        }
-                        crate::QuadGeometry::CircularArc {
-                            directions,
-                            center,
-                            radius,
-                            half_width,
-                            round,
-                            long,
-                        } => {
-                            border = [center[0], center[1], radius, 0.];
-                            let flags = f32::from(round) + 2. * f32::from(long);
-                            ([0.; 4], Some((8., half_width, flags, directions)))
-                        }
-                    };
-                    let local_size = if orientation[2] > 0. {
-                        [orientation[2], orientation[3]]
-                    } else {
-                        [q.rect[2], q.rect[3]]
-                    };
-                    let radii = shrink_radii(local_size, q.radii);
-                    instances.push(Instance {
-                        radii,
-                        color: q.colors[0],
-                        color2: q.colors[1],
-                        border,
-                        config: [
-                            q.radii[0],
-                            if let Some((_, width, _, _)) = curve {
-                                width
-                            } else if let Some(radius) = cast_radius {
-                                radius
-                            } else if q.shadow_hole.is_some() {
-                                q.shadow_sigma
-                            } else {
-                                q.border_width
-                            },
-                            if let Some((mode, _, _, _)) = curve {
-                                mode
-                            } else if cast_radius.is_some() {
-                                Instance::OUTER_SHADOW
-                            } else if q.shadow_hole.is_some() {
-                                6.
-                            } else if q.shadow_sigma > 0. || q.shadow_smoothing > 0. {
-                                5.
-                            } else if q.material {
-                                1.
-                            } else {
-                                0.
-                            },
-                            if let Some((_, _, flags, _)) = curve {
-                                flags
-                            } else if q.shadow_sigma > 0.
-                                || q.shadow_hole.is_some()
-                                || cast_radius.is_some()
-                                || q.shadow_smoothing > 0.
-                            {
-                                q.shadow_smoothing
-                            } else {
-                                q.parameter
-                            },
-                        ],
-                        uv: orientation,
-                        gradient: if let Some((_, _, _, geometry)) = curve {
-                            geometry
-                        } else if let Some(hole) = q.shadow_hole {
-                            hole
-                        } else if cast_radius.is_some()
-                            || q.shadow_sigma > 0.
-                            || q.shadow_smoothing > 0.
-                        {
-                            [
-                                4. * q.shadow_sigma,
-                                q.shadow_sigma,
-                                q.rect[2] - 8. * q.shadow_sigma,
-                                q.rect[3] - 8. * q.shadow_sigma,
-                            ]
-                        } else {
-                            q.gradient
-                        },
-                        clip_params: [
-                            f32::from(q.clip_antialias),
-                            if q.gradient_premultiplied { 1. } else { 0. },
-                            0.,
-                            if erase { Instance::ERASE } else { 0. },
-                        ],
-                        ..Instance::for_quad(q, size)
-                    });
+                    instances.push(Instance::shape(q, size, erase));
                 }
                 crate::Draw::Effect(effect, q) => {
                     q.validate()?;
@@ -679,17 +655,16 @@ impl Renderer {
                     };
                     let q = &layer.quad;
                     instances.push(Instance {
-                        radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         color: [0., 0., 0., if deferred { 3. } else { layer.alpha }],
                         border: atlas_tile,
-                        config: [0., if layer.additive { 1. } else { 0. }, 4., slot as f32],
+                        config: [0., f32::from(layer.additive), 4., slot as f32],
                         clip_params: [
                             f32::from(q.clip_antialias),
                             0.,
                             0.,
                             if atlas_tile[2] > 0. { -2. } else { 0. },
                         ],
-                        ..Instance::for_quad(q, size)
+                        ..Instance::rounded(q, size)
                     });
                 }
                 crate::Draw::Image(image)
@@ -807,8 +782,21 @@ impl Renderer {
                             }
                             None => ([0., 0., 0., image.alpha], 0.),
                         };
+                        let (uv, offset_x, offset_y) = match image.uv_transform {
+                            Some([a, b, c, d, x, y]) => ([a, b, c, d], x, y),
+                            None => (image.uv, 0., 0.),
+                        };
+                        let [extend_x, extend_y] = image.extend.map(|mode| match mode {
+                            peniko::Extend::Pad => 0.,
+                            peniko::Extend::Repeat => 1.,
+                            peniko::Extend::Reflect => 2.,
+                        });
+                        let quality = match image.quality {
+                            peniko::ImageQuality::High => 1.,
+                            peniko::ImageQuality::Low => -1.,
+                            peniko::ImageQuality::Medium => 0.,
+                        };
                         instances.push(Instance {
-                            radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                             color,
                             color2: [
                                 mip_levels as f32,
@@ -818,35 +806,15 @@ impl Renderer {
                             ],
                             border: atlas_tile.unwrap_or([0.; 4]),
                             config: [image.mip_lod(mip_levels), 0., 4., slot as f32],
-                            uv: image
-                                .uv_transform
-                                .map_or(image.uv, |m| [m[0], m[1], m[2], m[3]]),
-                            gradient: {
-                                let mode = |v| match v {
-                                    peniko::Extend::Pad => 0.,
-                                    peniko::Extend::Repeat => 1.,
-                                    peniko::Extend::Reflect => 2.,
-                                };
-                                [
-                                    mode(image.extend[0]),
-                                    mode(image.extend[1]),
-                                    image.uv_transform.map_or(0., |m| m[4]),
-                                    image.uv_transform.map_or(0., |m| m[5]),
-                                ]
-                            },
+                            uv,
+                            gradient: [extend_x, extend_y, offset_x, offset_y],
                             clip_params: [
-                                if q.clip_antialias { 1. } else { 0. },
-                                if image.uv_transform.is_some() { 1. } else { 0. },
+                                f32::from(q.clip_antialias),
+                                f32::from(image.uv_transform.is_some()),
                                 0.,
-                                if image.quality == peniko::ImageQuality::High {
-                                    1.
-                                } else if image.quality == peniko::ImageQuality::Low {
-                                    -1.
-                                } else {
-                                    0.
-                                },
+                                quality,
                             ],
-                            ..Instance::for_quad(q, size)
+                            ..Instance::rounded(q, size)
                         });
                     }
                 }
@@ -876,13 +844,12 @@ impl Renderer {
                     };
                     let slot = self.intern_frame_image(resource);
                     let mut instance = Instance {
-                        radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         color: colors,
                         color2: [1., f32::from(path.grayscale), mask_mode, 1.],
                         border: tile.unwrap_or([0.; 4]),
                         config: [0., 0., 4., slot as f32],
                         clip_params: [f32::from(q.clip_antialias), 0., 0., -1.],
-                        ..Instance::for_quad(q, size)
+                        ..Instance::rounded(q, size)
                     };
                     if let crate::image::CoverageTint::Gradient(gradient) = &path.tint {
                         // Gradient masks derive texture coordinates from the rectangle and
@@ -930,15 +897,14 @@ impl Renderer {
                     };
                     let slot = self.intern_frame_image(resource);
                     instances.push(Instance {
-                        radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         color: [0., 0., 0., image.alpha],
                         color2: colorimetry,
                         config: [0., 0., kind, slot as f32],
                         gradient: chroma_offset,
-                        ..Instance::for_quad(q, size)
+                        ..Instance::rounded(q, size)
                     });
                 }
-                #[cfg(all(target_os = "linux", feature = "system-text"))]
+                #[cfg(linux_text)]
                 crate::Draw::Text(run) => {
                     self.encode_text(run, size, uv_height, |instance| instances.push(instance))?
                 }
@@ -969,7 +935,7 @@ impl Renderer {
                 scissors[first] = InstanceScissor::Visible(span);
                 self.batch_stats.occlusion_clipped_draws += 1;
             }
-            if !self.force_no_ring_splitting
+            if !self.overrides.no_ring_splitting
                 && let Some(instance) = instances.get_mut(first)
                 && instance.config[2] == Instance::OUTER_SHADOW
             {
@@ -989,7 +955,7 @@ impl Renderer {
                     }
                 }
             }
-            if !self.force_no_ring_splitting
+            if !self.overrides.no_ring_splitting
                 && instances.len() == first + 1
                 && let Some(strips) = match item {
                     crate::Draw::Quad(quad) => ring_scissors(quad, size, origin),
@@ -1033,9 +999,7 @@ impl Renderer {
                 }
             }
             if instances.len() > 1_000_000 {
-                return Err(Error::InvalidInput {
-                    reason: "too many visible instances".into(),
-                });
+                return Err(Error::invalid("too many visible instances"));
             }
         }
         if let Some(filters) = filters.filter(|filters| !filters.is_empty()) {
@@ -1046,7 +1010,7 @@ impl Renderer {
                 .expect("queued foreground filters have a compute pipeline")
                 .encode_many(encoder, &filters);
         }
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         if let Some(atlas) = &self.atlas {
             let height = atlas.height() as f32;
             if height > uv_height {

@@ -4,12 +4,7 @@
     all(target_os = "linux", feature = "linux-webview")
 ))]
 mod app {
-    #[cfg(target_os = "linux")]
-    use plico_desktop::linux_webview::{WebView, WebViewError, WebViews};
-    #[cfg(target_os = "macos")]
-    use plico_desktop::macos_webview::{WebView, WebViewError, WebViews};
-    #[cfg(target_os = "windows")]
-    use plico_desktop::windows_webview::{WebView, WebViewError, WebViews};
+    use plico_desktop::webview::{WebView, WebViewError, WebViews};
     use plico_desktop::{
         EmbeddedViewKey, EventLoopOptions, ExtensionContext, ShellExtension, WakeCallback,
         WindowOptions, initial_window_resource_key, run_windows,
@@ -95,9 +90,6 @@ mod app {
                     <p><button type="button" onclick="this.textContent = prompt('Name this page', 'Draft') ?? 'Name unchanged'">Rename page</button>
                     <label>Attach text <input type="file" accept="text/plain" onchange="this.files[0]?.text().then(text => document.getElementById('file-contents').textContent = text)"></label>
                     <output id="file-contents" style="display: block"></output></p>"#;
-                #[cfg(any(target_os = "macos", target_os = "linux"))]
-                page.load_html(html, None)?;
-                #[cfg(target_os = "windows")]
                 page.load_html(html)?;
                 Ok::<_, WebViewError>(page)
             })();
@@ -121,60 +113,38 @@ mod app {
     }
 
     impl TreeView for Demo {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().padding(16.).gap(12.).size_full().show(ui, |ui| {
                 let label = if self.shown { "Hide page" } else { "Show page" };
-                if button(label).show(ui).clicked() {
-                    self.shown = !self.shown;
-                }
+                button(label).toggle_on_click(&mut self.shown).show(ui);
                 if self.shown
                     && let Some(view) = self.slot.get()
                 {
-                    web_view(view)
-                        .aria_label("Browser preview")
-                        .width_full()
-                        .grow(1.)
-                        .radius(16.)
-                        .show(ui, |ui| {
-                            if self.overlay {
-                                row()
-                                    .absolute(260., 14.)
-                                    .padding(8.)
-                                    .radius(8.)
-                                    .background(Color::Accent)
-                                    .show(ui, |ui| {
-                                        text("Plico overlay").color(Color::OnAccent).show(ui);
-                                    });
-                            }
-                        });
+                    web_view(view).aria_label("Browser preview").width_full().grow(1.).radius(16.).show(ui, |ui| {
+                        if self.overlay {
+                            row().absolute(260., 14.).padding(8.).radius(8.).background(Color::Accent)
+                                .child(text("Plico overlay").color(Color::OnAccent)).show(ui);
+                        }
+                    });
                 }
-                let overlay_label = if self.overlay {
-                    "Hide overlay"
-                } else {
-                    "Show overlay"
-                };
-                if button(overlay_label).show(ui).clicked() {
-                    self.overlay = !self.overlay;
-                }
+                let overlay_label = if self.overlay { "Hide overlay" } else { "Show overlay" };
+                button(overlay_label).toggle_on_click(&mut self.overlay).show(ui);
             });
         }
     }
 
     pub fn run() -> Result<(), plico_desktop::DesktopError> {
         let slot = Rc::new(Cell::new(None));
-        let window = WindowOptions::new()
-            .title("Plico Web View")
-            .initial_inner_size(640, 460)
+        let window = WindowOptions::titled("Plico Web View", 640, 460)
             .background(plico_desktop::WindowBackground::Transparent);
-        let source = TreeSource::new(Demo {
+        let view = Demo {
             slot: slot.clone(),
             shown: true,
             overlay: true,
-        });
-        let options = EventLoopOptions {
-            extensions: vec![Box::new(Browser { slot, page: None })],
-            ..Default::default()
         };
+        let source = TreeSource::for_window(view, &window);
+        let options = EventLoopOptions::default().with_extension(Browser { slot, page: None });
         run_windows(vec![(Box::new(source), window)], options).map(|_| ())
     }
 }

@@ -1,8 +1,7 @@
-use crate::render_fixture::{render_on_white, renderer_pair};
-use kurbo::{Affine, PathEl, Point, Rect, Shape};
-use peniko::Color;
-use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use kurbo::{PathEl, Point, Shape};
+
+use plico_renderer::{ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
 // Independent reference: flatten the CPU contour, intersect each horizontal
 // slice, and integrate the Gaussian at 1024 vertical samples (GPU uses 8, 16 or 32).
@@ -86,20 +85,16 @@ fn continuous_shadow_pixels_match_cpu_contour_gaussian_across_scales_and_blends(
                 for sigma in [0.75, 5., 12.] {
                     let rect = Rect::new(40., 40., 40. + w, 40. + h);
                     let mut local = Scene::new();
-                    local.draw_box_shadow_profile(
+                    local.draw_box_shadow(
                         Affine::IDENTITY,
                         rect,
                         Color::BLACK,
-                        ShadowProfile {
-                            radius,
-                            std_dev: sigma,
-                            corner_smoothing: smoothing,
-                        },
+                        ShadowProfile::new(radius, sigma).smoothing(smoothing),
                     );
                     let mut scene = Scene::new();
                     scene.append_scene(local, Affine::scale(scale));
                     let size = (160. * scale) as u32;
-                    let pixels = render_on_white(&mut renderer, &scene, [size, size], true);
+                    let pixels = renderer.render_on_white(&scene, [size, size], true);
                     let shape = corner_shape(
                         // The cast edges snap before blur, including half-pixels at 1.5x.
                         Affine::scale(scale).transform_rect_bbox(rect).round(),
@@ -138,14 +133,10 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it(mut ren
         for smoothing in [0., 0.5, 1.] {
             let rect = Rect::new(16., 16., 80., 72.);
             let mut outer = Scene::new();
-            let profile = ShadowProfile {
-                radius: 20.,
-                std_dev: 0.,
-                corner_smoothing: smoothing,
-            };
-            outer.draw_box_shadow_profile(Affine::scale(scale), rect, Color::BLACK, profile);
+            let profile = ShadowProfile::new(20., 0.).smoothing(smoothing);
+            outer.draw_box_shadow(Affine::scale(scale), rect, Color::BLACK, profile);
             let mut inset = Scene::new();
-            inset.draw_inset_box_shadow_profile(
+            inset.draw_inset_box_shadow(
                 Affine::scale(scale),
                 Rect::new(0., 0., 96., 96.),
                 rect,
@@ -153,15 +144,15 @@ fn zero_blur_continuous_shadow_tracks_fill_and_inset_hole_complements_it(mut ren
                 profile,
             );
             let size = (96. * scale) as u32;
-            let a = render_on_white(&mut renderer, &outer, [size, size], true);
-            let b = render_on_white(&mut renderer, &inset, [size, size], true);
+            let a = renderer.render_on_white(&outer, [size, size], true);
+            let b = renderer.render_on_white(&inset, [size, size], true);
             let mut fill = Scene::new();
             fill.fill_transformed(
                 Affine::scale(scale),
                 Color::BLACK,
                 &corner_shape(rect, CornerRadii::uniform(20.), smoothing),
             );
-            let expected = render_on_white(&mut renderer, &fill, [size, size], true);
+            let expected = renderer.render_on_white(&fill, [size, size], true);
             let mut total = 0_u64;
             for ((a, b), expected) in a
                 .as_chunks::<4>()
@@ -190,25 +181,17 @@ fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets(
     for frame in 0..16 {
         let mut scene = Scene::new();
         if frame < 15 {
-            scene.push_clip(&Rect::new(12., 8., 92., 88.));
+            scene.clip_rect([12., 8., 92., 88.]);
             let rect = Rect::new(20., 20., 80., 72.);
             let transform = Affine::translate((f64::from(frame) * 0.25, 0.));
-            let profile = ShadowProfile {
-                radius: 18.,
-                std_dev: 3.,
-                corner_smoothing: if frame % 2 == 0 { 0.5 } else { 1. },
-            };
-            scene.draw_box_shadow_profile(
-                transform,
-                rect,
-                Color::from_rgba8(0, 0, 0, 100),
-                profile,
-            );
+            let profile =
+                ShadowProfile::new(18., 3.).smoothing(if frame % 2 == 0 { 0.5 } else { 1. });
+            scene.draw_box_shadow(transform, rect, Color::from_rgba8(0, 0, 0, 100), profile);
             scene.push_clip_layer(
                 transform,
                 &corner_shape(rect, CornerRadii::uniform(18.), 1.),
             );
-            scene.draw_inset_box_shadow_profile(
+            scene.draw_inset_box_shadow(
                 transform,
                 rect,
                 rect + kurbo::Vec2::new(0., 2.),
@@ -218,9 +201,9 @@ fn continuous_shadows_preserve_partial_damage_and_do_not_allocate_layer_targets(
             scene.pop_layer();
             scene.pop_layer();
         }
-        let actual = render_on_white(&mut partial, &scene, [112, 104], true);
-        let expected = render_on_white(&mut full, &scene, [112, 104], false);
-        assert_eq!(actual, expected, "frame {frame}");
+        let actual = partial.render_on_white(&scene, [112, 104], true);
+        let expected = full.render_on_white(&scene, [112, 104], false);
+        assert_pixels!(actual, expected, 0, "frame {frame}");
         assert_eq!(partial.layer_pool_stats().allocations, 0);
         assert_eq!(partial.layer_pool_stats().retained_bytes, 0);
     }

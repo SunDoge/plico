@@ -44,10 +44,9 @@ fn exports_the_codec_matrix_and_preserves_straight_alpha() {
     ] {
         let mut comp = Composition::new(width as u32, 64, 1, |cx, _| {
             column()
-                .width(32.)
-                .height(64.)
+                .size(32., 64.)
                 .background(Color::rgba(210, 64, 24, 128))
-                .show(cx, |_| {});
+                .show_empty(cx);
         })
         .transparent(true);
         let path = dir.path().join(name);
@@ -130,9 +129,7 @@ fn publication_respects_a_concurrent_writer_after_the_last_frame() {
             result.unwrap();
             assert_eq!(&contents[4..8], b"ftyp");
         } else {
-            assert!(
-                matches!(result, Err(Error::OutputExists { path: existing }) if existing == path)
-            );
+            std::assert_matches!(result, Err(Error::OutputExists { path: existing }) if existing == path);
             assert_eq!(contents, b"other writer");
         }
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
@@ -157,10 +154,7 @@ fn system_encoder_is_explicitly_unavailable_in_ffmpeg_only_builds() {
             ..Default::default()
         },
     );
-    assert!(matches!(
-        result,
-        Err(plico_render::Error::UnsupportedEncoder { .. })
-    ));
+    std::assert_matches!(result, Err(plico_render::Error::UnsupportedEncoder { .. }));
     assert!(!path.exists());
 }
 

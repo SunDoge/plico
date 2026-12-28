@@ -11,7 +11,7 @@ pub(super) fn show(
 ) {
     source_list(ui, state);
     form_fields(ui, state);
-    panel(Some("Radios, links and history"), None, |ui| {
+    panel().title("Radios, links and history").show(ui, |ui| {
         let sizes = ["Small", "Medium", "Large"];
         let mut selected = sizes.iter().position(|size| *size == state.size).unwrap_or(1);
         if radio_group(&mut selected, &sizes).show(ui) {
@@ -25,15 +25,11 @@ pub(super) fn show(
             *action = Some(NavigationAction::OpenRepository);
         }
         row().gap(4.).show(ui, |ui| {
-            if button("Back").disabled(!history[0]).show(ui).clicked() {
-                *action = Some(NavigationAction::Back);
-            }
-            if button("Forward").disabled(!history[1]).show(ui).clicked() {
-                *action = Some(NavigationAction::Forward);
-            }
+            button("Back").disabled(!history[0]).on_click(|| *action = Some(NavigationAction::Back)).show(ui);
+            button("Forward").disabled(!history[1]).on_click(|| *action = Some(NavigationAction::Forward)).show(ui);
         });
-    }).show(ui);
-    panel(Some("Date input"), None, |ui| {
+    });
+    panel().title("Date input").show(ui, |ui| {
         date_input("Birthday", &mut state.birthday).show(ui);
         fmt!(
             "Chosen {}-{:02}-{:02}",
@@ -41,43 +37,36 @@ pub(super) fn show(
             state.birthday.month(),
             state.birthday.day()
         ).color(Color::Muted).show(ui);
-    }).show(ui);
+    });
     find(ui, state);
-    panel(Some("Alert dialog"), None, |ui| {
-        if button("Delete notes…").ghost().show(ui).clicked() {
-            view.alert = true;
-        }
+    panel().title("Alert dialog").show(ui, |ui| {
+        button("Delete notes…").ghost().on_click(|| view.alert = true).show(ui);
         fmt!(
             "Deleted {} times; dismissed {} times",
             state.deleted,
             state.dismissed
         ).color(Color::Muted).show(ui);
-    }).show(ui);
-    panel(Some("Accordion"), None, |ui| {
+    });
+    panel().title("Accordion").show(ui, |ui| {
         accordion().show(ui, |ui| {
-            accordion_item("General", &mut state.general_open).show(ui, |ui| {
-                text("General settings live here.").color(Color::Muted).show(ui);
-            });
-            accordion_item("Privacy", &mut state.privacy_open).show(ui, |ui| {
-                text("Privacy settings live here.").color(Color::Muted).show(ui);
-            });
+            accordion_item("General", &mut state.general_open)
+                .child(text("General settings live here.").color(Color::Muted)).show(ui);
+            accordion_item("Privacy", &mut state.privacy_open)
+                .child(text("Privacy settings live here.").color(Color::Muted)).show(ui);
         });
-    }).show(ui);
-    panel(
-        Some("Time input"),
-        Some("Use Left and Right to select a segment, Up and Down to step it, or type digits."),
-        |ui| {
+    });
+    panel().title("Time input").description(
+        "Use Left and Right to select a segment, Up and Down to step it, or type digits.").show(ui, |ui| {
             time_input("Meeting", &mut state.meeting).show(ui);
             fmt!("Meeting at {}", state.meeting).color(Color::Muted).show(ui);
-        },
-    ).show(ui);
+        });
     shader_panel(ui, view);
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(Some("Source list and search"), None, |ui| {
+    panel().title("Source list and search").show(ui, |ui| {
         row().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
             sidebar().width(220.).height(200.).show(ui, |ui| {
                 sidebar_section("Mailboxes").disclosure(&mut state.mail_open).show(ui, |ui| {
@@ -98,8 +87,8 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
                 fmt!("Mailbox: {}", state.mailbox).color(Color::Muted).show(ui);
             });
         });
-    }).show(ui);
-    panel(Some("Tree"), None, |ui| {
+    });
+    panel().title("Tree").show(ui, |ui| {
         tree(ui, |ui| {
             let branch = tree_item(
                 ui,
@@ -110,50 +99,42 @@ fn source_list(ui: &mut Ui<'_>, state: &mut Patterns) {
                 |ui| {
                     for file in ["main.go", "widgets.rs"] {
                         ui.keyed(file, |ui| {
-                            if tree_item(ui, file, state.file == file, None, 1, |_| {}).clicked() {
-                                state.file = file.into();
-                                ui.request_rebuild();
-                            }
+                            tree_item(ui, file, state.file == file, None, 1, |_| {})
+                                .on_click(ui, || state.file = file.into());
                         });
                     }
                 },
             );
-            if branch.clicked() {
-                state.file = "src".into();
-                ui.request_rebuild();
-            }
-            if tree_item(ui, "Cargo.toml", state.file == "Cargo.toml", None, 0, |_| {}).clicked() {
-                state.file = "Cargo.toml".into();
-                ui.request_rebuild();
-            }
+            branch.on_click(ui, || state.file = "src".into());
+            tree_item(
+                ui,
+                "Cargo.toml",
+                state.file == "Cargo.toml",
+                None,
+                0,
+                |_| {},
+            ).on_click(ui, || state.file = "Cargo.toml".into());
         });
         fmt!("Selected: {}", state.file).color(Color::Muted).show(ui);
-    }).show(ui);
+    });
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(
-        Some("Color picker"),
-        Some("Adjust hue, saturation, brightness and opacity, or enter a hex color."),
-        |ui| {
+    panel().title("Color picker")
+        .description("Adjust hue, saturation, brightness and opacity, or enter a hex color.").show(ui, |ui| {
             row().gap(16.).wrap(true).align(Align::Start).show(ui, |ui| {
-                column().width(260.).show(ui, |ui| {
-                    color_picker(&mut state.tint).show(ui);
-                });
+                column().width(260.).child(color_picker(&mut state.tint)).show(ui);
                 column().gap(8.).grow(1.).show(ui, |ui| {
                     crate::page::caption("Preview").show(ui);
                     color_well("Tint", &mut state.tint).show(ui);
                     box_().size(140., 80.).radius(8.).background(state.tint).border(1., Color::Border).show(ui);
                 });
             });
-        },
-    ).show(ui);
-    panel(
-        Some("Form fields"),
-        Some("Click a label to focus its field. Help and validation appear under the control."),
-        |ui| {
+        });
+    panel().title("Form fields").description(
+        "Click a label to focus its field. Help and validation appear under the control.").show(ui, |ui| {
             form().show(ui, |ui| {
                 let error = if !state.email.is_empty() && !state.email.contains('@') {
                     "Enter an email address."
@@ -165,36 +146,32 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
                         ui.request_rebuild();
                     }
                 });
-                field("Copies").description("How many to print.").show(ui, |ui| {
-                    number_input("Copies", &mut state.copies, 1.0..=99., 1.).show(ui);
-                });
-                field("Amount").show(ui, |ui| {
-                    decimal_input("Amount", &mut state.amount, "0.01").min("0").show(ui);
-                });
-                field("Font").show(ui, |ui| {
+                field("Copies").description("How many to print.")
+                    .child(number_input("Copies", &mut state.copies, 1.0..=99., 1.)).show(ui);
+                field("Amount").child(decimal_input("Amount", &mut state.amount, "0.01").min("0")).show(ui);
+                field("Font").child(
                     combobox(
                         "Font",
                         &mut state.font,
                         &["Inter", "Instrument Sans", "IBM Plex Mono", "Manrope"],
-                    ).width(200.).show(ui);
-                });
-                field("City").show(ui, |ui| {
+                    ).width(200.),
+                ).show(ui);
+                field("City").child(
                     autocomplete(
                         "City",
                         &mut state.city,
                         &["Hong Kong", "New York", "York", "Tokyo", "Taipei"],
-                    ).width(200.).placeholder("City").show(ui);
-                });
-                field("Tags").show(ui, |ui| {
+                    ).width(200.).placeholder("City"),
+                ).show(ui);
+                field("Tags").child(
                     token_field(
                         "Tags",
                         &mut state.tags,
                         &["Print", "Proof", "Layout", "Archive"],
-                    ).placeholder("Add a tag…").show(ui);
-                });
-                field("Filename").description("Double-click or press Enter to rename.").show(ui, |ui| {
-                    editable_text(&mut state.filename).show(ui);
-                });
+                    ).placeholder("Add a tag…"),
+                ).show(ui);
+                field("Filename").description("Double-click or press Enter to rename.")
+                    .child(editable_text(&mut state.filename)).show(ui);
                 let (mail, calendar) = &mut state.notification_channels;
                 checkbox_group(
                     ui,
@@ -204,21 +181,19 @@ fn form_fields(ui: &mut Ui<'_>, state: &mut Patterns) {
                         CheckboxGroupItem::new("calendar", "Calendar", calendar),
                     ],
                 );
-                field("Print job alerts").description("Report print queue failures.").show(ui, |ui| {
-                    switch("", &mut state.print_alerts).show(ui);
-                });
+                field("Print job alerts").description("Report print queue failures.")
+                    .child(switch("", &mut state.print_alerts)).show(ui);
             });
-        },
-    ).show(ui);
+        });
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
     const SAMPLE: &str = "the quick brown fox jumps over the lazy dog; the fox naps";
-    panel(Some("Find bar"), None, |ui| {
-        button(if state.finding { "Close find bar" } else { "Open find bar" }).ghost().show(ui)
-            .toggle_on_click(ui, &mut state.finding);
+    panel().title("Find bar").show(ui, |ui| {
+        button(if state.finding { "Close find bar" } else { "Open find bar" }).ghost()
+            .toggle_on_click(&mut state.finding).show(ui);
         let matches = if state.find_query.is_empty() { 0 } else { SAMPLE.matches(state.find_query.as_str()).count() };
         if state.finding {
             state.find_current = state.find_current.min(matches.saturating_sub(1));
@@ -233,28 +208,26 @@ fn find(ui: &mut Ui<'_>, state: &mut Patterns) {
                 }
                 _ => {}
             }
-            if result.is_some() {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(result.is_some());
         }
         fmt!("Sample: {SAMPLE}").color(Color::Muted).show(ui);
         if matches > 0 {
             fmt!("Match {} of {matches}", state.find_current + 1).color(Color::Muted).show(ui);
         }
-    }).show(ui);
+    });
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn shader_panel(ui: &mut Ui<'_>, view: &mut ViewState) {
-    panel(Some("Custom shader"), None, |ui| {
-        row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
+    panel().title("Custom shader").show(ui, |ui| {
+        control_row(8.).wrap(true).show(ui, |ui| {
             crate::page::caption("Exposure").show(ui);
             slider("Exposure", &mut view.exposure, -1.0..=1.).step(0.05).width(120.).show(ui);
-            button(if view.shader_paused { "Resume shader" } else { "Pause shader" }).ghost().show(ui)
-                .toggle_on_click(ui, &mut view.shader_paused);
+            button(if view.shader_paused { "Resume shader" } else { "Pause shader" }).ghost()
+                .toggle_on_click(&mut view.shader_paused).show(ui);
         });
-        let _ = shader(&crate::AURORA).width_full().height(110.).values(&[view.exposure as f32])
-            .animated(!view.shader_paused).show(ui);
-    }).show(ui);
+        let _ = shader(&crate::AURORA).size(FULL, 110.).values(&[view.exposure as f32]).animated(!view.shader_paused)
+            .show(ui);
+    });
 }

@@ -1,24 +1,15 @@
 //! Owned `svg(...)`, `icon(...)`, and `svg_source(...)` builders caching parsed `plico_renderer::svg::SvgImage`.
 
-use std::{borrow::Cow, cell::RefCell, sync::Arc, time::Duration};
+use std::{cell::RefCell, sync::Arc};
 
-use kurbo::Affine;
+use crate::widget::prelude::*;
+
 use plico::{ImageFit, ImagePlacement, SvgAsset};
-use plico_renderer::{
-    PictureSource, Scene, SemanticNode, SemanticRole, corner_shape::corner_shape,
-    style::CornerRadii, svg::SvgImage,
-};
+use plico_renderer::{PictureSource, corner_shape::corner_shape, svg::SvgImage};
 
 use super::{
-    image::{picture_identity_methods, picture_placement_methods, update_picture_label},
+    image::{picture_identity_methods, picture_placement_methods, picture_transform},
     picture_motion::PictureMotion,
-};
-
-use crate::{
-    key::Key,
-    style::{Color, Theme, resolve_color},
-    ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
 };
 
 /// Optional child icon for composite controls. Bind in the icon setter so
@@ -34,7 +25,7 @@ impl BoundIcon {
         Self {
             asset: *asset,
             mount: |ui, asset, size, color| {
-                icon(asset).size(size, size).color(color).show(ui);
+                icon(asset).square(size).color(color).show(ui);
             },
         }
     }
@@ -129,14 +120,14 @@ impl Widget for SvgWidget {
             size.map(taffy::Dimension::length)
         });
         taffy::Style {
-            size: taffy::Size {
-                width: if self.width_full {
+            size: crate::style::taffy_size(
+                if self.width_full {
                     taffy::Dimension::percent(1.)
                 } else {
                     width
                 },
                 height,
-            },
+            ),
             ..taffy::Style::DEFAULT
         }
     }
@@ -158,7 +149,7 @@ impl Widget for SvgWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let color = self.color_key(cx.theme());
-        let tint = self.icon.then(|| resolve_color(cx.theme(), self.color));
+        let tint = self.icon.then(|| cx.color(self.color));
         let current = self
             .cache
             .resolve(&mut cx.tree.svg_cache, &self.source, color);
@@ -195,20 +186,12 @@ impl Widget for SvgWidget {
                     scene.push_clip_layer(transform, &clip);
                 }
                 if alpha < 1. {
-                    scene.push_layer(
-                        peniko::BlendMode::default(),
-                        alpha,
-                        transform,
+                    scene.push_clipped_layer(
+                        plico_renderer::Layer::new(alpha).transform(transform),
                         &visible,
-                        None,
                     );
                 }
-                let placed = transform
-                    * Affine::translate(content.origin().to_vec2())
-                    * Affine::scale_non_uniform(
-                        content.width() / f64::from(size[0]),
-                        content.height() / f64::from(size[1]),
-                    );
+                let placed = picture_transform(transform, content, size.map(f64::from));
                 let document = img.document().clone();
                 if tint.is_some() || self.placement.grayscale || rotation != 0 || spinning {
                     let source = if spinning {
@@ -232,23 +215,26 @@ impl Widget for SvgWidget {
         );
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(label) = self.label.as_ref().filter(|label| !label.is_empty()) {
-            node.role = SemanticRole::Image;
-            node.label = Some(label.clone());
+            node.set_role_and_label(SemanticRole::Image, label);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned SVG / icon builder.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(source)]
 pub struct Svg<'t> {
     key: Option<Key>,
     source: Cow<'t, str>,
     size: Option<[f32; 2]>,
     width_full: bool,
+    #[initial(ImagePlacement {
+            fit: ImageFit::FillBox,
+            ..ImagePlacement::default()
+        })]
     placement: ImagePlacement,
     radius: f32,
     color: Option<Color>,
@@ -262,21 +248,18 @@ pub struct Svg<'t> {
 
 impl<'t> Svg<'t> {
     picture_identity_methods!();
+    impl_box_style_methods!(@square);
 
     plico::builder_setters! {
         size(width: f32, height: f32) => size = Some([width, height]);
         /// Use this font size when an icon has no explicit dimensions.
         font_size(size: f32) => font_size = (size.is_finite() && size > 0.).then_some(size);
         width_full() => width_full = true;
+        /// Clip rounded corners to the visible portion of the artwork.
+        radius(radius: f32) => radius = radius.max(0.);
     }
 
     picture_placement_methods!();
-
-    /// Clip rounded corners to the visible portion of the artwork.
-    pub fn radius(mut self, radius: f32) -> Self {
-        self.radius = radius.max(0.);
-        self
-    }
 
     /// Rotate artwork about its center without changing its layout bounds.
     pub fn rotate(mut self, degrees: f32) -> Self {
@@ -327,6 +310,8 @@ impl<'t> Svg<'t> {
     }
 }
 
+leaf_component!(Svg<'_> => ());
+
 impl WidgetSpec for Svg<'_> {
     crate::widget::keyed_spec!(SvgWidget => ());
 
@@ -372,23 +357,17 @@ impl WidgetSpec for Svg<'_> {
                 .and_then(|cached| cached.parsed.ok());
             widget.motion.replace(old, self.animate.then_some(self.now));
             dirty |= DirtyFlags::PAINT;
-            if self.size.is_none() {
-                dirty |= DirtyFlags::LAYOUT;
-            }
+            dirty |= DirtyFlags::LAYOUT.only_if(self.size.is_none());
         }
-        if crate::widget::update_fields!(widget, self, size, width_full) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => size, width_full);
         let color = self.color.unwrap_or(Color::Foreground);
         if widget.color != color || widget.icon != self.icon {
             widget.color = color;
             widget.icon = self.icon;
             dirty |= DirtyFlags::PAINT;
         }
-        if crate::widget::update_fields!(widget, self, placement, radius) {
-            dirty |= DirtyFlags::PAINT;
-        }
-        dirty |= update_picture_label(&mut widget.label, self.label);
+        dirty |= update_fields!(widget, self, PAINT => placement, radius);
+        dirty |= update_fields!(widget, self, ACCESS => label);
         (dirty, ())
     }
 }
@@ -412,22 +391,5 @@ pub fn icon(asset: &SvgAsset) -> Svg<'static> {
 /// Declare a dynamic SVG from raw SVG markup (e.g., sparklines or charts).
 #[inline]
 pub fn svg_source<'t>(source: impl Into<Cow<'t, str>>) -> Svg<'t> {
-    Svg {
-        key: None,
-        source: source.into(),
-        size: None,
-        width_full: false,
-        placement: ImagePlacement {
-            fit: ImageFit::FillBox,
-            ..ImagePlacement::default()
-        },
-        radius: 0.,
-        color: None,
-        font_size: None,
-        label: None,
-        animate: false,
-        now: Duration::ZERO,
-        spin_period: Duration::ZERO,
-        icon: false,
-    }
+    Svg::with_defaults(source.into())
 }

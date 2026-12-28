@@ -4,8 +4,8 @@ mod color_icons;
 #[allow(unused_imports)]
 mod icons;
 use animation::{Animations, SIDEBAR_COMPACT, SIDEBAR_EXPANDED};
-use plico::{Route, Router, Track};
-use plico_tree::{fmt, prelude::*};
+use plico::{Router, Track};
+use plico_tree::prelude::*;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, plico::Route)]
 pub enum Page {
@@ -18,17 +18,21 @@ pub enum Page {
     Preferences,
 }
 
+#[derive(plico::Defaults)]
 pub struct ImmediateSettings {
     pub router: Router<Page>,
     pub dark: bool,
     pub advanced: bool,
+    #[initial(true)]
     pub notifications: bool,
+    #[initial("Plico workspace".to_owned())]
     pub name: String,
     pub saved: String,
     pub saves: usize,
     pub compact: bool,
     pub inspector: bool,
     pub reduced_motion: bool,
+    #[initial(1)]
     pub selected_project: u64,
     pub reverse_order: bool,
     animations: Animations,
@@ -36,26 +40,6 @@ pub struct ImmediateSettings {
 
 /// The settings example follows the single immediate application path.
 pub type Settings = ImmediateSettings;
-
-impl Default for ImmediateSettings {
-    fn default() -> Self {
-        Self {
-            router: Router::default(),
-            dark: false,
-            advanced: false,
-            notifications: true,
-            name: "Plico workspace".to_owned(),
-            saved: String::new(),
-            saves: 0,
-            compact: false,
-            inspector: false,
-            reduced_motion: false,
-            selected_project: 1,
-            reverse_order: false,
-            animations: Animations::default(),
-        }
-    }
-}
 
 /// One sidebar navigation entry. The accessible name is always the route
 /// label; the visible label crossfades with `expand`, leaving an icon-only
@@ -70,7 +54,7 @@ fn nav_entry(ui: &mut Ui<'_>, router: &mut Router<Page>, page: Page, expand: f32
         .pressed_background(Color::ControlPressed).selected(selected).gap(f32::from(m.spacing))
         .align(Align::Center).show_children(ui, |ui| {
             if let Some(asset) = page.icon() {
-                svg(asset).size(16., 16.).show(ui);
+                svg(asset).square(16.).show(ui);
             }
             text(page.label()).weight(if selected { 600 } else { 400 }).font_size(f32::from(m.font_size)).ellipsis(true)
                 .opacity(expand).color(if selected { Color::Accent } else { Color::Muted }).show(ui);
@@ -84,37 +68,26 @@ impl ImmediateSettings {
     pub fn go(&mut self, page: Page) {
         self.router.go(page);
     }
-    pub fn current_page(&self) -> Page {
-        self.router.current()
-    }
-    pub fn progress(&self) -> f32 {
-        self.animations.progress()
-    }
-    pub fn sidebar_width(&self) -> f32 {
-        self.animations.sidebar()
-    }
-    pub fn inspector_width(&self) -> f32 {
-        self.animations.inspector()
-    }
-    pub fn animation_active(&self) -> bool {
-        self.animations.active()
+    plico::field_getters! {
+        (&self);
+        current_page: Page => self.router.current(),
+        progress: f32 => self.animations.progress(),
+        sidebar_width: f32 => self.animations.sidebar(),
+        inspector_width: f32 => self.animations.inspector(),
+        animation_active: bool => self.animations.active(),
     }
 }
 
 impl TreeView for ImmediateSettings {
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 
     #[rustfmt::skip]
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.animations.advance(ui.now());
-        self.animations.set_reduced(self.reduced_motion || ui.display_preferences().reduce_motion);
+        self.animations.set_reduced(self.reduced_motion || ui.reduced_motion());
         if self.router.current() != Page::Overview {
             self.animations.cancel();
         }
@@ -126,24 +99,18 @@ impl TreeView for ImmediateSettings {
                 && ui.viewport_width() >= 1000.,
         );
         row().size_full().align(Align::Stretch).background(Color::Surface).show(ui, |ui| {
-            component_view(|ui| self.sidebar(ui)).show(ui);
-            column().width(0.).grow(1.).min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
-                row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
+            self.show_sidebar(ui);
+            column().flex_width().min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
+                control_row(10.).width_full().wrap(true).show(ui, |ui| {
                     text("PLICO / WORKSPACE").font_size(12.).color(Color::Muted).grow(1.).show(ui);
-                    if button("").icon(&icons::ARROW_LEFT).aria_label("Back").disabled(!self.router.can_back()).show(ui)
-                        .clicked()
-                    {
-                        self.router.back();
-                    }
-                    if button("").icon(&icons::ARROW_RIGHT).aria_label("Forward").disabled(!self.router.can_forward())
-                        .show(ui).clicked()
-                    {
-                        self.router.forward();
-                    }
+                    button("").icon(&icons::ARROW_LEFT).aria_label("Back").disabled(!self.router.can_back())
+                        .on_click(|| { self.router.back(); }).show(ui);
+                    button("").icon(&icons::ARROW_RIGHT).aria_label("Forward").disabled(!self.router.can_forward())
+                        .on_click(|| { self.router.forward(); }).show(ui);
                     checkbox("Dark theme", &mut self.dark).show(ui);
                 });
-                row().width_full().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
-                    column().width(0.).grow(1.).min_width(120.).gap(6.).show(ui, |ui| {
+                control_row(12.).width_full().wrap(true).show(ui, |ui| {
+                    column().flex_width().min_width(120.).gap(6.).show(ui, |ui| {
                         text(self.router.current().label()).font_size(28.).weight(700).show(ui);
                         text(match self.router.current() {
                             Page::Overview => "A native workspace. Flex, Grid and retained controls working together.",
@@ -158,11 +125,11 @@ impl TreeView for ImmediateSettings {
                     }
                 });
                 match self.router.current() {
-                    Page::Overview => component_view(|ui| self.overview(ui)).show(ui),
-                    Page::Activity => component_view(|ui| self.activity(ui)).show(ui),
+                    Page::Overview => self.show_overview(ui),
+                    Page::Activity => self.show_activity(ui),
                     Page::Preferences => {
-                        scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
-                            component_view(|ui| self.preferences(ui)).show(ui);
+                        scroll().width_full().flex_height().gap(18.).show(ui, |ui| {
+                            self.show_preferences(ui);
                         });
                     }
                 }
@@ -173,82 +140,78 @@ impl TreeView for ImmediateSettings {
                 });
             });
         });
-        if self.animations.active() {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(self.animations.active());
     }
 }
 
 impl ImmediateSettings {
     #[rustfmt::skip]
-    fn sidebar(&mut self, ui: &mut Ui<'_>) {
+    fn show_sidebar(&mut self, ui: &mut Ui<'_>) {
         let width = self.animations.sidebar();
         let expand = ((f64::from(width) - SIDEBAR_COMPACT) / (SIDEBAR_EXPANDED - SIDEBAR_COMPACT)).clamp(0., 1.) as f32;
         let collapsed = self.compact || ui.viewport_width() < 760.;
-        column().width(width).height_full().shrink(0.).padding(12.).gap(18.).clip(true)
-            .background(Color::Panel).show(ui, |ui| {
-                row().gap(8.).height(38.).align(Align::Center).show(ui, |ui| {
-                    svg(&color_icons::APPS).size(26., 26.).show(ui);
-                    text("plico").font_size(23.).weight(700).opacity(expand).ellipsis(true).show(ui);
-                });
-                column().width_full().gap(8.).show(ui, |ui| {
-                    for &page in Page::ALL {
-                        nav_entry(ui, &mut self.router, page, expand);
-                    }
-                });
-                spacer().show(ui);
-                let forced_narrow = ui.viewport_width() < 760.;
-                if button("").icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE })
-                    .aria_label("Toggle sidebar").width_full().height(36.).disabled(forced_narrow).show(ui).clicked()
-                {
-                    self.compact = !self.compact;
-                }
-                text("Backend playground").font_size(12.).color(Color::Muted).ellipsis(true).opacity(expand).show(ui);
+        column().size(width, FULL).shrink(0.).padding(12.).gap(18.).clip(true).background(Color::Panel).show(ui, |ui| {
+            control_row(8.).height(38.).show(ui, |ui| {
+                svg(&color_icons::APPS).square(26.).show(ui);
+                text("plico").font_size(23.).weight(700).opacity(expand).ellipsis(true).show(ui);
             });
+            column().width_full().gap(8.).show(ui, |ui| {
+                for &page in Page::ALL {
+                    nav_entry(ui, &mut self.router, page, expand);
+                }
+            });
+            spacer().show(ui);
+            let forced_narrow = ui.viewport_width() < 760.;
+            button("").icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE })
+                .aria_label("Toggle sidebar").size(FULL, 36.).disabled(forced_narrow)
+                .toggle_on_click(&mut self.compact).show(ui);
+            text("Backend playground").font_size(12.).color(Color::Muted).ellipsis(true).opacity(expand).show(ui);
+        });
     }
 
     #[rustfmt::skip]
     #[component]
-    fn overview(&mut self, ui: &mut Ui<'_>) {
+    fn show_overview(&mut self, ui: &mut Ui<'_>) {
         let content = ui.viewport_width() - self.animations.sidebar() - 40.;
-        scroll().width_full().height(0.).grow(1.).gap(18.).show(ui, |ui| {
+        scroll().width_full().flex_height().gap(18.).show(ui, |ui| {
             let tracks = if content >= 660. {
                 3
             } else if content >= 400. { 2 } else { 1 };
-            grid().width_full().grid_columns(std::iter::repeat_n(Track::Fr(1.), tracks)).gap(12.).show(ui, |ui| {
+            grid().width_full().equal_columns(tracks).gap(12.).show(ui, |ui| {
                 stat("PROJECTS", "12", Some("4 workspaces active")).show(ui);
                 stat("STORAGE", "2.4 GB", Some("Local demo data")).show(ui);
                 stat("SYNC HEALTH", "98.6%", Some("Simulated workload")).show(ui);
             });
             row().width_full().gap(16.).align(Align::Stretch).min_height(286.).show(ui, |ui| {
-                column().width(0.).grow(1.).min_width(0.).padding(18.).gap(14.).background(Color::Panel)
+                column().flex_width().min_width(0.).padding(18.).gap(14.).background(Color::Panel)
                     .border(1., Color::Border).radius(8.).show(ui, |ui| {
-                    text("Projects").font_size(18.).weight(650).show(ui);
-                    text("Select a project; open Details to test the animated split pane.").font_size(13.)
-                        .color(Color::Muted).show(ui);
-                    for (id, title, note) in [
-                        (1u64, "Design system", "Components & typography"),
-                        (2, "Desktop client", "Native backend integration"),
-                        (3, "Embedded panel", "A smaller rendering target"),
-                    ] {
-                        row().key(id).width_full().gap(10.).padding_y(8.).align(Align::Center).show(ui, |ui| {
-                            svg(if id == 3 {
-                                &color_icons::PUZZLE_PIECE
-                            } else {
-                                &color_icons::APPS
-                            }).size(20., 20.).show(ui);
-                            column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                                text(title).weight(600).show(ui);
-                                text(note).font_size(12.).color(Color::Muted).show(ui);
-                            });
-                            if button(if self.selected_project == id { "Selected" } else { "Open" }).show(ui).clicked()
-                            {
-                                self.selected_project = id;
-                                self.inspector = true;
-                            }
-                        });
-                    }
-                });
+                        text("Projects").font_size(18.).weight(650).show(ui);
+                        text("Select a project; open Details to test the animated split pane.").font_size(13.)
+                            .color(Color::Muted).show(ui);
+                        for (id, title, note) in [
+                            (1u64, "Design system", "Components & typography"),
+                            (2, "Desktop client", "Native backend integration"),
+                            (3, "Embedded panel", "A smaller rendering target"),
+                        ] {
+                            control_row(10.).key(id).width_full().padding_y(8.).show(
+                                ui,
+                                |ui| {
+                                    svg(if id == 3 { &color_icons::PUZZLE_PIECE } else { &color_icons::APPS })
+                                        .square(20.).show(ui);
+                                    column().flex_width().gap(4.).show(ui, |ui| {
+                                        text(title).weight(600).show(ui);
+                                        text(note).font_size(12.).color(Color::Muted).show(ui);
+                                    });
+                                    if button(if self.selected_project == id { "Selected" } else { "Open" })
+                                        .show(ui).clicked()
+                                    {
+                                        self.selected_project = id;
+                                        self.inspector = true;
+                                    }
+                                },
+                            );
+                        }
+                    });
                 if self.animations.inspector() > 0.
                     || (self.inspector && ui.viewport_width() >= 1000.)
                 {
@@ -261,40 +224,33 @@ impl ImmediateSettings {
                                     .color(Color::Muted).show(ui);
                                 text("Status").weight(600).show(ui);
                                 text("Ready to sync").color(Color::Accent).show(ui);
-                                if button("Close details").show(ui).clicked() {
-                                    self.inspector = false;
-                                }
+                                button("Close details").on_click(|| self.inspector = false).show(ui);
                             });
                         });
                 }
             });
-            panel(None, None, |ui| {
-                row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
+            panel().show(ui, |ui| {
+                control_row(10.).width_full().wrap(true).show(ui, |ui| {
                     text("Sync preview").font_size(18.).weight(650).grow(1.).show(ui);
-                    if button("Run preview").icon(&icons::PLAY).primary().show(ui).clicked() {
-                        self.animations.start();
-                    }
-                    if button("Stop").icon(&icons::PAUSE).disabled(!self.animations.progress_running()).show(ui)
-                        .clicked()
-                    {
-                        self.animations.cancel();
-                    }
+                    button("Run preview").icon(&icons::PLAY).primary().on_click(|| self.animations.start()).show(ui);
+                    button("Stop").icon(&icons::PAUSE).disabled(!self.animations.progress_running())
+                        .on_click(|| self.animations.cancel()).show(ui);
                 });
                 text("A finite, simulated job. No network traffic.").font_size(13.).color(Color::Muted).show(ui);
                 progress_bar(ui, self.animations.progress());
-                fmt!("{}% complete", (self.animations.progress() * 100.).round() as u32).font_size(13.)
-                    .color(Color::Muted).show(ui);
-            }).show(ui);
+                fmt!(
+                    "{}% complete",
+                    (self.animations.progress() * 100.).round() as u32
+                ).font_size(13.).color(Color::Muted).show(ui);
+            });
         });
     }
 
     #[rustfmt::skip]
-    fn activity(&mut self, ui: &mut Ui<'_>) {
-        row().width_full().gap(12.).align(Align::Center).show(ui, |ui| {
+    fn show_activity(&mut self, ui: &mut Ui<'_>) {
+        control_row(12.).width_full().show(ui, |ui| {
             text("30 local events").color(Color::Muted).grow(1.).show(ui);
-            if button("Reverse order").show(ui).clicked() {
-                self.reverse_order = !self.reverse_order;
-            }
+            button("Reverse order").toggle_on_click(&mut self.reverse_order).show(ui);
         });
         let available =
             (ui.viewport_width() - self.animations.sidebar() - 40. - 24. - 24. - 20. - 84.).max(0.);
@@ -305,7 +261,7 @@ impl ImmediateSettings {
         ];
         activity_row(ui, "EVENT", "WORKSPACE", "STATE", true, tracks);
         let reverse = self.reverse_order;
-        scroll().width_full().height(0.).grow(1.).gap(4.).show(ui, |ui| {
+        scroll().width_full().flex_height().gap(4.).show(ui, |ui| {
             for index in 0..30u64 {
                 let id = if reverse { 29 - index } else { index };
                 ui.keyed(id, |ui| {
@@ -319,10 +275,10 @@ impl ImmediateSettings {
 
     #[rustfmt::skip]
     #[plico_tree::component]
-    fn preferences(&mut self, ui: &mut Ui<'_>) {
-        panel(Some("Profile / 工作区"), None, |ui| {
+    fn show_preferences(&mut self, ui: &mut Ui<'_>) {
+        panel().title("Profile / 工作区").show(ui, |ui| {
             text("Workspace name").show(ui);
-            text_input("Workspace name", &mut self.name).placeholder("Enter a name").width_full().height(36.).show(ui);
+            text_input("Workspace name", &mut self.name).placeholder("Enter a name").size(FULL, 36.).show(ui);
             fmt!("Current name: {}", self.name).color(Color::Muted).show(ui);
             checkbox("Enable notifications", &mut self.notifications).show(ui);
             checkbox("Show advanced options", &mut self.advanced).show(ui);
@@ -336,8 +292,8 @@ impl ImmediateSettings {
                     });
                 });
             }
-        }).show(ui);
-        row().width_full().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
+        });
+        control_row(12.).width_full().wrap(true).show(ui, |ui| {
             checkbox("Dark theme", &mut self.dark).show(ui);
             button("Disabled action").disabled(true).show(ui);
         });
@@ -346,9 +302,7 @@ impl ImmediateSettings {
                 self.saves += 1;
                 self.saved = format!("Saved {}: {}", self.saves, self.name);
             }
-            if button("Reset name").show(ui).clicked() {
-                self.name = "Plico workspace".to_owned();
-            }
+            button("Reset name").on_click(|| self.name = "Plico workspace".to_owned()).show(ui);
         });
         text(if self.saved.is_empty() { "No changes saved yet" } else { &self.saved }).color(Color::Muted).show(ui);
         checkbox("Reduce motion", &mut self.reduced_motion).show(ui);
@@ -357,10 +311,8 @@ impl ImmediateSettings {
 
 #[rustfmt::skip]
 fn progress_bar(ui: &mut Ui<'_>, value: f32) {
-    row().height(8.).width_full().background(Color::Control).radius(4.).clip(true).show(ui, |ui| {
-        column().height(8.).width_percent(value.clamp(0., 1.) * 100.).background(Color::Accent).radius(4.)
-            .show(ui, |_| {});
-    });
+    row().size(FULL, 8.).background(Color::Control).radius(4.).clip(true).child(
+        box_().size(percent(value.clamp(0., 1.) * 100.), 8.).background(Color::Accent).radius(4.)).show(ui);
 }
 
 #[rustfmt::skip]

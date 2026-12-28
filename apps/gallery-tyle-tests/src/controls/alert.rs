@@ -1,6 +1,6 @@
 use plico_tree::{Size, prelude::*};
 
-use super::{Fixture, UI, mount};
+use super::{Fixture, mount};
 
 #[derive(Debug)]
 pub(super) struct Alert {
@@ -10,30 +10,16 @@ pub(super) struct Alert {
 }
 
 impl Alert {
+    #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
         if self.config.opener && button("Ask").show(ui).clicked() {
             self.open = true;
         }
-        let buttons: Vec<_> = self
-            .config
-            .buttons
-            .iter()
-            .enumerate()
-            .map(|(index, label)| {
-                let mut button = AlertButton::new(label);
-                if self.config.destructive.contains(&(index as u32)) {
-                    button = button.destructive();
-                }
-                button
-            })
-            .collect();
-        let outcome = alert_dialog(
-            ui,
-            &mut self.open,
-            &self.config.title,
-            &self.config.message,
-            &buttons,
-        );
+        let buttons: Vec<_> = self.config.buttons.iter().enumerate().map(|(index, label)| {
+            AlertButton::new(label).when(self.config.destructive.contains(&(index as u32)),
+                |button| button.destructive())
+        }).collect();
+        let outcome = alert_dialog(ui, &mut self.open, &self.config.title, &self.config.message, &buttons);
         if let Some(outcome) = outcome {
             self.actions.push(match outcome {
                 AlertChoice::Action(index) => i32::try_from(index).unwrap_or(i32::MAX),
@@ -75,8 +61,8 @@ pub struct AlertState {
 
 #[tyle::export]
 pub fn alert_state() -> AlertState {
-    UI.with_borrow(|ui| {
-        let Fixture::Alert(view) = ui.as_ref().unwrap().view() else {
+    super::with_ui(|ui| {
+        let Fixture::Alert(view) = ui.view() else {
             panic!("mount alert first")
         };
         AlertState {

@@ -92,7 +92,5 @@ impl Composition {
 }
 
 fn surface_error(error: impl std::fmt::Display) -> Error {
-    Error::Surface {
-        message: format!("DirectComposition: {error}"),
-    }
+    Error::surface(format!("DirectComposition: {error}"))
 }

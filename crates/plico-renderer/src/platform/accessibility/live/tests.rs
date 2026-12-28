@@ -10,11 +10,7 @@ fn node(id: u64, role: SemanticRole, label: &str, children: &[u64]) -> SemanticN
 }
 
 fn tree(roots: &[u64], nodes: Vec<SemanticNode>) -> SemanticSnapshot {
-    SemanticSnapshot {
-        root_children: roots.into(),
-        nodes,
-        ..Default::default()
-    }
+    SemanticSnapshot::from_nodes(nodes, roots.into())
 }
 
 #[test]

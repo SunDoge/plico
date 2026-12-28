@@ -49,10 +49,11 @@ impl MultiClickSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, plico::Defaults)]
 /// Current native window state delivered to a frame source.
 pub struct WindowMetrics {
     /// Stable Wabou window identifier, independent of platform handles.
+    #[initial(crate::platform::initial_window_resource_key(0))]
     pub window_key: crate::platform::WindowResourceKey,
     /// Logical client-area width.
     pub logical_width: u32,
@@ -63,6 +64,7 @@ pub struct WindowMetrics {
     /// Physical surface height.
     pub physical_height: u32,
     /// Physical pixels per logical pixel.
+    #[initial(1.0)]
     pub scale_factor: f64,
     /// System bars, cutouts and keyboard coverage in logical window coordinates.
     pub safe_area: plico::Edges<f32>,
@@ -71,6 +73,7 @@ pub struct WindowMetrics {
     /// Whether the native window is fullscreen.
     pub fullscreen: bool,
     /// Edges adjacent to another part of the compositor's tiling layout.
+    #[initial(crate::platform::WindowResizeEdges::empty())]
     pub tiled_edges: crate::platform::WindowResizeEdges,
     /// Whether the native window owns keyboard focus.
     pub focused: bool,
@@ -81,6 +84,7 @@ pub struct WindowMetrics {
     /// Whether the compositor reports the window as completely hidden.
     pub occluded: bool,
     /// Current native light/dark preference, when reported by the platform.
+    #[initial(Some(ColorScheme::Light))]
     pub color_scheme: Option<ColorScheme>,
     /// Whether the platform requests reduced non-essential motion.
     pub reduced_motion: bool,
@@ -90,6 +94,12 @@ pub struct WindowMetrics {
     pub high_contrast: bool,
 }
 impl WindowMetrics {
+    /// Change the motion preference while keeping the window geometry and other preferences.
+    pub fn with_reduced_motion(mut self, enabled: bool) -> Self {
+        self.reduced_motion = enabled;
+        self
+    }
+
     /// Convert physical edge occlusion (top, right, bottom, left) to logical pixels.
     pub fn with_physical_safe_area(mut self, insets: [u32; 4]) -> Self {
         let [top, right, bottom, left] = insets.map(|v| (f64::from(v) / self.scale_factor) as f32);
@@ -116,34 +126,10 @@ pub enum ColorScheme {
     Dark,
 }
 
-impl Default for WindowMetrics {
-    fn default() -> Self {
-        Self {
-            window_key: crate::platform::initial_window_resource_key(0),
-            logical_width: 0,
-            logical_height: 0,
-            physical_width: 0,
-            physical_height: 0,
-            scale_factor: 1.0,
-            safe_area: Default::default(),
-            maximized: false,
-            fullscreen: false,
-            tiled_edges: crate::platform::WindowResizeEdges::empty(),
-            focused: false,
-            outer_x: None,
-            outer_y: None,
-            occluded: false,
-            color_scheme: Some(ColorScheme::Light),
-            reduced_motion: false,
-            reduced_transparency: false,
-            high_contrast: false,
-        }
-    }
-}
-
 /// Wabou's renderer-independent input model. Web-style events are an adapter
 /// concern of individual frame sources, not part of the shell contract.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Point {
     /// Horizontal logical coordinate.
     pub x: f64,
@@ -152,12 +138,23 @@ pub struct Point {
 }
 
 impl Point {
+    /// A point in logical window coordinates.
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
     /// Center of logical layout bounds, computed at layout precision before widening.
     pub fn center_of([left, top, right, bottom]: [f32; 4]) -> Self {
         Self {
-            x: f64::from((left + right) * 0.5),
-            y: f64::from((top + bottom) * 0.5),
+            x: (f64::from(left) + f64::from(right)) * 0.5,
+            y: (f64::from(top) + f64::from(bottom)) * 0.5,
         }
+    }
+}
+
+impl From<[f32; 2]> for Point {
+    fn from([x, y]: [f32; 2]) -> Self {
+        Self::new(x.into(), y.into())
     }
 }
 
@@ -201,6 +198,23 @@ impl PointerButton {
             Self::Secondary => 4,
             Self::Other(index) if (3..32).contains(&index) => 1 << index,
             Self::Other(_) => 0,
+        }
+    }
+
+    /// Synthesize an unmodified button event. Use [`UiEvent::mouse`] to
+    /// specify a chord or a button mask from an actual device.
+    pub fn at(self, phase: PointerPhase, position: Point) -> UiEvent {
+        UiEvent::mouse_button(phase, position, self, Modifiers::empty())
+    }
+
+    /// Update a host's held-button mask and report the matching edge.
+    pub fn transition(self, buttons: &mut u32, pressed: bool) -> PointerPhase {
+        if pressed {
+            *buttons |= self.mask();
+            PointerPhase::Down
+        } else {
+            *buttons &= !self.mask();
+            PointerPhase::Up
         }
     }
 }
@@ -276,16 +290,19 @@ pub struct TouchGeometry {
     pub orientation: Option<f32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, plico::Defaults)]
 /// Device properties accompanying a pointer transition.
 pub struct PointerProperties {
     /// Identity stable for the active pointer sequence.
+    #[initial(PointerId { lo: 1, hi: 0 })]
     pub id: PointerId,
     /// Native pointer category.
+    #[initial(PointerType::Mouse)]
     pub pointer_type: PointerType,
     /// Specific tablet tool, when the platform reports one.
     pub tablet_tool: Option<TabletToolKind>,
     /// Whether this is the primary pointer for its category.
+    #[initial(true)]
     pub primary: bool,
     /// Normalized contact pressure, when reported by the platform.
     pub pressure: Option<f64>,
@@ -299,23 +316,6 @@ pub struct PointerProperties {
     pub twist: Option<f64>,
     /// Touch contact geometry when provided by the platform.
     pub touch_geometry: TouchGeometry,
-}
-
-impl Default for PointerProperties {
-    fn default() -> Self {
-        Self {
-            id: PointerId { lo: 1, hi: 0 },
-            pointer_type: PointerType::Mouse,
-            tablet_tool: None,
-            primary: true,
-            pressure: None,
-            tangential_pressure: None,
-            tilt_x: None,
-            tilt_y: None,
-            twist: None,
-            touch_geometry: TouchGeometry::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -336,6 +336,44 @@ pub struct PointerEvent {
     pub properties: PointerProperties,
 }
 
+impl PointerEvent {
+    /// A native touch contact. Press/release transitions report the changed
+    /// button, while movement only reports the current pressed mask.
+    pub fn touch(phase: PointerPhase, position: Point, id: PointerId, primary: bool) -> Self {
+        Self {
+            phase,
+            position,
+            button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                .then_some(PointerButton::Primary),
+            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+            modifiers: Modifiers::empty(),
+            properties: PointerProperties {
+                id,
+                primary,
+                pointer_type: PointerType::Touch,
+                ..Default::default()
+            },
+        }
+    }
+
+    /// Cancel a native contact. No mouse button is reported as still down.
+    pub fn cancel(position: Point, properties: PointerProperties, modifiers: Modifiers) -> Self {
+        Self {
+            position,
+            properties,
+            modifiers,
+            phase: PointerPhase::Cancel,
+            button: None,
+            buttons: 0,
+        }
+    }
+
+    /// Release capture without losing the last position or the device identity.
+    pub fn cancelled(self) -> Self {
+        Self::cancel(self.position, self.properties, self.modifiers)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// Pixel-normalized wheel or trackpad event.
 pub struct WheelEvent {
@@ -351,6 +389,28 @@ pub struct WheelEvent {
     pub phase: GesturePhase,
     /// Keyboard modifiers active for the event.
     pub modifiers: Modifiers,
+}
+
+impl WheelEvent {
+    /// A discrete scroll update. Continuous trackpads can override the phase.
+    /// The adapter is responsible for normalizing deltas to logical pixels.
+    pub fn new(position: Point, [delta_x, delta_y]: [f64; 2], delta_mode: WheelDeltaMode) -> Self {
+        Self {
+            position,
+            delta_x,
+            delta_y,
+            delta_mode,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        }
+    }
+
+    plico::builder_setters! {
+        /// Set the native gesture phase, including a final zero-delta update.
+        phase(phase: GesturePhase);
+        /// Include the modifiers held during the scroll.
+        modifiers(modifiers: Modifiers);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -695,19 +755,11 @@ impl UiEvent {
     /// The primary contact emulates the primary button, while all active
     /// contacts contribute a pressed button mask until release or cancellation.
     pub fn touch(phase: PointerPhase, position: Point, contact: u32, primary: bool) -> Self {
-        Self::Pointer(PointerEvent {
-            phase,
-            position,
-            button: primary.then_some(PointerButton::Primary),
-            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties {
-                id: PointerId { lo: contact, hi: 0 },
-                primary,
-                pointer_type: PointerType::Touch,
-                ..Default::default()
-            },
-        })
+        let mut event =
+            PointerEvent::touch(phase, position, PointerId { lo: contact, hi: 0 }, primary);
+        // Synthetic contacts also identify their primary button on drag samples.
+        event.button = primary.then_some(PointerButton::Primary);
+        Self::Pointer(event)
     }
 
     /// Move the mouse without pressed buttons or modifiers.
@@ -715,17 +767,33 @@ impl UiEvent {
         Self::mouse(PointerPhase::Move, position, None, 0, Modifiers::empty())
     }
 
-    /// One phase of a primary mouse drag. Moves keep the button held,
-    /// while cancellation and window exit report no active buttons.
-    pub fn mouse_drag(phase: PointerPhase, position: Point, modifiers: Modifiers) -> Self {
-        use PointerPhase::{Down, Move, Up};
+    /// A single-button click sequence. A move before the press is a hover;
+    /// use `mouse_drag` for motion with the primary button already held.
+    pub fn mouse_button(
+        phase: PointerPhase,
+        position: Point,
+        button: PointerButton,
+        modifiers: Modifiers,
+    ) -> Self {
+        use PointerPhase::{Down, Up};
         Self::mouse(
             phase,
             position,
-            matches!(phase, Down | Up).then_some(PointerButton::Primary),
-            u32::from(matches!(phase, Down | Move)),
+            matches!(phase, Down | Up).then_some(button),
+            if phase == Down { button.mask() } else { 0 },
             modifiers,
         )
+    }
+
+    /// One phase of a primary mouse drag. Moves keep the button held,
+    /// while cancellation and window exit report no active buttons.
+    pub fn mouse_drag(phase: PointerPhase, position: Point, modifiers: Modifiers) -> Self {
+        let primary = PointerButton::Primary;
+        if phase == PointerPhase::Move {
+            Self::mouse(phase, position, None, primary.mask(), modifiers)
+        } else {
+            Self::mouse_button(phase, position, primary, modifiers)
+        }
     }
 
     /// Primary button down and up at the same point, without modifiers.
@@ -735,16 +803,14 @@ impl UiEvent {
             .map(|phase| Self::mouse_drag(phase, position, Modifiers::empty()))
     }
 
+    /// Synthesize a precise scroll update without modifiers.
+    pub fn scroll_pixels(position: Point, delta: [f64; 2]) -> Self {
+        Self::scroll(position, delta, WheelDeltaMode::Pixel)
+    }
+
     /// A scroll update without modifiers. Both deltas are in logical pixels.
-    pub fn scroll(position: Point, [delta_x, delta_y]: [f64; 2], mode: WheelDeltaMode) -> Self {
-        Self::Wheel(WheelEvent {
-            position,
-            delta_x,
-            delta_y,
-            delta_mode: mode,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        })
+    pub fn scroll(position: Point, delta: [f64; 2], mode: WheelDeltaMode) -> Self {
+        Self::Wheel(WheelEvent::new(position, delta, mode))
     }
 }
 
@@ -1008,8 +1074,54 @@ impl EventResponse {
 }
 
 #[cfg(test)]
-mod budget_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn native_touch_separates_contact_lifetime_from_button_transitions() {
+        use PointerPhase::*;
+        let id = PointerId { lo: 3, hi: 1 };
+        let position = Point::new(12.5, 9.);
+        for (phase, changed, held) in [
+            (Down, true, 1),
+            (Move, false, 1),
+            (Up, true, 0),
+            (Cancel, false, 0),
+        ] {
+            let contact = PointerEvent::touch(phase, position, id, false);
+            assert_eq!(contact.properties.pointer_type, PointerType::Touch);
+            assert_eq!(contact.properties.id, id);
+            assert!(!contact.properties.primary);
+            assert_eq!(contact.button, changed.then_some(PointerButton::Primary));
+            assert_eq!(contact.buttons, held);
+        }
+    }
+
+    #[test]
+    fn synthetic_clicks_share_native_masks_and_preserve_other_buttons() {
+        use PointerButton::*;
+        for (button, mask) in [
+            (Primary, 1),
+            (Auxiliary, 2),
+            (Secondary, 4),
+            (Other(3), 8),
+            (Other(32), 0),
+        ] {
+            let mut held = 16;
+            for pressed in [true, false] {
+                let phase = button.transition(&mut held, pressed);
+                let UiEvent::Pointer(event) =
+                    UiEvent::mouse_button(phase, Point::new(0., 0.), button, Modifiers::SHIFT)
+                else {
+                    unreachable!()
+                };
+                assert_eq!(event.buttons, if pressed { mask } else { 0 });
+                assert_eq!(event.button, Some(button));
+                assert_eq!(event.modifiers, Modifiers::SHIFT);
+                assert_eq!(held, event.buttons | 16);
+            }
+        }
+    }
 
     #[test]
     fn frame_budget_blends_stages_and_keeps_raw_counts() {

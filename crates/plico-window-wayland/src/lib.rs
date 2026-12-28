@@ -1,6 +1,23 @@
 //! Multi-window Wayland host. No Winit event loop is required.
 #![cfg(target_os = "linux")]
 
+// Bind the proxy's event type and the user data supplied at object creation.
+// Connection-independent handlers only need the queue for creating children.
+macro_rules! wayland_event {
+    ($proxy:ty, $data:ty, |$state:pat_param, $object:pat_param, $event:pat_param, $user:pat_param, $queue:pat_param| $body:block $(,)?) => {
+        impl wayland_client::Dispatch<$proxy, $data> for crate::State {
+            fn event(
+                $state: &mut Self,
+                $object: &$proxy,
+                $event: <$proxy as wayland_client::Proxy>::Event,
+                $user: &$data,
+                _: &wayland_client::Connection,
+                $queue: &wayland_client::QueueHandle<Self>,
+            ) $body
+        }
+    };
+}
+
 mod activation;
 mod blur;
 mod clipboard;
@@ -148,10 +165,7 @@ struct Toplevel {
 /// Run a Tree view on the calling thread until the compositor requests close.
 #[cfg(feature = "tree")]
 pub fn run(options: WindowOptions, view: impl TreeView) -> Result<(), Whatever> {
-    let mut source = TreeSource::with_clock(view, plico::SystemClock::default());
-    if options.background.requires_alpha() {
-        source = source.with_transparent_background();
-    }
+    let mut source = TreeSource::for_window(view, &options);
     run_source(options, &mut source)
 }
 

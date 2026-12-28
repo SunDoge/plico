@@ -87,7 +87,7 @@ impl TreeInner {
         {
             point.last_tick = now;
         }
-        self.mark_dirty(id, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+        self.mark_dirty(id, DirtyFlags::LAYOUT_PAINT);
         true
     }
 

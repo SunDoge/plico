@@ -58,13 +58,12 @@ impl<S, C> Services<S, C> {
             commands: Vec::new(),
         }
     }
-    pub fn snapshot(&self) -> &S {
-        &self.snapshot
-    }
-    /// Retain a read-only snapshot while emitting commands, without deep-cloning it.
-    /// The Arc remains local to this Rust context; only values cross the split-host boundary.
-    pub fn snapshot_shared(&self) -> Arc<S> {
-        Arc::clone(&self.snapshot)
+    plico::field_getters! {
+        (&self);
+        snapshot: &S => &self.snapshot,
+        /// Retain a read-only snapshot while emitting commands, without deep-cloning it.
+        /// The Arc remains local to this Rust context; only values cross the split-host boundary.
+        snapshot_shared: Arc<S> => Arc::clone(&self.snapshot),
     }
     pub fn send(&mut self, command: C) {
         self.commands.push(command);

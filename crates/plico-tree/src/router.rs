@@ -107,7 +107,7 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
                 *progress = value.clamp(0., 1.) * 0.35;
             }
             (BackGesture::Cancelled, Gesture::Tracking(progress)) => {
-                let mut channel = ValueChannel::new(*progress, now);
+                let mut channel = ValueChannel::new(*progress);
                 channel.sample(now, 0., SLIDE, false);
                 *gesture = Gesture::Cancelling(Box::new(channel));
             }
@@ -118,16 +118,15 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
 
     /// Declare the current page. Previously mounted neighbors retain their nodes.
     /// Return navigation actions from the active page and apply them after `show`.
+    #[rustfmt::skip]
     pub fn show<R>(&mut self, ui: &mut Ui<'_>, mut page: impl FnMut(&mut Ui<'_>, Route) -> R) -> R {
         let snapshot = self.history.view();
         let (keys, cursor) = snapshot.history_keys();
         let current = snapshot.page_key();
         let style = self.history.transition;
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let state = &mut self.presentation;
-        state
-            .mounted
-            .retain(|entry| ui.tree.get_pod(entry.node).is_some());
+        state.mounted.retain(|entry| ui.tree.get_pod(entry.node).is_some());
         if state.current.is_some() && state.mounted.is_empty() {
             *state = Presentation::default();
         }
@@ -146,18 +145,14 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
                 let direction = if resume.is_some() {
                     -1
                 } else if style == RouterTransition::Slide {
-                    if snapshot.navigation_direction() < 0 {
-                        -1
-                    } else {
-                        1
-                    }
+                    if snapshot.navigation_direction() < 0 { -1 } else { 1 }
                 } else {
                     0
                 };
                 Box::new(Transition {
                     outgoing,
                     direction,
-                    progress: ValueChannel::new(resume.unwrap_or(0.), ui.now()),
+                    progress: ValueChannel::new(resume.unwrap_or(0.)),
                 })
             });
         }
@@ -170,14 +165,7 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
             _ => 1.,
         };
         if let Some(transition) = &mut state.transition {
-            let animation = self
-                .history
-                .animation
-                .unwrap_or(if transition.direction == 0 {
-                    FADE
-                } else {
-                    SLIDE
-                });
+            let animation = self.history.animation.unwrap_or(if transition.direction == 0 { FADE } else { SLIDE });
             let (progress, active) = transition.progress.sample(ui.now(), 1., animation, false);
             moving |= active;
             if !active {
@@ -205,9 +193,7 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
             current_pose = Pose::upper(progress, direction, true);
             companion = Some((keys[previous], Pose::lower(1. - progress, direction, false)));
         }
-        if moving {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(moving);
 
         let focused = ui.tree.focused;
         let popup_focus =
@@ -226,85 +212,75 @@ impl<Route: Copy + Eq + 'static> Router<Route> {
         }
 
         let hidden: Vec<_> = (1..keys.len())
-            .flat_map(|distance| [cursor.checked_sub(distance), cursor.checked_add(distance)])
-            .flatten()
+            .flat_map(|distance| [cursor.checked_sub(distance), cursor.checked_add(distance)]).flatten()
             .filter_map(|index| keys.get(index).copied())
             .filter(|&key| companion.is_none_or(|(visible, _)| key != visible))
-            .filter(|&key| state.mounted.iter().any(|entry| entry.key == key))
-            .take(RETAINED_NEIGHBORS)
-            .collect();
+            .filter(|&key| state.mounted.iter().any(|entry| entry.key == key)).take(RETAINED_NEIGHBORS).collect();
         state.mounted.retain(|entry| {
             entry.key == current
                 || companion.is_some_and(|(key, _)| entry.key == key)
                 || hidden.contains(&entry.key)
         });
 
-        column()
-            .size_full()
-            .clip(true)
-            .show(ui, |ui| {
-                for key in hidden {
-                    ui.widget(Page::new(key, Pose::HIDDEN));
-                }
+        column().size_full().clip(true).show(ui, |ui| {
+            for key in hidden {
+                ui.widget(Page::new(key, Pose::HIDDEN));
+            }
 
-                let show_companion = |ui: &mut Ui<'_>, state: &mut Presentation, page: &mut _| {
-                    if let Some((key, pose)) = companion {
-                        let (node, ()) = ui.widget(Page::new(key, pose));
-                        if !state.mounted.iter().any(|entry| entry.key == key)
-                            && let Some(route) = keys
-                                .iter()
-                                .position(|&id| id == key)
-                                .map(|index| self.history.history()[index])
-                        {
-                            ui.with_parent(node, |ui| paint_initial_page(ui, page, route));
-                            state.mounted.push(MountedPage {
-                                key,
-                                node,
-                                focus: None,
-                            });
-                        }
+            let show_companion = |ui: &mut Ui<'_>, state: &mut Presentation, page: &mut _| {
+                if let Some((key, pose)) = companion {
+                    let (node, ()) = ui.widget(Page::new(key, pose));
+                    if !state.mounted.iter().any(|entry| entry.key == key)
+                        && let Some(route) = keys.iter().position(|&id| id == key)
+                            .map(|index| self.history.history()[index])
+                    {
+                        ui.with_parent(node, |ui| paint_initial_page(ui, page, route));
+                        state.mounted.push(MountedPage {
+                            key,
+                            node,
+                            focus: None,
+                        });
                     }
-                };
-                if current_on_top {
-                    show_companion(ui, state, &mut page);
                 }
-                let title = self.history.title();
-                let (node, (), result) = ui
-                    .container(Page::new(current, current_pose).title(title), |ui| {
-                        page(ui, self.history.current())
-                    });
-                let entry = if let Some(entry) =
-                    state.mounted.iter_mut().find(|entry| entry.key == current)
-                {
-                    entry
-                } else {
-                    state.mounted.push(MountedPage {
-                        key: current,
-                        node,
-                        focus: None,
-                    });
-                    state.mounted.last_mut().unwrap()
-                };
-                entry.node = node;
-                if restore_focus && ui.tree.focused == focused {
-                    let focus = entry.focus.filter(|&id| {
-                        ui.tree.contains_node(node, id)
-                            && !ui.tree.is_inert(id)
-                            && ui.tree.mounted_widget(id).is_some_and(Widget::focusable)
-                    });
-                    ui.request_focus(focus.unwrap_or(node));
-                } else if outgoing.is_some()
-                    && ui.tree.focused == focused
-                    && let Some(title) = title
-                {
-                    ui.announce(title);
-                }
-                if !current_on_top {
-                    show_companion(ui, state, &mut page);
-                }
-                result
-            })
-            .inner
+            };
+            if current_on_top {
+                show_companion(ui, state, &mut page);
+            }
+            let title = self.history.title();
+            let (node, (), result) = ui.container(Page::new(current, current_pose).title(title), |ui| {
+                page(ui, self.history.current())
+            });
+            let entry = if let Some(entry) =
+                state.mounted.iter_mut().find(|entry| entry.key == current)
+            {
+                entry
+            } else {
+                state.mounted.push(MountedPage {
+                    key: current,
+                    node,
+                    focus: None,
+                });
+                state.mounted.last_mut().unwrap()
+            };
+            entry.node = node;
+            if restore_focus && ui.tree.focused == focused {
+                let focus = entry.focus.filter(|&id| {
+                    ui.tree.contains_node(node, id)
+                        && !ui.tree.is_inert(id)
+                        && ui.tree.mounted_widget(id).is_some_and(Widget::focusable)
+                });
+                ui.request_focus(focus.unwrap_or(node));
+            } else if outgoing.is_some()
+                && ui.tree.focused == focused
+                && let Some(title) = title
+            {
+                ui.announce(title);
+            }
+            if !current_on_top {
+                show_companion(ui, state, &mut page);
+            }
+            result
+        }).inner
     }
 }
 

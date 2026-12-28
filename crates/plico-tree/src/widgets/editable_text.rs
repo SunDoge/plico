@@ -1,9 +1,7 @@
 //! Inline renaming follows MyGO ui/editable.go at 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc.
 //! See licenses/MyGo-MIT.txt.
 
-use std::hash::Hash;
-
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, UiEvent};
+use crate::widget::prelude::*;
 
 use super::{
     InputNavigation,
@@ -11,10 +9,6 @@ use super::{
     text,
     text::{Text, TextWidget},
     text_input,
-};
-use crate::{
-    AccessCx, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Key, LayoutCx, PaintCx,
-    Size, Ui, Widget, WidgetSpec,
 };
 
 #[derive(Default)]
@@ -24,6 +18,8 @@ struct Edit {
 }
 
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(value)]
 pub struct EditableText<'a> {
     value: &'a mut String,
     placeholder: &'a str,
@@ -40,12 +36,7 @@ pub struct EditableTextResponse {
 
 /// Display text that enters inline editing on a double click, Enter, or F2.
 pub fn editable_text(value: &mut String) -> EditableText<'_> {
-    EditableText {
-        value,
-        placeholder: "",
-        key: None,
-        disabled: false,
-    }
+    EditableText::with_defaults(value)
 }
 
 impl<'a> EditableText<'a> {
@@ -64,6 +55,7 @@ impl<'a> EditableText<'a> {
         }
     }
 
+    #[rustfmt::skip]
     fn show_local(self, ui: &mut Ui<'_>) -> EditableTextResponse {
         ui.local(Edit::default, |state, ui| {
             if self.disabled {
@@ -71,17 +63,9 @@ impl<'a> EditableText<'a> {
                 state.restore_focus = false;
             }
             if let Some(draft) = &mut state.draft {
-                let end = self
-                    .value
-                    .rfind('.')
-                    .filter(|dot| *dot != 0)
-                    .unwrap_or(self.value.len());
-                let response = text_input("Edit text", draft)
-                    .width(220.)
-                    .autofocus(true)
-                    .navigation(true)
-                    .initial_selection(0, end)
-                    .show(ui);
+                let end = self.value.rfind('.').filter(|dot| *dot != 0).unwrap_or(self.value.len());
+                let response = text_input("Edit text", draft).width(220.).autofocus(true).navigation(true)
+                    .initial_selection(0, end).show(ui);
                 let cancelled = response.navigation() == Some(InputNavigation::Cancel);
                 if !cancelled && !response.submitted() && response.focused {
                     return EditableTextResponse {
@@ -102,17 +86,9 @@ impl<'a> EditableText<'a> {
                 };
             }
             let (id, response) = ui.widget(RenameSpec {
-                label: text(if self.value.is_empty() {
-                    self.placeholder
-                } else {
-                    self.value.as_str()
-                })
-                .font_size(f32::from(ui.theme().metrics.font_size))
-                .color(if self.value.is_empty() {
-                    Color::Muted
-                } else {
-                    Color::Foreground
-                }),
+                label: text(if self.value.is_empty() { self.placeholder } else { self.value.as_str() })
+                    .font_size(f32::from(ui.theme().metrics.font_size))
+                    .color(if self.value.is_empty() { Color::Muted } else { Color::Foreground }),
                 disabled: self.disabled,
             });
             if std::mem::take(&mut state.restore_focus) {
@@ -127,11 +103,15 @@ impl<'a> EditableText<'a> {
     }
 }
 
+leaf_component!(EditableText<'_> => EditableTextResponse);
+
 struct RenameSpec<'a> {
     label: Text<'a>,
     disabled: bool,
 }
 
+#[derive(plico::Defaults)]
+#[required(label, disabled)]
 struct RenameLabel {
     label: TextWidget,
     disabled: bool,
@@ -146,13 +126,7 @@ impl WidgetSpec for RenameSpec<'_> {
 
     fn mount(self) -> (RenameLabel, EditableTextResponse) {
         (
-            RenameLabel {
-                label: self.label.mount().0,
-                disabled: self.disabled,
-                held: false,
-                clicks: Default::default(),
-                pending: Default::default(),
-            },
+            RenameLabel::with_defaults(self.label.mount().0, self.disabled),
             Default::default(),
         )
     }
@@ -178,13 +152,7 @@ impl Widget for RenameLabel {
         !self.disabled
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.label.layout(cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.label.paint(cx, scene);
-    }
+    crate::widget::delegate_widget!(label: layout, paint);
 
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut SemanticNode) {
         self.label.accessibility(cx, node);
@@ -238,6 +206,4 @@ impl Widget for RenameLabel {
             _ => EventResult::IGNORED,
         }
     }
-
-    crate::impl_widget_any!();
 }

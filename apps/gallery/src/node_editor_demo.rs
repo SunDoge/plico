@@ -59,7 +59,7 @@ impl NodeEditorDemo {
         crate::page::title("Node editor").show(ui);
         text("Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.")
             .color(Color::Muted).show(ui);
-        column().height(0.).grow(1.).padding_right(24.).gap(10.).show(ui, |ui| {
+        column().flex_height().padding_right(24.).gap(10.).show(ui, |ui| {
             let response = plico_node_editor::node_editor(
                 ui,
                 &mut self.graph,

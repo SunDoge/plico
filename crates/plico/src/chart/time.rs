@@ -55,10 +55,7 @@ impl<Tz: TimeZone> Time<Tz> {
     }
 
     pub fn span(&self, lo: &DateTime<Tz>, hi: &DateTime<Tz>) -> Span {
-        Span {
-            lo: self.at(lo),
-            hi: self.at(hi),
-        }
+        Span::new(self.at(lo), self.at(hi))
     }
 
     /// Extend both ends to calendar boundaries, keeping the order and local

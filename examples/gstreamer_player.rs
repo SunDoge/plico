@@ -2,43 +2,49 @@
 mod app {
     use plico_desktop::WindowOptions;
     use plico_tree::{fmt, prelude::*};
-    use plico_video::{GstreamerOptions, GstreamerPlayer, GstreamerSurface};
+    use plico_video::{GstreamerOptions, GstreamerPlayer, GstreamerSurface, seek_bar};
     use std::{cell::RefCell, ffi::OsString, rc::Rc, time::Duration};
 
     struct PlayerView {
         player: GstreamerPlayer,
         surface: Rc<RefCell<GstreamerSurface>>,
         muted: bool,
+        start_on_mount: bool,
     }
 
     impl TreeView for PlayerView {
         #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
+            // Show the preroll before starting playback. The first GPU frame
+            // may take longer to submit than the start of a short clip.
+            if self.start_on_mount && !ui.window_occluded() {
+                let mounted = ui.local_value(ui.now(), |time, _| *time);
+                if ui.now() == mounted {
+                    ui.request_animation_frame();
+                } else {
+                    self.start_on_mount = false;
+                    self.player.play();
+                }
+            }
             let player = &self.player;
             let state = player.snapshot();
             let [_, height] = ui.viewport_size();
             column().size_full().padding(20.).gap(12.).show(ui, |ui| {
-                hosted(&self.surface).width_full().height((height - 144.).max(1.)).background(Color::Literal(0x101014))
+                hosted(&self.surface).size(FULL, (height - 144.).max(1.)).background(Color::Literal(0x101014))
                     .radius(12.).clip(true).aria_label("Video").show(ui);
-                if let Some(duration) = state.duration.filter(|duration| state.seekable && !duration.is_zero()) {
-                    let mut position = state.position.min(duration).as_secs_f64();
-                    if slider(
-                        "Playback position",
-                        &mut position,
-                        0.0..=duration.as_secs_f64(),
-                    ).width_full().step(0.01).retain_value_while_pressed().show(ui).changed()
-                    {
-                        player.seek(Duration::from_secs_f64(position));
-                    }
+                let duration = state.duration.filter(|_| state.seekable);
+                if let Some(at) = seek_bar(
+                    "Playback position",
+                    state.position,
+                    duration,
+                    Duration::from_millis(10),
+                ).show(ui)
+                {
+                    player.seek(at);
                 }
-                row().align(Align::Center).gap(12.).show(ui, |ui| {
-                    if button(if state.wants_playback { "Pause" } else { "Play" }).show(ui).clicked() {
-                        if state.wants_playback {
-                            player.pause();
-                        } else {
-                            player.play();
-                        }
-                    }
+                control_row(12.).show(ui, |ui| {
+                    button(if state.wants_playback { "Pause" } else { "Play" })
+                        .on_click(|| player.set_playing(!state.wants_playback)).show(ui);
                     if switch("Mute", &mut self.muted).show(ui).changed() {
                         player.set_muted(self.muted);
                     }
@@ -53,6 +59,7 @@ mod app {
     }
     pub fn run(input: Option<OsString>) -> Result<(), Box<dyn std::error::Error>> {
         let options = GstreamerOptions {
+            autoplay: false,
             prefer_nv12: true,
             ..Default::default()
         };
@@ -61,25 +68,25 @@ mod app {
                 Some(uri) => GstreamerPlayer::open_url(uri, options, || {}),
                 None => GstreamerPlayer::open_path(input, options, || {}),
             },
-            None => {
-                GstreamerPlayer::open_owned_bytes(include_bytes!("../web/rgb.webm"), options, || {})
-            }
+            None => GstreamerPlayer::open_owned_bytes(
+                include_bytes!("../crates/plico-video/web/rgb.webm"),
+                options,
+                || {},
+            ),
         }?;
         let surface = player
             .surface()
             .with_progress_interval(Duration::from_millis(100));
-        plico_desktop::DesktopServices::interactive()
-            .display_idle()
-            .run_source(
-                TreeSource::new(PlayerView {
-                    player,
-                    surface: Rc::new(RefCell::new(surface)),
-                    muted: options.muted,
-                }),
-                WindowOptions::new()
-                    .title("Plico · GStreamer")
-                    .initial_inner_size(960, 640),
-            )?;
+        plico_desktop::run_tree_with_services(
+            PlayerView {
+                player,
+                surface: Rc::new(RefCell::new(surface)),
+                muted: options.muted,
+                start_on_mount: true,
+            },
+            WindowOptions::titled("Plico · GStreamer", 960, 640),
+            plico_desktop::DesktopServices::interactive().display_idle(),
+        )?;
         Ok(())
     }
 }

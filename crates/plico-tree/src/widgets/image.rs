@@ -1,38 +1,34 @@
 //! Owned `bitmap(...)` and `image(...)` raster widgets rendering `plico::Bitmap`
 //! and `plico::ImageAsset` with shared zero-copy `peniko::ImageData` painting.
 
-use std::time::Duration;
+use crate::widget::prelude::*;
 
-use kurbo::{Affine, Rect};
-use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
+use peniko::{ImageAlphaType, ImageBrushRef, ImageData};
 use plico::{
     Bitmap, ImageAsset, ImageFit, ImagePlacement,
     widgets::{NetImageOptions, NetImageSource, image_fade_opacity},
 };
-use plico_renderer::{
-    PictureSource, Scene, SemanticNode, SemanticRole, corner_shape::corner_shape,
-    style::CornerRadii, svg::SvgImage,
-};
+use plico_renderer::{PictureSource, svg::SvgImage};
 
 use super::{image_flight::SharedImage, picture_motion::PictureMotion};
 
-use crate::{
-    impl_box_style_methods,
-    key::Key,
-    style::BoxStyle,
-    ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
-};
-
 fn make_image_data(bitmap: &Bitmap) -> ImageData {
     let [width, height] = bitmap.dimensions();
-    ImageData {
-        data: bitmap.pixel_blob(),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::Alpha,
-        width,
-        height,
-    }
+    plico_renderer::image::rgba8_image([width, height], ImageAlphaType::Alpha, bitmap.pixel_blob())
+}
+
+pub(super) fn picture_transform(transform: Affine, content: Rect, [w, h]: [f64; 2]) -> Affine {
+    transform
+        * Affine::translate(content.origin().to_vec2())
+        * Affine::scale_non_uniform(content.width() / w, content.height() / h)
+}
+
+pub(super) fn bitmap_transform(image: &ImageData, content: Rect) -> Affine {
+    picture_transform(
+        Affine::IDENTITY,
+        content,
+        [f64::from(image.width), f64::from(image.height)],
+    )
 }
 
 fn paint_image_data(
@@ -72,25 +68,11 @@ fn paint_image_rects(
     }
     let clipped = visible != content || style.radius > 0.;
     if clipped {
-        let clip = corner_shape(
-            visible,
-            CornerRadii::uniform(style.radius),
-            style.corner_smoothing,
-        );
+        let clip = style.contour(visible).shape();
         scene.push_clip(&clip);
     }
-    let transform = Affine::translate(content.origin().to_vec2())
-        * Affine::scale_non_uniform(
-            content.width() / f64::from(image_data.width),
-            content.height() / f64::from(image_data.height),
-        );
-    let brush = ImageBrush {
-        image: image_data,
-        sampler: ImageSampler {
-            alpha,
-            ..ImageSampler::default()
-        },
-    };
+    let transform = bitmap_transform(image_data, content);
+    let brush = ImageBrushRef::from(image_data).with_alpha(alpha);
     if grayscale {
         scene.draw_grayscale_picture(PictureSource::Bitmap(brush.to_owned()), transform);
     } else {
@@ -103,22 +85,13 @@ fn paint_image_rects(
 
 macro_rules! picture_placement_methods {
     () => {
-        /// Scale or crop the artwork within its layout bounds.
-        pub fn fit(mut self, fit: plico::ImageFit) -> Self {
-            self.placement.fit = fit;
-            self
-        }
-
-        /// Set the placement of the artwork within its layout bounds.
-        pub fn object_position(mut self, x: f32, y: f32) -> Self {
-            self.placement.position = [x, y];
-            self
-        }
-
-        /// Convert the sampled colors to grayscale while preserving alpha.
-        pub fn grayscale(mut self, grayscale: bool) -> Self {
-            self.placement.grayscale = grayscale;
-            self
+        plico::builder_setters! {
+            /// Scale or crop the artwork within its layout bounds.
+            fit(fit: plico::ImageFit) => placement.fit = fit;
+            /// Position the artwork within its layout bounds.
+            object_position(x: f32, y: f32) => placement.position = [x, y];
+            /// Convert sampled colors to grayscale while preserving alpha.
+            grayscale(enabled: bool) => placement.grayscale = enabled;
         }
     };
 }
@@ -149,28 +122,6 @@ macro_rules! raster_placement_methods {
 
 pub(super) use {picture_identity_methods, picture_placement_methods};
 
-#[inline]
-pub(super) fn update_picture_label(
-    current: &mut Option<String>,
-    next: Option<String>,
-) -> DirtyFlags {
-    if *current == next {
-        return DirtyFlags::empty();
-    }
-    *current = next;
-    DirtyFlags::ACCESS
-}
-
-#[inline]
-fn update_raster_style(
-    label: &mut Option<String>,
-    next_label: Option<String>,
-    style: &mut BoxStyle,
-    next_style: BoxStyle,
-) -> DirtyFlags {
-    update_picture_label(label, next_label) | style.update(next_style)
-}
-
 pub struct BitmapWidget {
     bitmap: Bitmap,
     image_data: ImageData,
@@ -198,18 +149,17 @@ impl Widget for BitmapWidget {
         );
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(label) = &self.label {
-            node.role = SemanticRole::Image;
-            node.label = Some(label.clone());
+            node.set_role_and_label(SemanticRole::Image, label);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned raster bitmap builder.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(bitmap)]
 pub struct BitmapView<'a> {
     key: Option<Key>,
     bitmap: &'a Bitmap,
@@ -219,14 +169,10 @@ pub struct BitmapView<'a> {
 }
 
 impl<'a> BitmapView<'a> {
-    impl_box_style_methods!(style);
-
     raster_placement_methods!();
-
-    pub fn show(self, ui: &mut Ui<'_>) {
-        let _ = ui.widget(self);
-    }
 }
+
+leaf_component!(styled BitmapView<'_>);
 
 impl WidgetSpec for BitmapView<'_> {
     crate::widget::keyed_spec!(BitmapWidget => ());
@@ -248,15 +194,14 @@ impl WidgetSpec for BitmapView<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         if widget.bitmap != *self.bitmap {
-            if widget.bitmap.dimensions() != self.bitmap.dimensions() {
-                dirty |= DirtyFlags::LAYOUT;
-            }
+            dirty |=
+                DirtyFlags::LAYOUT.only_if(widget.bitmap.dimensions() != self.bitmap.dimensions());
             widget.bitmap = self.bitmap.clone();
             widget.image_data = make_image_data(self.bitmap);
             dirty |= DirtyFlags::PAINT;
         }
-        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
-        dirty.update(&mut widget.placement, self.placement, DirtyFlags::PAINT);
+        dirty |= widget.style.update(self.style) | update_fields!(widget, self, ACCESS => label);
+        dirty |= update_fields!(widget, self, PAINT => placement);
         (dirty, ())
     }
 }
@@ -264,13 +209,7 @@ impl WidgetSpec for BitmapView<'_> {
 /// Declare a decoded RGBA raster bitmap.
 #[inline]
 pub fn bitmap(frame: &Bitmap) -> BitmapView<'_> {
-    BitmapView {
-        key: None,
-        bitmap: frame,
-        label: None,
-        style: BoxStyle::default(),
-        placement: ImagePlacement::default(),
-    }
+    BitmapView::with_defaults(frame)
 }
 
 // Hold the source as long as its decoded pixels are cached. Comparing two live
@@ -342,18 +281,17 @@ impl Widget for ImageAssetWidget {
         );
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(label) = &self.label {
-            node.role = SemanticRole::Image;
-            node.label = Some(label.clone());
+            node.set_role_and_label(SemanticRole::Image, label);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Borrow an image for declaration. The mounted widget shares its source bytes.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(asset)]
 pub struct ImageView<'a> {
     key: Option<Key>,
     asset: &'a ImageAsset,
@@ -382,11 +320,13 @@ impl<'a> ImageView<'a> {
     }
 
     /// Mount the image and return its layout identity for geometry queries.
-    pub fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> NodeId {
         self.now = ui.now();
         ui.widget(self).0
     }
 }
+
+leaf_component!(ImageView<'_> => ());
 
 impl WidgetSpec for ImageView<'_> {
     crate::widget::keyed_spec!(ImageAssetWidget => ());
@@ -415,7 +355,7 @@ impl WidgetSpec for ImageView<'_> {
             widget.pending_decode = true;
             let old = widget.image_data.take();
             widget.motion.replace(old, self.animate.then_some(self.now));
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         let revision = self.shared.as_ref().map_or(0, SharedImage::revision);
         if widget.shared != self.shared || widget.shared_revision != revision {
@@ -423,8 +363,8 @@ impl WidgetSpec for ImageView<'_> {
             widget.shared_revision = revision;
             dirty |= DirtyFlags::PAINT;
         }
-        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
-        dirty.update(&mut widget.placement, self.placement, DirtyFlags::PAINT);
+        dirty |= widget.style.update(self.style) | update_fields!(widget, self, ACCESS => label);
+        dirty |= update_fields!(widget, self, PAINT => placement);
         (dirty, ())
     }
 }
@@ -432,16 +372,7 @@ impl WidgetSpec for ImageView<'_> {
 /// Declare an encoded image asset (PNG/JPEG/WebP/GIF/BMP; decoded and cached on mount).
 #[inline]
 pub fn image(asset: &ImageAsset) -> ImageView<'_> {
-    ImageView {
-        key: None,
-        asset,
-        style: BoxStyle::default(),
-        placement: ImagePlacement::default(),
-        label: None,
-        shared: None,
-        animate: false,
-        now: Duration::ZERO,
-    }
+    ImageView::with_defaults(asset)
 }
 
 enum DecodedNetImage {
@@ -506,18 +437,9 @@ impl Widget for NetImageWidget {
             return;
         }
         let Some(decoded) = &self.decoded else {
-            let shape = corner_shape(
-                rect,
-                CornerRadii::uniform(self.style.radius),
-                self.style.corner_smoothing,
-            );
-            let rgb = cx.theme().resolve(self.options.placeholder);
-            let color = peniko::Color::from_rgb8(
-                ((rgb >> 16) & 255) as u8,
-                ((rgb >> 8) & 255) as u8,
-                (rgb & 255) as u8,
-            );
-            scene.fill_shape(color, &shape);
+            let shape = self.style.contour(rect).shape();
+            let [_, r, g, b] = cx.theme().resolve(self.options.placeholder).to_be_bytes();
+            scene.fill_shape(peniko::Color::from_rgb8(r, g, b), &shape);
             return;
         };
         let placement = ImagePlacement {
@@ -542,42 +464,31 @@ impl Widget for NetImageWidget {
                 let Some(content) = placement.destination(rect, size) else {
                     return;
                 };
-                let clip = corner_shape(
-                    rect,
-                    CornerRadii::uniform(self.style.radius),
-                    self.style.corner_smoothing,
-                );
+                let clip = self.style.contour(rect).shape();
                 scene.push_clip(&clip);
-                if opacity < 1. {
-                    scene.push_clipped_layer(opacity, &rect);
-                }
-                let transform = Affine::translate(content.origin().to_vec2())
-                    * Affine::scale_non_uniform(
-                        content.width() / f64::from(size[0]),
-                        content.height() / f64::from(size[1]),
-                    );
-                scene.draw_svg(svg.document().clone(), transform);
-                if opacity < 1. {
-                    scene.pop_layer();
-                }
+                scene.fade(opacity, Some(rect), |scene| {
+                    let transform =
+                        picture_transform(Affine::IDENTITY, content, size.map(f64::from));
+                    scene.draw_svg(svg.document().clone(), transform);
+                });
                 scene.pop_layer();
             }
         }
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Image;
         if let Some(label) = &self.label {
             node.label = Some(label.clone());
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned network-image builder supporting placeholders, bounded bitmap decoding,
 /// intrinsic-size SVGs, and linear arrival fade-in.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(source, options)]
 pub struct NetImage<'a> {
     key: Option<Key>,
     source: Option<NetImageSource<'a>>,
@@ -587,18 +498,14 @@ pub struct NetImage<'a> {
 }
 
 impl<'a> NetImage<'a> {
-    impl_box_style_methods!(style);
-
     picture_identity_methods!();
 
     fn arrival(&self) -> Option<Duration> {
         self.source?.arrived_at.filter(|_| !self.options.no_fade)
     }
-
-    pub fn show(self, ui: &mut Ui<'_>) {
-        let _ = ui.widget(self);
-    }
 }
+
+leaf_component!(styled NetImage<'_>);
 
 impl WidgetSpec for NetImage<'_> {
     crate::widget::keyed_spec!(NetImageWidget => ());
@@ -633,18 +540,11 @@ impl WidgetSpec for NetImage<'_> {
             widget.asset = asset.cloned();
             widget.decoded = None;
             widget.pending_decode = true;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if widget.options.placeholder != self.options.placeholder
-            || widget.options.fit != self.options.fit
-            || widget.options.max_side != self.options.max_side
-            || widget.options.no_fade != self.options.no_fade
-        {
-            widget.options = self.options;
-            dirty |= DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         dirty.update(&mut widget.arrival, self.arrival(), DirtyFlags::PAINT);
-        dirty |= update_raster_style(&mut widget.label, self.label, &mut widget.style, self.style);
+        dirty |= update_fields!(widget, self, PAINT => options);
+        dirty |= widget.style.update(self.style) | update_fields!(widget, self, ACCESS => label);
         (dirty, ())
     }
 }
@@ -652,11 +552,5 @@ impl WidgetSpec for NetImage<'_> {
 /// Present a host-loaded picture or its placeholder with the same layout and image role.
 #[inline]
 pub fn net_image<'a>(source: Option<NetImageSource<'a>>, options: NetImageOptions) -> NetImage<'a> {
-    NetImage {
-        key: None,
-        source,
-        options,
-        label: None,
-        style: BoxStyle::default(),
-    }
+    NetImage::with_defaults(source, options)
 }

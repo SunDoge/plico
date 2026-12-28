@@ -58,7 +58,7 @@ fn messages(ui: &mut Ui<'_>, rows: &[(u64, String)], reveal: Option<usize>) {
 | `variable_virtual_list` | `each(rows).key(key).estimated_item_height(h)` |
 | `variable_virtual_list_with_options` | 将各选项改成同名链式方法，调用 `.show_with_range(...)` |
 
-需要分组和表头时，`data_table().section_headers(...)` 提供按视口挂载的分区标题。
+需要分组和表头时，`data_table(items, key, label).section_headers(...)` 提供按视口挂载的分区标题。
 可选集合的键盘前缀查找支持多词标签和重复字符循环选择。
 
 [Tree 虚拟列表回归](../crates/plico-tree/tests/virtual_list.rs)覆盖大步长滚动、跨帧

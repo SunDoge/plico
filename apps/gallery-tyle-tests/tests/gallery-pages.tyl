@@ -97,6 +97,8 @@ fn showcase_and_sakuga() -> bool {
     if !has_text("ck_live_A7y3QZx92M") { return false; }
     semantic_click("button","Hide registration token");
     if has_text("ck_live_A7y3QZx92M") { return false; }
+    click("button","25");
+    if !button_node("25").selected.unwrap_or(false) || !button_node("31").disabled { return false; }
     click("button","14:00");
     if !button_node("14:00").selected.unwrap_or(false) { return false; }
     semantic_click("radio","Public");

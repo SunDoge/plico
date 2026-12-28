@@ -1,5 +1,7 @@
 //! Common resources for full and nested fragment invalidation tests.
 use super::{Affine, Scene};
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
 use kurbo::Rect;
 use peniko::Color;
 use plico_renderer::paragraph::ParagraphRequest;
@@ -30,7 +32,7 @@ pub(super) fn layer(alpha: f32) -> Scene {
     for i in 0..512 {
         let x = (i % 32) as f64 * 9.;
         let y = (i / 32) as f64 * 7.;
-        scene.fill_shape(Color::WHITE, &Rect::new(x, y, x + 10., y + 5.));
+        scene.fill_rect(Color::WHITE, [x, y, x + 10., y + 5.]);
     }
     scene.pop_layer();
     scene

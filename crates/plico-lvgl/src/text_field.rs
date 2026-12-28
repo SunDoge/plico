@@ -13,9 +13,12 @@ pub struct TextField {
     field: NativeTextField,
 }
 
+#[derive(plico::Defaults)]
+#[required(buffer)]
 pub struct NativeTextField {
     pub(crate) buffer: TextBuffer,
     pub(crate) style: BoxStyle,
+    #[initial(16)]
     pub(crate) font_size: u16,
     pub(crate) placeholder: String,
     pub(crate) revealed: bool,
@@ -51,8 +54,6 @@ impl Widget for NativeTextField {
         self.buffer.edit(plico::InputEdit::Submit);
         EventResult::REBUILD
     }
-
-    plico_tree::impl_widget_any!();
 }
 
 impl TextField {
@@ -99,12 +100,6 @@ impl WidgetSpec for TextField {
 pub fn text_field(buffer: &TextBuffer) -> TextField {
     TextField {
         key: None,
-        field: NativeTextField {
-            buffer: buffer.clone(),
-            style: BoxStyle::default(),
-            font_size: 16,
-            placeholder: String::new(),
-            revealed: false,
-        },
+        field: NativeTextField::with_defaults(buffer.clone()),
     }
 }

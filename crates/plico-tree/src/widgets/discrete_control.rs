@@ -1,21 +1,10 @@
 //! Discrete numeric controls adapted from MyGO ui/indicators.go (e577a4d7, MIT).
 
-use std::{ops::RangeInclusive, time::Duration};
+use std::ops::RangeInclusive;
 
-use kurbo::{Point, Rect};
-use plico::{Direction, NumericRange};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
-
-use crate::{
-    style::{BoxStyle, Length},
-    ui::Ui,
-    widget::{
-        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size,
-        Widget, WidgetSpec,
-    },
-};
+use crate::widget::prelude::*;
+use kurbo::Point;
+use plico::NumericRange;
 
 mod face;
 use face::Face;
@@ -42,7 +31,7 @@ struct DiscreteControl {
 
 impl DiscreteControl {
     fn queue(&mut self, value: f64) -> EventResult {
-        let next = self.range.normalize_stepper(value);
+        let next = self.range.snap_to_grid(value);
         if next == self.pending.unwrap_or(self.range.value) {
             EventResult::HANDLED
         } else {
@@ -72,7 +61,7 @@ impl DiscreteControl {
         }
         let value = self.pending.unwrap_or(self.range.value);
         self.hold.as_ref().and_then(|hold| {
-            (self.range.normalize_stepper(self.stepped(up, 1.)) != value).then_some(hold.next)
+            (self.range.snap_to_grid(self.stepped(up, 1.)) != value).then_some(hold.next)
         })
     }
 
@@ -125,11 +114,7 @@ impl DiscreteControl {
             PointerPhase::Cancel | PointerPhase::Leave => {
                 self.pressed = None;
                 self.hovered = None;
-                if self.hold.take().is_some() {
-                    EventResult::REBUILD
-                } else {
-                    EventResult::HANDLED
-                }
+                EventResult::handled(self.hold.take().is_some())
             }
             _ => EventResult::IGNORED,
         };
@@ -155,8 +140,8 @@ impl Widget for DiscreteControl {
         2.75
     }
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        Some(crate::CursorStyle::Pointer)
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        Some(CursorStyle::Pointer)
     }
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -171,18 +156,8 @@ impl Widget for DiscreteControl {
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(event) => self.pointer(cx, event),
-            UiEvent::Key(event)
-                if cx.focused() && event.phase == KeyPhase::Down && event.modifiers.is_empty() =>
-            {
-                match event.key.as_str() {
-                    "ArrowUp" => self.step(true),
-                    "ArrowDown" => self.step(false),
-                    "ArrowRight" => self.step(!self.rtl),
-                    "ArrowLeft" => self.step(self.rtl),
-                    "Home" => self.queue(self.range.min),
-                    "End" => self.queue(self.range.max),
-                    _ => EventResult::IGNORED,
-                }
+            UiEvent::Key(event) if cx.focused() && event.is_plain_press() => {
+                adjust(&event.key, self.range, self.rtl, self)
             }
             _ => EventResult::IGNORED,
         }
@@ -194,10 +169,11 @@ impl Widget for DiscreteControl {
             Face::Stepper => SemanticRole::SpinButton,
         };
         node.label = Some(self.label.clone());
-        node.numeric_value = Some(self.range.value);
-        node.min_numeric_value = Some(self.range.min);
-        node.max_numeric_value = Some(self.range.max);
-        node.numeric_value_step = Some(self.range.step);
+        node.set_numeric_range(
+            self.range.value,
+            self.range.min..=self.range.max,
+            Some(self.range.step),
+        );
     }
 
     fn set_numeric_value(&mut self, value: f64) -> EventResult {
@@ -247,17 +223,16 @@ impl WidgetSpec for Spec<'_> {
     }
 
     fn update(mut self, widget: &mut DiscreteControl) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        dirty |= widget.style.update(self.style);
-        if crate::widget::update_fields!(widget, self, face, rtl) {
+        let mut dirty = widget.style.update(self.style);
+        if update_fields!(widget, self, face, rtl) {
             widget.hovered = None;
             widget.pressed = None;
             widget.hold = None;
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::PAINT_ACCESS;
         }
         let before = *self.value;
         if let Some(next) = widget.pending.take() {
-            self.range.value = self.range.normalize_stepper(next);
+            self.range.value = self.range.snap_to_grid(next);
         }
         if (widget.range.min, widget.range.max, widget.range.step)
             != (self.range.min, self.range.max, self.range.step)
@@ -270,34 +245,45 @@ impl WidgetSpec for Spec<'_> {
             widget.range.value = next;
         }
         *self.value = widget.range.value;
-        if last != widget.range {
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
-        if widget.label != self.label {
-            self.label.clone_into(&mut widget.label);
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::PAINT_ACCESS.only_if(last != widget.range);
+        dirty.update_text(&mut widget.label, self.label.into(), DirtyFlags::ACCESS);
         (dirty, (before != *self.value, deadline))
+    }
+}
+
+/// Use the same steps for keyboard input and accessibility actions.
+/// Reading direction reverses only the horizontal arrows.
+pub(super) fn adjust(
+    key: &str,
+    range: NumericRange,
+    rtl: bool,
+    widget: &mut dyn Widget,
+) -> EventResult {
+    match key {
+        "ArrowUp" => widget.step_numeric_value(true),
+        "ArrowDown" => widget.step_numeric_value(false),
+        "ArrowRight" => widget.step_numeric_value(!rtl),
+        "ArrowLeft" => widget.step_numeric_value(rtl),
+        "Home" => widget.set_numeric_value(range.min),
+        "End" => widget.set_numeric_value(range.max),
+        _ => EventResult::IGNORED,
     }
 }
 
 fn show(ui: &mut Ui<'_>, label: &str, value: &mut f64, range: NumericRange, face: Face) -> bool {
     let metrics = ui.theme().metrics;
     let size = face.size(metrics);
-    let style = BoxStyle {
-        width: Length::Px(size.width),
-        height: Length::Px(size.height),
-        radius: f32::from(metrics.radius),
-        shrink: 0.,
-        ..BoxStyle::default()
-    };
+    let style = BoxStyle::default()
+        .size(size.width, size.height)
+        .radius(f32::from(metrics.radius))
+        .shrink(0.);
     let spec = Spec {
         label,
         face,
         style,
         range,
         value,
-        rtl: ui.env::<Direction>() == Some(&Direction::Rtl),
+        rtl: ui.direction().is_rtl(),
         time: ui.now(),
     };
     let (_, (changed, deadline)) = ui.widget(spec);
@@ -338,7 +324,7 @@ pub fn rating_base(
 
 fn show_rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: u8, face: Face) -> bool {
     let mut numeric = (*value).min(usize::from(max)) as f64;
-    let range = range(numeric, 0. ..=f64::from(max), 1.);
+    let range = NumericRange::new(numeric, 0. ..=f64::from(max), 1.);
     show(ui, label, &mut numeric, range, face);
     let previous = std::mem::replace(value, numeric as usize);
     previous != *value
@@ -352,34 +338,6 @@ pub fn stepper(
     bounds: RangeInclusive<f64>,
     step: f64,
 ) -> bool {
-    let range = range(*value, bounds, step);
+    let range = NumericRange::new(*value, bounds, step);
     show(ui, label, value, range, Face::Stepper)
-}
-
-fn range(value: f64, bounds: RangeInclusive<f64>, step: f64) -> NumericRange {
-    let start = if bounds.start().is_finite() {
-        *bounds.start()
-    } else {
-        0.
-    };
-    let end = if bounds.end().is_finite() && (*bounds.end() - start).is_finite() {
-        *bounds.end()
-    } else {
-        start
-    };
-    let min = start.min(end);
-    let max = start.max(end);
-    NumericRange {
-        min,
-        max,
-        value: if value.is_finite() {
-            value.clamp(min, max)
-        } else {
-            min
-        },
-        step: if step.is_finite() { step.abs() } else { 0. },
-        high: None,
-        vertical: false,
-        reversed: false,
-    }
 }

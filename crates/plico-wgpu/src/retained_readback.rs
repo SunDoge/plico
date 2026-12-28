@@ -19,10 +19,9 @@ impl RetainedFrameReadback {
         queue: &wgpu::Queue,
         texture: &wgpu::Texture,
         size: [u32; 2],
-        pitch: u32,
         reuse: Option<Self>,
     ) -> Option<Self> {
-        let layout = Layout { size, pitch };
+        let layout = Layout::rgba(size);
         let buffer = reuse
             .filter(|previous| {
                 previous.device == *device && previous.buffer.size() >= layout.bytes()
@@ -34,7 +33,7 @@ impl RetainedFrameReadback {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Plico window recording copy"),
         });
-        layout.copy(&mut encoder, texture, &buffer);
+        layout.copy(&mut encoder, texture.as_image_copy(), &buffer);
         let submission = queue.submit([encoder.finish()])?;
         Some(Self {
             device: device.clone(),

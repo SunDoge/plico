@@ -3,8 +3,7 @@ var video_chroma: texture_2d<f32>;
 
 @fragment
 fn fs_video(input: Vertex) -> @location(0) vec4f {
-    let world = (input.position.xy - frame.origin.zw) + frame.origin.xy;
-    let clip_alpha = clip_coverage(world, input.clip, input.clip_params, input.mask_rect);
+    let clip_alpha = fragment_clip(input.position, input.clip, input.clip_params, input.mask_rect);
     let alpha = input.color.a * clip_alpha * coverage(input.local, input.size, input.radii);
     if alpha <= 0.0 {
         discard;

@@ -13,85 +13,49 @@ impl Action {
 
 impl HeaderBar<'_> {
     #[component]
+    #[rustfmt::skip]
     pub(super) fn control(self, ui: &mut Ui, action: Action, offset: f32, leading: bool) -> bool {
         let windows = matches!(self.layout, Layout::Windows);
         let u = self.unit;
         let label = self.labels[action as usize];
         let maximized = ui.window_maximized();
         let mut clicked = false;
-        let slot = column()
-            .key(action)
-            .width(if windows { 46. * u } else { 32. * u })
-            .height_full()
-            .align(Align::Center);
-        let slot = if leading {
-            slot.absolute(offset * u, 0.)
-        } else {
-            slot.absolute_right(offset * u, 0.)
-        };
+        let slot = column().key(action).size(if windows { 46. * u } else { 32. * u }, FULL).align(Align::Center);
+        let slot = if leading { slot.absolute(offset * u, 0.) } else { slot.absolute_right(offset * u, 0.) };
         slot.justify(Justify::Center).show(ui, |ui| {
             let theme = *ui.theme();
             let high_contrast = ui.display_preferences().high_contrast;
             let close = windows && action == Action::Close;
-            let hover = if close {
-                Color::Literal(0xc42b1c)
-            } else {
-                theme.with_alpha(Color::Foreground, 0.1)
-            };
-            let pressed = if close {
-                Color::Literal(0xa92216)
-            } else {
-                theme.with_alpha(Color::Foreground, 0.18)
-            };
-            let button = button_base(label)
-                .keep_focus()
-                .cursor(CursorStyle::Default)
-                .track_hover()
-                .track_press()
-                .width_full()
-                .padding(0.)
-                .border(0., Color::Border)
-                .radius(0.)
-                .center();
+            let hover = if close { Color::Literal(0xc42b1c) } else { theme.with_alpha(Color::Foreground, 0.1) };
+            let pressed = if close { Color::Literal(0xa92216) } else { theme.with_alpha(Color::Foreground, 0.18) };
+            let button = button_base(label).keep_focus().cursor(CursorStyle::Default).track_hover().track_press()
+                .width_full().padding(0.).border(0., Color::Border).radius(0.).center();
             // Windows caption hit targets and hover fills span the entire header.
-            let button = if windows {
-                button.height_full()
-            } else {
-                button.height(32. * u)
-            };
-            clicked = button
-                .show_children(ui, |ui| {
-                    let hovered = ui.current_hovered();
-                    let down = ui.current_pressed();
-                    let ink = if close && (hovered || down) {
-                        Color::Literal(0xffffff)
-                    } else if self.active || hovered || high_contrast {
-                        Color::Foreground
-                    } else {
-                        Color::Muted
-                    };
-                    let fill = if down {
-                        pressed
-                    } else if hovered {
-                        hover
-                    } else if windows {
-                        theme.with_alpha(Color::Foreground, 0.)
-                    } else {
-                        theme.with_alpha(Color::Foreground, 0.07)
-                    };
-                    let face = if windows {
-                        column().size_full()
-                    } else {
-                        column().size(24. * u, 24. * u).radius(12. * u)
-                    };
-                    face.background(fill).center().show(ui, |ui| {
-                        canvas((action, maximized, ink, windows), paint_symbol)
-                            .size(12. * u, 12. * u)
-                            .show(ui);
-                    });
-                })
-                .response
-                .clicked();
+            let button = if windows { button.height_full() } else { button.height(32. * u) };
+            clicked = button.show_children(ui, |ui| {
+                let hovered = ui.current_hovered();
+                let down = ui.current_pressed();
+                let ink = if close && (hovered || down) {
+                    Color::Literal(0xffffff)
+                } else if self.active || hovered || high_contrast { Color::Foreground } else { Color::Muted };
+                let fill = if down {
+                    pressed
+                } else if hovered {
+                    hover
+                } else if windows {
+                    theme.with_alpha(Color::Foreground, 0.)
+                } else {
+                    theme.with_alpha(Color::Foreground, 0.07)
+                };
+                let face = if windows {
+                    column().size_full()
+                } else {
+                    column().size(24. * u, 24. * u).radius(12. * u)
+                };
+                face.background(fill).center().show(ui, |ui| {
+                    canvas((action, maximized, ink, windows), paint_symbol).size(12. * u, 12. * u).show(ui);
+                });
+            }).clicked();
         });
         clicked
     }

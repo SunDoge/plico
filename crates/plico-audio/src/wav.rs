@@ -19,9 +19,7 @@ impl<R: Read + Seek> WavDecoder<R> {
         let mut header = [0; 12];
         reader.read_exact(&mut header)?;
         if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
-            return Err(Error::Invalid {
-                reason: "missing RIFF/WAVE header",
-            });
+            return Err(Error::invalid("missing RIFF/WAVE header"));
         }
         let mut format = None;
         loop {
@@ -32,9 +30,7 @@ impl<R: Read + Seek> WavDecoder<R> {
             match &chunk[..4] {
                 b"fmt " => {
                     if !(16..=65536).contains(&len) {
-                        return Err(Error::Invalid {
-                            reason: "invalid format chunk size",
-                        });
+                        return Err(Error::invalid("invalid format chunk size"));
                     }
                     let mut data = vec![0; len as usize];
                     reader.read_exact(&mut data)?;
@@ -50,16 +46,13 @@ impl<R: Read + Seek> WavDecoder<R> {
                         || rate == 0
                         || !matches!((codec, bits), (1, 8 | 16 | 24 | 32) | (3, 32 | 64))
                     {
-                        return Err(Error::Invalid {
-                            reason: "unsupported WAVE format",
-                        });
+                        return Err(Error::invalid("unsupported WAVE format"));
                     }
                     format = Some((field(2), rate, usize::from(bits / 8), codec == 3));
                 }
                 b"data" => {
-                    let (channels, rate, width, float) = format.ok_or(Error::Invalid {
-                        reason: "data before format",
-                    })?;
+                    let (channels, rate, width, float) =
+                        format.ok_or(Error::invalid("data before format"))?;
                     let length = (!matches!(len, 0 | u32::MAX))
                         .then(|| u64::from(len) / (u64::from(channels) * width as u64));
                     return Ok(Self {
@@ -78,9 +71,7 @@ impl<R: Read + Seek> WavDecoder<R> {
             }
             let next = start
                 .checked_add(u64::from(len) + u64::from(len & 1))
-                .ok_or(Error::Invalid {
-                    reason: "chunk offset overflow",
-                })?;
+                .ok_or(Error::invalid("chunk offset overflow"))?;
             reader.seek(SeekFrom::Start(next))?;
         }
     }
@@ -101,9 +92,7 @@ impl<R: Read + Seek> Decoder for WavDecoder<R> {
         let ch = usize::from(self.channels);
         let capacity = dst.len() / ch;
         if capacity == 0 {
-            return Err(Error::Invalid {
-                reason: "destination cannot hold a whole frame",
-            });
+            return Err(Error::invalid("destination cannot hold a whole frame"));
         }
         let frames = self
             .length
@@ -111,9 +100,9 @@ impl<R: Read + Seek> Decoder for WavDecoder<R> {
             .min(capacity as u64) as usize;
         let stride = ch * self.width;
         self.scratch.resize(
-            frames.checked_mul(stride).ok_or(Error::Invalid {
-                reason: "read size overflow",
-            })?,
+            frames
+                .checked_mul(stride)
+                .ok_or(Error::invalid("read size overflow"))?,
             0,
         );
         let mut used = 0;
@@ -151,9 +140,7 @@ impl<R: Read + Seek> Decoder for WavDecoder<R> {
             .checked_mul(u64::from(self.channels) * self.width as u64)
             .and_then(|n| self.start.checked_add(n))
             .filter(|_| self.length.is_none_or(|len| frame <= len))
-            .ok_or(Error::Invalid {
-                reason: "seek out of range",
-            })?;
+            .ok_or(Error::invalid("seek out of range"))?;
         self.reader.seek(SeekFrom::Start(offset))?;
         self.position = frame;
         Ok(())

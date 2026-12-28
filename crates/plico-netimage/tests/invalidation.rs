@@ -28,8 +28,7 @@ fn ready(receiver: mpsc::Receiver<ImageOutcome<usize>>) -> Arc<usize> {
 
 #[test]
 fn forget_invalidates_every_size_and_failure_for_one_url_and_clear_discards_all() {
-    let count = Arc::new(AtomicUsize::new(0));
-    let calls = count.clone();
+    let calls = AtomicUsize::new(0);
     let loader = ImageLoader::new(
         move |&(_, size), _, _| {
             let n = calls.fetch_add(1, Ordering::SeqCst);

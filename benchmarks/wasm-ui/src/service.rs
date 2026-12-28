@@ -26,9 +26,9 @@ pub struct Analysis {
 pub type Snapshot = TaskStatus<Analysis, String>;
 pub type ReaderServices = Services<Snapshot, Command>;
 
+#[rustfmt::skip]
 pub fn show(ui: &mut Ui<'_>, image: u32, services: &mut ReaderServices) -> NodeId {
-    let (button_id, response) = button("Analyze image")
-        .disabled(matches!(services.snapshot(), TaskStatus::Pending))
+    let (button_id, response) = button("Analyze image").disabled(matches!(services.snapshot(), TaskStatus::Pending))
         .show_id(ui);
     if response.clicked() {
         services.send(Command::AnalyzeImage { image });
@@ -39,8 +39,7 @@ pub fn show(ui: &mut Ui<'_>, image: u32, services: &mut ReaderServices) -> NodeI
         TaskStatus::Ready(Ok(result)) => text_fmt(format_args!(
             "Image {} × {} · {:016x}",
             result.width, result.height, result.checksum
-        ))
-        .show(ui),
+        )).show(ui),
         TaskStatus::Ready(Err(error)) => text(error.as_str()).show(ui),
         TaskStatus::Cancelled => text("Image analysis cancelled").show(ui),
     }

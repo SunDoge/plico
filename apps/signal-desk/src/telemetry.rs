@@ -18,6 +18,16 @@ pub struct Storage {
     pub used: f32,
 }
 
+impl Storage {
+    const fn new(name: &'static str, capacity: &'static str, used: f32) -> Self {
+        Self {
+            name,
+            capacity,
+            used,
+        }
+    }
+}
+
 pub const HOSTS: [Host; 2] = [
     Host {
         name: "Studio M2",
@@ -27,31 +37,11 @@ pub const HOSTS: [Host; 2] = [
         address: "192.0.2.42",
         memory: 16.,
         storage: &[
-            Storage {
-                name: "Macintosh HD",
-                capacity: "52 / 494 GB",
-                used: 10.5,
-            },
-            Storage {
-                name: "Data",
-                capacity: "278 / 494 GB",
-                used: 56.3,
-            },
-            Storage {
-                name: "Preboot",
-                capacity: "2 / 16 GB",
-                used: 12.5,
-            },
-            Storage {
-                name: "Archive",
-                capacity: "685 / 1,024 GB",
-                used: 66.9,
-            },
-            Storage {
-                name: "Workspace",
-                capacity: "18 / 64 GB",
-                used: 28.1,
-            },
+            Storage::new("Macintosh HD", "52 / 494 GB", 10.5),
+            Storage::new("Data", "278 / 494 GB", 56.3),
+            Storage::new("Preboot", "2 / 16 GB", 12.5),
+            Storage::new("Archive", "685 / 1,024 GB", 66.9),
+            Storage::new("Workspace", "18 / 64 GB", 28.1),
         ],
         interfaces: &[
             ("en0", 42.0, 75.5),
@@ -74,26 +64,10 @@ pub const HOSTS: [Host; 2] = [
         address: "198.51.100.17",
         memory: 32.,
         storage: &[
-            Storage {
-                name: "/",
-                capacity: "66 / 220 GB",
-                used: 30.,
-            },
-            Storage {
-                name: "/srv/data",
-                capacity: "710 / 1,024 GB",
-                used: 69.3,
-            },
-            Storage {
-                name: "/boot",
-                capacity: "0.3 / 2 GB",
-                used: 15.,
-            },
-            Storage {
-                name: "/var/lib",
-                capacity: "28 / 60 GB",
-                used: 46.7,
-            },
+            Storage::new("/", "66 / 220 GB", 30.),
+            Storage::new("/srv/data", "710 / 1,024 GB", 69.3),
+            Storage::new("/boot", "0.3 / 2 GB", 15.),
+            Storage::new("/var/lib", "28 / 60 GB", 46.7),
         ],
         interfaces: &[
             ("eth0", 67.2, 28.4),

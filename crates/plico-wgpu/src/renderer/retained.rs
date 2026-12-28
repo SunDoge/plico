@@ -193,7 +193,8 @@ fn stable_stride(scene: &Scene, prepared: &PreparedScene) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::Rect;
+    use crate::render_fixture::SceneFixture;
+
     use peniko::Color;
 
     fn boxes(changed: impl Fn(usize) -> bool) -> Scene {
@@ -201,13 +202,13 @@ mod tests {
         for i in 0..800 {
             let x = (i % 40) as f64 * 8.;
             let y = (i / 40) as f64 * 8.;
-            scene.fill_shape(
+            scene.fill_rect(
                 if changed(i) {
                     Color::WHITE
                 } else {
                     Color::BLACK
                 },
-                &Rect::new(x, y, x + 6., y + 6.),
+                [x, y, x + 6., y + 6.],
             );
         }
         scene
@@ -247,13 +248,13 @@ mod tests {
     #[cfg(not(feature = "recording"))]
     #[plico_test::gpu]
     fn sparse_view_matches_full_replay_and_resets_after_trim(mut renderer: Renderer) {
-        use crate::render_fixture::render_against;
+        use crate::render_fixture::RenderFixture;
         let size = [320, 160];
         let bg = [0.; 4];
         let base = boxes(|_| false);
         let edit = boxes(|i| i % 100 == 0);
-        let expected = render_against(&mut renderer, &edit, size, bg);
-        render_against(&mut renderer, &base, size, bg);
+        let expected = renderer.render_against(&edit, size, bg);
+        renderer.render_against(&base, size, bg);
         let surface = renderer.target.take().unwrap();
         let draw = |renderer: &mut Renderer, scene: &Scene| {
             renderer
@@ -268,7 +269,7 @@ mod tests {
                 .unwrap();
             renderer.frame_budget().upload_bytes
         };
-        let stride = std::mem::size_of::<super::super::Instance>() as u64;
+        let stride = size_of::<super::super::Instance>() as u64;
         assert!(draw(&mut renderer, &base) >= 800 * stride);
         assert_eq!(draw(&mut renderer, &edit), 8 * stride);
         assert!(draw(&mut renderer, &boxes(|_| true)) >= 800 * stride);

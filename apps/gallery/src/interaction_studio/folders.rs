@@ -1,5 +1,4 @@
 //! Breadcrumb navigation with retained outgoing rows and a fixed list viewport.
-use std::time::Duration;
 
 use plico_tree::{prelude::*, widgets::interaction::interaction_card};
 
@@ -59,7 +58,7 @@ impl Folders {
     #[component]
     #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
-        let reduce_motion = ui.display_preferences().reduce_motion;
+        let reduce_motion = ui.reduced_motion();
         let playback = phase.map(|phase| playback::PathFrame::sample(phase, reduce_motion));
         let route = playback.map_or(self.route, |frame| frame.route());
         let opened = self.open;
@@ -71,11 +70,9 @@ impl Folders {
                     if playback.is_some() {
                         spacer().height(28.).show(ui);
                     } else {
-                        row().width_full().height(28.).align(Align::Center).gap(8.).show(ui, |ui| {
-                            column().size(22., 22.).radius(6.).background(Color::Foreground)
-                                .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                                    text("F").font_size(12.).weight(700).color(Color::Panel).show(ui);
-                                });
+                        control_row(8.).size(FULL, 28.).show(ui, |ui| {
+                            column().square(22.).radius(6.).background(Color::Foreground).center()
+                                .child(text("F").font_size(12.).weight(700).color(Color::Panel)).show(ui);
                             if action("Fieldwork").height(28.).padding_x(2.).show(ui).clicked() {
                                 next_route = Some(Route::Selects);
                             }
@@ -89,8 +86,8 @@ impl Folders {
                             ).width(185.).gap(3.).attached_origin().show(ui, |ui| {
                                 let mut chosen = None;
                                 for (index, name) in PARENTS.iter().enumerate() {
-                                    if action(name).key(index).icon(&crate::icons::FOLDER).width_full()
-                                        .height(30.).justify(Justify::Start).show(ui).clicked()
+                                    if action(name).key(index).icon(&crate::icons::FOLDER).size(FULL, 30.)
+                                        .justify(Justify::Start).show(ui).clicked()
                                     {
                                         chosen = Some(index);
                                     }
@@ -120,7 +117,7 @@ impl Folders {
                             }
                         });
                     }
-                    column().width_full().height(180.).position(Position::Relative).clip(true).show(ui, |ui| {
+                    column().size(FULL, 180.).position(Position::Relative).clip(true).show(ui, |ui| {
                         for page in [
                             Route::Holiday,
                             Route::Selects,
@@ -150,23 +147,23 @@ impl Folders {
                                 } else {
                                     (60., 45., 10., 11.)
                                 };
-                                row().key((page, index)).absolute(0., index as f32 * step).width_full()
-                                    .height(56.).translate(
+                                control_row(gap).key((page, index)).absolute(0., index as f32 * step)
+                                    .size(FULL, 56.).translate(
                                     0.,
                                     if playback.is_none() { 7. * (1. - presence) } else { 0. },
                                 ).opacity(presence).blur(if playback.is_some() && presence > 0.005 {
                                     4. * (1. - presence)
                                 } else {
                                     0.
-                                }).align(Align::Center).gap(gap).show(ui, |ui| {
-                                    column().size(tile, tile).radius(radius).center()
+                                }).show(ui, |ui| {
+                                    column().square(tile).radius(radius).center()
                                         .background(Color::Literal(tint)).show(ui, |ui| {
                                             if matches!(
                                         page,
                                         Route::Holiday | Route::Parent(0)
                                     ) {
-                                                icon(&crate::icons::FOLDER).size(19., 19.)
-                                                    .color(Color::Panel).show(ui);
+                                                icon(&crate::icons::FOLDER).square(19.).color(Color::Panel)
+                                                    .show(ui);
                                             }
                                         });
                                     if playback.is_some()

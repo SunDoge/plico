@@ -100,7 +100,11 @@ impl TreeInner {
             if dx.max(dy) < slop {
                 return result;
             }
-            self.observe_pointer_down(id, &down, at);
+            let pod = self.pod_mut(id);
+            let position = pod.event_point(down.position.into()).into();
+            if let Some(widget) = pod.as_widget_mut() {
+                widget.observe_pointer_down(&PointerEvent { position, ..down }, at);
+            }
             let reply = self.dispatch_to(id, &UiEvent::Pointer(*ev));
             let accepted = reply.handled;
             result.merge(reply);

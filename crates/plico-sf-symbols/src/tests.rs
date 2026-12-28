@@ -81,36 +81,33 @@ fn unsupported_hosts_have_no_system_catalog_or_artwork() {
 #[test]
 fn retained_missing_symbols_keep_their_image_identity_and_layout() {
     use plico_renderer::{PaintCommand, SemanticRole};
-    use plico_tree::{TreeTester, TreeView, Ui, widgets::row};
+    use plico_tree::{TreeTester, Ui, widgets::row};
 
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            const WIDE: SvgAsset = SvgAsset::new(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4" fill="currentColor"/></svg>"#,
+    fn show(ui: &mut Ui<'_>) {
+        const WIDE: SvgAsset = SvgAsset::new(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4" fill="currentColor"/></svg>"#,
+        );
+        row().gap(4.).show(ui, |ui| {
+            symbol(
+                ui,
+                "plico.nonexistent.fallback",
+                SymbolOptions {
+                    size: Some(28.),
+                    color: Some(Color::Accent),
+                    fallback: Some(&WIDE),
+                    ..Default::default()
+                },
             );
-            row().gap(4.).show(ui, |ui| {
-                symbol(
-                    ui,
-                    "plico.nonexistent.fallback",
-                    SymbolOptions {
-                        size: Some(28.),
-                        color: Some(Color::Accent),
-                        fallback: Some(&WIDE),
-                        ..Default::default()
-                    },
-                );
-                symbol(ui, "plico.nonexistent.empty", SymbolOptions::default());
-            });
-        }
+            symbol(ui, "plico.nonexistent.empty", SymbolOptions::default());
+        });
     }
-    let tester = TreeTester::new(View);
+    let tester = TreeTester::new(plico_tree::testing::TestView(show));
     let default_size = f32::from(tester.source.tree.theme().metrics.font_size);
     for (name, side) in [
         ("plico.nonexistent.fallback", 28.),
         ("plico.nonexistent.empty", default_size),
     ] {
-        let node = tester.find(name).unwrap();
+        let node = tester.expect(name);
         assert_eq!(node.role, SemanticRole::Image);
         assert_eq!(
             [

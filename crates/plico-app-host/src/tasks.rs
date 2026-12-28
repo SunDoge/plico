@@ -72,11 +72,10 @@ impl<T, E> Task<T, E> {
     pub fn set_wake_callback(&mut self, wake: WakeCallback) {
         *self.wake.lock().expect("task wake poisoned") = wake;
     }
-    pub fn status(&self) -> &TaskStatus<T, E> {
-        &self.status
-    }
-    pub fn pending(&self) -> bool {
-        matches!(self.status, TaskStatus::Pending)
+    plico::field_getters! {
+        (&self);
+        status: &TaskStatus<T, E> => &self.status,
+        pending: bool => matches!(self.status, TaskStatus::Pending),
     }
     fn invalidate(&mut self) {
         if let Some(mailbox) = self.mailbox.take() {
@@ -236,11 +235,10 @@ pub struct TaskUi<'a, I, T, E> {
     pub(crate) commands: &'a mut Vec<TaskCommand<I>>,
 }
 impl<I, T, E> TaskUi<'_, I, T, E> {
-    pub fn status(&self) -> &TaskStatus<T, E> {
-        self.status
-    }
-    pub fn pending(&self) -> bool {
-        matches!(self.status, TaskStatus::Pending)
+    plico::field_getters! {
+        (&self);
+        status: &TaskStatus<T, E>,
+        pending: bool => matches!(self.status, TaskStatus::Pending),
     }
     pub fn start(&mut self, input: I) {
         self.commands.push(TaskCommand::Start(input));

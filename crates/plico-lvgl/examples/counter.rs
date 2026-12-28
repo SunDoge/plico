@@ -27,6 +27,7 @@ enum Error {
     #[snafu(display("snapshot write failed: {source}"))]
     Io { source: std::io::Error },
 }
+#[derive(Default)]
 struct Counter {
     count: u32,
     extra: bool,
@@ -41,12 +42,8 @@ impl Counter {
             text("Plico / LVGL").font_size(24.).show(ui);
             fmt!("Count: {}", self.count).show(ui);
             row().gap(12.).show(ui, |ui| {
-                if button("Increment").disabled(self.disabled).primary().show(ui).clicked() {
-                    self.count += 1;
-                }
-                if button("Toggle extra").show(ui).clicked() {
-                    self.extra = !self.extra;
-                }
+                button("Increment").disabled(self.disabled).primary().on_click(|| self.count += 1).show(ui);
+                button("Toggle extra").toggle_on_click(&mut self.extra).show(ui);
             });
             if self.extra && button("Extra action").show(ui).clicked() {
                 self.count += 10;
@@ -92,10 +89,8 @@ fn main() -> Result<(), Error> {
     };
     let mut tree = Tree::new();
     let mut app = Counter {
-        count: 0,
-        extra: false,
-        disabled: false,
         rows: vec![1, 2],
+        ..Default::default()
     };
     let mut adapter = TreeAdapter::new(&driver).context(BackendSnafu)?;
     frame(&mut tree, &mut app, &mut adapter)?;
@@ -172,9 +167,7 @@ fn main() -> Result<(), Error> {
             if adapter.dispatch(&mut tree) > 0 {
                 frame(&mut tree, &mut app, &mut adapter)?;
             }
-            std::thread::sleep(std::time::Duration::from_millis(u64::from(
-                delay.clamp(1, 16),
-            )));
+            std::thread::sleep(Duration::from_millis(u64::from(delay.clamp(1, 16))));
         }
         println!("window closed: count={}", app.count);
     }

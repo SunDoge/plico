@@ -155,13 +155,11 @@ pub(super) fn validate_launch_command(command: &str) -> std::io::Result<()> {
     let candidates: Vec<PathBuf> = if path.components().count() > 1 {
         vec![path]
     } else {
-        std::env::var_os("PATH")
-            .map(|path| {
-                std::env::split_paths(&path)
-                    .map(|directory| directory.join(command))
-                    .collect()
-            })
-            .unwrap_or_default()
+        std::env::var_os("PATH").map_or_default(|path| {
+            std::env::split_paths(&path)
+                .map(|directory| directory.join(command))
+                .collect()
+        })
     };
     let mut found_non_executable = false;
     for candidate in candidates {
@@ -248,18 +246,13 @@ pub(super) fn spawn_child_reaper(
 }
 
 pub(super) fn default_shell_command() -> String {
-    #[cfg(windows)]
-    {
-        std::env::var("COMSPEC")
-            .ok()
-            .filter(|command| !command.is_empty())
-            .unwrap_or_else(|| "cmd.exe".into())
-    }
-    #[cfg(not(windows))]
-    {
-        std::env::var("SHELL")
-            .ok()
-            .filter(|command| !command.is_empty())
-            .unwrap_or_else(|| "/bin/sh".into())
-    }
+    let (key, fallback) = if cfg!(windows) {
+        ("COMSPEC", "cmd.exe")
+    } else {
+        ("SHELL", "/bin/sh")
+    };
+    std::env::var(key)
+        .ok()
+        .filter(|command| !command.is_empty())
+        .unwrap_or_else(|| fallback.into())
 }

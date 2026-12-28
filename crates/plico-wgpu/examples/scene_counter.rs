@@ -1,5 +1,5 @@
 //! Real Plico declarations -> runtime/Taffy -> shared Scene -> wgpu, without Vello replay.
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 mod demo {
     use ::image::{self, ImageEncoder};
     use plico::ImageAsset;
@@ -20,11 +20,11 @@ mod demo {
     #[rustfmt::skip]
     fn content(ui: &mut Ui<'_>, count: &mut i32, asset: &ImageAsset) {
         column().size_full().padding(32.).gap(18.).background(Color::Surface).show(ui, |ui| {
-            row().gap(14.).align(Align::Center).show(ui, |ui| {
+            control_row(14.).show(ui, |ui| {
                 avatar("Sample avatar").image(asset).size(48.).show(ui);
                 text("Plico / wgpu").font_size(26.).weight(600).show(ui);
                 svg_source(r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="14" fill="#dcfce7"/><path d="M9 16l5 5 10-11" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##)
-                    .size(32., 32.).show(ui);
+                    .square(32.).show(ui);
             });
             text("Owned builders · retained Tree · system text").font_size(14.).color(Color::Muted).show(ui);
             column().padding(24.).gap(16.).radius(12.).background(Color::Panel).border(1., Color::Border)
@@ -34,14 +34,8 @@ mod demo {
                     text("中文与日本語の文字 · café · 👩‍💻").font_family("Noto Sans, Noto Sans CJK SC, sans-serif").font_size(14.)
                         .show(ui);
                     row().gap(10.).show(ui, |ui| {
-                        if button("Increment").primary().show(ui).clicked() {
-                            *count += 1;
-                            ui.request_rebuild();
-                        }
-                        if button("Reset").ghost().show(ui).clicked() {
-                            *count = 0;
-                            ui.request_rebuild();
-                        }
+                        button("Increment").primary().on_click(|| *count += 1).show(ui);
+                        button("Reset").ghost().on_click(|| *count = 0).show(ui);
                     });
                 });
         });
@@ -114,11 +108,11 @@ mod demo {
         Ok(())
     }
 }
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     demo::run()
 }
-#[cfg(not(all(target_os = "linux", feature = "system-text")))]
+#[cfg(not(linux_text))]
 fn main() {
     eprintln!("This shared-scene example currently requires Linux and system-text.");
 }

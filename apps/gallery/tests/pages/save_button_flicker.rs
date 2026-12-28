@@ -1,18 +1,16 @@
 //! Hovering and saving keep the Workspace action row stable in the presented Scene.
 use std::time::Duration;
 
-use super::support::center;
-
 use gallery::retained_gallery::RetainedGallery;
 use plico_renderer::{PaintCommand, Point, Scene, SemanticNode, SemanticRole};
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 const ACTIONS: [&str; 3] = ["Save changes", "Reset changes", "Archive project"];
 
 fn workspace(dirty: bool) -> TreeTester<RetainedGallery> {
     let mut gallery = RetainedGallery::default();
     gallery.workspace.projects[0].draft.autosave = dirty;
-    TreeTester::with_viewport(gallery, Size::new(1120., 820.))
+    TreeTester::with_viewport(gallery, (1120., 820.))
 }
 
 fn actions(ui: &TreeTester<RetainedGallery>) -> [SemanticNode; 3] {
@@ -25,14 +23,14 @@ fn move_pointer(ui: &mut TreeTester<RetainedGallery>, position: Point) {
 }
 
 fn glyph_counts(scene: &Scene) -> (usize, usize) {
-    scene
-        .flattened()
-        .commands
-        .iter()
-        .fold((0, 0), |(runs, count), command| match command {
-            PaintCommand::GlyphRun { glyphs, .. } => (runs + 1, count + glyphs.len()),
-            _ => (runs, count),
-        })
+    let (mut runs, mut count) = (0, 0);
+    scene.for_each_command(|command| {
+        if let PaintCommand::GlyphRun { glyphs, .. } = command {
+            runs += 1;
+            count += glyphs.len();
+        }
+    });
+    (runs, count)
 }
 
 #[test]
@@ -41,7 +39,7 @@ fn pointer_hover_and_save_keep_action_geometry_and_glyphs() {
     let original = actions(&ui).map(|node| (node.id, node.bounds));
     let glyphs = glyph_counts(&ui.scene);
     assert!(glyphs.0 > 0);
-    let save = center(original[0].1);
+    let save = Point::center_of(original[0].1);
     for tick in 0..12 {
         let position = if tick % 2 == 0 {
             Point {
@@ -49,7 +47,7 @@ fn pointer_hover_and_save_keep_action_geometry_and_glyphs() {
                 ..save
             }
         } else {
-            Point { x: 1100., y: 10. }
+            Point::new(1100., 10.)
         };
         move_pointer(&mut ui, position);
         ui.advance(Duration::from_millis(16));
@@ -80,10 +78,7 @@ fn pointer_sweep_keeps_workspace_actions_in_the_presented_scene() {
     for step in 0..40 {
         move_pointer(
             &mut ui,
-            Point {
-                x: 40. + f64::from(step) * 26.,
-                y: 80. + f64::from(step % 7) * 90.,
-            },
+            Point::new(40. + f64::from(step) * 26., 80. + f64::from(step % 7) * 90.),
         );
         ui.advance(Duration::from_millis(16));
         assert_eq!(actions(&ui).map(|node| (node.id, node.bounds)), original);
@@ -102,13 +97,13 @@ fn incremental_workspace_scene_matches_a_cold_tree_on_hover() {
             .unwrap()
     };
     let original = image(&ui);
-    let hover = center(actions(&ui)[0].bounds);
+    let hover = Point::center_of(actions(&ui)[0].bounds);
     let mut changed = false;
     for index in 0..6 {
         let point = if index % 2 == 0 {
             hover
         } else {
-            Point { x: 1100., y: 10. }
+            Point::new(1100., 10.)
         };
         move_pointer(&mut ui, point);
         ui.advance(Duration::from_secs(1));

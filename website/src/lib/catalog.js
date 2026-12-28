@@ -205,8 +205,8 @@ const documentedFamilies = [
         slug: 'table', name: 'Table', description: 'Render aligned columns with selectable rows.', usage: 'Use the same column definitions for the header and rows. Scope each row with a stable data key.',
         api: [
           ['TableColumn::new(label, weight)', 'Define the heading and relative width of one column.'],
-          ['table_header(ui, &columns)', 'Draw headings using the shared column definitions.'],
-          ['table_row(ui, key, selected, &columns, cells)', 'Draw a row using the same column widths as its headings.'],
+          ['table_header(&columns).show(ui)', 'Draw headings using the shared column definitions.'],
+          ['table_row(key, &columns, cells).selected(selected).show(ui)', 'Draw a row using the same column widths as its headings.'],
         ],
       },
       {
@@ -229,7 +229,7 @@ const documentedFamilies = [
       {
         slug: 'progress', name: 'Progress', description: "Show measurable completion as a labeled bar.", usage: "Pass a fraction in the range 0 to 1.",
         api: [
-          ["progress(ui, label, fraction)", "Draw a progress bar with an accessible current value."],
+          ["progress_bar(label, fraction).show(ui)", "Draw a progress bar with an accessible current value."],
         ],
       },
       {
@@ -247,7 +247,7 @@ const documentedFamilies = [
       {
         slug: 'spinner', name: 'Spinner', description: "Show that work is in progress.", usage: "Use a spinner while waiting for work with no measured completion.",
         api: [
-          ["spinner(ui, size)", "Draw an animated indeterminate indicator."],
+          ["spinner(size).show(ui)", "Draw an animated indeterminate indicator."],
         ],
       },
     ],

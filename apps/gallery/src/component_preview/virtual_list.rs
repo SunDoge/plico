@@ -7,9 +7,7 @@ use plico_tree::prelude::*;
 pub(super) fn preview(ui: &mut Ui<'_>) {
     column().width(244.).show(ui, |ui| {
         each(0..500).item_height(30.).height(172.).show(ui, |ui, index| {
-            row().size_full().align(Align::Center).padding_x(8.).show(ui, |ui| {
-                fmt!("Build {}", index + 1).show(ui);
-            });
+            row().size_full().align(Align::Center).padding_x(8.).child(fmt!("Build {}", index + 1)).show(ui);
         });
     });
 }

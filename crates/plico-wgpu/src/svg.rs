@@ -1,9 +1,6 @@
 //! Cached resvg raster fallback for retained SVG trees. No Vello scene translation.
 use crate::byte_lru::ByteLru;
-use crate::image::premultiplied_rgba;
-use crate::mask::CoveragePixels;
-use crate::path::RasterImage;
-use crate::{Error, Result};
+use crate::{Error, Result, image::premultiplied_rgba, mask::CoveragePixels, path::RasterImage};
 use plico_renderer::SvgDocument;
 use resvg::tiny_skia::{Pixmap, PixmapMut, Transform};
 use std::sync::Arc;
@@ -81,9 +78,7 @@ impl SvgRasterSize {
             || ch > 16384
             || u64::from(cw) * u64::from(ch) * 4 > 64 * 1024 * 1024
         {
-            return Err(Error::InvalidInput {
-                reason: "SVG raster exceeds dimensions/64 MiB limit".into(),
-            });
+            return Err(Error::invalid("SVG raster exceeds dimensions/64 MiB limit"));
         }
         Ok(Self {
             input: [width, height],
@@ -128,9 +123,7 @@ impl SvgCache {
             .pre_rotate(f32::from(ticks) / 16.)
             .pre_translate(-(width as f32) * 0.5, -(height as f32) * 0.5)
             .pre_scale(width as f32 / size.width(), height as f32 / size.height());
-        let allocation_error = || Error::InvalidInput {
-            reason: "SVG raster allocation failed".into(),
-        };
+        let allocation_error = || Error::invalid("SVG raster allocation failed");
         let bytes = cw as usize * ch as usize;
         let (image, bytes) = if mask {
             // Like MyGO's icon canvas, reuse the RGBA working buffer and

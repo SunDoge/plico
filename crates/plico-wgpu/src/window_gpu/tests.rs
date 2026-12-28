@@ -1,6 +1,7 @@
 use super::*;
-use crate::WgpuWindow;
-use crate::window::native_tests::Drawable;
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
+use crate::{WgpuWindow, window::native_tests::Drawable};
 use peniko::Color;
 use plico_renderer::Scene;
 use std::time::{Duration, Instant};
@@ -53,12 +54,9 @@ fn windows_share_one_device_and_keep_independent_frames() {
 
         let mut plus_scene = Scene::new();
         let area = kurbo::Rect::new(0.0, 0.0, 8.0, 8.0);
-        plus_scene.push_layer(
-            peniko::Compose::Plus,
-            0.5,
-            kurbo::Affine::IDENTITY,
+        plus_scene.push_clipped_layer(
+            plico_renderer::Layer::new(0.5).blend(peniko::Compose::Plus),
             &area,
-            None,
         );
         plus_scene.fill_shape(Color::WHITE, &area);
         plus_scene.pop_layer();
@@ -220,8 +218,7 @@ fn private_windows_never_export_the_shared_queue() {
 #[test]
 #[ignore = "requires Wayland, opaque RGBA8 Vulkan presentation and a separate test process"]
 fn wayland_private_swapchains_retire_independently() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
+    use crate::render_fixture::{backdrop_copy, static_effect};
     let mut wayland = wayland_fixture::Fixture::connect();
     {
         let mut open = || {
@@ -237,26 +234,17 @@ fn wayland_private_swapchains_retire_independently() {
         assert!(Rc::ptr_eq(&a.device, &b.device));
         let draw = |gpu: &mut WgpuWindow, x: f64| {
             let mut scene = Scene::new();
-            scene.fill_shape(Color::WHITE, &Rect::new(x, 2., x + 12., 14.));
+            scene.fill_rect(Color::WHITE, [x, 2., x + 12., 14.]);
             assert!((0..8).any(|_| gpu.present(&scene, Color::BLACK).unwrap()));
             assert!(gpu.swap.is_some());
             assert!(!gpu.last_present_skipped());
         };
         let size = b.configured_size;
-        let layout = crate::readback::Layout {
-            size,
-            pitch: (size[0] * 4).div_ceil(256) * 256,
-        };
+        let layout = crate::readback::Layout::rgba(size);
         let buffer = layout.allocate(&b.device.device, "Wayland presented pixels");
         b.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         let verify = |gpu: &mut WgpuWindow| {
-            let rx = layout.map(&buffer);
-            gpu.device
-                .device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .unwrap();
-            rx.recv().unwrap().unwrap();
-            let actual = layout.pixels(&buffer).unwrap();
+            let actual = layout.read_sync(&gpu.device.device, &buffer);
             let (_, expected) = gpu.read_retained_rgba().unwrap().unwrap();
             assert!(
                 actual == expected,
@@ -268,25 +256,22 @@ fn wayland_private_swapchains_retire_independently() {
             draw(&mut b, (20 - i) as f64);
         }
         verify(&mut b);
-        // Exercise the same swapchain handoff as a resize, without
-        // relying on the compositor accepting a requested window size.
-        b.configure_window_surface().unwrap();
+        // Grow into a new swapchain and reuse its spare pixels when shrinking.
+        // The fixture keeps the logical size fixed for the pixel comparison.
+        b.resize(size[0] + 1, size[1] + 1);
+        assert!(b.fit_surface().unwrap());
+        let allocated = b.buffer_extent;
+        assert!(allocated[0] > size[0] + 1 && allocated[1] > size[1] + 1);
+        b.resize(size[0], size[1]);
+        assert!(b.fit_surface().unwrap());
+        assert_eq!(b.buffer_extent, allocated);
         b.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         draw(&mut b, 23.);
         verify(&mut b);
         let views: Vec<_> = a.swap.as_ref().unwrap().cached_views().cloned().collect();
         assert!(!views.is_empty());
         // An effect reading its backdrop needs a conventional retained target.
-        let mut text = TextContext::new();
-        let mut paint = PaintContext::new(96., 64., 1., &mut text);
-        let effect = ShaderEffectSource::with_backdrop(
-            "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
-            true,
-        )
-        .unwrap();
-        paint.draw_shader_effect(ShaderEffectId::new(), effect, 0., [].as_slice().into());
-        let mut scene = Scene::new();
-        scene.append_scene(paint.finish(), Affine::IDENTITY);
+        let scene = Scene::from(static_effect(backdrop_copy(), [96., 64.]));
         assert_eq!(a.configured_size, size);
         a.swap.as_mut().unwrap().images.capture = Some((layout, buffer.clone()));
         assert!((0..8).any(|_| a.present(&scene, Color::WHITE).unwrap()));

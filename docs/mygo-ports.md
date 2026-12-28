@@ -1,15 +1,16 @@
 # MyGO 组件移植覆盖
 
 本文对照本机 MyGO `docs/ui` 的组件清单，记录 Plico 已移植的控件、已知的行为差异和
-由既有子系统覆盖的项。表中的说明列记录现有行为；完整对齐还需逐项验证键盘、辅助功能、
-过渡和平台呈现。
+由既有子系统覆盖的项。完整对齐还需逐项验证键盘、辅助功能、过渡和平台呈现。
+涉及 `UiContext` 和 `plico-runtime` 的段落记录早期移植行为，相关测试链接固定在移除旧运行时之前。
+当前组件写法见[桌面控件](desktop-widgets.md)和[接口迁移表](backend-cleanup.md)。
 
 全仓库范围与平台服务迁移见[全功能清单](mygo-migration.md)。
 
 ## Loading.dev 加载动画
 
 `plico::widgets::loading` 按 MyGO `plugins/loading` 的 29 种指示器移植。用
-`loading_indicator(cx, kind, label, options)` 创建有名称的未知进度控件。
+`loading_indicator(kind, label).options(options).show(ui)` 创建有名称的未知进度控件。
 `LoadingKind::ALL` 与上游顺序相同。`LoadingKind::paint` 可将动画居中绘制在自定义容器内。
 默认高度为 20 个逻辑像素，颜色跟随主题前景。选项可指定周期、缓动、线帽和部分形状的方向。
 暂停会保留当前姿势，系统请求减弱动态效果时会切换到各自的静止姿势。
@@ -119,8 +120,8 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。原生 Wayland 后端保留主触点按下时的序列号，用于触屏启动系统拖放。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略。仅激活上级链接时写入索引并报告变化。路径缩短或清空时保留上次选择，空路径保留导航区域 |
-| Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
-| Spinner | `spinner` / `spinner_with` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |
+| Meter | `gauge` / `.levels(...)` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
+| Spinner | `spinner` / `.label(...).color(...)` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |
 | Rating | `rating` / `rating_labeled` | MyGO 矢量星形、逐星悬停预览、再次点击清除。RTL 镜像排列和横向按键，整组对外是一个整数滑块。 |
 | Stepper | `stepper` | 吸附、夹取、按住 400 ms 后每 80 ms 重复 |
 | Split | `split` / `split_vertical` / `split_percent` / `split_vertical_percent` | divider 拖动，像素或百分比 |
@@ -133,7 +134,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
 | Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。按历史距离保留最多十个已构建的隐藏页面及其输入与滚动状态，跳过未显示过的记录。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
-| Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
+| Date input | `date_input(label, &mut date)` | 默认使用地区的数字日期格式和周首，可用 `.week_start(…)` 覆盖。确认或取消后归还焦点。 |
 | Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用。数值框、小数框、滑块和分隔条将单次增减的步长传给桌面无障碍桥接层 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |
 | Sticky | `Layout::sticky` / `sticky_bottom` / `sticky_inline_start` / `sticky_inline_end` | 四条边均支持按逻辑像素或百分比吸附，横向随阅读方向镜像。两侧约束无法同时满足时，纵向优先顶部，横向优先逻辑起始边。对应的 `_percent` 方法以该轴最近滚动容器边框内的尺寸为基准，容器尺寸变化时重新计算。吸附按布局后的外边距定位，并以父容器内容区限制移动距离。 |
@@ -143,15 +144,15 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Accordion / AccordionBase | `accordion` / `accordion_base` | 默认边框和无样式容器共用标题导航。上下、Home、End 跳过禁用标题及面板内容，Tab 可进入面板。 |
 | AccordionItem / Collapsible / CollapsibleBase | `accordion_item` / `collapsible` / `collapsible_base` | 独立开合，Enter 和空格激活。主题版可通过 `accordion_item_with_response` 和 `collapsible_with_response` 读取本次标题激活及面板返回值，标题展开语义与输入同帧更新。自定义标题获得同一份 200 ms 开合进度。默认箭头按进度旋转并镜像 RTL，面板过渡时裁剪，退出时停止交互，减少动态效果时立即切换。 |
 | Segmented | `segmented` / `segmented_control` / `segmented_base` | 单一 Tab 停靠点、方向键选择、等宽与省略、自定义分段 |
-| Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
+| Progress | `progress_bar` / `.heading(true)` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `badge_colored` / `avatar` / `ruby_text` | 徽章支持显式底色和字色。具名头像以全名作为图片的无障碍名称，按全名生成稳定底色，以首末词的首字符作为默认缩写；照片居中裁切。 |
-| Calendar | `calendar` / `calendar_browse` | 单一 Tab 停靠点、方向键和翻月、浏览与范围模式、当前日期语义 |
+| Calendar | `calendar(&mut state)` | 单一 Tab 停靠点、方向键和翻月、范围选择、当前日期语义。`.browse(true)` 在确认后才改变选择。自绘日期单元格可复用 `CalendarDate::month_grid`。 |
 | Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。禁用控件也可解释原因，点击不可用的菜单项时保留提示。 |
 | Overlay focus | `modal` / `popover` | 空弹层隔离背景输入，关闭时先归还焦点，再完成退出动画 |
 | Select / Combobox / Autocomplete | `select` / `combobox` / `combobox_base` / `autocomplete` | 自定义组合框可绑定查询与展开状态，配置面板、输入框与选项外观，单独接收选择值。空结果可显示文字并在出现时播报一次。组合框、自动补全和绑定候选的标签输入共用方向键导航。没有匹配项时，第一次 Escape 结束候选交互，第二次可关闭父对话框。候选列表缩短时，高亮保留在有效范围内。主题组合框和自动补全可配置宽度、占位文字、首次聚焦和主动聚焦。 |
 | Token field | `token_field` | 手输、粘贴和应用写入的绑定草稿共用逗号分词，保留末段继续编辑。输入法提交后才生成标签。可直接设置字段宽度，标签换行与建议浮层共用字段宽度。删除按钮的无障碍名称随语言切换 |
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
-| Outline | `outline` / `outline_table` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-tyle-tests/tests/collections.tyl) |
+| Outline | `outline(...).show` / `.show_cells` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-tyle-tests/tests/collections.tyl) |
 | Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建。字号变化时选中行移到视口顶部，到达列表末尾时保持底部对齐。关闭后恢复触发控件焦点。[交互回归](../apps/gallery-tyle-tests/tests/command-palette.tyl) |
 | Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。组件浏览器提供月销售柱图、实时曲线、堆叠面积、散点、圆环、延迟和对称对数七个独立入口，与 Gallery 图表页共用实现。[图表交互回归](../apps/gallery-tyle-tests/tests/charts.tyl)。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-tyle-tests/tests/charts.tyl) |
 | Diff viewer | `plico_editor::retained_diff::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
@@ -169,7 +170,7 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 | Shader | `shader` | WGSL surface |
 | Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。在树内按 Ctrl+C（macOS 为 Cmd+C）或右键选择 Copy element，可复制包含折叠后代和完整文本的子树。Computed 页用实际排版结果展示盒模型、尺寸和计算值，右键 Copy computed 可导出 CSS。属性面板按 Element、State、Accessibility 分组显示声明和交互状态，右键 Copy properties 可复制这些行。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。有至少两个可见常规流子项的 flex 容器带有可切换的 flex 标记，点击后在页面上以斜线标出空隙，虚线标出内容边界。grid 标记按实际排版结果叠加行列边界、编号和间隙，空轨道和跨列内容同样可检查。指向元素树行或面包屑时，内容区以四色区分外边距、边框、内边距和内容，并显示元素信息；树持有焦点时会回到选中项。在任一标签页点击工具栏的 Pick element 可切回 Elements 并启动拾取。点击该按钮或按 Ctrl+Shift+C（macOS 为 Cmd+Shift+C）可在页面上预览并选中指针下最深的元素，元素树自动展开；拾取点击不会激活业务控件，Escape 取消拾取。默认打开 Styles 页，可查看和复制当前元素的尺寸、间距、边框、底色和溢出等规则，保留百分比和 auto 单位。Styles 和 Copy styles 按最近的声明来源列出字体族、字号、字重和前景色；子元素显式设置相同值也会遮蔽祖先规则。旧快照缺少声明来源时按父子值差异推断。Performance 页按最近 120 个宿主帧显示 CPU 构建、布局与绘制耗时，柱图从左到右排列。桌面宿主提供显示器刷新率时标出每帧预算。Issues 页保留最近 50 个不同的声明错误，按最新顺序显示，重新打开面板仍可查看。重复键错误仍会拒绝当前帧。工具栏的 RTL 按钮可翻转被检查内容的阅读方向，桌面检查器保持靠右。可拖动分隔线调整宽度，面板至少保留 260 像素，内容区至少保留 160 像素。窗口窄于 520 像素时桌面两栏等宽，iOS 和 Android 则将面板停靠在底部，占高度的 55%。交互式样式编辑仍待对齐。 |
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
-| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` | 用 `axis` 或 `both_axes` 选择滚动轴。通过 `scroll().scroll_to(offset)` 请求偏移，或用 `reveal_item`、`reveal_range` 显示内容。通过 `show_with_offset` 读取实际滚动位置。 |
+| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` | 用 `axis` 或 `both_axes` 选择滚动轴。通过 `scroll().scroll_to(offset)` 请求偏移，或用 `reveal_item`、`reveal_range` 显示内容。通过 `show_with_viewport(ui, \|ui, port\| ...)` 读取 `port.offset`、`port.max` 和 `port.moved_back`。 |
 
 Split、SplitButton、GridView、Table、Outline 和 OutlineTable 默认继承父容器的阅读方向。切换父容器方向后，分隔条移动、网格选项位置和树节点展开按键随之更新。各控件仍可用 `.direction(...)` 覆盖父容器设置。
 
@@ -221,7 +222,7 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 [Tyle 回归](../apps/gallery-tyle-tests/tests/anchored-popover.tyl)覆盖窄窗重排、RTL、
 翻转后的缩放原点和键盘焦点。锚点仅发生变换时，普通点锚定浮层复用上次的固有尺寸，
 同宽移动和翻转只需一次定位布局。移动未使用的锚点时，布局次数为零。多个独立浮层同时打开时只定位跟随移动的面板；若面板内还挂有子浮层，先更新父面板，再使用内部锚点的新坐标定位子面板。Tab 顺序将子浮层控件排在其锚点之后。侧向空间收窄时仍按实际宽度重排，Tyle 逐步对比移动后和首次打开的几何结果。
-[运行时测试](../crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
+[旧版运行时测试](https://github.com/SunDoge/plico/blob/9fe8e617fb10b2a4ec508197acee0eb1ef95777c/crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
 RTL、嵌套焦点和自定义下拉的键盘行为。
 
 ## 可自定义外观的菜单族
@@ -238,7 +239,7 @@ RTL、嵌套焦点和自定义下拉的键盘行为。
 | 命令组 | `menu_item` 支持命令、选框、单选和自定义外观。 `menu_group` 为纵向单一停靠点，优先选中的命令，左右在组内移动。文本前缀跳转复用框架的类型搜索。 |
 | 命令标注 | 自绘菜单项支持副标题、尾部值、提示和平台格式的快捷键。自定义标签内容保留命令名及两侧标注，屏幕阅读器分别读取名称、描述和快捷键。 |
 
-[运行时测试](../crates/plico-runtime/tests/drawn_menu_bases.rs)验证级联、指针意图计时、位置和焦点。
+[旧版运行时测试](https://github.com/SunDoge/plico/blob/9fe8e617fb10b2a4ec508197acee0eb1ef95777c/crates/plico-runtime/tests/drawn_menu_bases.rs)验证级联、指针意图计时、位置和焦点。
 无障碍树把焦点公布为当前菜单面板，并用 active descendant 指向高亮命令，
 标出每组及散列命令的序号和总数。Windows 键盘可高亮禁用命令，Linux 与 macOS 跳过它们。禁用命令可以显示悬停提示。
 macOS Control-click 已接入桌面事件路径，待真机验收。
@@ -257,7 +258,7 @@ macOS 使用 AppKit 的副标题、提示和键等价。Windows 与 Linux 的菜
 | Menu button | 自绘与原生菜单从触发器逻辑起始边打开。自定义按钮可附原生菜单。 | 指针按下打开，Enter、Space、Up 和 Down 可从键盘打开，公布菜单关系与展开状态。 |
 | Split button | 主区段与箭头共用底色、外边框和分隔线。与普通按钮等高，自绘与原生箭头等宽，RTL 时交换区段和外侧圆角。焦点环在两个区段上方绘制。 | 单一 Tab 停靠点记住焦点，方向键切换区段，Alt+Down 从主区段打开菜单。溢出保留两条命令。 |
 
-[按钮菜单测试](../crates/plico-runtime/tests/native_menu_button.rs)覆盖自定义触发面、按下开合、
+[旧版按钮菜单测试](https://github.com/SunDoge/plico/blob/9fe8e617fb10b2a4ec508197acee0eb1ef95777c/crates/plico-runtime/tests/native_menu_button.rs)覆盖自定义触发面、按下开合、
 RTL 对齐、按钮高度、箭头宽度、溢出路由和窗口激活变化。
 `UiContext::window_active()` 在原生菜单接管焦点期间仍返回 true。
 把 `Theme::inactive_accent` 设成 `Some(theme.accent)` 可保留主按钮的强调色。
@@ -307,7 +308,7 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
   主题版也共用展开派发和序号投影。
 - `UiContext::focus_visible()` 让应用控制自定义行的键盘焦点外观。
 
-[运行时测试](../crates/plico-runtime/tests/tree_base.rs)覆盖展开重排、Tab 焦点恢复、
+[旧版运行时测试](https://github.com/SunDoge/plico/blob/9fe8e617fb10b2a4ec508197acee0eb1ef95777c/crates/plico-runtime/tests/tree_base.rs)覆盖展开重排、Tab 焦点恢复、
 嵌套语义、指针展开、RTL 和主题版披露动作。大规模树的虚拟化由现有 Outline 承担。
 
 ## 从 C# 组件包补齐的 Rust 入口
@@ -342,7 +343,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   [APNG 回归](../crates/plico-video/tests/frame_clock/apng.rs)
   浏览器可以从内存加载编码视频。Chromium 已验证 VP9 画面、Opus 音频、跳转、循环和资源释放，
   测试入口为 `bun run test:browser-video`。Firefox 已通过同一套回归，Safari 待验收。
-  可选 mpv 后端支持桌面文件和内存输入，Linux 已验证定位和替换后的资源释放。
+  桌面端用 GStreamer 打开本地文件、网络地址或内存数据，支持暂停、跳转和循环播放。
   [系统播放器用法](video.md)
   [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)
 - Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。
@@ -372,7 +373,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   `windows_webview::WebViews` 把 WebView2 放在 DX12 表面下方的 DirectComposition 树中。
   Linux 可通过 `linux-webview` feature 启用 WebKitGTK 4.1。原生 Wayland 下由 GTK 离屏绘制网页，Tree 按布局和裁剪顺序合成，再绘制上层子控件。每页只保留最新待提交帧。
   Linux 示例使用 `cargo run -p examples --example web_view --features linux-webview`。
-  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(key).show(ui, children)`。macOS 使用 `cargo run --example web_view --features macos-webview`。
+  三端统一使用 `load_url(&url)` 和 `load_html(html)`，WebKit 另可通过 `load_html_with_base(html, &base)` 解析相对资源。布局入口为 `web_view(key).show(ui, children)`。macOS 使用 `cargo run --example web_view --features macos-webview`。
   Windows 在 `plico-desktop` 上按需启用 `windows-webview`，示例使用 `cargo run --example web_view --features windows-webview`。
   Windows 需要 WebView2 Runtime，并已接入鼠标按键、
   拖拽期间的事件捕获、滚轮、常见系统光标和点击聚焦。触摸按指分别路由，

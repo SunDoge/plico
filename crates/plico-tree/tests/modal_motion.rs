@@ -1,9 +1,6 @@
-use std::time::Duration;
-
 use kurbo::Shape;
 use peniko::Brush;
-use plico_renderer::{FrameSource, PaintCommand, SemanticAction};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 struct Demo {
     open: bool,
@@ -36,7 +33,7 @@ fn tester() -> TreeTester<Demo> {
             label: "Original body",
             builds: 0,
         },
-        Size::new(600., 500.),
+        (600., 500.),
     )
 }
 
@@ -79,7 +76,7 @@ fn animated_modal_samples_one_channel_and_freezes_then_reuses_the_content() {
     let mut ui = tester();
     assert!(ui.frame_pending());
     assert!(visual(&ui).is_none());
-    let local = ui.find("Local 1").unwrap().id;
+    let local = ui.expect("Local 1").id;
     let builds = ui.view().builds;
     let mut entrance = Vec::new();
     for ms in [16, 19, 35] {
@@ -96,17 +93,13 @@ fn animated_modal_samples_one_channel_and_freezes_then_reuses_the_content() {
     }
     assert_eq!(ui.view().builds, builds);
 
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.open = false;
         view.label = "Fresh body";
     });
-    ui.frame();
     assert_eq!(ui.view().builds, builds);
     assert!(ui.find("Original body").is_none());
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target: local })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target: local }));
     ui.advance(Duration::from_millis(70));
     let (halfway, y) = visual(&ui).unwrap();
     assert!((0. ..1.).contains(&halfway));
@@ -114,15 +107,13 @@ fn animated_modal_samples_one_channel_and_freezes_then_reuses_the_content() {
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.view().builds, builds);
 
-    ui.source.update(|view| view.open = true);
-    ui.frame();
+    ui.update(|view| view.open = true);
     assert!((visual(&ui).unwrap().0 - halfway).abs() < 0.001);
-    assert_eq!(ui.find("Local 1").unwrap().id, local);
+    assert_eq!(ui.expect("Local 1").id, local);
     assert!(ui.find("Fresh body").is_some());
     ui.advance(Duration::from_millis(140));
     assert_eq!(visual(&ui).unwrap().0, 1.);
-    ui.source.update(|view| view.open = false);
-    ui.frame();
+    ui.update(|view| view.open = false);
     ui.advance(Duration::from_millis(140));
     assert!(visual(&ui).is_none());
     assert!(!ui.frame_pending());
@@ -134,8 +125,7 @@ fn reduced_motion_finishes_mount_and_exit_immediately() {
     ui.set_reduced_motion(true);
     assert_eq!(visual(&ui).unwrap().0, 1.);
     assert!(!ui.frame_pending());
-    ui.source.update(|view| view.open = false);
-    ui.frame();
+    ui.update(|view| view.open = false);
     assert!(visual(&ui).is_none());
     assert!(ui.find("Local 1").is_none());
     assert!(!ui.frame_pending());
@@ -143,23 +133,18 @@ fn reduced_motion_finishes_mount_and_exit_immediately() {
 
 #[test]
 fn custom_tween_uses_the_same_deadline_for_paint_and_unmount() {
-    struct Panel(bool);
-    impl TreeView for Panel {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            modal("Custom", self.0)
-                .tween(Duration::from_millis(220), plico::Easing::Linear)
-                .show(ui, |ui| {
-                    text("Body").color(Color::Literal(0xff0000)).show(ui);
-                });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Panel(true), Size::new(600., 500.));
+    let mut ui = TreeTester::render_with((600., 500.), true, |state: &mut bool, ui| {
+        modal("Custom", *state)
+            .tween(Duration::from_millis(220), Easing::Linear)
+            .show(ui, |ui| {
+                text("Body").color(Color::Literal(0xff0000)).show(ui);
+            });
+    });
     ui.advance(Duration::from_millis(110));
     assert!((visual(&ui).unwrap().0 - 0.5).abs() < 0.001);
     ui.advance(Duration::from_millis(110));
     assert_eq!(visual(&ui).unwrap().0, 1.);
-    ui.source.update(|view| view.0 = false);
-    ui.frame();
+    ui.set_model(false);
     ui.advance(Duration::from_millis(165));
     assert!((visual(&ui).unwrap().0 - 0.25).abs() < 0.001);
     ui.advance(Duration::from_millis(55));

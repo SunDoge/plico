@@ -51,7 +51,7 @@ pub(super) struct LayerVersion {
 
 pub(super) struct LayerContents {
     version: LayerVersion,
-    pub(super) local: Option<Box<super::layer_content::Content>>,
+    pub(super) local: Option<Box<layer_content::Content>>,
     submitted: bool,
 }
 
@@ -407,9 +407,9 @@ impl Renderer {
         if replace || !self.context_charged[depth] {
             let bytes = u64::from(size[0]) * u64::from(size[1]) * 4;
             if self.frame_layer_bytes + bytes > 128 * 1024 * 1024 {
-                return Err(Error::InvalidInput {
-                    reason: "group backdrop context exceeds 128 MiB frame budget".into(),
-                });
+                return Err(Error::invalid(
+                    "group backdrop context exceeds 128 MiB frame budget",
+                ));
             }
             self.frame_layer_bytes += bytes;
             self.context_charged[depth] = true;
@@ -465,14 +465,12 @@ impl Renderer {
         };
         let bytes = u64::from(size[0]) * u64::from(size[1]) * 4 * planes;
         if self.layer_depth >= 16 {
-            return Err(Error::InvalidInput {
-                reason: format!(
-                    "isolated layer depth {} exceeds limit 16 ({}x{} target)",
-                    self.layer_depth + 1,
-                    size[0],
-                    size[1]
-                ),
-            });
+            return Err(Error::invalid(format!(
+                "isolated layer depth {} exceeds limit 16 ({}x{} target)",
+                self.layer_depth + 1,
+                size[0],
+                size[1]
+            )));
         }
         if inherited.is_none()
             && let Some(raster) = self.reuse_layer_raster(layer, raster_filter)
@@ -480,16 +478,14 @@ impl Renderer {
             return Ok(raster);
         }
         if self.frame_layer_bytes + bytes > 128 * 1024 * 1024 {
-            return Err(Error::InvalidInput {
-                reason: format!(
-                    "isolated layers exceed 128 MiB frame budget: {} bytes used, {} requested for {}x{} at depth {}",
-                    self.frame_layer_bytes,
-                    bytes,
-                    size[0],
-                    size[1],
-                    self.layer_depth + 1
-                ),
-            });
+            return Err(Error::invalid(format!(
+                "isolated layers exceed 128 MiB frame budget: {} bytes used, {} requested for {}x{} at depth {}",
+                self.frame_layer_bytes,
+                bytes,
+                size[0],
+                size[1],
+                self.layer_depth + 1
+            )));
         }
         self.frame_layer_bytes += bytes;
         self.layer_depth += 1;
@@ -582,7 +578,7 @@ impl Renderer {
                     workspace = Some(if in_place {
                         (
                             pipeline.foreground_workspace(&self.device, target, size),
-                            image.clone(),
+                            image,
                         )
                     } else {
                         let work = pipeline.workspace(&self.device, target, size);

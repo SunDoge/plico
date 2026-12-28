@@ -1,18 +1,17 @@
 //! Load GTK only for native Wayland dialogs that need it.
 mod file;
 
-#[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+#[cfg(not(gtk3_owner))]
 mod gtk4;
 
-use super::native::dialog::Queue;
-use crate::system::Dialog as Content;
+use super::{gtk_parent::GtkParent, native::dialog::Queue};
 use crate::{
     EffectResult, MessageDialogButtons as Buttons, MessageDialogLevel, MessageDialogRequest,
-    system::failed,
+    system::{Dialog as Content, failed},
 };
 use futures_util::future::{Either, select};
 use std::{
-    ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void},
+    ffi::{CStr, CString, c_char, c_int, c_uint, c_void},
     io::{self, Read},
     os::{fd::AsRawFd, unix::net::UnixStream},
     sync::OnceLock,
@@ -20,16 +19,16 @@ use std::{
 
 type Object = *mut c_void;
 type Response = unsafe extern "C" fn(Object, c_int);
-#[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+#[cfg(not(gtk3_owner))]
 type InitGtk3 = unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char) -> c_int;
 
 enum DialogLoop {
     Gtk3 {
         run: unsafe extern "C" fn(Object) -> c_int,
-        #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+        #[cfg(not(gtk3_owner))]
         init: InitGtk3,
     },
-    #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+    #[cfg(not(gtk3_owner))]
     Gtk4(gtk4::ModalLoop),
 }
 
@@ -44,17 +43,13 @@ const G_IO_HUP: c_uint = 16;
 const ACCEPT: c_int = -3;
 
 struct Gtk {
-    #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+    #[cfg(not(gtk3_owner))]
     set_backends: unsafe extern "C" fn(*const c_char),
     message: unsafe extern "C" fn(Object, c_int, c_int, c_int, *const c_char, ...) -> Object,
     set_title: unsafe extern "C" fn(Object, *const c_char),
     add_button: unsafe extern "C" fn(Object, *const c_char, c_int) -> Object,
     set_default_response: Response,
-    realize: unsafe extern "C" fn(Object),
-    get_window: unsafe extern "C" fn(Object) -> Object,
-    wayland_window_type: unsafe extern "C" fn() -> c_ulong,
-    is_a: unsafe extern "C" fn(Object, c_ulong) -> c_int,
-    set_parent: unsafe extern "C" fn(Object, *const c_char) -> c_int,
+    parent: GtkParent,
     present: unsafe extern "C" fn(Object),
     event_loop: DialogLoop,
     respond: Response,
@@ -66,30 +61,17 @@ struct Gtk {
         Object,
     ) -> c_uint,
     remove_source: unsafe extern "C" fn(c_uint) -> c_int,
-    library: libloading::Library,
 }
 
 impl Gtk {
-    // The caller owns this GTK widget on the current thread.
-    unsafe fn bind_parent(&self, widget: Object, handle: &CStr) -> bool {
-        // SAFETY: The widget and loaded toolkit are live during this call.
-        unsafe {
-            (self.realize)(widget);
-            let window = (self.get_window)(widget);
-            !window.is_null()
-                && (self.is_a)(window, (self.wayland_window_type)()) != 0
-                && (self.set_parent)(window, handle.as_ptr()) != 0
-        }
-    }
-
     fn load() -> Result<Self, libloading::Error> {
         // GTK major versions cannot coexist in one process. The legacy
         // WebView and clipboard features already use GTK 3.
-        #[cfg(any(feature = "linux-webview", feature = "x11-clipboard"))]
+        #[cfg(gtk3_owner)]
         {
             Self::load_version("libgtk-3.so.0", false)
         }
-        #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+        #[cfg(not(gtk3_owner))]
         {
             let process = libloading::os::unix::Library::this();
             // SAFETY: only check for symbols, without invoking either function.
@@ -118,64 +100,46 @@ impl Gtk {
         // SAFETY: names and signatures are the GTK, GDK and GLib C APIs.
         // Keep the library and its dependencies alive for every stored symbol.
         unsafe {
-            let library = libloading::Library::new(soname)?;
-            macro_rules! symbol {
-                ($name:literal) => {
-                    *library.get(concat!($name, "\0").as_bytes())?
-                };
-                ($gtk3:literal, $gtk4:literal) => {
-                    if is_gtk4 {
-                        symbol!($gtk4)
-                    } else {
-                        symbol!($gtk3)
-                    }
-                };
-            }
+            let parent = GtkParent::load(soname, is_gtk4)?;
+            let library = parent.library();
             let event_loop = {
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+                #[cfg(not(gtk3_owner))]
                 if is_gtk4 {
-                    DialogLoop::Gtk4(gtk4::ModalLoop::load(&library)?)
+                    DialogLoop::Gtk4(gtk4::ModalLoop::load(library)?)
                 } else {
                     DialogLoop::Gtk3 {
-                        run: symbol!("gtk_dialog_run"),
-                        init: symbol!("gtk_init_check"),
+                        run: *library.get(b"gtk_dialog_run\0")?,
+                        init: *library.get(b"gtk_init_check\0")?,
                     }
                 }
-                #[cfg(any(feature = "linux-webview", feature = "x11-clipboard"))]
+                #[cfg(gtk3_owner)]
                 DialogLoop::Gtk3 {
-                    run: symbol!("gtk_dialog_run"),
+                    run: *library.get(b"gtk_dialog_run\0")?,
                 }
             };
             Ok(Self {
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
-                set_backends: symbol!("gdk_set_allowed_backends"),
-                message: symbol!("gtk_message_dialog_new"),
-                set_title: symbol!("gtk_window_set_title"),
-                add_button: symbol!("gtk_dialog_add_button"),
-                set_default_response: symbol!("gtk_dialog_set_default_response"),
-                realize: symbol!("gtk_widget_realize"),
-                get_window: symbol!("gtk_widget_get_window", "gtk_native_get_surface"),
-                wayland_window_type: symbol!(
-                    "gdk_wayland_window_get_type",
-                    "gdk_wayland_toplevel_get_type"
-                ),
-                is_a: symbol!("g_type_check_instance_is_a"),
-                set_parent: symbol!(
-                    "gdk_wayland_window_set_transient_for_exported",
-                    "gdk_wayland_toplevel_set_transient_for_exported"
-                ),
-                present: symbol!("gtk_window_present"),
+                #[cfg(not(gtk3_owner))]
+                set_backends: *library.get(b"gdk_set_allowed_backends\0")?,
+                message: *library.get(b"gtk_message_dialog_new\0")?,
+                set_title: *library.get(b"gtk_window_set_title\0")?,
+                add_button: *library.get(b"gtk_dialog_add_button\0")?,
+                set_default_response: *library.get(b"gtk_dialog_set_default_response\0")?,
+                present: *library.get(b"gtk_window_present\0")?,
                 event_loop,
-                respond: symbol!("gtk_dialog_response"),
-                destroy: symbol!("gtk_widget_destroy", "gtk_window_destroy"),
-                add_fd: symbol!("g_unix_fd_add"),
-                remove_source: symbol!("g_source_remove"),
-                library,
+                respond: *library.get(b"gtk_dialog_response\0")?,
+                destroy: if is_gtk4 {
+                    *library.get(b"gtk_window_destroy\0")?
+                } else {
+                    *library.get(b"gtk_widget_destroy\0")?
+                },
+                add_fd: *library.get(b"g_unix_fd_add\0")?,
+                remove_source: *library.get(b"g_source_remove\0")?,
+                parent,
             })
         }
     }
 
-    #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+    #[cfg(not(gtk3_owner))]
     fn initialize(&self) -> bool {
         // SAFETY: Called once, on the GTK owner thread before creating objects.
         unsafe {
@@ -190,6 +154,11 @@ impl Gtk {
     }
 }
 
+#[cfg(feature = "linux-webview")]
+pub(super) fn parent_api() -> Result<&'static GtkParent, String> {
+    Ok(&toolkit()?.parent)
+}
+
 fn toolkit() -> Result<&'static Gtk, String> {
     static GTK: OnceLock<Result<Gtk, String>> = OnceLock::new();
     GTK.get_or_init(|| Gtk::load().map_err(|error| error.to_string()))
@@ -197,35 +166,13 @@ fn toolkit() -> Result<&'static Gtk, String> {
         .map_err(Clone::clone)
 }
 
-#[cfg(feature = "linux-webview")]
-pub(super) fn bind_gtk_window(
-    dialog: &impl gtk::prelude::IsA<gtk::Window>,
-    parent: Option<&plico_window::DialogParent>,
-) {
-    let Some(handle) = parent.and_then(plico_window::DialogParent::current_handle) else {
-        return;
-    };
-    let result = CString::new(handle)
-        .map_err(|error| error.to_string())
-        .and_then(|handle| {
-            let gtk = toolkit()?;
-            // SAFETY: The GTK owner invokes this while configuring a live dialog.
-            unsafe { gtk.bind_parent(dialog.as_ptr().cast(), &handle) }
-                .then_some(())
-                .ok_or_else(|| "compositor parent could not be imported".into())
-        });
-    if let Err(error) = result {
-        tracing::warn!(%error, "could not parent the Wayland WebView dialog");
-    }
-}
-
-#[cfg(any(feature = "linux-webview", feature = "x11-clipboard"))]
+#[cfg(gtk3_owner)]
 fn submit(job: impl FnOnce(&'static Gtk) + Send + 'static) -> Result<(), String> {
     let gtk = toolkit()?;
     super::gtk_thread::submit(move || job(gtk))
 }
 
-#[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+#[cfg(not(gtk3_owner))]
 fn submit(job: impl FnOnce(&'static Gtk) + Send + 'static) -> Result<(), String> {
     use std::sync::mpsc;
     type Job = Box<dyn FnOnce(&'static Gtk) + Send>;
@@ -417,7 +364,7 @@ impl Gtk {
     ) -> EffectResult {
         unsafe {
             if let Some(handle) = handle
-                && !self.bind_parent(dialog, handle)
+                && !self.parent.bind_parent(dialog, handle)
             {
                 (self.destroy)(dialog);
                 return failed("could not bind the dialog to its Wayland parent");
@@ -444,7 +391,7 @@ impl Gtk {
                     let response = run(dialog);
                     cleanup(response)
                 }
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+                #[cfg(not(gtk3_owner))]
                 DialogLoop::Gtk4(event_loop) => event_loop.run(dialog, self.present, cleanup),
             }
         }

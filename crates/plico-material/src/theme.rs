@@ -80,7 +80,7 @@ impl Palette {
             control_pressed: s.surface_container_highest.as_u32(),
             selection: s.secondary_container.as_u32(),
             danger: s.error.as_u32(),
-            ..if dark { Theme::dark() } else { Theme::light() }
+            ..Theme::from_dark(dark)
         };
         // Tree-backed menus and pickers inherit Material-sized text and touch targets.
         theme.metrics.font_size = 16;

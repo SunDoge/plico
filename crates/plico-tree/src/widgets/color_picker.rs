@@ -3,19 +3,20 @@
 mod controls;
 mod paint;
 
-use std::{borrow::Cow, rc::Rc};
+use crate::Component;
+use std::borrow::Cow;
 
 use plico::{
-    Direction, Localizer,
+    Localizer,
     color_edit::{Hsva, SWATCHES, hex_of, parse_hex},
 };
 use plico_renderer::{SemanticPopup, SemanticRole};
 
-use super::{button_base, column, grid, popup::Portal, row, text_input};
-use crate::{Align, Color, Length, Ui, fr};
+use super::{button_base, column, control_row, grid, popup::Portal, text_input};
+use crate::{BuilderExt, Color, FULL, Length, Ui, fr};
 
 use controls::{Square, Swatch, channel_slider};
-use paint::Channel;
+pub(super) use paint::Channel;
 
 #[must_use = "call .show(ui) to render"]
 pub struct ColorPicker<'a> {
@@ -71,45 +72,35 @@ impl ColorPicker<'_> {
         )
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, state: &mut State, rgba: u32) -> bool {
         let before = state.hsv;
         let metrics = ui.theme().metrics;
         let space = f32::from(metrics.spacing);
-        let inherited = ui.env::<Rc<dyn Localizer>>().cloned();
+        let inherited = ui.inherited_localizer();
         let locale = inherited.as_deref().unwrap_or_else(|| plico::english());
-        column()
-            .width(metrics.space(60))
-            .max_width(Length::Percent(100.))
-            .gap(space * 2.5)
-            .shrink(0.)
-            .show(ui, |ui| {
-                square(ui, locale, state, self.color, self.focus);
-                let hue = locale.text("color-hue", "Hue");
-                if channel_slider(ui, &hue, &mut state.hsv.h, 360., Channel::Hue) {
-                    state.apply(self.color);
-                }
-                let opacity = locale.text("color-opacity", "Opacity");
-                if channel_slider(
-                    ui,
-                    &opacity,
-                    &mut state.hsv.a,
-                    1.,
-                    Channel::Opacity(state.last),
-                ) {
-                    state.apply(self.color);
-                }
-                hex_field(ui, locale, state, self.color);
-                if let Some(rgba) = swatches(ui, locale, state.last) {
-                    state.hsv = Hsva::from_rgba(rgba);
-                    state.apply(self.color);
-                }
-            });
-        if state.hsv != before || state.last != rgba {
-            ui.request_rebuild();
-        }
+        column().width(metrics.space(60)).max_width(Length::Percent(100.)).gap(space * 2.5).shrink(0.).show(ui, |ui| {
+            square(ui, locale, state, self.color, self.focus);
+            let hue = locale.text("color-hue", "Hue");
+            if channel_slider(ui, &hue, &mut state.hsv.h, 360., Channel::Hue) {
+                state.apply(self.color);
+            }
+            let opacity = locale.text("color-opacity", "Opacity");
+            if channel_slider(ui, &opacity, &mut state.hsv.a, 1., Channel::Opacity(state.last)) {
+                state.apply(self.color);
+            }
+            hex_field(ui, locale, state, self.color);
+            if let Some(rgba) = swatches(ui, locale, state.last) {
+                state.hsv = Hsva::from_rgba(rgba);
+                state.apply(self.color);
+            }
+        });
+        ui.request_rebuild_if(state.hsv != before || state.last != rgba);
         state.last != rgba
     }
 }
+
+leaf_component!(ColorPicker<'_> => bool);
 
 fn square(
     ui: &mut Ui<'_>,
@@ -144,33 +135,21 @@ fn square(
     }
 }
 
+#[rustfmt::skip]
 fn hex_field(ui: &mut Ui<'_>, locale: &dyn Localizer, state: &mut State, color: &mut Color) {
     let metrics = ui.theme().metrics;
     let spacing = f32::from(metrics.spacing);
-    row().gap(spacing * 2.).align(Align::Center).show(ui, |ui| {
+    control_row(spacing * 2.).show(ui, |ui| {
         let width = f32::from(metrics.space(7));
         let radius = f32::from(metrics.radius);
-        column()
-            .size(width, width)
-            .shrink(0.)
-            .radius(radius)
-            .clip(true)
-            .border(1., Color::Border)
-            .show(ui, |ui| {
-                Swatch {
-                    rgba: state.last,
-                    width: width - 2.,
-                    height: width - 2.,
-                    radius: 0.,
-                    checker: f64::from(spacing) * 1.5,
-                }
-                .show(ui);
-            });
-        let response = text_input(locale.text("color-hex", "Hex"), &mut state.hex)
-            .width(0.)
-            .min_width(0.)
-            .grow(1.)
-            .show(ui);
+        column().square(width).shrink(0.).radius(radius).clip(true).border(1., Color::Border).child(Swatch {
+            rgba: state.last,
+            width: width - 2.,
+            height: width - 2.,
+            radius: 0.,
+            checker: f64::from(spacing) * 1.5,
+        }).show(ui);
+        let response = text_input(locale.text("color-hex", "Hex"), &mut state.hex).flex_width().min_width(0.).show(ui);
         if response.changed()
             && let Some(next) = parse_hex(&state.hex)
         {
@@ -183,49 +162,32 @@ fn hex_field(ui: &mut Ui<'_>, locale: &dyn Localizer, state: &mut State, color: 
         }
         if !response.focused {
             let canonical = hex_of(state.last);
-            if canonical != state.hex {
-                state.hex = canonical;
-                ui.request_rebuild();
-            }
+            ui.set_if_changed(&mut state.hex, canonical);
         }
     });
 }
 
+#[rustfmt::skip]
 fn swatches(ui: &mut Ui<'_>, locale: &dyn Localizer, current: u32) -> Option<u32> {
     let metrics = ui.theme().metrics;
     let spacing = f32::from(metrics.spacing);
-    grid()
-        .width_full()
-        .grid_columns([fr(1.); 6])
-        .gap(spacing * 1.5)
-        .show(ui, |ui| {
-            let mut chosen = None;
-            for (key, fallback, rgb) in SWATCHES {
-                let label = locale.text(key, fallback);
-                let color = Color::Literal(rgb);
-                let rgba = (rgb << 8) | 255;
-                let mut button = button_base(label.as_ref())
-                    .key(key)
-                    .tooltip(label.as_ref())
-                    .width_full()
-                    .height(metrics.space(5))
-                    .min_width(0.)
-                    .min_height(0.)
-                    .padding(0.)
-                    .radius(f32::from(metrics.radius))
-                    .background(color)
-                    .hover_background(color)
-                    .pressed_background(color);
-                if current == rgba {
-                    button = button.border(2., Color::Foreground);
-                }
-                if button.show_children(ui, |_| {}).clicked() {
-                    chosen = Some(rgba);
-                }
+    grid().width_full().grid_columns([fr(1.); 6]).gap(spacing * 1.5).show(ui, |ui| {
+        let mut chosen = None;
+        for (key, fallback, rgb) in SWATCHES {
+            let label = locale.text(key, fallback);
+            let color = Color::Literal(rgb);
+            let rgba = (rgb << 8) | 255;
+            let button = button_base(label.as_ref()).key(key).tooltip(label.as_ref()).size(FULL, metrics.space(5))
+                .min_width(0.).min_height(0.).padding(0.).radius(f32::from(metrics.radius)).background(color)
+                .hover_background(color).pressed_background(color).when(current == rgba, |button| {
+                button.border(2., Color::Foreground)
+            });
+            if button.show_children(ui, |_| {}).clicked() {
+                chosen = Some(rgba);
             }
-            chosen
-        })
-        .inner
+        }
+        chosen
+    }).inner
 }
 
 /// A swatch button that opens an attached color picker.
@@ -244,55 +206,39 @@ pub fn color_well<'a>(label: impl Into<Cow<'a, str>>, color: &'a mut Color) -> C
 
 impl ColorWell<'_> {
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
-        ui.local(|| false, |open, ui| self.declare(ui, open))
+        ui.local_value(false, |open, ui| self.declare(ui, open))
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, open: &mut bool) -> bool {
         let rgba = ui.theme().resolve_rgba(*self.color);
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let (anchor, response) = button_base(self.label.as_ref())
-            .choice(SemanticRole::ColorWell)
-            .aria_value(hex_of(rgba))
-            .popup(SemanticPopup::Dialog, *open)
-            .padding(spacing)
-            .radius(f32::from(metrics.radius))
-            .border(1., Color::Border)
-            .background(Color::Surface)
-            .shrink(0.)
-            .min_height(0.)
-            .show_children_id(ui, |ui| {
-                Swatch {
-                    rgba,
-                    width: f32::from(metrics.space(9)),
-                    height: f32::from(metrics.space(5)),
-                    radius: spacing,
-                    checker: f64::from(spacing) * 1.25,
-                }
-                .show(ui);
-            });
+        let (anchor, response) = button_base(self.label.as_ref()).choice(SemanticRole::ColorWell)
+            .aria_value(hex_of(rgba)).popup(SemanticPopup::Dialog, *open).padding(spacing)
+            .radius(f32::from(metrics.radius)).border(1., Color::Border).background(Color::Surface).shrink(0.)
+            .min_height(0.).show_children_id(ui, |ui| {
+            Swatch {
+                rgba,
+                width: f32::from(metrics.space(9)),
+                height: f32::from(metrics.space(5)),
+                radius: spacing,
+                checker: f64::from(spacing) * 1.25,
+            }.show(ui);
+        });
         let opened = response.clicked() && !*open;
-        if response.clicked() {
-            *open = opened;
-            ui.request_rebuild();
-        }
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-        let panel = Portal::below(
-            &self.label,
-            SemanticRole::Dialog,
-            anchor,
-            direction,
-            Some(f32::from(metrics.space(66)) + 2.),
-            spacing,
-        );
-        panel
-            .show(ui, open, |ui| {
-                let picker = ColorPicker {
-                    color: self.color,
-                    focus: opened,
-                };
-                (picker.show(ui), false)
-            })
-            .unwrap_or(false)
+        response.on_click(ui, || *open = opened);
+        let direction = ui.direction();
+        let panel = Portal::below(&self.label, SemanticRole::Dialog, anchor, direction,
+            Some(f32::from(metrics.space(66)) + 2.), spacing);
+        panel.show(ui, open, |ui| {
+            let picker = ColorPicker {
+                color: self.color,
+                focus: opened,
+            };
+            (picker.show(ui), false)
+        }).unwrap_or(false)
     }
 }
+
+leaf_component!(ColorWell<'_> => bool);

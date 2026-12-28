@@ -1,8 +1,6 @@
-use plico::{Clock, VirtualClock};
+use plico::Clock;
 use plico_markdown::{Document, RevealUnit, Stream};
-use plico_renderer::FrameSource;
-use plico_tree::{TreeTester, prelude::*};
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 #[test]
 fn incremental_parse_matches_full_parse_at_every_utf8_boundary() {
@@ -107,13 +105,6 @@ fn line_mode_waits_for_boundary_and_reduce_motion_is_immediate() {
     s.tick(Duration::from_secs(3));
     assert_eq!(s.shown(), s.received());
 }
-struct Preview(Stream);
-
-impl TreeView for Preview {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        self.0.show(ui);
-    }
-}
 
 #[test]
 fn stable_blocks_reuse_nodes_and_animations_eventually_sleep() {
@@ -121,12 +112,13 @@ fn stable_blocks_reuse_nodes_and_animations_eventually_sleep() {
     stream.unit = RevealUnit::AtOnce;
     stream.push("One **bold** paragraph.\n\nTail");
     stream.finish();
-    let mut tester = TreeTester::new(Preview(stream));
-    let first = tester.find("One bold paragraph.").unwrap();
+    let mut tester = TreeTester::render_with((800., 600.), stream, |stream, ui| {
+        stream.show(ui);
+    });
+    let first = tester.expect("One bold paragraph.");
     tester.advance(Duration::from_secs(1));
-    tester.source.update(|_| {});
-    tester.frame();
-    assert_eq!(first.id, tester.find("One bold paragraph.").unwrap().id);
+    tester.update(|_| {});
+    assert_eq!(first.id, tester.expect("One bold paragraph.").id);
     assert!(tester.source.animation_deadline().is_none());
 }
 

@@ -34,6 +34,21 @@ pub struct TextRun {
     pub color: [u8; 4],
 }
 
+impl TextRun {
+    /// A regular run using the paragraph's line height. Add overrides with struct update syntax.
+    pub fn new(range: std::ops::Range<usize>, font_size: f32, color: [u8; 4]) -> Self {
+        Self {
+            range,
+            font_size,
+            color,
+            font_weight: 400.,
+            font_italic: false,
+            line_height: None,
+            strikethrough: false,
+        }
+    }
+}
+
 /// Backend-independent paragraph declaration, in logical pixels and UTF-8.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParagraphRequest {

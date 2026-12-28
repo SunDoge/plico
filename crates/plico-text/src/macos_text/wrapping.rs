@@ -26,9 +26,7 @@ impl Line {
         spans: &[StyleSpan],
         width: f64,
     ) -> Result<Vec<WrappedLine>> {
-        if !width.is_finite() || width <= 0. || width > 1e9 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(width > 0. && width <= 1e9, super::InvalidRequestSnafu);
         if request.text.is_empty() {
             return Ok(vec![WrappedLine {
                 range: 0..0,

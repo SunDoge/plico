@@ -1,5 +1,7 @@
 use super::*;
-use peniko::{Color, kurbo::Rect};
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
+use peniko::Color;
 use plico_renderer::Scene;
 use raw_window_handle::*;
 use std::{num::NonZeroIsize, sync::Arc};
@@ -95,21 +97,12 @@ fn dxgi_buffer_age() {
             for i in 0..10 {
                 let mut scene = Scene::new();
                 let x = 20 + i * 26;
-                scene.fill_shape(
-                    Color::WHITE,
-                    &Rect::new(x as f64, 10., (x + 12) as f64, 22.),
-                );
+                scene.fill_rect(Color::WHITE, [x as f64, 10., (x + 12) as f64, 22.]);
                 assert!(gpu.present(&scene, background).unwrap());
                 if !gpu.swap.as_ref().unwrap().dirty.is_empty() {
                     partial += 1;
                 }
-                let rx = layout.map(&buffer);
-                gpu.device
-                    .device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .unwrap();
-                rx.recv().unwrap().unwrap();
-                let pixels = layout.pixels(&buffer).unwrap();
+                let pixels = layout.read_sync(&gpu.device.device, &buffer);
                 for (j, p) in pixels.chunks_exact(4).enumerate() {
                     let col = j as u32 % size.width;
                     let row = j as u32 / size.width;

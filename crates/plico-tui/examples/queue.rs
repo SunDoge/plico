@@ -1,5 +1,5 @@
 use crossterm::event::{self, Event};
-use plico::{Color, KeyPhase};
+use plico::Color;
 use plico_tree::prelude::{Ui, column, component};
 use plico_tui::{TerminalUi, Widgets, crossterm::key_event, text};
 use ratatui::{
@@ -39,8 +39,7 @@ fn queue<'frame>(ui: &mut Ui<'_>, widgets: &mut Widgets<'frame>, app: &'frame mu
     column().height_full().padding(1.).gap(gap as f32).show(ui, |ui| {
         text("Job queue").weight(700).show(ui);
         let tabs = widgets.focusable(ui, column().height(3.).shrink(0.));
-        for key in tabs.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
-        {
+        for key in tabs.keys().iter().filter(|key| key.is_plain_press()) {
             if matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight") {
                 app.tab = 1 - app.tab;
             }
@@ -52,8 +51,7 @@ fn queue<'frame>(ui: &mut Ui<'_>, widgets: &mut Widgets<'frame>, app: &'frame mu
         );
         if app.tab == 0 {
             let slot = widgets.focusable(ui, column().grow(1.).min_height(0.));
-            for key in slot.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
-            {
+            for key in slot.keys().iter().filter(|key| key.is_plain_press()) {
                 let selected = app.table.selected().unwrap_or(0);
                 match key.key.as_str() {
                     "ArrowUp" => app.table.select(Some(selected.saturating_sub(1))),
@@ -71,7 +69,7 @@ fn queue<'frame>(ui: &mut Ui<'_>, widgets: &mut Widgets<'frame>, app: &'frame mu
             let gauge = Gauge::default().block(Block::bordered().title(label)).percent(65)
                 .gauge_style(Style::default().fg(Ink::Cyan));
             widgets.widget(ui, column().height(3.).shrink(0.), gauge);
-            column().grow(1.).show(ui, |_| {});
+            column().grow(1.).show_empty(ui);
         }
         text("Tab focus  ←→ views  ↑↓ rows  Esc quit").color(Color::Muted).show(ui);
     });
@@ -97,10 +95,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
         match event::read()? {
             Event::Key(raw) => {
                 let Some(key) = key_event(raw) else { continue };
-                if key.phase == KeyPhase::Down
-                    && key.modifiers.is_empty()
-                    && matches!(key.key.as_str(), "Escape" | "q")
-                {
+                if key.is_plain_press() && matches!(key.key.as_str(), "Escape" | "q") {
                     return Ok(());
                 }
                 if !ui.dispatch_key(key) {

@@ -1,6 +1,7 @@
 //! Checkbox paint geometry follows MyGO ui/feedback.go and ui/widgets.go at
 //! e577a4d76f94326295a74b8d543c10faebe784f0 (third_party/mygo-LICENSE).
 use kurbo::{Affine, BezPath, Cap, Join, Rect, Stroke};
+use plico_renderer::BoxContour;
 use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{Color, PaintCx, style::resolve_color};
@@ -18,11 +19,10 @@ pub(super) fn paint(
     let unit = f64::from(theme.metrics.space(1));
     let size = bounds.width();
     let (x, y) = (bounds.x0, bounds.y0);
-    let radii = CornerRadii::uniform(unit as f32);
     // Keep the contour and its inset ring at the origin so both can reuse
     // the renderer's recorded paths while the label or the fill changes.
     let placement = Affine::translate(bounds.origin().to_vec2());
-    let face = bounds.size().to_rect();
+    let face = BoxContour::new(bounds.size().to_rect(), unit as f32);
 
     let [check, mixed] = marks;
     let amount = (check + mixed).clamp(0., 1.);
@@ -30,7 +30,7 @@ pub(super) fn paint(
     let background = peniko::Color::new(std::array::from_fn(|i| {
         surface.components[i] + (accent.components[i] - surface.components[i]) * amount
     }));
-    scene.draw_box_fill(placement, face, radii, 1., background);
+    scene.draw_box_fill(placement, face, background);
     if amount < 1. {
         let border = if cx.hovered() && !disabled {
             accent
@@ -40,14 +40,7 @@ pub(super) fn paint(
             peniko::Color::new(std::array::from_fn(|i| border[i] * 0.75 + text[i] * 0.25))
         };
         let width = plico_renderer::scene::snap_border_width(1., cx.device_scale());
-        scene.draw_inside_border(
-            placement,
-            face,
-            radii,
-            1.,
-            width,
-            border.multiply_alpha(1. - amount),
-        );
+        scene.draw_inside_border(placement, face, width, border.multiply_alpha(1. - amount));
     }
     if check > 0. {
         let mut mark = BezPath::new();

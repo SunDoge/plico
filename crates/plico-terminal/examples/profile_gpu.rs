@@ -45,15 +45,9 @@ mod native {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let gpu = renderer.external_gpu_context();
         let format = wgpu::TextureFormat::Bgra8Unorm;
-        let target = plico_wgpu::texture::create_2d(
-            &gpu.device,
-            Some("terminal scroll probe"),
-            plico_wgpu::texture::extent_2d(size),
-            1,
-            format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        )
-        .create_view(&Default::default());
+        let target =
+            plico_wgpu::texture::color_target(&gpu.device, "terminal scroll probe", size, format)
+                .create_view(&Default::default());
         let line =
             "\x1b[36mcompiling plico-terminal\x1b[0m: processing terminal output 0123456789 abcdef";
         let colored = format!("\x1b[44;97m{line}\x1b[0m");

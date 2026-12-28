@@ -7,10 +7,10 @@ pub(crate) use retained::NavigationAction;
 
 use plico::{
     CalendarDate, Color, TimeOfDay,
-    widgets::{OutlineState, OutlineTableState, TableState, ToastHost},
+    widgets::{OutlineState, TableState, ToastHost},
 };
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, plico::Defaults)]
 pub struct Patterns {
     tab: usize,
     toasts: ToastHost,
@@ -19,36 +19,52 @@ pub struct Patterns {
     export_metadata: bool,
     dot: (f64, f64),
     crumb: usize,
+    #[initial(42.)]
     disk: f64,
+    #[initial(200.)]
     price_low: f64,
+    #[initial(800.)]
     price_high: f64,
+    #[initial(3)]
     stars: u8,
+    #[initial(1.)]
     copies: f64,
     #[serde(skip)]
     refresh_until: Option<std::time::Duration>,
     #[serde(default = "default_amount")]
+    #[initial(default_amount())]
     amount: String,
     #[serde(default = "default_font")]
+    #[initial(default_font())]
     font: String,
     #[serde(default)]
     city: String,
     #[serde(default = "default_tags")]
+    #[initial(default_tags())]
     tags: Vec<String>,
     #[serde(default = "default_filename")]
+    #[initial(default_filename())]
     filename: String,
     #[serde(default)]
     grid_item: Option<usize>,
     #[serde(default)]
     grid_opened: Option<usize>,
     #[serde(default = "default_grid_order")]
+    #[initial(default_grid_order())]
     grid_order: Vec<usize>,
     #[serde(default)]
     grid_names: std::collections::HashMap<usize, String>,
     #[serde(skip, default = "default_outline")]
+    #[initial(default_outline())]
     project_outline: OutlineState<u64>,
-    #[serde(skip, default = "default_outline_table")]
-    project_outline_table: OutlineTableState<u64>,
+    #[serde(skip, default = "default_outline")]
+    #[initial(default_outline())]
+    project_outline_table: OutlineState<u64>,
     #[serde(skip)]
+    #[initial(TableState {
+            selection: Some(Default::default()),
+            ..Default::default()
+        })]
     build_table: TableState,
     #[serde(skip)]
     build_interaction: usize,
@@ -61,6 +77,7 @@ pub struct Patterns {
     #[serde(skip)]
     native_drag_result: Option<String>,
     #[serde(skip, default = "default_build_order")]
+    #[initial(default_build_order())]
     build_order: Vec<u64>,
     #[serde(default)]
     build_names: std::collections::HashMap<u64, String>,
@@ -69,25 +86,36 @@ pub struct Patterns {
     #[serde(default)]
     hide_sample: bool,
     #[serde(default = "default_notification_channels")]
+    #[initial(default_notification_channels())]
     notification_channels: (bool, bool),
     #[serde(default)]
     print_alerts: bool,
+    #[initial(200.)]
     pane: f32,
+    #[initial("inbox".into())]
     mailbox: String,
+    #[initial(true)]
     mail_open: bool,
     query: String,
+    #[initial("main.go".into())]
     file: String,
+    #[initial(true)]
     file_open: bool,
+    #[initial(Color::Literal(0x3b82f6))]
     tint: Color,
     email: String,
+    #[initial("Medium".into())]
     size: String,
+    #[initial(CalendarDate::new(2026, 11, 6).expect("demo date"))]
     birthday: CalendarDate,
     finding: bool,
     find_query: String,
     find_current: usize,
+    #[initial(TimeOfDay::new(15, 4).expect("demo time"))]
     meeting: TimeOfDay,
     deleted: usize,
     dismissed: usize,
+    #[initial(true)]
     general_open: bool,
     privacy_open: bool,
 }
@@ -126,12 +154,6 @@ fn default_outline() -> OutlineState<u64> {
     state
 }
 
-fn default_outline_table() -> OutlineTableState<u64> {
-    let mut state = OutlineTableState::default();
-    state.set_expanded(1, true);
-    state
-}
-
 fn project_children(id: &u64) -> Option<&'static [u64]> {
     match id {
         1 => Some(&[2, 4]),
@@ -149,69 +171,5 @@ const fn project_label(id: &u64) -> &'static str {
         4 => "assets",
         5 => "logo.svg",
         _ => "README.md",
-    }
-}
-
-impl Default for Patterns {
-    fn default() -> Self {
-        let build_table = TableState {
-            selection: Some(Default::default()),
-            ..Default::default()
-        };
-        Self {
-            tab: 0,
-            toasts: ToastHost::default(),
-            toast_count: 0,
-            export_metadata: false,
-            dot: (0., 0.),
-            crumb: 0,
-            disk: 42.,
-            price_low: 200.,
-            price_high: 800.,
-            stars: 3,
-            copies: 1.,
-            refresh_until: None,
-            amount: default_amount(),
-            font: default_font(),
-            city: String::new(),
-            tags: default_tags(),
-            filename: default_filename(),
-            grid_item: None,
-            grid_opened: None,
-            grid_order: default_grid_order(),
-            grid_names: Default::default(),
-            project_outline: default_outline(),
-            project_outline_table: default_outline_table(),
-            build_table,
-            build_interaction: 0,
-            dropped_builds: Vec::new(),
-            dropped_label: None,
-            native_drop: None,
-            native_drag_result: None,
-            build_order: default_build_order(),
-            build_names: Default::default(),
-            formatting: (false, false),
-            hide_sample: false,
-            notification_channels: default_notification_channels(),
-            print_alerts: false,
-            pane: 200.,
-            mailbox: "inbox".into(),
-            mail_open: true,
-            query: String::new(),
-            file: "main.go".into(),
-            file_open: true,
-            tint: Color::Literal(0x3b82f6),
-            email: String::new(),
-            size: "Medium".into(),
-            birthday: CalendarDate::new(2026, 11, 6).expect("demo date"),
-            finding: false,
-            find_query: String::new(),
-            find_current: 0,
-            meeting: TimeOfDay::new(15, 4).expect("demo time"),
-            deleted: 0,
-            dismissed: 0,
-            general_open: true,
-            privacy_open: false,
-        }
     }
 }

@@ -9,7 +9,7 @@ pub use inspect::{Inspection, inspect};
 pub use plico::chart::{Axes, Side};
 
 use crate::{
-    Align, Color, Justify, Length, Ui,
+    Align, Color, FULL, Justify, Length, Ui,
     widgets::{Flex, Grid, column, grid},
 };
 use plico::{
@@ -28,7 +28,7 @@ pub struct Plot<'a> {
 pub fn plot(axes: Axes<'_>) -> Plot<'_> {
     Plot {
         axes,
-        grid: grid().width_full().height(200.).gap(8.),
+        grid: grid().size(FULL, 200.).gap(8.),
     }
 }
 
@@ -44,29 +44,26 @@ impl Plot<'_> {
     }
 
     /// The callback can style the middle cell and declare its marks.
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, build: impl FnOnce(&mut Ui<'_>, Flex) -> R) -> R {
         let axes = self.axes;
         let x = 1 + i16::from(!axes.left.is_empty());
         let y = 1 + i16::from(!axes.top.is_empty());
-        self.grid
-            .grid_columns(tracks(axes.left, axes.right))
-            .grid_rows(tracks(axes.top, axes.bottom))
-            .show(ui, |ui| {
-                let area = column().grid_cell(x, y).min_width(0.).min_height(0.);
-                let result = build(ui, area);
-                for (side, ticks, col, row) in [
-                    (Side::Left, axes.left, 1, y),
-                    (Side::Right, axes.right, x + 1, y),
-                    (Side::Top, axes.top, x, 1),
-                    (Side::Bottom, axes.bottom, x, y + 1),
-                ] {
-                    if !ticks.is_empty() {
-                        ui.keyed(side as u8, |ui| axis(ui, side, ticks, col, row));
-                    }
+        self.grid.grid_columns(tracks(axes.left, axes.right)).grid_rows(tracks(axes.top, axes.bottom)).show(ui, |ui| {
+            let area = column().grid_cell(x, y).min_width(0.).min_height(0.);
+            let result = build(ui, area);
+            for (side, ticks, col, row) in [
+                (Side::Left, axes.left, 1, y),
+                (Side::Right, axes.right, x + 1, y),
+                (Side::Top, axes.top, x, 1),
+                (Side::Bottom, axes.bottom, x, y + 1),
+            ] {
+                if !ticks.is_empty() {
+                    ui.keyed(side as u8, |ui| axis(ui, side, ticks, col, row));
                 }
-                result
-            })
-            .inner
+            }
+            result
+        }).inner
     }
 }
 

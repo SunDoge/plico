@@ -2,8 +2,6 @@
 //! @family Motion
 //! MyGO examples/gallery/main.go at 2b2ff53d (MIT), "A list that moves".
 
-use std::time::Duration;
-
 use plico_tree::prelude::*;
 
 const COLORS: [u32; 5] = [0x2563eb, 0x16a34a, 0xd97706, 0xdb2777, 0x7c3aed];
@@ -36,49 +34,40 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     let top = (VIEWPORT - viewport) * 0.5;
                     column().width_full().max_width(360.).height(TOOLBAR + GAP + VIEWPORT).show(ui, |ui| {
                         column().width_full().gap(GAP).translate(0., top).show(ui, |ui| {
-                            row().height(TOOLBAR).align(Align::Center).gap(8.).show(
-                                ui,
-                                |ui| {
-                                    if button("Add").show(ui).clicked() {
-                                        action = Some(Action::Add);
-                                    }
-                                    let disabled = items.len() < 2;
-                                    if button("Shuffle").disabled(disabled).show(ui).clicked() {
-                                        action = Some(Action::Shuffle);
-                                    }
-                                    if button("Sort").disabled(disabled).show(ui).clicked() {
-                                        action = Some(Action::Sort);
-                                    }
-                                },
-                            );
-                            scroll().height(viewport).width_full().show(ui, |ui| {
-                                column().width_full().height(height).position(Position::Relative).shrink(0.)
-                                    .clip(true).radius(8.).border(1., Color::Border).show(ui, |ui| {
+                            control_row(8.).height(TOOLBAR).show(ui, |ui| {
+                                button("Add").on_click(|| action = Some(Action::Add)).show(ui);
+                                let disabled = items.len() < 2;
+                                button("Shuffle").disabled(disabled).on_click(|| action = Some(Action::Shuffle))
+                                    .show(ui);
+                                button("Sort").disabled(disabled).on_click(|| action = Some(Action::Sort))
+                                    .show(ui);
+                            });
+                            scroll().size(FULL, viewport).show(ui, |ui| {
+                                column().size(FULL, height).position(Position::Relative).shrink(0.).clip(true)
+                                    .radius(8.).border(1., Color::Border).show(ui, |ui| {
                                     for frame in rows {
                                         let id = frame.key;
                                         let scale = 0.9 + 0.1 * frame.presence;
                                         column().key(id).absolute(0., 0.).translate(0., frame.offset)
-                                            .width_full().height(frame.extent).clip(true).scale(scale)
+                                            .size(FULL, frame.extent).clip(true).scale(scale)
                                             .opacity(frame.presence).background(Color::Panel)
                                             .show(ui, |ui| {
-                                            row().height(ROW - 1.).width_full().padding_x(10.)
-                                                .padding_y(8.).gap(10.).align(Align::Center)
+                                            control_row(10.).size(FULL, ROW - 1.).padding([8., 10.])
                                                 .show(ui, |ui| {
-                                                column().width(10.).height(10.).radius(5.)
+                                                box_().square(10.).radius(5.)
                                                     .background(Color::Literal(
                                                     COLORS
                                                         [(id % 5) as usize],
-                                                )).show(ui, |_| {});
+                                                )).show(ui);
                                                 fmt!("Item {id}").grow(1.).show(ui);
-                                                if button("Remove").aria_label(format!(
+                                                button("Remove").aria_label(format!(
                                                     "Remove item {id}"
-                                                )).disabled(frame.exiting).show(ui).clicked()
-                                                {
-                                                    action = Some(Action::Remove(id));
-                                                }
+                                                )).disabled(frame.exiting).on_click(|| {
+                                                    action = Some(Action::Remove(id))
+                                                }).show(ui);
                                             });
-                                            column().height(1.).shrink(0.).background(Color::Border)
-                                                .show(ui, |_| {});
+                                            box_().height(1.).shrink(0.).background(Color::Border)
+                                                .show(ui);
                                         });
                                     }
                                 });

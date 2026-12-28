@@ -144,9 +144,6 @@ fn weston_window_uses_the_idle_portal_across_pause_hide_and_restore() {
 
     struct Playback(Rc<Cell<bool>>);
     impl FrameSource for Playback {
-        fn base_color(&self) -> peniko::Color {
-            peniko::Color::BLACK
-        }
         fn inhibit_display_idle(&self) -> bool {
             self.0.get()
         }
@@ -211,15 +208,12 @@ fn weston_window_uses_the_idle_portal_across_pause_hide_and_restore() {
                 .title("Idle Portal Probe")
                 .decorations(false),
         )],
-        EventLoopOptions {
-            extensions: vec![Box::new(Lifecycle {
-                playback,
-                phase: phase.clone(),
-                events,
-                wake,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(Lifecycle {
+            playback,
+            phase: phase.clone(),
+            events,
+            wake,
+        }),
     );
     outcome.unwrap();
     assert_eq!(phase.get(), 6);

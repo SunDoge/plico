@@ -2,31 +2,18 @@
 //! cache entry ping-ponged between the root and its layers, so frames with
 //! isolated groups never hit; the keyed map must serve both.
 
-use crate::render_fixture::render_full;
-use kurbo::Rect;
-use peniko::Color;
-use plico_renderer::Scene;
-use plico_wgpu::Renderer;
+use crate::prelude::*;
 
 /// A root scene containing an isolated layer: blue sheet, an opacity group
 /// holding a green sheet, and a red sheet after it. The layer's child content
 /// prepares with an inflated root clip distinct from the root scene's.
 fn layered_scene(alpha: f32) -> Scene {
     let mut scene = Scene::new();
-    scene.fill_shape(
-        Color::from_rgba8(40, 90, 220, 255),
-        &Rect::new(0., 0., 16., 16.),
-    );
+    scene.fill_rgba([40, 90, 220, 255], [0., 0., 16., 16.]);
     scene.push_clipped_layer(alpha, &Rect::new(4., 4., 12., 12.));
-    scene.fill_shape(
-        Color::from_rgba8(40, 200, 90, 255),
-        &Rect::new(4., 4., 12., 12.),
-    );
+    scene.fill_rgba([40, 200, 90, 255], [4., 4., 12., 12.]);
     scene.pop_layer();
-    scene.fill_shape(
-        Color::from_rgba8(220, 60, 40, 255),
-        &Rect::new(12., 12., 20., 20.),
-    );
+    scene.fill_rgba([220, 60, 40, 255], [12., 12., 20., 20.]);
     scene
 }
 
@@ -34,7 +21,7 @@ fn layered_scene(alpha: f32) -> Scene {
 fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache(mut renderer: Renderer) {
     let scene = layered_scene(0.5);
     // First frame: the root scene and the layer child each prepare once.
-    render_full(&mut renderer, &scene, [32, 32]);
+    renderer.render_full(&scene, [32, 32]);
     let (preparations, hits) = renderer.scene_prepare_stats();
     assert!(
         preparations >= 2,
@@ -46,7 +33,7 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache(mut renderer: 
     // assertion a single-entry cache could never pass: the layer's insertion
     // replaced the root's entry, so the root (and therefore the layer inside
     // it) re-prepared on every single frame.
-    let pixels = render_full(&mut renderer, &scene, [32, 32]);
+    let pixels = renderer.render_full(&scene, [32, 32]);
     let (preparations_after, hits_after) = renderer.scene_prepare_stats();
     assert_eq!(
         preparations_after, preparations,
@@ -54,7 +41,7 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache(mut renderer: 
     );
     assert_eq!(hits_after, 1, "the root hit replays the whole tree");
     // Third frame: pixel output stays identical while still fully cached.
-    let again = render_full(&mut renderer, &scene, [32, 32]);
+    let again = renderer.render_full(&scene, [32, 32]);
     assert_eq!(pixels, again);
     assert_eq!(
         renderer.scene_prepare_stats(),
@@ -64,11 +51,11 @@ fn isolated_layers_and_the_root_scene_both_hit_the_prepared_cache(mut renderer: 
 
 #[plico_test::gpu]
 fn changed_layer_content_reprepares_only_the_layer(mut renderer: Renderer) {
-    render_full(&mut renderer, &layered_scene(0.5), [32, 32]);
+    renderer.render_full(&layered_scene(0.5), [32, 32]);
     let (preparations, _hits) = renderer.scene_prepare_stats();
     // A different root scene (different alpha flows into the layer command)
     // must re-prepare both entries without stale pixel reuse.
-    render_full(&mut renderer, &layered_scene(0.25), [32, 32]);
+    renderer.render_full(&layered_scene(0.25), [32, 32]);
     let (changed_preparations, _) = renderer.scene_prepare_stats();
     assert!(changed_preparations > preparations);
 }

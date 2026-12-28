@@ -1,17 +1,13 @@
-use std::time::Duration;
+use crate::widget::prelude::*;
+use plico::materials::GlassFace;
 
-use kurbo::{Affine, Rect};
 use plico::{
     Elevation, LiquidGlass,
     materials::{GlassShaderSurface, PopupList, PopupListPose, PopupMorph},
 };
-use plico_renderer::{
-    PaintContext, Scene, ShaderEffectId, ShaderEffectSource, corner_shape::corner_shape,
-    style::CornerRadii,
-};
+use plico_renderer::{ShaderEffectId, ShaderEffectSource, corner_shape::corner_shape};
 
 use super::BoundGlass;
-use crate::{BoxStyle, NodeId, PaintCx, Widget};
 
 pub(super) const RADIUS: f32 = 24.;
 
@@ -110,23 +106,23 @@ impl GlassPopup {
             let elevation = Elevation::LIQUID_POPUP;
             cx.paint_box(
                 scene,
-                &BoxStyle {
-                    radius,
-                    corner_smoothing: 0.,
-                    elevation: Some(Elevation {
+                &BoxStyle::default()
+                    .radius(radius)
+                    .corner_smoothing(0.)
+                    .elevation(Elevation {
                         ambient: elevation.ambient.map(fade),
                         contact: elevation.contact.map(fade),
                     }),
-                    ..BoxStyle::default()
-                },
             );
         }
-        let mut faces = self
-            .material
-            .popup_shader_surfaces(cx.theme(), [trigger[3] * 0.5 - trigger[1] * 0.5, radius]);
         let pose = PopupListPose::new(trigger, panel, flipped, radius, opening, tension);
-        faces[1].values[0] = pose.radius;
-        faces[1].values[14] = opening;
+        let trigger_radius = trigger[3] * 0.5 - trigger[1] * 0.5;
+        let faces = [
+            self.material
+                .resolve_face(cx.theme(), trigger_radius, GlassFace::Trigger),
+            self.material
+                .resolve_face(cx.theme(), pose.radius, GlassFace::SelectPanel { opening }),
+        ];
         if opening > 0. && opening < 1. {
             for (index, (bounds, face)) in [trigger, pose.panel].into_iter().zip(faces).enumerate()
             {
@@ -203,12 +199,6 @@ impl GlassPopup {
     ) {
         let [left, top, right, bottom] = bounds;
         let outset = surface.outset;
-        let mut paint = PaintContext::new(
-            right - left + 2. * outset,
-            bottom - top + 2. * outset,
-            cx.device_scale(),
-            cx.text(),
-        );
         let values = match half {
             Some(geometry) => {
                 let mut uniforms = [0.; 40];
@@ -218,10 +208,20 @@ impl GlassPopup {
             }
             None => surface.values.as_slice().into(),
         };
-        paint.draw_shader_effect(self.effects[index], self.source.clone(), 0., values);
-        scene.append_scene(
-            paint.finish(),
-            Affine::translate((f64::from(left - outset), f64::from(top - outset))),
+        let bounds = Rect::from_origin_size(
+            (f64::from(left - outset), f64::from(top - outset)),
+            (
+                f64::from(right - left + 2. * outset),
+                f64::from(bottom - top + 2. * outset),
+            ),
+        );
+        cx.paint_shader(
+            scene,
+            bounds,
+            self.effects[index],
+            self.source.clone(),
+            0.,
+            values,
         );
     }
 }

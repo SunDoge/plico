@@ -66,9 +66,7 @@ impl Rasterized {
         let foreground_correction = correction
             .prepare(foreground, thin_font)
             .context(super::CorrectionSnafu)?;
-        if self.masks.len() > 4096 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(self.masks.len() <= 4096, super::InvalidRequestSnafu);
         let mut total = 0usize;
         for mask in &self.masks {
             let pixels = (mask.size[0] as usize)
@@ -598,13 +596,10 @@ impl Paragraph {
         phase: [f32; 2],
         hint: bool,
     ) -> Result<Rasterized> {
-        if !scale.is_finite()
-            || scale <= 0.
-            || scale > 8.
-            || !phase.iter().all(|p| p.is_finite() && (0. ..1.).contains(p))
-        {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            crate::valid_sampling(f64::from(scale), phase.map(f64::from)),
+            super::InvalidRequestSnafu
+        );
         // SAFETY: these are typed native rendering-parameter interfaces. Their
         // values are metadata; raw mask coverage is not modified or emboldened.
         let (params, gamma, grayscale_contrast) = unsafe {

@@ -2,8 +2,8 @@ use super::*;
 use plico_renderer::{GestureEvent, Point, PointerPhase, UiEvent, platform::event::GesturePhase};
 
 fn input(event: UiEvent) {
-    UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().unwrap();
+    with_ui_mut(|ui| {
+        let t = ui;
         let _ = t.source.prepare_for_event(&mut t.text);
         t.dispatch_event(event);
     });

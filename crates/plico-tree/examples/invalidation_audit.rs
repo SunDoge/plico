@@ -1,6 +1,5 @@
 //! Count declaration and layout work for isolated changes without a GPU or wall-clock noise.
 use plico_tree::{TreeTester, prelude::*};
-use std::time::Duration;
 
 #[derive(Debug, Clone, Copy)]
 enum Case {
@@ -24,13 +23,10 @@ struct Probe {
 
 impl TreeView for Probe {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
-        let color = if self.changed {
-            Color::Accent
-        } else {
-            Color::Border
-        };
+        let color = if self.changed { Color::Accent } else { Color::Border };
         let body = |ui: &mut Ui<'_>| {
             text("Stable").show(ui);
         };
@@ -42,22 +38,17 @@ impl TreeView for Probe {
                 grid().size(100., 32.).background(color).show(ui, body);
             }
             Case::RowRadius => {
-                row()
-                    .size(100., 32.)
-                    .background(Color::Border)
-                    .radius(if self.changed { 8. } else { 4. })
+                row().size(100., 32.).background(Color::Border).radius(if self.changed { 8. } else { 4. })
                     .show(ui, body);
             }
             Case::RowWidth => {
-                row()
-                    .size(if self.changed { 120. } else { 100. }, 32.)
-                    .show(ui, body);
+                row().size(if self.changed { 120. } else { 100. }, 32.).show(ui, body);
             }
             Case::Number => animated_number(if self.changed { 13. } else { 12. }).show(ui),
             Case::NumericText => {
                 numeric_text(if self.changed { "13" } else { "12" }, false).show(ui)
             }
-            Case::Spinner => spinner(ui, 20.),
+            Case::Spinner => spinner(20.).show(ui),
             Case::Arrival | Case::ReducedArrival | Case::CacheHit => {
                 static IMAGE: plico::ImageAsset = plico::ImageAsset::new(
                     br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>"#,
@@ -66,9 +57,7 @@ impl TreeView for Probe {
                     asset: &IMAGE,
                     arrived_at: (!matches!(self.case, Case::CacheHit)).then_some(Duration::ZERO),
                 });
-                net_image(source, Default::default())
-                    .size(32., 32.)
-                    .show(ui);
+                net_image(source, Default::default()).square(32.).show(ui);
             }
         }
     }
@@ -84,14 +73,10 @@ fn work(case: Case) -> (usize, usize) {
         tester
             .source
             .tree
-            .set_display_preferences(plico::DisplayPreferences {
-                reduce_motion: true,
-                ..Default::default()
-            });
+            .set_display_preferences(plico::DisplayPreferences::REDUCED_MOTION);
         tester.frame();
     }
-    tester.source.update(|view| view.changed = true);
-    tester.frame();
+    tester.update(|view| view.changed = true);
     let layouts = tester.source.tree.last_layout_runs();
     let start = tester.view().declarations;
     let motion = matches!(case, Case::Number | Case::Arrival);
@@ -119,11 +104,12 @@ enum List {
     OutlineTable,
 }
 
+#[derive(plico::Defaults)]
+#[required(list, items)]
 struct Rows {
     list: List,
     items: Vec<usize>,
-    table: plico::widgets::TableState,
-    combined: plico::widgets::OutlineTableState<usize>,
+    table: TableState,
     outline: OutlineState<usize>,
     calls: usize,
 }
@@ -136,69 +122,51 @@ impl TreeView for Rows {
             self.calls += 1;
             button(format!("Item {i}")).height(24.).show(ui);
         };
+        let hierarchy = || {
+            outline(&self.items, |_| None, |_| "Row")
+                .height(180.)
+                .generation(1)
+        };
         match self.list {
-            List::Table => data_table().height(180.).rows(
-                ui,
-                &mut self.table,
-                &[plico::widgets::TableColumnSpec::new("Name")],
-                count,
-                plico::Key::from,
-                |i| format!("Row {i}"),
-                |ui, i, _| cell(ui, i),
-            ),
+            List::Table => data_table(0..count, plico::Key::from, |i| format!("Row {i}"))
+                .height(180.)
+                .show(
+                    ui,
+                    &mut self.table,
+                    &[TableColumnSpec::new("Name")],
+                    |ui, i, _| cell(ui, i),
+                ),
             List::Each => {
                 each(0..count).item_height(30.).height(180.).show(ui, cell);
             }
-            List::OutlineTable => outline_table().height(180.).generation(1).rows(
-                ui,
-                &mut self.combined,
-                &[plico::widgets::TableColumnSpec::new("Name")],
-                &self.items,
-                |_| None,
-                |&i| plico::Key::from(i),
-                |_| "Row",
-                |ui, &i, _| cell(ui, i),
-            ),
-            List::Outline => outline().height(180.).generation(1).rows(
+            List::OutlineTable => hierarchy().show_cells(
                 ui,
                 &mut self.outline,
-                &self.items,
-                |_| None,
-                |&i| plico::Key::from(i),
-                |_| "Row",
-                |ui, &i| cell(ui, i),
+                &[TableColumnSpec::new("Name")],
+                |ui, &i, _| cell(ui, i),
             ),
+            List::Outline => hierarchy().show(ui, &mut self.outline, |ui, &i| cell(ui, i)),
         }
     }
 }
 
 fn scroll_probe(list: List, count: usize) -> bool {
-    use plico_renderer::{FrameSource, Point, UiEvent, WheelDeltaMode};
+    use plico_renderer::{FrameSource, Point, UiEvent};
     use plico_tree::widgets::ScrollAxis::Vertical;
-    let view = Rows {
-        list,
-        items: (0..count).collect(),
-        table: Default::default(),
-        combined: Default::default(),
-        outline: Default::default(),
-        calls: 0,
-    };
+    let view = Rows::with_defaults(list, (0..count).collect());
     let height = if matches!(list, List::Table | List::OutlineTable) {
         240.
     } else {
         180.
     };
-    let mut tester = TreeTester::with_viewport(view, plico_tree::Size::new(320., height));
+    let mut tester = TreeTester::with_viewport(view, (320., height));
     let initial_calls = tester.view().calls;
     assert!(initial_calls < 32, "{list:?}: {initial_calls}");
     let (rect, _, _) = tester.scroll_viewports(Vertical)[0];
-    let point = Point {
-        x: rect.center().x,
-        y: rect.center().y,
-    };
+    let point = Point::new(rect.center().x, rect.center().y);
     tester.source.prepare_for_event(&mut tester.text).unwrap();
-    let event = UiEvent::scroll(point, [0., 100_000.], WheelDeltaMode::Pixel);
-    assert!(tester.source.handle_event(event).handled);
+    let event = UiEvent::scroll_pixels(point, [0., 100_000.]);
+    tester.handle_event(event).assert_handled();
     tester.frame();
     let (viewport, offset, limit) = tester.scroll_viewports(Vertical)[0];
     assert_eq!(offset, limit);

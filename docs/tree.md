@@ -5,7 +5,7 @@
 ## Design Pillars
 
 1. **Owned Value Builders (Zero Borrow Lifetimes, Zero `Drop` Submission)**
-   - Widgets are plain owned values (`column()`, `row()`, `grid()`, `text()`, `button()`, `switch()`, `checkbox()`, `text_input()`, `slider()`, `scroll()`, `modal()`, `form()`, `field()`, `aspect_fit()`, `bitmap()`, `svg()`, `icon()`, `hosted()`, plus composed `badge`, `progress`, `segmented`, `collapsible`).
+   - Widgets are plain owned values (`column()`, `row()`, `grid()`, `text()`, `button()`, `switch()`, `checkbox()`, `text_input()`, `slider()`, `scroll()`, `modal()`, `form()`, `field()`, `aspect_fit()`, `bitmap()`, `svg()`, `icon()`, `hosted()`, plus composed `badge`, `progress_bar`, `segmented`, `collapsible`).
    - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })`. Builders can be configured before they borrow the UI cursor.
 2. **Minimal `Ui` Surface**
    - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
@@ -25,6 +25,14 @@
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
 6. **On-demand binding**
    - Keep optional decoders, editors and platform integrations reachable only from the constructors or setters that opt in. See [On-demand binding](#on-demand-binding).
+
+## Frame clocks
+
+Desktop apps use `plico_desktop::run_tree` or `run_tree_with_services`. A custom
+window host can use `TreeSource::for_window(view, &options)` for the same system
+clock and transparent background handling. For a virtual clock or a checkpoint
+extension, use `TreeSource::with_clock`. Reserve `TreeSource::new` for static
+captures. It leaves logical time at zero.
 
 ## On-demand binding
 
@@ -53,6 +61,13 @@ linker even if no caller enables the option.
 - Keep optional work reachable only from sites that enable it. For example,
   `.inline_links(...)` supplies the link target and layout callbacks.
   Returning to a plain or formatted label must remove the previous targets.
+- Keep thin forwarding helpers generic when creating a trait object would
+  retain unrelated capabilities. For example, `testing::draw_frame` takes
+  `&mut (impl FrameSource + ?Sized)` so a concrete source can link only the
+  render path and callers with an existing trait object can still pass it.
+  Building a full `FrameSource` vtable just to draw one frame can also pull in
+  snapshot serialization. The `text_frame` and `stored_frame` probes check
+  both sides of this boundary.
 
 On Linux, run `python3 scripts/check-widget-linkage.py` with GNU `nm` available.
 It links separate release probes so enabled controls cannot mask dependencies
@@ -62,6 +77,28 @@ The script also drives full CPU frames to catch code referenced by retained
 painting or layout. GPU hosts use WGSL themselves, so their binaries cannot
 isolate widget shader dependencies. Test desktop host bindings separately
 with `python3 scripts/check-desktop-services.py`.
+
+## Retained widget updates
+
+Inside `plico-tree`, a widget with a unit response can classify its inputs once
+in its `WidgetSpec` implementation. For example, the inset shadow uses
+
+```rust,ignore
+retain_fields!(Self {
+    STYLE => style;
+    PAINT => shadow;
+});
+```
+
+`STYLE` delegates to `BoxStyle::update`. Changes to `shadow` only invalidate
+paint. Use `SYNC` for event data that must be current but changes no cached
+output. The macro checks for missing fields at compile time. A separate
+retained widget type can keep gesture and animation state across updates.
+
+For visual motion, keep a `ValueChannel` on that widget. During paint,
+`cx.sample_animation(&mut channel, target, timing)` reads the host clock,
+respects reduced motion and requests another paint while the value moves.
+Use a declaration-time animation if the value affects layout.
 
 ## Explicit derived data
 
@@ -168,6 +205,10 @@ and drops it when the site disappears from a redeclared parent. Wrap repeated
 instances in `ui.keyed(item.id, |ui| ...)`. To keep the state after leaving
 the page, store `Disclosure` in the caller and call `self.disclosure.show(ui, props)`.
 
+For a small `Copy` value, `ui.local_value(false, |checked, ui| checkbox("Enabled", checked).show(ui))`
+uses the same slot and lifetime. Choose `ui.local` if initialization allocates
+or should run only on mount.
+
 ## Component identity
 
 Import `#[component]` from `plico_tree`. Its expansion lives in
@@ -194,6 +235,34 @@ fn dashboard(ui: &mut Ui<'_>) {
 }
 ```
 
+Leaf builders such as `button`, `text` and `text_input` also implement
+`Component`. Use `.child(component)` to compose a single child before
+borrowing the UI. For example, `row().child(button("Save")).show(ui).inner`
+returns the button response. The row and button use the same mount path as
+the closure form, with no extra layout node. The child builder is evaluated
+eagerly. Use `.show(ui, |ui| ...)` when construction depends on the child
+context, should be lazy, or needs multiple declarations.
+
+Bind an immediate update to a component before mounting it when the only
+response you need is activation. For example,
+`row().child(button("Save").on_click(|| state.save())).show(ui).inner`
+reports whether the user clicked Save. For custom button content, use
+`button_base("Save").child(icon(&SAVE)).on_click(|| state.save()).show(ui)`.
+Interaction methods on an `InnerResponse` always describe the parent,
+and `.inner` carries the child's own result. Use `.toggle_on_click(&mut open)`
+for a boolean. Both request a rebuild on activation. The callback runs
+during `show`, so it can borrow the caller’s state and need not be stored.
+Mount the button directly to inspect the full `Response` instead.
+
+Use `plico_tree::widget::prelude::*` for custom widget implementations
+and `plico_tree::testing::prelude::*` for headless view tests. The latter
+includes the view prelude, test harness, virtual clock, and host event types.
+A custom container can implement just `Widget::taffy_style` to lay out its
+children using the shared layout tree. The default `Widget::paint` draws
+those children in declaration order. Override `layout` or `paint` independently
+for custom layout or painting, and call `cx.paint_children(scene)` from a
+custom paint method when the children should appear.
+
 The macro gives builder mounts and retained hooks a compile-time identity scope.
 Component values acquire that identity when mounted, including components
 stored in variables. Unannotated declarations fall back to sibling order.
@@ -205,8 +274,11 @@ Built-in factories such as `panel`, `stat`, `chip`, and `empty_state` return
 components. Mounts preserve the response type, so
 `chip("Pinned", selected).show(ui)` returns whether the chip was clicked.
 The mobile switch and toast viewport also use component mounts.
-To mount an existing drawing function or method, write
-`component_view(|ui| draw(ui)).show(ui)` in a function marked `#[component]`.
+Inside a `#[component]` function, call a drawing helper directly as
+`draw(ui, props)` or `self.show_details(ui, props)`. The macro scopes free
+functions receiving `ui` and methods named `show` or `show_*` taking `ui`
+first. Use `component_view` when a factory must return a component for a
+caller to mount later.
 
 ## Failed declarations
 
@@ -508,7 +580,7 @@ Release measurements for `bench_tree` and the former v1 `memo_probe`. The curren
 ### Migrated onto `plico-tree`
 - **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`, `examples/web_view.rs`
 - **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
-- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: composed controls (`panel`, `stat`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `progress`, `segmented`, `collapsible`, `hosted`
+- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: composed controls (`panel`, `stat`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `progress_bar`, `segmented`, `collapsible`, `hosted`
 - **Inline feedback**: `alert`, `badge`, and `notification` use the shared theme `Tone`. Mount a badge with `badge("Synced", Tone::Success).show(ui)`. Use `aria_log` on a container of keyed messages to announce appended entries without replaying earlier ones.
 - **Desktop apps**:
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)

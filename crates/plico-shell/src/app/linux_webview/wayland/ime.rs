@@ -404,18 +404,19 @@ fn publish(ctx: &InputMethodContext, state: &State) {
             ImeState {
                 client_id,
                 cursor_area: [x / width, y / height, (x + w) / width, (y + h) / height],
-                surrounding_text: edit.text.clone(),
-                surrounding_cursor: edit.caret,
-                surrounding_anchor: edit.anchor,
-                selection_utf16: caret.min(anchor)..caret.max(anchor),
-                selection_reversed: caret < anchor,
-                marked_range_utf16,
-                purpose,
-                multiline: false,
-                completion: false,
-                spellcheck: ctx
-                    .input_hints()
-                    .contains(webkit2gtk::InputHints::SPELLCHECK),
+                input: plico_renderer::TextInputSnapshot {
+                    surrounding_text: edit.text.clone(),
+                    surrounding_cursor: edit.caret,
+                    surrounding_anchor: edit.anchor,
+                    selection_utf16: caret.min(anchor)..caret.max(anchor),
+                    selection_reversed: caret < anchor,
+                    marked_range_utf16,
+                    purpose,
+                    spellcheck: ctx
+                        .input_hints()
+                        .contains(webkit2gtk::InputHints::SPELLCHECK),
+                    ..Default::default()
+                },
             }
         });
     let mut snapshots = state.snapshots.0.lock().unwrap();
@@ -626,9 +627,17 @@ mod tests {
             loop {
                 context.iteration(false);
                 if let Some(state) = snapshots.get(key)
-                    && state.surrounding_text == text
-                    && state.surrounding_cursor.min(state.surrounding_anchor) == start
-                    && state.surrounding_cursor.max(state.surrounding_anchor) == end
+                    && state.input.surrounding_text == text
+                    && state
+                        .input
+                        .surrounding_cursor
+                        .min(state.input.surrounding_anchor)
+                        == start
+                    && state
+                        .input
+                        .surrounding_cursor
+                        .max(state.input.surrounding_anchor)
+                        == end
                 {
                     return state;
                 }
@@ -655,7 +664,7 @@ mod tests {
         let selection = wait_for("a😀éz", 1, 7);
         ime.input(
             ImeEvent::DeleteRange {
-                offset: 1 - selection.surrounding_cursor as isize,
+                offset: 1 - selection.input.surrounding_cursor as isize,
                 length: 4,
             },
             Some(selection.client_id),

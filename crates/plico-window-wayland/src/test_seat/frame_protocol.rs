@@ -7,9 +7,8 @@ enum Event {
 
 #[test]
 fn resume_releases_the_old_frame_and_only_the_new_callback_unblocks_rendering() {
-    let (send, events) = mpsc::channel();
     let (sent, receive) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server, events| {
         advertise_compositor(&handle);
         handle.create_global::<SeatServer, WlShm, _>(1, ());
         handle.create_global::<SeatServer, XdgWmBase, _>(6, ());
@@ -49,7 +48,7 @@ fn resume_releases_the_old_frame_and_only_the_new_callback_unblocks_rendering() 
     driver.sync_outputs().unwrap();
     let surface = driver.state.windows[&key].surface.clone();
     let dispatch = |driver: &mut WaylandLoop, event| {
-        send.send(event).unwrap();
+        worker.send(event);
         receive.recv_timeout(Duration::from_secs(2)).unwrap();
         driver.sync_outputs().unwrap();
     };
@@ -96,6 +95,5 @@ fn resume_releases_the_old_frame_and_only_the_new_callback_unblocks_rendering() 
     dispatch(&mut driver, Event::Complete(1));
     assert!(!surface.frame_pending());
 
-    drop(send);
-    worker.join().unwrap();
+    worker.finish();
 }

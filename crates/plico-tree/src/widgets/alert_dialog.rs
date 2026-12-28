@@ -7,17 +7,7 @@ use crate::{
     widgets::{button, modal, row, scroll, text},
 };
 
-const ALERT_ELEVATION: Elevation = Elevation {
-    ambient: None,
-    contact: Some(plico::BoxShadow {
-        offset_x: 0.,
-        offset_y: 10.,
-        blur: 30.,
-        spread: 0.,
-        color: Color::Literal(0),
-        opacity: 0.3,
-    }),
-};
+const ALERT_ELEVATION: Elevation = Elevation::contact(plico::BoxShadow::new([0., 10.], 30., 0.3));
 
 #[derive(Clone, Copy)]
 pub struct AlertButton<'a> {

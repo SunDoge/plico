@@ -39,7 +39,7 @@
 | [可见文字与下载面板对比](visible-texts-comparison.md) | 已退役 reactive 实验的历史基线、真实窗口测量方法与阶段计时 |
 | [Immediate diff CPU 测量](immediate-diff-cost.md) | 节点协调、属性比较与声明总成本的采样区分 |
 | [Scene 编码对照实验](scene-encoding-benchmark.md) | 增量编码移除依据、重声明成本与完整编码基准 |
-| [libmpv 视频实验](video.md) | 可选宿主播放器、软件帧 surface、暂停/跳转与 GPU 接入限制 |
+| [视频播放](video.md) | 桌面 GStreamer、浏览器媒体解码、帧时钟和 NV12 合成 |
 | [确定性 UI 视频渲染](render.md) | Frame/Sequence/插值/弹簧、复用 wgpu capture、PNG 序列与 FFmpeg sidecar 视频输出 |
 | [历史 Skia / Vello 绘制对照](skia.md) | 已删除后端的 SkParagraph、CPU / Vulkan 与 Parley glyph 实验记录 |
 | [Pango/Cairo 文字对照](pango-text-comparison.md) | 排版指标、相同 Parley glyph 的绘制对照与文字清晰度排查 |

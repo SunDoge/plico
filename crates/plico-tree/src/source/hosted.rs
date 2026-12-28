@@ -130,12 +130,8 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
         self.tree.needs_rebuild |= changes
             .intersects(WidgetChanges::HOST_VIEW | WidgetChanges::VALUE | WidgetChanges::SELECTION);
         let mut dirty = DirtyFlags::PAINT;
-        if changes.contains(WidgetChanges::LAYOUT) {
-            dirty |= DirtyFlags::LAYOUT;
-        }
-        if changes.contains(WidgetChanges::SEMANTICS) {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::LAYOUT.only_if(changes.contains(WidgetChanges::LAYOUT));
+        dirty |= DirtyFlags::ACCESS.only_if(changes.contains(WidgetChanges::SEMANTICS));
         self.tree.inner.mark_dirty(id, dirty);
         self.tree.needs_paint = true;
         self.last_semantics = None;
@@ -176,8 +172,8 @@ mod tests {
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.declarations += 1;
             row().show(ui, |ui| {
-                hosted(&self.animated).width(50.).height(50.).show(ui);
-                hosted(&self.static_surface).width(50.).height(50.).show(ui);
+                hosted(&self.animated).square(50.).show(ui);
+                hosted(&self.static_surface).square(50.).show(ui);
             });
         }
     }

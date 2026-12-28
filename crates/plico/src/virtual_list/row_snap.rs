@@ -1,7 +1,6 @@
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::Align;
-use std::collections::BTreeMap;
 
 // Partition by alignment to keep target intervals ordered, including when
 // adjacent rows choose different alignments.

@@ -86,14 +86,12 @@ impl CalendarPage {
     }
 }
 
+#[rustfmt::skip]
 fn card_heading(ui: &mut Ui<'_>, title: &str, description: &str) {
     ui.scope(|ui| {
         column().gap(4.).show(ui, |ui| {
             text(title).font_size(15.).weight(600).show(ui);
-            text(description)
-                .font_size(13.)
-                .color(Color::Muted)
-                .show(ui);
+            text(description).font_size(13.).color(Color::Muted).show(ui);
         });
     });
 }

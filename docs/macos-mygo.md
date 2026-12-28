@@ -341,7 +341,7 @@ CoreText bridge 将 family 解析与具体段落排版分开。此前每次段�
 原有 native family/PostScript 名称核对与按序 fallback。解析成功的完整 family 列表
 放入最多 128 条的 LRU，编辑文本、改变宽度或字号时可复用解析结果。入口仍限制
 family 列表为 4096 字节；名称载荷的保守上界约 1 MiB，不保存额外的文字内容。
-MacosTextCacheStats 的既有 byte 字段仅统计 layout/raster/intrinsic，不包含这些名称。
+ParagraphCacheStats 的既有 byte 字段仅统计 layout/raster/intrinsic，不包含这些名称。
 
 注册新字体、清理 provider/空闲缓存时同步清空 family 解析结果，确保原先选中系统
 fallback 的列表能在应用字体注册后改选新字体。纯失败的列表不做负缓存。

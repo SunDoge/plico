@@ -1,8 +1,8 @@
 use plico::{AttachmentPoint, Motion, SvgAsset};
 use plico_desktop::{PreviewScenario, PreviewViewport, WindowOptions};
-use plico_tree::{fmt, prelude::*, widgets::glass_surface};
+use plico_tree::prelude::*;
 use snafu::{ResultExt, Snafu};
-use std::{collections::hash_map::RandomState, hash::BuildHasher, path::PathBuf, time::Duration};
+use std::{collections::hash_map::RandomState, hash::BuildHasher, path::PathBuf};
 
 mod icons;
 mod telemetry;
@@ -165,30 +165,23 @@ impl TreeView for Monitor {
             row().size_full().padding_right(16.).padding_left(if sidebar_visible { 0. } else { 16. })
                 .gap(SIDEBAR_GUTTER).show(ui, |ui| {
                     if sidebar_visible {
-                        component_view(|ui| self.sidebar(ui, glass, sidebar_width)).show(ui);
+                        self.show_sidebar(ui, glass, sidebar_width);
                     }
-                    column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.)
-                        .gap(12.).show(ui, |ui| {
-                            component_view(|ui| {
-                                self.toolbar(ui, glass, sidebar_available, sidebar_visible)
-                            }).show(ui);
-                            scroll().key(self.view).height(0.).grow(1.).width_full().padding_right(8.)
-                                .padding_bottom(12.).gap(12.).show(ui, |ui| {
-                                    if self.view >= 4 {
-                                        component_view(|ui| self.sessions(ui)).show(ui);
-                                    } else {
-                                        component_view(|ui| {
-                                            machine(ui, sample.host, self.paused, compact)
-                                        }).show(ui);
-                                        component_view(|ui| {
-                                            self.dashboard(ui, &sample, compact)
-                                        }).show(ui);
-                                    }
-                                });
-                        });
+                    column().flex_width().height_full().padding_top(12.).padding_bottom(8.).gap(12.).show(ui, |ui| {
+                        self.show_toolbar(ui, glass, sidebar_available, sidebar_visible);
+                        scroll().key(self.view).flex_height().width_full().padding_right(8.).padding_bottom(12.)
+                            .gap(12.).show(ui, |ui| {
+                                if self.view >= 4 {
+                                    self.show_sessions(ui);
+                                } else {
+                                    machine(ui, sample.host, self.paused, compact);
+                                    self.show_dashboard(ui, &sample, compact);
+                                }
+                            });
+                    });
                 });
             if sidebar_available {
-                component_view(|ui| self.sidebar_toggle(ui, glass, sidebar_width)).show(ui);
+                self.show_sidebar_toggle(ui, glass, sidebar_width);
             }
         });
     }
@@ -197,7 +190,7 @@ impl TreeView for Monitor {
 impl Monitor {
     #[component]
     #[rustfmt::skip]
-    fn sidebar(&mut self, ui: &mut Ui<'_>, glass: LiquidGlass, width: f32) {
+    fn show_sidebar(&mut self, ui: &mut Ui<'_>, glass: LiquidGlass, width: f32) {
         let rail = LiquidGlass {
             tint: Color::Literal(0x1b1f2b),
             tint_opacity: 0.86,
@@ -206,10 +199,10 @@ impl Monitor {
             fallback: Color::Literal(0x1b1f2b),
             ..glass
         };
-        column().width(width).height_full().shrink(0.).padding_x(6.).padding_y(9.).gap(6.).show(ui, |ui| {
+        column().size(width, FULL).shrink(0.).padding([9., 6.]).gap(6.).show(ui, |ui| {
             let _ = glass_surface(ui, rail, 0., 1.);
-            row().height(22.).gap(8.).padding_x(5.).align(Align::Center).show(ui, |ui| {
-                svg(&icons::RADIO).size(15., 15.).color(TRANSMIT).show(ui);
+            control_row(8.).height(22.).padding_x(5.).show(ui, |ui| {
+                svg(&icons::RADIO).square(15.).color(TRANSMIT).show(ui);
                 text("Signal Desk").font_size(12.).weight(690).show(ui);
             });
             column().width_full().gap(1.).show(ui, |ui| {
@@ -250,7 +243,7 @@ impl Monitor {
     }
 
     #[rustfmt::skip]
-    fn sidebar_toggle(&mut self, ui: &mut Ui<'_>, glass: LiquidGlass, width: f32) {
+    fn show_sidebar_toggle(&mut self, ui: &mut Ui<'_>, glass: LiquidGlass, width: f32) {
         let (x, y, icon_asset, label) = if self.sidebar_hidden {
             (16., 24., &icons::PANEL_LEFT_OPEN, "Show sidebar")
         } else {
@@ -264,19 +257,16 @@ impl Monitor {
             rim: 0.2,
             ..glass
         };
-        column().absolute(x, y).width(diameter).height(diameter).radius(radius).corner_smoothing(0.).clip(true)
+        column().absolute(x, y).square(diameter).radius(radius).corner_smoothing(0.).clip(true)
             .material(material).show(ui, |ui| {
-                if button("").icon(icon_asset).icon_size(14.).aria_label(label).ghost().width(diameter)
-                    .min_width(diameter).height(diameter).min_height(diameter).padding(0.).radius(radius)
-                    .corner_smoothing(0.).show(ui).clicked()
-                {
-                    self.sidebar_hidden = !self.sidebar_hidden;
-                }
+                button("").icon(icon_asset).icon_size(14.).aria_label(label).ghost().width(diameter).min_width(diameter)
+                    .height(diameter).min_height(diameter).padding(0.).radius(radius).corner_smoothing(0.)
+                    .toggle_on_click(&mut self.sidebar_hidden).show(ui);
             });
     }
 
     #[rustfmt::skip]
-    fn toolbar(
+    fn show_toolbar(
         &mut self,
         ui: &mut Ui<'_>,
         glass: LiquidGlass,
@@ -294,60 +284,47 @@ impl Monitor {
             fallback: TOOLBAR_FACE,
             ..glass
         };
-        row().width_full().height(49.).shrink(0.).gap(8.).align(Align::Center)
-            .justify(Justify::SpaceBetween).show(ui, |ui| {
-                if !sidebar_available {
-                    if button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
-                        .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
-                        .show(ui).clicked()
-                    {
-                        self.host ^= 1;
-                    }
-                } else {
-                    row().gap(7.).align(Align::Center)
-                        .padding_left(if sidebar_visible { 0. } else { 34. }).show(ui, |ui| {
-                            svg(&icons::MONITOR).size(15., 15.).color(Color::Muted).show(ui);
-                            text("Sessions").font_size(12.).color(Color::Muted).show(ui);
-                            text("/").font_size(12.).color(Color::Muted).show(ui);
-                            text(telemetry::HOSTS[self.host].name).font_size(12.).weight(650).show(ui);
+        control_row(8.).size(FULL, 49.).shrink(0.).justify(Justify::SpaceBetween).show(ui, |ui| {
+            if !sidebar_available {
+                button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
+                    .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
+                    .on_click(|| self.host ^= 1).show(ui);
+            } else {
+                control_row(7.).padding_left(if sidebar_visible { 0. } else { 34. }).show(ui, |ui| {
+                    svg(&icons::MONITOR).square(15.).color(Color::Muted).show(ui);
+                    text("Sessions").font_size(12.).color(Color::Muted).show(ui);
+                    text("/").font_size(12.).color(Color::Muted).show(ui);
+                    text(telemetry::HOSTS[self.host].name).font_size(12.).weight(650).show(ui);
+                });
+            }
+            control_row(SEGMENT_GAP).height(TOOLBAR_HEIGHT).padding(SEGMENT_INSET)
+                .radius(TOOLBAR_HEIGHT / 2.).show(ui, |ui| {
+                    let _ = glass_surface(ui, glass, TOOLBAR_HEIGHT / 2., 0.);
+                    toolbar_motion::indicator(ui, self.view, VIEWS.len());
+                    for (index, (label, _)) in VIEWS.into_iter().enumerate() {
+                        let selected = self.view == index;
+                        let item = button_base(label).key(index).size(SEGMENT_WIDTH, SEGMENT_HEIGHT)
+                            .radius(SEGMENT_HEIGHT / 2.).center().selected(selected).when(!selected, |item| {
+                            item.hover_background(SEGMENT_HOVERED).pressed_background(SEGMENT_SELECTED)
                         });
-                }
-                row().height(TOOLBAR_HEIGHT).padding(SEGMENT_INSET).gap(SEGMENT_GAP).align(Align::Center)
-                    .radius(TOOLBAR_HEIGHT / 2.).show(ui, |ui| {
-                        let _ = glass_surface(ui, glass, TOOLBAR_HEIGHT / 2., 0.);
-                        toolbar_motion::indicator(ui, self.view, VIEWS.len());
-                        for (index, (label, _)) in VIEWS.into_iter().enumerate() {
-                            let selected = self.view == index;
-                            let mut item = button_base(label).key(index).width(SEGMENT_WIDTH).height(SEGMENT_HEIGHT)
-                                .radius(SEGMENT_HEIGHT / 2.).align(Align::Center).justify(Justify::Center)
-                                .selected(selected);
-                            if !selected {
-                                item = item.hover_background(SEGMENT_HOVERED).pressed_background(SEGMENT_SELECTED);
-                            }
-                            if item.show_children(ui, |ui| {
-                                text(label).font_size(12.)
-                                    .color(if selected { Color::Foreground } else { Color::Literal(0xc0c6ce) })
-                                    .show(ui);
-                            }).clicked()
-                            {
-                                self.view = index;
-                                ui.request_rebuild();
-                            }
-                        }
-                    });
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    let label = if self.paused { "Resume" } else { "Pause" };
-                    let icon_asset = if self.paused { &icons::PLAY } else { &icons::PAUSE };
-                    if button(label).icon(icon_asset).icon_size(13.).ghost().height(TOOLBAR_HEIGHT).padding_x(11.)
-                        .font_size(12.).radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui).clicked()
-                    {
-                        self.paused = !self.paused;
-                    }
-                    if !sidebar_visible {
-                        self.preferences(ui, glass, true);
+                        item.child(text(label).font_size(12.).color(if selected {
+                            Color::Foreground
+                        } else {
+                            Color::Literal(0xc0c6ce)
+                        })).on_click(|| self.view = index).show(ui);
                     }
                 });
+            control_row(8.).show(ui, |ui| {
+                let label = if self.paused { "Resume" } else { "Pause" };
+                let icon_asset = if self.paused { &icons::PLAY } else { &icons::PAUSE };
+                button(label).icon(icon_asset).icon_size(13.).ghost().height(TOOLBAR_HEIGHT).padding_x(11.)
+                    .font_size(12.).radius(TOOLBAR_HEIGHT / 2.).material(glass).toggle_on_click(&mut self.paused)
+                    .show(ui);
+                if !sidebar_visible {
+                    self.preferences(ui, glass, true);
+                }
             });
+        });
     }
 
     #[component]
@@ -379,7 +356,7 @@ impl Monitor {
 
     #[component]
     #[rustfmt::skip]
-    fn sessions(&mut self, ui: &mut Ui<'_>) {
+    fn show_sessions(&mut self, ui: &mut Ui<'_>) {
         text(if self.view == 4 { "Servers" } else { "Sessions" }).font_size(28.).weight(740).show(ui);
         card().show(ui, |ui| {
             for (index, host) in telemetry::HOSTS.iter().enumerate() {
@@ -395,7 +372,7 @@ impl Monitor {
     }
 
     #[rustfmt::skip]
-    fn dashboard(&mut self, ui: &mut Ui<'_>, sample: &Sample, compact: bool) {
+    fn show_dashboard(&mut self, ui: &mut Ui<'_>, sample: &Sample, compact: bool) {
         match self.view {
             1 => {
                 load(ui, sample);
@@ -417,13 +394,13 @@ impl Monitor {
             }
             _ => {
                 row().width_full().gap(GAP).align(Align::Start).show(ui, |ui| {
-                    column().width(0.).grow(1.).gap(GAP).show(ui, |ui| {
+                    column().flex_width().gap(GAP).show(ui, |ui| {
                         load(ui, sample);
                         processor(ui, sample);
                         memory(ui, sample, &mut self.swap);
                         disks(ui, sample.host.storage);
                     });
-                    column().width(0.).grow(1.).gap(GAP).show(ui, |ui| {
+                    column().flex_width().gap(GAP).show(ui, |ui| {
                         traffic_pair(ui, sample);
                         network(ui, sample, &mut self.active_only);
                     });
@@ -436,8 +413,8 @@ impl Monitor {
 #[rustfmt::skip]
 fn preference<'a>(label: &'a str, description: &'a str, checked: &'a mut bool) -> impl Component<Response = ()> + 'a {
     component_view(move |ui| {
-        row().width_full().align(Align::Center).gap(8.).show(ui, |ui| {
-            column().width(0.).min_width(0.).grow(1.).gap(2.).show(ui, |ui| {
+        control_row(8.).width_full().show(ui, |ui| {
+            column().flex_width().min_width(0.).gap(2.).show(ui, |ui| {
                 text(label).font_size(13.).weight(600).semantic_hidden().show(ui);
                 text(description).font_size(12.).color(Color::Muted).show(ui);
             });
@@ -451,13 +428,11 @@ fn preference<'a>(label: &'a str, description: &'a str, checked: &'a mut bool) -
 #[rustfmt::skip]
 fn nav_item<'a>(label: &'a str, icon_asset: &'a SvgAsset, selected: bool) -> impl Component<Response = bool> + 'a {
     component_view(move |ui| {
-        let mut item = button_base(label).width_full().height(27.).radius(6.).selected(selected).padding_x(7.).gap(7.)
-            .align(Align::Center).hover_background(Color::ControlHover);
-        if selected {
-            item = item.background(Color::Literal(0x34394a));
-        }
+        let item = button_base(label).size(FULL, 27.).radius(6.).selected(selected).padding_x(7.).gap(7.)
+            .align(Align::Center).hover_background(Color::ControlHover)
+            .when(selected, |item| item.background(Color::Literal(0x34394a)));
         item.show_children(ui, |ui| {
-            svg(icon_asset).size(14., 14.).color(TRANSMIT).show(ui);
+            svg(icon_asset).square(14.).color(TRANSMIT).show(ui);
             text(label).font_size(12.).weight(if selected { 650 } else { 450 }).show(ui);
         }).clicked()
     })
@@ -465,9 +440,8 @@ fn nav_item<'a>(label: &'a str, icon_asset: &'a SvgAsset, selected: bool) -> imp
 
 #[rustfmt::skip]
 fn pane_heading(ui: &mut Ui<'_>, label: &str) {
-    row().height(18.).padding_x(6.).align(Align::End).show(ui, |ui| {
-        text(label).font_size(10.).weight(620).color(Color::Muted).show(ui);
-    });
+    row().height(18.).padding_x(6.).align(Align::End).child(text(label).font_size(10.).weight(620).color(Color::Muted))
+        .show(ui);
 }
 
 #[rustfmt::skip]
@@ -480,12 +454,11 @@ fn machine(ui: &mut Ui<'_>, host: &Host, paused: bool, compact: bool) {
     column().width_full().padding_x(2.).gap(12.).shrink(0.).show(ui, |ui| {
         row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
             text(host.name).font_size(28.).weight(740).show(ui);
-            row().gap(6.).align(Align::Center).padding_x(10.).height(26.).radius(13.)
-                .background(Color::Control).show(ui, |ui| {
-                    box_().width(6.).height(6.).radius(3.)
-                        .background(if paused { Color::Muted } else { ACCENT }).show(ui);
-                    text(if paused { "Demo paused" } else { "Demo data" }).font_size(11.).weight(600).show(ui);
-                });
+            control_row(6.).padding_x(10.).height(26.).radius(13.).background(Color::Control).show(ui, |ui| {
+                box_().square(6.).radius(3.).background(if paused { Color::Muted } else { ACCENT })
+                    .show(ui);
+                text(if paused { "Demo paused" } else { "Demo data" }).font_size(11.).weight(600).show(ui);
+            });
         });
         row().width_full().gap(12.).wrap(compact).show(ui, |ui| {
             for (index, (key, value)) in [
@@ -517,8 +490,8 @@ fn card() -> plico_tree::widgets::Flex {
 
 #[rustfmt::skip]
 fn heading(ui: &mut Ui<'_>, label: &str, icon_asset: &SvgAsset) {
-    row().gap(7.).align(Align::Center).show(ui, |ui| {
-        svg(icon_asset).size(13., 13.).color(Color::Muted).show(ui);
+    control_row(7.).show(ui, |ui| {
+        svg(icon_asset).square(13.).color(Color::Muted).show(ui);
         text(label).font_size(12.).weight(650).show(ui);
     });
 }
@@ -533,11 +506,10 @@ fn readout(ui: &mut Ui<'_>, value: &str, unit: &str) {
 
 #[rustfmt::skip]
 fn meter(ui: &mut Ui<'_>, portions: &[(f32, Color)]) {
-    row().height(7.).width_full().radius(3.5).clip(true).background(TRACK).gap(2.).show(ui, |ui| {
+    row().size(FULL, 7.).radius(3.5).clip(true).background(TRACK).gap(2.).show(ui, |ui| {
         for (index, &(part, color)) in portions.iter().enumerate() {
             if part > 0. {
-                box_().key(index).width_percent(part.clamp(0., 100.)).height_full().radius(3.5).background(color)
-                    .show(ui);
+                box_().key(index).size(percent(part.clamp(0., 100.)), FULL).radius(3.5).background(color).show(ui);
             }
         }
     });
@@ -547,9 +519,9 @@ fn meter(ui: &mut Ui<'_>, portions: &[(f32, Color)]) {
 fn facts(ui: &mut Ui<'_>, entries: &[(&str, String, Color)]) {
     row().gap(8.).width_full().show(ui, |ui| {
         for (index, (label, value, color)) in entries.iter().enumerate() {
-            column().key(index).width(0.).grow(1.).gap(3.).show(ui, |ui| {
-                row().gap(5.).align(Align::Center).show(ui, |ui| {
-                    box_().width(5.).height(5.).radius(2.).background(*color).show(ui);
+            column().key(index).flex_width().gap(3.).show(ui, |ui| {
+                control_row(5.).show(ui, |ui| {
+                    box_().square(5.).radius(2.).background(*color).show(ui);
                     text(*label).font_size(10.).color(Color::Muted).ellipsis(true).show(ui);
                 });
                 text(value.as_str()).font_size(12.).weight(620).ellipsis(true).show(ui);
@@ -657,10 +629,10 @@ fn traffic<'a>(
     stroke: &'a str,
 ) -> impl Component<Response = ()> + 'a {
     component_view(move |ui| {
-        column().width(0.).grow(1.).shrink(0.).padding(12.).gap(6.).radius(RADIUS).background(CARD)
+        column().flex_width().shrink(0.).padding(12.).gap(6.).radius(RADIUS).background(CARD)
             .border(1., Color::Border).show(ui, |ui| {
-                row().gap(5.).align(Align::Center).show(ui, |ui| {
-                    svg(icon_asset).size(13., 13.).color(color).show(ui);
+                control_row(5.).show(ui, |ui| {
+                    svg(icon_asset).square(13.).color(color).show(ui);
                     text(label).font_size(12.).weight(650).show(ui);
                 });
                 readout(ui, &format!("{:.1}", samples.last().copied().unwrap_or(0.)), "KB/s");
@@ -673,13 +645,10 @@ fn traffic<'a>(
 #[rustfmt::skip]
 fn network(ui: &mut Ui<'_>, sample: &Sample, active_only: &mut bool) {
     card().show(ui, |ui| {
-        row().width_full().align(Align::Center).justify(Justify::SpaceBetween).gap(6.).show(ui, |ui| {
+        control_row(6.).width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
             heading(ui, "Network interfaces", &icons::NETWORK);
-            if button(if *active_only { "Show all" } else { "Active only" }).ghost().height(31.).font_size(11.)
-                .show(ui).clicked()
-            {
-                *active_only = !*active_only;
-            }
+            button(if *active_only { "Show all" } else { "Active only" }).ghost().height(31.).font_size(11.)
+                .toggle_on_click(active_only).show(ui);
         });
         for (index, &(name, received, transmitted)) in sample.host.interfaces.iter().enumerate() {
             let (received, transmitted) = if index == 0 {
@@ -691,10 +660,10 @@ fn network(ui: &mut Ui<'_>, sample: &Sample, active_only: &mut bool) {
                 continue;
             }
             column().key(index).width_full().padding_y(4.).gap(4.).show(ui, |ui| {
-                row().width_full().gap(8.).align(Align::Center).show(ui, |ui| {
+                control_row(8.).width_full().show(ui, |ui| {
                     text(name).font_size(11.).weight(620).grow(1.).show(ui);
-                    fmt!("↓ {received:.1}").font_size(11.)
-                        .color(if received > 0. { RECEIVE } else { Color::Muted }).show(ui);
+                    fmt!("↓ {received:.1}").font_size(11.).color(if received > 0. { RECEIVE } else { Color::Muted })
+                        .show(ui);
                     fmt!("↑ {transmitted:.1} KB/s").font_size(11.)
                         .color(if transmitted > 0. { TRANSMIT } else { Color::Muted }).show(ui);
                 });
@@ -723,9 +692,7 @@ fn main() -> Result<(), Error> {
 
     plico_desktop::run_tree_with_services(
         Monitor::with_seed(RandomState::new().hash_one("signal-desk")),
-        WindowOptions::new()
-            .title("Signal Desk")
-            .initial_inner_size(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1)
+        WindowOptions::titled("Signal Desk", DEFAULT_WINDOW.0, DEFAULT_WINDOW.1)
             .min_inner_size(760, 560),
         plico_desktop::DesktopServices::interactive(),
     )
@@ -735,14 +702,14 @@ fn main() -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_tree::{Size, TreeTester};
+    use plico_tree::TreeTester;
 
     #[test]
     fn sidebar_can_be_hidden_and_reopened_from_the_work_area() {
-        let mut driver = TreeTester::with_viewport(Monitor::default(), Size::new(1280., 720.));
-        let shown = driver.find("Dashboard").unwrap();
+        let mut driver = TreeTester::with_viewport(Monitor::default(), (1280., 720.));
+        let shown = driver.expect("Dashboard");
         let assert_circle = |driver: &TreeTester<Monitor>, label| {
-            let [x0, y0, x1, y1] = driver.find(label).unwrap().bounds;
+            let [x0, y0, x1, y1] = driver.expect(label).bounds;
             assert_eq!([x1 - x0, y1 - y0], [24., 24.]);
         };
         assert_circle(&driver, "Hide sidebar");
@@ -755,17 +722,17 @@ mod tests {
         assert!(!driver.view().sidebar_hidden);
         assert!(driver.find("Dashboard").is_some());
         assert_eq!(driver.view().host, 0);
-        assert_eq!(driver.find("Dashboard").unwrap().bounds, shown.bounds);
+        assert_eq!(driver.expect("Dashboard").bounds, shown.bounds);
     }
 
     #[test]
     fn monitor_switches_sessions_filters_interfaces_and_pauses() {
         let mut driver = TreeTester::with_viewport(
             Monitor::default(),
-            Size::new(DEFAULT_WINDOW.0 as f32, DEFAULT_WINDOW.1 as f32),
+            (DEFAULT_WINDOW.0 as f32, DEFAULT_WINDOW.1 as f32),
         );
-        let dashboard = driver.find("Dashboard").unwrap();
-        let home = driver.find("Home").unwrap();
+        let dashboard = driver.expect("Dashboard");
+        let home = driver.expect("Home");
         assert_ne!(dashboard.id, home.id);
         let [left, top, right, bottom] = dashboard.bounds;
         assert!((right - left - 136.).abs() < 1.);
@@ -779,14 +746,14 @@ mod tests {
         assert_eq!(driver.view().view, 4);
         driver.click("Dashboard");
         assert_eq!(driver.view().view, 0);
-        assert_eq!(driver.find("Dashboard").unwrap().id, dashboard.id);
-        assert_eq!(driver.find("Home").unwrap().id, home.id);
-        let receive = driver.find("Receive").unwrap();
-        let transmit = driver.find("Transmit").unwrap();
+        assert_eq!(driver.expect("Dashboard").id, dashboard.id);
+        assert_eq!(driver.expect("Home").id, home.id);
+        let receive = driver.expect("Receive");
+        let transmit = driver.expect("Transmit");
         assert_ne!(receive.id, transmit.id);
         driver.advance(Duration::from_secs(1));
-        assert_eq!(driver.find("Receive").unwrap().id, receive.id);
-        assert_eq!(driver.find("Transmit").unwrap().id, transmit.id);
+        assert_eq!(driver.expect("Receive").id, receive.id);
+        assert_eq!(driver.expect("Transmit").id, transmit.id);
         driver.click("Swap");
         assert!(driver.view().swap);
         driver.click("RAM");
@@ -835,7 +802,7 @@ mod tests {
 
     #[test]
     fn compact_toolbar_and_display_preferences_work() {
-        let mut driver = TreeTester::with_viewport(Monitor::default(), Size::new(760., 560.));
+        let mut driver = TreeTester::with_viewport(Monitor::default(), (760., 560.));
         driver.click("Network");
         assert!(driver.has_text("Network interfaces"));
         assert!(!driver.has_text("Processor"));

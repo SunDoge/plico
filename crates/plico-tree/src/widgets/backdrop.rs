@@ -15,23 +15,20 @@ impl Backdrop {
     impl_box_style_methods!(style);
 
     /// Draw over earlier siblings. Declare sharp foreground content after the backdrop.
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> Result<(), String> {
         let (asset, values) = self.options.shader_surface(ui.theme(), self.edge);
-        shader(&asset)
-            .box_style(self.style)
-            .values(&values)
-            .show(ui)
+        shader(&asset).box_style(self.style).values(&values).show(ui)
     }
 }
+
+leaf_component!(Backdrop => Result<(), String>);
 
 pub fn backdrop_blur(options: BackdropBlur) -> Backdrop {
     Backdrop {
         options,
         edge: None,
-        style: BoxStyle {
-            clip: true,
-            ..BoxStyle::default()
-        },
+        style: BoxStyle::default().clip(true),
     }
 }
 

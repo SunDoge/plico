@@ -6,20 +6,16 @@ impl App {
         self.source.handle_event(event)
     }
     pub(super) fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
-        #[cfg(all(
-            target_os = "linux",
-            feature = "wgpu",
-            any(feature = "clipboard", feature = "wayland")
-        ))]
+        #[cfg(linux_selection)]
         if let Some(c) = &mut self.selection
             && (matches!(&event, UiEvent::Focus(false))
                 || matches!(&event,UiEvent::Pointer(p) if p.phase==PointerPhase::Down))
         {
             c.cancel_paste();
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         self.observe_ime_event(&event);
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         if let Some(shell) = self.state.as_mut()
             && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
         {
@@ -30,11 +26,7 @@ impl App {
             return EventResponse::default();
         }
         let mut response = self.route_event(event);
-        #[cfg(all(
-            target_os = "linux",
-            feature = "wgpu",
-            any(feature = "clipboard", feature = "wayland")
-        ))]
+        #[cfg(linux_selection)]
         if let Some(selection) = &mut self.selection {
             selection.retain_pastes_for(|| self.source.ime_state().map(|state| state.client_id));
         }
@@ -47,7 +39,7 @@ impl App {
             self.drain_effects() | self.poll_modal_effects() | self.poll_effect_completions();
         response.handled |= effect;
         response.request_redraw |= effect;
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         if let Some(allowed) = response.text_input {
             self.ime_requested = allowed;
             if allowed {
@@ -67,7 +59,7 @@ impl App {
         {
             views.enter_view(focus);
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         if response.request_redraw
             && let Some(shell) = self.state.as_ref()
         {
@@ -85,10 +77,7 @@ impl App {
         let _ = response;
         match request {
             ClipboardRequest::Write(text) => {
-                self.write_clipboard_content(crate::ClipboardContent {
-                    text: Some(text),
-                    ..Default::default()
-                });
+                self.write_clipboard_content(crate::ClipboardContent::text(text));
             }
             ClipboardRequest::WriteContent(content) => {
                 if let crate::EffectResult::Error { message: error, .. } =

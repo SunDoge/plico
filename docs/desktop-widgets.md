@@ -5,19 +5,28 @@ meter、spinner、rating、stepper 和 split 示例。
 
 ## Toast presence
 
-`ToastHost` 保存通知；在视图中调用一次 `toast_viewport(cx, &mut host)`。
-Viewport 挂到窗口根节点，因此不会受调用处的小尺寸或滚动裁剪限制。
-加入或续期时，辅助技术依次播报标题和说明，各一次。
+把 `ToastHost` 放在应用状态里。内容和通知视口放在同一个有明确尺寸的父容器下。
+默认视口对齐父容器右下角。如果消息要覆盖整个窗口，在根布局中把视口放到滚动区外。
 
-- 入场和退场使用透明度与 16 px 的垂直位移，时间来自注入的 Clock。
-- 时长使用主题的 `interaction_ms`；设为 0 可关闭过渡。
-- 关闭后立即停止接受输入，但保留卡片直到退场结束。同 ID 的通知在退场期间重新加入，会从当前进度反向进入，保留节点身份。
-- `len()` / `is_empty()` 只统计有效通知；`toast_viewport` 在仍有退场卡片时也返回 true。
-- 指针停在卡片正文或按钮上时暂停超时；离开后继续剩余时间。排队而尚未显示的通知不消耗寿命。
-- 静止的 sticky 通知以及悬停中的静止通知不持续请求帧；退场结束后也停止请求。
+```rust
+use plico_tree::prelude::*;
 
-容器通过 `UiContext::hovered_within()` 观察整个卡片的命中范围。
-Runtime 只查询主动观察的容器，由 Adapter 反馈可见几何，覆盖非交互正文的悬停。
+#[component]
+fn page(ui: &mut Ui<'_>, messages: &mut ToastHost) {
+    column().size_full().show(ui, |ui| {
+        scroll().size_full().show(ui, |ui| {
+            button("Save").on_click(|| messages.add(Toast::message("Saved"))).show(ui);
+        });
+        toast_viewport(messages).show(ui);
+    });
+}
+```
+
+- 相同 ID 的消息续期，退场过程中再次加入可以复用卡片。只显示最新三条，排队中的消息不计时。标题和说明通过无障碍日志播报。
+- 默认卡片通过透明度和 16 个逻辑像素的位移入场和退场。时长取主题的 `interaction_ms`，可用 `.interaction_ms(0)` 关闭。系统开启减弱动态效果时直接落位。
+- 悬停卡片、操作按钮或关闭按钮会暂停倒计时。移出后继续剩余时间。静止时只安排到期唤醒，常驻消息无需持续出帧。
+- `len()` 和 `is_empty()` 只统计有效通知。`.show(ui)` 返回是否仍有卡片可见，包含退场动画。
+- 自定义外观用 `.show_with(ui, |ui, cards, announcements| …)`。每帧按 `card.key()` 复用卡片，把悬停或键盘焦点写入 `held`，操作和关闭分别写入 `activated`、`dismissed`。视口统一提交事件、处理减弱动态效果和安排下一帧。可参考 [Nova 实现](../crates/plico-ui/src/nova/toast.rs)。
 
 可重现的离屏入场预览：
 
@@ -25,32 +34,32 @@ Runtime 只查询主动观察的容器，由 Adapter 反馈可见几何，覆盖
 cargo run -p gallery -- --scenario apps/gallery/scenarios/toast-motion.json --capture reports/toast-motion.png
 ```
 
-核心测试覆盖动画中断、同 ID 复用、闲置后关闭、超时和零时长；Runtime 测试使用虚拟时钟验证真实几何悬停、帧唤醒和 portal 裁剪。
+`bun run test:rust -p plico-tree --test overlays toast_viewport` 用虚拟时钟检查落位、悬停、关闭、再次显示和减弱动态效果。
 
 ## Shared application composition
 
-参考 MyGO 的 Form / Toolbar / Tabs 分工，应用优先复用组合控件，而不是各自拼面板：
+参考 MyGO 的 Form / Toolbar / Tabs 分工，应用可按内容复用以下组合控件。
 
-- `panel(cx, "Title").description("Supporting text") + |cx| { ... }`：主题派生的内边距、间距、圆角与标题。用于 Gallery Controls / Lists、backend-settings 的 Profile 和 services-demo。
+- `panel().title("Title").description("Supporting text").show(ui, |ui| { ... })`：主题派生的内边距、间距、圆角与标题。用于 Gallery Controls / Lists、backend-settings 的 Profile 和 services-demo。
 - `settings_section` / `settings_row`：设置分组、说明和控件行；窄视口下标签与控件上下排列。Gallery Controls 与 Workspace 使用同一组控件。
-- `toolbar(cx).wrap(true)` 配合 `toolbar_spacer(cx)`：允许操作换行，并将尾部状态推到另一侧。设置页和任务示例复用同一套操作间距。
+- `toolbar().wrap(true).show(ui, |ui| …)` 配合 `spacer().show(ui)`：允许操作换行，并将尾部状态推到另一侧。设置页和任务示例复用同一套操作间距。
 
-工具栏支持方向键和溢出菜单。表单可用 `cx.labelled_by` 关联外部标签，详见下方字段说明。
+工具栏支持方向键和溢出菜单。表单可用 `ui.labelled_by` 关联外部标签，详见下方字段说明。
 Gallery Patterns 的内容区可滚动，通知 viewport 保持在滚动区外。
 
 设置页宽窄布局和侧边栏动画的离屏检查：
 
 ```sh
-cargo run -p backend-settings --example sidebar_capture
+cargo run --locked -p backend-settings --features wgpu --example sidebar_capture
 ```
 
 输出位于本地 `reports/sidebar/`。设置页通过语义树、控件几何和后端截图测试避免组合控件迁移造成行为差异。
 
-Gallery 的导航使用 MyGO source-list 风格：单色图标、Workspace / Components / Experiments 分组、单行选中态和图标模式。`Toggle navigation` 切换 224 / 64 px；240 ms 过渡由 `UiContext::animate` 通过注入时钟采样宽度，让旁边的内容区按当前宽度重新布局。框架负责连续 retarget、显示节奏声明帧和 reduced-motion，应用只保存 `sidebar_collapsed`，不再维护动画起点、时间或 transient state。选中项使用完整的 `NavEntryAppearance::Quiet` 配色，避免只覆盖背景后继承 `OnAccent` 前景。整个侧边栏共用一个 Tab 停留点，方向键、Home/End 和前缀搜索会选择并滚动到对应页面。
+[Gallery 侧栏](../apps/gallery/src/retained_sidebar.rs)通过 `ui.animate_to` 在 224 和 64 个逻辑像素之间切换。外层宽度采用 240 ms 的 `Easing::EaseOut`，内层固定为 224，裁剪边界跟随外层移动。这样标题在收窄时可以淡出，邻接内容仍能按当前宽度布局。折叠状态由应用保存。
 
 动画 channel 的首次目标、key 隔离、途中 retarget、卸载释放和 reduced-motion 语义对照本机 MyGO `6bd276dda679449336f68277eaaa988e1fadc54b` 的 `ui/widgets.go`、`ui/motion.go`。Plico 仍使用自身 retained engine 和注入时钟；活动 channel 像 MyGO `AnimationFrame()` 一样请求下一次显示节奏的声明帧，不用固定 16ms deadline 限制高刷新率。默认 `nav_entry` 的焦点内强调色、失焦灰色来自同一 revision 的 `ui/sidebar.go`；`Quiet` 是 Gallery 的低强调完整配色，不冒充 MyGO 默认侧边栏外观。
 
-Patterns 页面同时展示可暂停的 WGSL aurora、通知动画和拖拽区域。导航本身不运行持续 shader，避免闲置时额外请求帧。折叠后的可重现预览：
+折叠后的侧栏可通过 Gallery 场景复现。
 
 ```sh
 mkdir -p reports/sidebar
@@ -60,18 +69,19 @@ cargo run -p gallery -- --scenario apps/gallery/scenarios/sidebar-collapsed.json
 
 ## Split 与 Stepper
 
-`split`、`split_vertical`、`split_percent` 和 `split_vertical_percent` 按
-MyGO `ui/split.go` 实现。分栏共享自己的实际布局尺寸，窗口缩小时按限制显示，
+`split_pane(&mut size).show(ui, first, second)` 接收两个子布局闭包。默认按第一栏的像素尺寸横向划分。用 `.vertical()` 改成上下分栏，`.percent()` 绑定比例，`.second()` 绑定末栏，三者可以组合。实现参考 MyGO `ui/split.go`。
+
+分栏共享自己的实际布局尺寸，窗口缩小时按限制显示，
 窗口恢复时恢复应用保存的尺寸或比例。
 
 - 默认分隔线占 1 DIP，拖动手柄覆盖相邻两栏。指针悬停或拖动时显示强调色。
 - 分隔线在两栏之间占一个 Tab 停留点。沿分栏方向的按键每次移动 10 DIP
   （标准密度），Home/End 到达范围端点，辅助功能可读取或设置位置。
-- `split_pane(cx, &mut size)` 提供末栏绑定、像素范围、间距、双击复位和 RTL。
+- `.limits(...)`、`.gap(...)`、`.reset(...)` 和 `.direction(...)` 分别设置范围、间距、双击复位值和书写方向。
   阈值外的拖动距离由手柄保留，反向移动回界线后才带动分隔线。
 
 `stepper` 参考 MyGO `ui/indicators.go`。控件只有一个 Tab 停留点和一个 spinbutton 节点，
-用 `stepper_labeled` 指定辅助功能名称。方向键步进，Home/End 到达两端可用的步长刻度。
+用 `stepper(ui, label, &mut value, bounds, step)` 的 `label` 指定辅助功能名称。方向键步进，Home/End 到达两端可用的步长刻度。
 指针按下立即步进，400 ms 延迟加一个 80 ms 间隔后开始重复，每 80 ms 唤醒一次。
 键盘、指针和辅助功能共用以最小值为锚的吸附规则，上限落在刻度之间时使用最接近的下方刻度。
 
@@ -85,26 +95,27 @@ MyGO `ui/split.go` 实现。分栏共享自己的实际布局尺寸，窗口缩�
 
 ## Field、Form 与 Fieldset
 
-`field(cx, label)` 在独立使用时把标签放在控件上方。放到 `form` 内部时，可见字段的
-标签按最宽一项共用右对齐列，并沿控件的首行文字基线对齐。嵌套的 `fieldset` 仍共享
-当前表单的标签列。
+`form().show(ui, |ui| …)` 为字段共用标签列。用 `fieldset("Account").show(ui, |ui| …)` 在同一表单内分组。
+一行只包含一个控件时，可以直接返回它的响应。
 
-编辑器的 `.validation_error(message)` 将错误交给最近的字段，适用于同一字段中的多个编辑器。
-错误文字显示在该字段的控件下方，分别关联到各自的编辑器。空消息清除错误，
-`.invalid(true)` 可单独标记无效状态。
+```rust
+use plico_tree::prelude::*;
 
-标签可为未命名的控件提供可访问名称。点击标签会聚焦输入框或选中的单选项，也会切换
-复选框和开关。`.description(...)` 和 `.error(...)` 显示在控件下方并关联到控件，
-辅助技术先读取错误。`.invalid(true)` 可单独标记无效。`fieldset_group` 可禁用整个分组。
+#[component]
+fn username(ui: &mut Ui<'_>, value: &mut String) -> bool {
+    field("Name").description("Shown on your profile")
+        .child(text_input("Name", value)).show(ui).changed
+}
+```
 
-在自定义布局中，可以用 `cx.capture_element` 取得标签或帮助内容的节点，用
-`cx.capture_control` 取得控件或复合输入里的原生编辑器。接着调用 `cx.labelled_by`
-把标签关联到控件，调用 `cx.described_by` 关联一条或多条帮助文字。标签可在控件前后声明。
-用 `cx.error_message` 关联错误内容，调用 `cx.set_invalid` 标记无效后，辅助技术会先读错误。
+多个控件用 `field(label).show(ui, |ui| …)`。说明文字放在控件下方。
+`text_input(label, value).validation_error(message)` 会标记输入无效，并向辅助技术提供错误内容，空消息清除错误。
+
+自定义布局中，`text(label).show_id(ui)` 返回标题的 `NodeId`，`text_input(label, value).show_id(ui)` 返回 `(NodeId, TextInputResponse)`。用 `ui.labelled_by(control, caption)` 关联标题，`ui.described_by(control, help)` 关联说明。用 `ui.error_message(control, error)` 关联错误后，再调用 `ui.set_invalid(control, true)`。
 
 ## 时间输入
 
-`time_input(cx, label, &mut time)` 把小时、分钟和 12 小时制的上下午拆成独立焦点。
+`time_input(label, &mut time).show(ui)` 把小时、分钟和 12 小时制的上下午拆成独立焦点。
 点击进入一段，Tab 或左右键移动焦点，上下键循环步进。输入数字立即改值，小时输完
 会移到分钟。上下午可用本地名称的首字符或 A/P 切换。各段向辅助技术提供带字段名
 的 spinbutton，时间值仍是 `TimeOfDay`。
@@ -115,13 +126,13 @@ MyGO `ui/split.go` 实现。分栏共享自己的实际布局尺寸，窗口缩�
 
 ## Source list 与搜索框
 
-`sidebar(cx)` 参考 MyGO `ui/sidebar.go`，返回一个带 tree 角色的滚动列；调用方用
+`sidebar().show(ui, |ui| …)` 参考 MyGO `ui/sidebar.go`，返回一个带 tree 角色的滚动列；调用方用
 `.width(...)` / `.height(...)` 或 `.grow(1.)` 给出边界，然后在内容闭包里声明 section
 和 item。
 
-- `sidebar_section(cx, title, open, content)` 提供带层级的分组标题。绑定 `open` 后，
+- `sidebar_section(title).disclosure(&mut open).show(ui, content)` 提供带层级的分组标题。绑定 `open` 后，
   可通过点击或辅助功能展开和收起，指针悬停时显示带过渡的箭头。
-- `sidebar_item(cx, label, selected, icon)` 报告指针或键盘选择，调用方保存选中项。
+- `sidebar_entry(label, selected).icon(icon).show(ui).clicked()` 报告指针或键盘选择，调用方保存选中项。
   选中行默认使用中性色，键盘导航时显示主题强色和焦点描边。
 - 焦点留在容器，选中行作为辅助功能的活动项。方向键、Home/End 和前缀搜索跳过
   分组标题及不可选项，选择后自动滚动。重复输入同一首字母会轮换匹配项。
@@ -133,23 +144,16 @@ MyGO `ui/split.go` 实现。分栏共享自己的实际布局尺寸，窗口缩�
 从侧边栏等页外控件导航时，焦点留在原处，辅助技术播报新页面的名称一次。
 控件也可在处理用户操作时通过 `ui.announce(...)` 报告一次状态更新。
 
-`search_field(cx, label, placeholder, value)` 参考 MyGO `ui/combobox.go`，在原生文本输入上
-提供搜索语义、放大镜和清空按钮。点击放大镜会聚焦编辑器。字段有内容时，点击清空按钮或
-按 Escape 都会清空查询并上报 `changed`。空字段的 Escape 交给外层处理，Enter 通过
-`submitted` 上报。需要配置宽度、焦点或方向键导航时，可以用 `search_box` 构建同一个控件。
+`search_field(label, &mut query).placeholder(hint).show(ui)` 返回 `TextInputResponse`，保留 `changed` 和 `submitted`。非空时点击清除按钮或按 Escape 会清空查询并聚焦编辑器。可在构造器上指定 `.width(...)` 和 `.request_focus(...)`。实现参考 MyGO `ui/combobox.go`。
 
-`find_bar(cx, open, query, matches, current)` 参考 MyGO `ui/feedback.go`。打开后聚焦并选中
-已有查询，输入框内用 Enter 或 Shift+Enter 切换匹配项。macOS 用 Cmd+G，Windows 与 Linux
-用 F3，配合 Shift 反向查找，焦点可以留在文档内。匹配状态由辅助技术播报。输入框内按
-Escape 或点击完成会关闭查找栏，并保留查询。
-
+`find_bar(&mut query, current, total).show(ui)` 将查找操作交给调用方。仅在查找栏打开时挂载，首次打开可用 `.request_focus(true)`。应用负责匹配和选择位置，处理 `FindAction::Previous`、`Next` 或 `Close`，关闭后仍可保留查询。实现参考 MyGO `ui/feedback.go`。
 
 ## Tree
 
-`tree(cx, content)` 参考 MyGO `ui/tree.go` 的 `Tree`/`TreeItem`（不是 look-less
+`tree(ui, content)` 参考 MyGO `ui/tree.go` 的 `Tree`/`TreeItem`（不是 look-less
 `TreeBase`）。它是一个带 tree 角色的普通列，调用方在内容闭包里用 `tree_item` 声明行。
 
-- `tree_item(cx, label, selected, open, depth, content)`：分支传 `Some(&mut open)`，
+- `tree_item(ui, label, selected, open, depth, content)`：分支传 `Some(&mut open)`，
   行首出现 Expand/Collapse 箭头按钮，点击切换并请求重建；`content` 只在展开时声明，
   关闭即卸载。叶子传 `None`，没有展开状态。
 - `depth` 从 0 开始，每层缩进 16 px；父级调用方在 content 里传 `depth + 1`。
@@ -163,11 +167,11 @@ Escape 或点击完成会关闭查找栏，并保留查询。
 
 ### 混合态复选框与全选组
 
-`checkbox_state(cx, label, &mut state)` 共用普通复选框的交互和尺寸。
+`checkbox(label, &mut state).show(ui)` 同时接受 `bool` 和 `CheckState`，共用普通复选框的交互和尺寸。
 `CheckState::Mixed` 显示短横线，辅助功能会读出混合态。
 按空格或点击会从 Mixed 或 Off 进入 On，从 On 回到 Off。
 
-`checkbox_group(cx, label, &mut items)` 从 `CheckboxGroupItem` 所持有的
+`checkbox_group(ui, label, &mut items)` 从 `CheckboxGroupItem` 所持有的
 受控布尔值计算总状态，组标题可全选或清空。成员用业务 ID 保持身份，
 返回值报告总复选框的操作。成员的值由其复选框直接更新。
 参照 MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20` 的
@@ -175,19 +179,9 @@ Escape 或点击完成会关闭查找栏，并保留查询。
 
 ### 拆分按钮
 
-`split_button(cx, &mut menu_state, "Save")` 和 `primary_split_button`
-把主操作及菜单箭头放在同一个按钮外框内。两个区段分别响应 hover、
-按下和焦点，`action_disabled` 可以单独禁用主操作。用 `children`
-声明菜单项，读取返回值的 `action.clicked()` 执行主操作。
-`children_with_action` 可自定义主区段内容。
+`split_button("Save", &mut open).show(ui, items)` 将主操作与菜单箭头放在同一个按钮外框内，`items` 是 `&[&str]`。主操作返回 `Some(SplitAction::Primary)`，选择菜单项返回 `Some(SplitAction::Menu(index))`，没有操作时返回 `None`。
 
-两个区段共用一个 Tab 停留点，并记住上次聚焦的区段。方向键切换区段，
-Alt+Down 从主区段打开菜单，辅助功能会报告菜单及其展开状态。
-窗口内菜单在按下箭头时打开，RTL 从箭头右边缘定位。进入工具栏溢出后，
-主操作和菜单箭头各保留一个命令。原生菜单从可见的 More 按钮定位，选择结果仍交给原控件。
-主操作样式随窗口激活状态变化，边框纳入原有按钮尺寸。原生菜单接管焦点时保留高亮。
-键盘焦点环环绕当前区段，包含组外侧的边框。焦点环在相邻区段上方绘制，
-组自身的圆角裁剪仍约束区段背景，外层窗口和滚动区域的裁剪仍然适用。
+用 `.primary()` 设置主按钮外观，`.action_disabled(true)` 单独禁用主操作，`.disabled(true)` 禁用两段，`.menu_label(label)` 提供箭头的辅助功能名称。两个区段共用一个 Tab 停留点，保留独立的悬停和焦点反馈。
 
 `native_menu_button(label).show(ui, build)` 通过桌面宿主在按钮下方打开菜单。
 菜单构建器在激活时运行，选中时 `show` 返回命令 ID。
@@ -204,23 +198,13 @@ Gallery 的 **Patterns → Export** 演示了菜单和默认操作两条路径�
 
 ### 下拉选择、组合框与自动补全
 
-普通 `select(cx, state, label, selected, options)` 的触发按钮最小为主题的
-35 个间距单位，之后随选中文字增宽。按钮高度遵循主题的控件高度。弹层至少与按钮同宽，可为较长选项扩展，
-受窗口边界约束。空间不足时单行省略，辅助功能仍能读取完整选项。
-`.width()` 可以指定按钮和弹层宽度，`.max_height()` 可以限制弹层高度。
+`select(label, &mut selected, options).show(ui)` 将选中值保存在应用中，选项为 `&[SelectOption<'_, T>]`。用 `.width(...)` 调整触发按钮宽度。启用筛选时传入 `.searchable(&mut query)`，其中 `query` 是调用方持有的 `String`。弹层按视口可用空间定位，长标签的辅助功能名称保持完整。
 
-`combobox(cx, label, &mut selected, options)` 使用独立的查询草稿。
-点击输入框或箭头可展开全部选项，输入时先显示前缀匹配，再显示包含匹配。
-只有选择选项会改变 `selected`，失焦会恢复已选值。
-
-`autocomplete(cx, label, &mut value, suggestions)` 保留自由文本，并在输入
-后显示建议。上下键选中建议，Enter 接受当前建议。没有高亮时，Enter 报告
-`SuggestionResponse::submitted()`。两种输入共享同一个建议浮层，指针和键盘
-选项都保留编辑器焦点，辅助功能可读取当前高亮的选项。
+`combobox(label, &mut selected, options).show(ui)` 和 `autocomplete(label, &mut value, suggestions).show(ui)` 均使用字符串和选项切片。前者用于已有选项，后者允许自由输入。两者共用建议浮层，返回 `SuggestionResponse`。读取 `changed`、`submitted` 或当前选择来更新应用状态。
 
 ### 标签输入
 
-`token_field(cx, label, &mut tokens, suggestions).response()` 以可换行的标签
+`token_field(label, &mut tokens, suggestions).show(ui)` 以可换行的标签
 显示已选值。用 Enter 或逗号提交，提交时去除首尾空白和重复值；也可用每个标签
 的删除按钮，或在草稿为空时按 Backspace 删除最后一项。添加和删除都会保留
 编辑器焦点。用 `.query(&mut draft)` 可由应用管理草稿和建议的顺序，例如
@@ -228,7 +212,7 @@ Gallery 的 **Patterns → Export** 演示了菜单和默认操作两条路径�
 
 ### 就地编辑文本
 
-`editable_text(cx, &mut filename).changed()` 在双击或聚焦后按 Enter 时进入编辑。
+`editable_text(&mut filename).show(ui)` 返回的 `changed` 指示值是否改变。控件 在双击或聚焦后按 Enter 时进入编辑。
 类似文件名的值会选中最后一个扩展名之前的文本，点文件名如 `.gitignore`
 会选中全文。Enter 接受更改，Escape 恢复原值，两者都会把焦点还给文本。
 Tab 或点击其他控件时会提交，并让新的目标保有焦点。
@@ -237,27 +221,27 @@ Tab 或点击其他控件时会提交，并让新的目标保有焦点。
 
 ### 切换按钮组
 
-`toggle_button(cx, label, &mut on).changed()` 适合粗体等可独立开关的操作。
+`toggle_button(label, &mut on).show(ui)` 适合粗体等可独立开关的操作。
 点击或松开空格会切换值，辅助功能可读取按钮的持续按下状态。
-`toggle_base` 可以保留相同交互并通过 `.children(…)` 绘制内容。
-`toggle_group(cx, label)` 给切换按钮和普通按钮提供共用轨道，
+自定义内容可用 `button_base(label).show_children(ui, |ui| …)`，由调用方保存切换状态。
+`toggle_group(label).show(ui, |ui| …)` 给切换按钮和普通按钮提供共用轨道，
 `.fill_equally()` 将宽度等分给按钮。单独使用的组占一个 Tab 停靠点，
 方向键换焦点，回到组时恢复上次焦点。放进工具栏后，这些按钮参与
 整条工具栏的左右键导航，共用工具栏的 Tab 停靠点。
 
 ### 工具栏溢出
 
-`toolbar(cx)` 在空间不足时从末尾收起控件，并显示 More 菜单。
+`toolbar().show(ui, |ui| …)` 在空间不足时从末尾收起控件，并显示 More 菜单。
 选择菜单项会调用原按钮、切换原状态或打开原菜单。切换按钮的选中状态、
 禁用项和分组分隔线会在菜单里显示。窗口加宽时，原控件回到工具栏。
-需要多行布局时可继续使用 `.wrap(true)` 或 `.flex_wrap(…)`。
+需要多行布局时可继续使用 `.wrap(true)`。
 
 ### 滚动容器的触控板与触屏手势
 
 鼠标滚轮的刻度由运行时平滑采样。触控板的精确位移直接更新滚动位置。
 触控板接管鼠标滚轮的动画时，从当前显示位置开始，即使接触事件尚无位移也能停住动画。
 
-布局开启 `.scroll_x(true)` 或 `.scroll_y(true)` 后，单指滑动会选择
+`scroll()` 默认纵向滚动。用 `.axis(ScrollAxis::Horizontal)` 改为横向，或用 `.both_axes()` 开启双向滚动。在触摸屏上，单指滑动会选择
 沿起始方向可滚动的最近容器。横纵都可滚动的容器会同时跟随两个方向。
 手指移过 8 个逻辑像素后开始滚动。按钮轻点照常激活，沿容器滑动则
 取消按压。手势从滑块开始时，沿滑块方向拖动会调整数值，垂直于滑块方向
@@ -266,10 +250,7 @@ Tab 或点击其他控件时会提交，并让新的目标保有焦点。
 快速滑动后松手会继续惯性滚动，再次触碰可停住视口或接着滑动。
 系统开启减少动态效果时，手指仍可直接滚动视口。
 
-布局可用 `.scroll_overscroll(true)` 启用触屏边缘阻尼和松手回弹。
-回弹期间滚动条和应用读取的偏移仍停在边界。Gallery 的 Patterns
-滚动列启用了此效果。常规桌面容器默认到边即停，系统开启减少动态效果时
-也会到边即停。
+读取视口状态用 `scroll().show_with_viewport(ui, |ui, port| …)`。`port.offset` 和 `port.max` 分别提供当前位置与最大偏移，普通 `.show(ui, |ui| …)` 无需订阅偏移变化。
 
 #### 键盘焦点环
 
@@ -277,9 +258,9 @@ Tab 或点击其他控件时会提交，并让新的目标保有焦点。
 
 #### 滚动吸附
 
-在滚动布局上使用 `.scroll_snap(Snap::Mandatory)`，再用
+在滚动布局上使用 `scroll().snap(Snap::Mandatory)`，再用
 `.snap_align(Align::Start)` 标记内容。支持起点、居中和末端对齐，
-`.snap_align_x()` 和 `.snap_align_y()` 可只标记一个轴。
+停靠点沿主滚动轴计算。
 `Snap::Proximity` 在距标记不超过视口三分之一时吸附。
 滚轮、导航键和滚动条轨道可以切换停靠点，触控板和触屏可自由拖动，
 在手势及惯性停稳后吸附。窗口或内容重新布局时，已停靠的标记继续跟随同一个元素。
@@ -292,7 +273,7 @@ Gallery 的 Patterns 页有横向卡片示例。
 
 #### 下拉刷新
 
-在布局上调用 `.pull_to_refresh(refreshing)`。内容在顶部时下拉并松手，
+用 `scroll().track_pull_to_refresh().show(ui, |ui| …)` 跟踪下拉手势。内容在顶部时下拉并松手，
 布局返回的 `.clicked()` 会报告一次刷新请求。应用在收到请求后把
 `refreshing` 设为 `true`，并在异步操作完成后设回 `false`。
 内容拉出 60 个逻辑像素才会触发。短列表也能刷新，逻辑滚动位置始终保持在边界。
@@ -300,11 +281,15 @@ Gallery 的 **Patterns → Pull to refresh** 展示了完整流程。
 
 ### 虚拟网格
 
-`grid_view(cx, count, min_width, cell_height)` 根据实际视口宽度计算列数，
-只为可见行及相邻行构建单元格。使用 `.cells_labeled(key, label, build)` 提供
-业务键和辅助功能名称，也能用名称前缀定位条目。用 `.select(&mut cursor)`
-启用单选，或用 `.multi_select(&mut cursor, &mut keys)` 启用基于业务键的
-多选。方向键移动选择，Home 和 End 跳到首尾，Enter 或双击报告提交。
+`virtual_grid_view(items, key, label).cell_size(min_width, height)` 根据视口宽度确定列数。
+通过 `.select(&mut index).show(ui, |ui, item| { ... })` 启用单选，`index` 的类型是 `Option<usize>`，初始未选中时传 `None`。
+它与 `each` 和数据表共享切片及范围数据源，按行复用可见窗口和滚动定位。
+普通帧只计算窗口内及预留行的名称，按键搜索前缀时才按需读取其他项的名称。
+方向键移动选择，Home 和 End 跳到首尾。少量固定列内容可直接使用
+`grid().equal_columns(count).show(ui, |ui| { ... })`。
+
+以下是参考实现中的扩展行为，尚未作为 Tree 网格的公开契约。
+多选可用 `.multi_select(&mut cursor, &mut keys)`，Enter 或双击报告提交。
 窗口重新排列列数时，网格保留原视口顶部条目所在的行。
 单元格以业务键保留身份。调整列数或跨行重排时，内联编辑的草稿和焦点跟随条目。
 编辑项移出可见范围时，只额外保留该单元格。
@@ -317,20 +302,22 @@ Gallery 的 **Patterns → Pull to refresh** 展示了完整流程。
 
 ### 虚拟大纲
 
-`outline(cx).rows(&mut state, roots, children, key, label, build)` 把已展开层级
-铺平成可滚动的树形列表，按业务键保存选择和展开状态。
+`outline(roots, children, label).show(ui, &mut state, row)` 把已展开层级
+铺平成可滚动的树形列表。`roots` 和 `children` 提供业务键，同一个键标识行、选择和展开状态。
 `.generation(revision)` 让展开列表在数据版本、根项目和展开状态均相同时复用。
 方向键操作层级，收起包含当前选择的分支会选中该分支。Alt 点击箭头会递归开合，
 键盘可用 macOS 的 Option 或其他平台的 Shift 加左右键。
-`.prefix(…)` 可替换行首的缩进与绘制，`OutlineRow::arrow` 保留展开交互。
+行回调接收 `ui` 和业务键的引用。控件负责绘制缩进和展开箭头，回调只需声明行内容。多列时使用同一个构造器的 `.show_cells`。
 
 ### 数据表格
 
-`data_table().rows(ui, state, columns, count, key, label, cell)` 用列标题和宽度控制布局。
+`data_table(items, key, label).show(ui, &mut state, columns, cell)` 用列标题和宽度控制布局。
+`items` 和 `each` 共用数据源。传入 `&rows` 时，键、标签和单元格回调直接接收行引用。
+如果数据按下标访问，传入 `0..count`。
 宽度设为 0 的列均分剩余空间。行高由单元格内容决定。调用方传入已排序的数据，表格
 按业务键保持选择。将 `TableState::selection` 初始化为 `Some(Default::default())` 可启用多选。
 
-`.section_headers(|index| …)` 标记分组标题行，键盘导航和行选择会跳过这些行。
+`.section_headers(|item| …)` 标记分组标题行，键盘导航和行选择会跳过这些行。
 可在单元格中声明 `editable_text`，编辑状态由应用保存。Gallery 的 **Recent builds**
 还通过单元格中的拖放源演示行重排和拖到接收区。
 
@@ -363,8 +350,9 @@ macOS 通过 AppKit 拖出文件 URL、文本、HTML 和 PNG。拖入仅协商�
 
 ### 大纲表格
 
-`outline_table().rows(ui, …)` 共用数据表格的列定义。首列在单元格内容前绘制缩进和展开箭头。
-`OutlineTableState::set_expanded` 控制展开，`OutlineTableState::table` 保存行选择。
+`outline(roots, children, label).show_cells(ui, &mut state, columns, cell)` 共用数据表格的列定义。
+首列在单元格内容前绘制缩进和展开箭头。两种视图都用 `OutlineState<K>` 保存展开和行选择。
+切换视图时传入同一份状态，即可保留选中项。
 辅助技术可以读取行层级和展开状态。
 
 ## Diff Viewer
@@ -422,24 +410,15 @@ macOS 通过 AppKit 拖出文件 URL、文本、HTML 和 PNG。拖入仅协商�
 
 ## 图表绘制
 
-`plot(cx, axes)` 将四侧可选的刻度标签纳入布局，把剩余空间留给绘图区。
-`area` 接收普通的 `Layout`，`area_with_labels` 可自定义每侧刻度的内容。
-`rect`、`point`、`rule_x` 和 `rule_y` 随绘图区缩放，可使用普通布局的样式。
-`anchor` 可按指定的水平和垂直对齐方式放置标签等子内容。
-标记可直接用 `Layout::tooltip` 添加悬浮提示，不增加布局层级。
+`plico_tree::chart::plot(axes).show(ui, |ui, area| …)` 在四侧布局刻度标签，交给闭包的 `area` 是剩余绘图区的 `Flex`。在 `area.show(ui, |ui| …)` 内用 `rect`、`point` 或 `anchor` 定位标记，再组合按钮或文本。悬浮提示可以直接设置在按钮上。
 
-`line`、`area` 和 `sector` 返回 `kurbo::BezPath`。用 `Drawing::stroke`
-或 `Drawing::fill` 记录命令，再在绘图区调用 `cx.draw(drawing)`。
-路径使用容器内容区的本地坐标，绘制顺序在容器背景之后、子元素之前。
-桌面运行时复用未变化的绘制片段。同一容器的绘制内容省略后会清除。
+`line`、`area` 和 `sector` 返回 `kurbo::BezPath`。在 `canvas(state, paint).absolute_fill().show(ui)` 的绘制函数内使用 `Drawing::stroke` 或 `Drawing::fill`，用 `grid_lines` 绘制网格。路径使用画布本地坐标。把画布放在标记前面，标记即可接收指针事件。完整示例见 [Gallery 图表](../apps/gallery/src/charts/retained.rs)。
+
 折线和面积支持直线、三种阶梯线及单调曲线，遇到非有限数据点时断开。
 `line_into` 可复用调用方的路径缓冲区。`pie` 计算扇区角度，
 `slice_at` 按半径和角度查找命中的扇区。
 
-`chart::select` 接收绘图区、按升序排列的横坐标和 `Option<usize>`，
-并将当前选择传给子内容回调。指针横向移动时选中邻近点，离开绘图区时清除选择。
-Tab 可聚焦绘图区，左右键及 Home、End 可移动选择，Escape 可清除。
-点的描述会作为绘图区的辅助功能值，键盘改变选择时还会播报。
+`chart::inspect(ui, area, keyboard, value, body)` 把指针或按键转换为 `Option<Inspection>`，由 `body` 处理。`Point` 提供图表坐标，`Leave` 指示指针离开。开启键盘检查时还会收到 `Previous`、`Next`、`First`、`Last` 和 `Clear`。调用方维护选择并提供可访问的值。
 
 运行 `cargo run -p gallery` 并打开 **Charts**，可操作柱形图、实时折线、
 堆叠面积、散点图、环图及两种非线性标度示例。

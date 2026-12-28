@@ -1,22 +1,11 @@
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use kurbo::{Affine, Rect};
-use peniko::{BlendMode, Color};
-use plico_renderer::{
-    Scene,
-    filter::{BlurEdge, GaussianBlur},
-};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+
+use plico_renderer::filter::GaussianBlur;
 fn scene(offset: f64, sigma: f32) -> Scene {
     let mut s = Scene::new();
-    s.push_layer(
-        BlendMode::default(),
-        0.5,
-        Affine::IDENTITY,
+    s.push_clipped_layer(
+        Layer::new(0.5).blur(GaussianBlur::new(sigma)),
         &Rect::new(8., 8., 56., 56.),
-        Some(GaussianBlur {
-            sigma,
-            edge: BlurEdge::Transparent,
-        }),
     );
     s.fill_transformed(
         Affine::translate((offset, 0.)),
@@ -35,8 +24,8 @@ fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
         } else {
             scene(i as f64 * 0.5, 3.)
         };
-        let actual = render_incremental(&mut partial, &s, [64, 64]);
-        assert_eq!(actual, render_full(&mut full, &s, [64, 64]));
+        let actual = partial.render_incremental(&s, [64, 64]);
+        assert_eq!(actual, full.render_full(&s, [64, 64]));
         if i == 0 {
             for pixel in actual.as_chunks::<4>().0 {
                 assert_eq!(pixel[0], pixel[3]);
@@ -53,7 +42,7 @@ fn gaussian_layer_preserves_premultiplication_alpha_and_damage() {
 }
 #[plico_test::gpu]
 fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission(mut r: Renderer) {
-    let pixels = render_full(&mut r, &scene(0., 0.), [64, 64]);
+    let pixels = r.render_full(&scene(0., 0.), [64, 64]);
     // Half opacity can round to either adjacent RGBA8 value.
     assert!((127..=128).contains(&pixels[(32 * 64 + 32) * 4 + 3]));
     assert_eq!(r.batch_stats().foreground_filter_samples, 0);
@@ -64,22 +53,15 @@ fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission(mut r: R
 }
 
 #[plico_test::gpu]
-fn filter_reads_outside_final_clip_but_composites_only_inside() {
+fn filter_reads_outside_final_clip_but_composites_only_inside(mut r: Renderer) {
     let mut s = Scene::new();
-    s.push_layer(
-        BlendMode::default(),
-        1.,
-        Affine::IDENTITY,
+    s.push_clipped_layer(
+        Layer::new(1.).blur(GaussianBlur::new(3.)),
         &Rect::new(16., 8., 48., 56.),
-        Some(GaussianBlur {
-            sigma: 3.,
-            edge: BlurEdge::Transparent,
-        }),
     );
-    s.fill_shape(Color::WHITE, &Rect::new(8., 8., 16., 56.));
+    s.fill_rect(Color::WHITE, [8., 8., 16., 56.]);
     s.pop_layer();
-    let mut r = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut r, &s, [64, 64]);
+    let pixels = r.render_full(&s, [64, 64]);
     let alpha = |x: usize, y: usize| pixels[(y * 64 + x) * 4 + 3];
     assert!(
         alpha(16, 32) > 80,
@@ -106,12 +88,8 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames(
             );
         }
         fresh.trim_layer_pool();
-        let actual = render_full(&mut pooled, &s, [192, 64]);
-        assert_eq!(
-            actual,
-            render_full(&mut fresh, &s, [192, 64]),
-            "frame {frame}"
-        );
+        let actual = pooled.render_full(&s, [192, 64]);
+        assert_eq!(actual, fresh.render_full(&s, [192, 64]), "frame {frame}");
     }
     let stats = pooled.layer_pool_stats();
     assert_eq!(stats.filter_allocations, 3);
@@ -129,9 +107,9 @@ fn sibling_filter_workspaces_are_distinct_and_reused_across_frames(
     assert_eq!(fresh.layer_pool_stats().filter_allocations, 36);
     pooled.trim_layer_pool();
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
-    render_full(&mut pooled, &scene(0., 3.), [64, 64]);
+    pooled.render_full(&scene(0., 3.), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().filter_allocations, 4);
-    render_full(&mut pooled, &Scene::new(), [64, 64]);
+    pooled.render_full(&Scene::new(), [64, 64]);
     assert_eq!(pooled.layer_pool_stats().retained_bytes, 0);
 }
 
@@ -146,15 +124,9 @@ fn viewport_cropping_happens_after_filter_sampling(mut renderer: Renderer) {
     for (edge, source) in sources.iter().enumerate() {
         for nested in [false, true] {
             let mut scene = Scene::new();
-            scene.push_layer(
-                BlendMode::default(),
-                1.,
-                Affine::IDENTITY,
+            scene.push_clipped_layer(
+                Layer::new(1.).blur(GaussianBlur::new(3.)),
                 &Rect::new(0., 0., 32., 32.),
-                Some(GaussianBlur {
-                    sigma: 3.,
-                    edge: BlurEdge::Transparent,
-                }),
             );
             if nested {
                 scene.push_clipped_layer(0.75, &Rect::new(-32., -32., 64., 64.));
@@ -166,8 +138,8 @@ fn viewport_cropping_happens_after_filter_sampling(mut renderer: Renderer) {
             scene.pop_layer();
             let mut large = Scene::new();
             large.append_scene(scene.clone(), Affine::translate((32., 32.)));
-            let expected = render_full(&mut renderer, &large, [96, 96]);
-            let actual = render_full(&mut renderer, &scene, [32, 32]);
+            let expected = renderer.render_full(&large, [96, 96]);
+            let actual = renderer.render_full(&scene, [32, 32]);
             assert!(actual.iter().any(|v| *v > 60), "empty filtered output");
             for y in 0..32 {
                 assert_eq!(

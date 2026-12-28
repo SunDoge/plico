@@ -10,39 +10,25 @@ pub(super) struct Segments {
 }
 
 impl Segments {
+    #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
         ui.provide(self.direction, |ui| {
-            column()
-                .width_full()
-                .padding(20.)
-                .gap(8.)
-                .align(Align::Start)
-                .show(ui, |ui| {
-                    let control =
-                        segmented(&mut self.selected, &["Light", "Dark", "System settings"])
-                            .aria_label("Appearance");
-                    let control = if self.equal {
-                        control.fill_equally()
-                    } else {
-                        control
-                    };
-                    control.show(ui);
-                    segmented(&mut self.custom, &["List", "Grid", "Columns"])
-                        .aria_label("View")
-                        .disabled_indices(&[1])
-                        .fill_equally()
-                        .show_custom(
-                            ui,
-                            row().padding(3.).gap(2.).width(120.),
-                            |face, _| face.padding(4.).radius(6.),
-                            |ui, label, _| {
-                                text(if label == "List" { "1" } else { "2" })
-                                    .semantic_hidden()
-                                    .show(ui);
-                            },
-                        );
-                    button("After").show(ui);
-                });
+            column().width_full().padding(20.).gap(8.).align(Align::Start).show(ui, |ui| {
+                let control =
+                    segmented(&mut self.selected, &["Light", "Dark", "System settings"]).aria_label("Appearance")
+                        .when(self.equal, |control| control.fill_equally());
+                control.show(ui);
+                segmented(&mut self.custom, &["List", "Grid", "Columns"]).aria_label("View").disabled_indices(&[1])
+                    .fill_equally().show_custom(
+                    ui,
+                    row().padding(3.).gap(2.).width(120.),
+                    |face, _| face.padding(4.).radius(6.),
+                    |ui, label, _| {
+                        text(if label == "List" { "1" } else { "2" }).semantic_hidden().show(ui);
+                    },
+                );
+                button("After").show(ui);
+            });
         });
     }
 }
@@ -59,24 +45,20 @@ pub struct Format {
 }
 
 impl Format {
+    #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
         column().width_full().gap(10.).padding(10.).show(ui, |ui| {
             button("Before").show(ui);
             toggle_group("Style").fill_equally().show(ui, |ui| {
                 self.changes += u32::from(toggle_button("Bold", &mut self.bold).show(ui));
                 self.changes += u32::from(
-                    toggle_button("Italic style", &mut self.italics)
-                        .disabled(self.disabled)
-                        .show(ui),
-                );
+                    toggle_button("Italic style", &mut self.italics).disabled(self.disabled).show(ui));
                 self.actions += u32::from(button("Reset").show(ui).clicked());
             });
             button("After").show(ui);
             toolbar().aria_label("Preview tools").show(ui, |ui| {
                 button("Fit").show(ui);
-                toggle_group("Overlay").show(ui, |ui| {
-                    toggle_button("Guides", &mut self.guides).show(ui);
-                });
+                toggle_group("Overlay").child(toggle_button("Guides", &mut self.guides)).show(ui);
                 toggle_button("Preview", &mut self.preview).show(ui);
             });
             button("Close").show(ui);
@@ -88,7 +70,7 @@ impl Format {
 pub fn mount_segments(equal: bool, rtl: bool) {
     let view = Fixture::Segments(Segments {
         equal,
-        direction: if rtl { Direction::Rtl } else { Direction::Ltr },
+        direction: Direction::from_rtl(rtl),
         ..Default::default()
     });
     mount(view, Size::new(if equal { 520. } else { 400. }, 260.))
@@ -108,8 +90,8 @@ pub struct SelectedSegments {
 
 #[tyle::export]
 pub fn selected_segments() -> SelectedSegments {
-    UI.with_borrow(|ui| {
-        let Fixture::Segments(view) = ui.as_ref().unwrap().view() else {
+    with_ui(|ui| {
+        let Fixture::Segments(view) = ui.view() else {
             panic!("mount segments first")
         };
         SelectedSegments {
@@ -121,7 +103,7 @@ pub fn selected_segments() -> SelectedSegments {
 
 #[tyle::export]
 pub fn toggle_group_state() -> Format {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::ToggleGroup(view) => view.clone(),
         _ => panic!("mount toggle group first"),
     })

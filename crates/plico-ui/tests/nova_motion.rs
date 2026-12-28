@@ -1,7 +1,5 @@
-use plico_renderer::{PaintCommand, Point, SemanticRole, UiEvent};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 use plico_ui::nova;
-use std::time::Duration;
 
 #[derive(Default)]
 struct Panel {
@@ -28,23 +26,16 @@ impl TreeView for Panel {
 }
 
 fn scale(ui: &TreeTester<Panel>) -> Option<f64> {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|cmd| match cmd {
-            PaintCommand::Fill {
-                shape, transform, ..
-            } if shape.continuous_geometry()?.rect.width() == 300. => {
-                Some(transform.as_coeffs()[0])
-            }
-            _ => None,
-        })
+    ui.scene.find_command_map(|cmd| match cmd {
+        PaintCommand::Fill {
+            shape, transform, ..
+        } if shape.continuous_geometry()?.rect.width() == 300. => Some(transform.as_coeffs()[0]),
+        _ => None,
+    })
 }
 
 fn open(ui: &mut TreeTester<Panel>, value: bool) {
-    ui.source.update(|v| v.open = value);
-    ui.frame();
+    ui.update(|v| v.open = value);
 }
 
 #[test]
@@ -70,10 +61,7 @@ fn dialog_can_reverse_during_entry_and_exit() {
 
 fn button_y(ui: &TreeTester<Panel>) -> f64 {
     ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|cmd| match cmd {
+        .find_command_map(|cmd| match cmd {
             PaintCommand::Fill {
                 shape, transform, ..
             } if shape.continuous_geometry()?.rect.height() == 32. => {
@@ -85,7 +73,7 @@ fn button_y(ui: &TreeTester<Panel>) -> f64 {
 }
 
 fn has_ring(ui: &TreeTester<Panel>) -> bool {
-    ui.scene.flattened().commands.iter().any(|cmd| {
+    ui.scene.any_command(|cmd| {
         matches!(cmd, PaintCommand::Fill {shape,..}
         if shape.continuous_geometry().is_some_and(|g| g.width==3. && g.rect.height()==38.))
     })
@@ -95,10 +83,10 @@ fn has_ring(ui: &TreeTester<Panel>) -> bool {
 fn press_moves_only_paint_and_focus_draws_a_three_pixel_ring() {
     let mut ui = TreeTester::new(Panel::default());
     let bounds = ui.node_bounds(SemanticRole::Button, "Open");
-    let [down, up] = UiEvent::click(Point {
-        x: f64::from(bounds[0]) + 4.,
-        y: f64::from(bounds[1]) + 4.,
-    });
+    let [down, up] = UiEvent::click(Point::new(
+        f64::from(bounds[0]) + 4.,
+        f64::from(bounds[1]) + 4.,
+    ));
     let rest = button_y(&ui);
     ui.dispatch_event(down);
     ui.advance(Duration::from_millis(50));
@@ -120,7 +108,7 @@ fn reduced_motion_skips_zoom_and_press_but_keeps_focus_feedback() {
     let mut ui = TreeTester::new(Panel::default());
     ui.set_reduced_motion(true);
     let rest = button_y(&ui);
-    let [down, up] = UiEvent::click(Point { x: 21., y: 21. });
+    let [down, up] = UiEvent::click(Point::new(21., 21.));
     ui.dispatch_event(down);
     ui.advance(Duration::from_millis(200));
     assert_eq!(button_y(&ui), rest);
@@ -137,7 +125,7 @@ fn reduced_motion_skips_zoom_and_press_but_keeps_focus_feedback() {
 fn tooltip_follows_hover_and_reverses_before_disappearing() {
     let mut ui = TreeTester::new(Panel::default());
     let zoomed = |ui: &TreeTester<Panel>| {
-        ui.scene.flattened().commands.iter().any(|cmd|
+        ui.scene.any_command(|cmd|
         matches!(cmd,PaintCommand::BoxShadow {transform,..} if transform.as_coeffs()[0]<1.))
     };
     ui.move_pointer(21., 21.);
@@ -170,8 +158,7 @@ fn flipped_popup_enters_from_the_bottom_edge() {
         }
     }
     let mut ui = TreeTester::new(Popup(false));
-    ui.source.update(|v| v.0 = true);
-    ui.frame();
+    ui.update(|v| v.0 = true);
     let bounds = ui.node_bounds(SemanticRole::Button, "Choice");
     ui.advance(Duration::from_millis(35));
     let scene = ui.scene.flattened();

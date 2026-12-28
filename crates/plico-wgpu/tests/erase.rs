@@ -1,12 +1,8 @@
-use crate::image_fixture::pixel_at as pixel;
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::{fill_rect, fill_rgba};
-use kurbo::{Affine, Circle, Rect, RoundedRect};
-use peniko::Color;
-use plico_renderer::Scene;
-use plico_renderer::testing::draw_frame;
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use plico_renderer::image::pixel_at as pixel;
+
+use kurbo::{Circle, RoundedRect};
 
 #[plico_test::gpu]
 fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
@@ -14,7 +10,7 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     let (mut renderer, mut direct) = renderer_pair();
     let frame = |offset: f64| {
         let mut scene = Scene::new();
-        fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 96., 60.]);
+        scene.fill_rgba([255, 0, 0, 255], [0., 0., 96., 60.]);
         let mut hole = Scene::new();
         hole.erase(
             Affine::IDENTITY,
@@ -23,10 +19,10 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
         );
         scene.append_cached_scene(hole, Affine::translate((offset, 8.)));
         scene.erase(Affine::IDENTITY, &Rect::new(68., 8., 85., 40.), 0.5);
-        fill_rgba(&mut scene, [0, 0, 255, 255], [32., 16., 40., 24.]);
+        scene.fill_rgba([0, 0, 255, 255], [32., 16., 40., 24.]);
         scene
     };
-    let pixels = render_incremental(&mut renderer, &frame(12.), SIZE);
+    let pixels = renderer.render_incremental(&frame(12.), SIZE);
     assert_eq!(pixel(&pixels, 96, 23, 20), [0, 0, 0, 0]);
     assert_eq!(pixel(&pixels, 96, 12, 8), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 96, 34, 20), [0, 0, 255, 255]);
@@ -34,11 +30,11 @@ fn rounded_erase_preserves_paint_order_and_tracks_retained_damage() {
     assert!((127..=128).contains(&partial[3]));
     assert_eq!(partial, [partial[3], 0, 0, partial[3]]);
     let moved = frame(24.);
-    let pixels = render_incremental(&mut renderer, &moved, SIZE);
+    let pixels = renderer.render_incremental(&moved, SIZE);
     assert_eq!(pixel(&pixels, 96, 23, 20), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 96, 45, 20), [0, 0, 0, 0]);
     assert!(renderer.scene_damage_coverage(SIZE) < 0.5);
-    assert_eq!(pixels, render_full(&mut direct, &moved, SIZE));
+    assert_eq!(pixels, direct.render_full(&moved, SIZE));
 }
 
 #[plico_test::gpu]
@@ -46,12 +42,12 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it(mut renderer: Rende
     let mut scene = Scene::new();
     let red = Color::from_rgba8(255, 0, 0, 255);
     let blue = Color::from_rgba8(0, 0, 255, 255);
-    fill_rect(&mut scene, red, [0., 0., 64., 64.]);
+    scene.fill_rect(red, [0., 0., 64., 64.]);
     scene.push_clip(&RoundedRect::new(16., 16., 48., 48., 8.));
     scene.erase(Affine::IDENTITY, &Circle::new((27., 27.), 17.), 1.);
-    fill_rect(&mut scene, blue, [39., 39., 52., 52.]);
+    scene.fill_rect(blue, [39., 39., 52., 52.]);
     scene.pop_layer();
-    let pixels = render_incremental(&mut renderer, &scene, [64, 64]);
+    let pixels = renderer.render_incremental(&scene, [64, 64]);
     assert_eq!(pixel(&pixels, 64, 12, 27), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 64, 16, 16), [255, 0, 0, 255]);
     assert_eq!(pixel(&pixels, 64, 27, 27), [0, 0, 0, 0]);
@@ -60,29 +56,18 @@ fn path_erase_respects_rounded_ancestor_clip_and_restores_it(mut renderer: Rende
 }
 
 #[plico_test::gpu]
-fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
+fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge(mut renderer: Renderer) {
     use plico_renderer::{FrameSource, TextContext};
     use plico_tree::prelude::*;
 
     struct Preview(plico::EmbeddedViewKey);
     impl TreeView for Preview {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().show(ui, |ui| {
-                web_view(self.0)
-                    .absolute(10., 8.)
-                    .width(60.)
-                    .height(40.)
-                    .radius(10.)
-                    .padding(4.)
-                    .background(Color::Literal(0x0000ff))
-                    .show(ui, |ui| {
-                        box_()
-                            .absolute(24., 16.)
-                            .width(10.)
-                            .height(8.)
-                            .background(Color::Literal(0x00ff00))
-                            .show(ui);
-                    });
+                web_view(self.0).absolute(10., 8.).width(60.).height(40.).radius(10.).padding(4.)
+                    .background(Color::Literal(0x0000ff)).child(
+                        box_().absolute(24., 16.).size(10., 8.).background(Color::Literal(0x00ff00))).show(ui);
             });
         }
     }
@@ -93,15 +78,12 @@ fn mounted_native_underlay_opens_at_the_layout_slot_before_its_badge() {
         TreeSource::new(Preview(key)).with_background(peniko::Color::from_rgba8(255, 0, 0, 255));
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = |source: &mut TreeSource<Preview>,
                   text: &mut TextContext,
                   scene: &mut Scene,
                   renderer: &mut Renderer| {
         draw_frame(source, scene, text, (SIZE[0], SIZE[1]), 1.);
-        renderer
-            .render_scene(scene, SIZE, source.base_color().components, true)
-            .unwrap()
+        renderer.read_scene(scene, SIZE, source.base_color().components, true)
     };
 
     let fallback = pixels(&mut source, &mut text, &mut scene, &mut renderer);

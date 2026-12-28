@@ -1,7 +1,7 @@
 //! Grouped mobile lists for `plico-tree` following MyGO `ui/mobile/list.go` (MIT).
 
-use std::borrow::Cow;
-use std::hash::Hash;
+use crate::{BuilderExt, Component, FULL};
+use std::{borrow::Cow, hash::Hash};
 
 pub use plico::widgets::mobile::RowOptions;
 use plico::{Align, Color, Justify, Position};
@@ -25,14 +25,12 @@ pub fn list_row(
         Cow::Owned(format!("{title}, {}", options.subtitle))
     };
     let apple = is_cupertino(ui, options.look);
-    let mut row = button_base(label).width_percent(100.).min_height(if apple { 44. } else { 56. }).align(Align::Center)
-        .justify(Justify::Start).padding_x(16.).padding_y(10.).gap(12.).position(Position::Relative);
-    if !apple {
-        row = row.clip(true);
-    }
+    let row = button_base(label).width_full().min_height(if apple { 44. } else { 56. }).align(Align::Center)
+        .justify(Justify::Start).padding([10., 16.]).gap(12.).position(Position::Relative)
+        .when(!apple, |row| row.clip(true));
     row.show_children(ui, |ui| {
         leading(ui);
-        column().grow(1.).width(0.).min_width(0.).gap(2.).show(ui, |ui| {
+        column().flex_width().min_width(0.).gap(2.).show(ui, |ui| {
             text(title).show(ui);
             if !options.subtitle.is_empty() {
                 text(options.subtitle).font_size(14.).color(Color::Muted).show(ui);
@@ -45,7 +43,7 @@ pub fn list_row(
         if !apple {
             ink(ui);
         }
-    }).response.clicked()
+    }).clicked()
 }
 
 /// Group rows by business key. Dividers occupy no layout space.
@@ -62,24 +60,21 @@ pub fn section<I, K>(
     K: Hash,
 {
     let apple = is_cupertino(ui, look);
-    column().width_percent(100.).gap(6.).padding_x(if apple { 16. } else { 0. }).show(ui, |ui| {
+    column().width_full().gap(6.).padding_x(if apple { 16. } else { 0. }).show(ui, |ui| {
         if !header.is_empty() {
-            column().padding_x(if apple { 0. } else { 16. }).show(ui, |ui| {
-                text(header).font_size(13.).color(Color::Muted).show(ui);
-            });
+            column().padding_x(if apple { 0. } else { 16. }).child(text(header).font_size(13.).color(Color::Muted))
+                .show(ui);
         }
-        let mut body = column().width_percent(100.);
-        if apple {
-            body = body.background(Color::Panel).radius(10.).clip(true);
-        }
-        body.show(ui, |ui| {
+        column().width_full().when(apple, |body| {
+            body.background(Color::Panel).radius(10.).clip(true)
+        }).show(ui, |ui| {
             for (index, item) in rows.into_iter().enumerate() {
                 ui.keyed(key(&item), |ui| {
-                    column().width_percent(100.).position(Position::Relative).show(ui, |ui| {
+                    column().width_full().position(Position::Relative).show(ui, |ui| {
                         render(ui, item);
                         if index > 0 {
-                            column().absolute(0., -0.25).width_percent(100.).height(0.5)
-                                .background(Color::Border).show(ui, |_| {});
+                            column().absolute(0., -0.25).size(FULL, 0.5).background(Color::Border)
+                                .show_empty(ui);
                         }
                     });
                 });

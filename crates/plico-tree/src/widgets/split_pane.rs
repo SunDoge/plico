@@ -2,18 +2,18 @@
 
 mod divider;
 
+use super::axis::Axis;
+
 use plico::{Direction, SplitAxis};
 
-use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, Length, NodeId, PaintCx, Point, Scene, Size,
-    Ui, Widget, WidgetSpec, widgets::column,
-};
+use crate::widget::prelude::*;
+use crate::{Point, widgets::column};
 
 pub use plico::widgets::SplitLimits;
 
 use divider::{Divider, DividerSpec};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Default)]
 struct Options {
     axis: SplitAxis,
     direction: Option<Direction>,
@@ -29,58 +29,22 @@ impl Options {
     fn reversed(self) -> bool {
         self.axis == SplitAxis::Horizontal && self.direction == Some(Direction::Rtl)
     }
-
-    fn axes(self, size: Size) -> [f32; 2] {
-        if self.axis == SplitAxis::Vertical {
-            [size.height, size.width]
-        } else {
-            [size.width, size.height]
-        }
-    }
-
-    fn size(self, main: f32, cross: f32) -> Size {
-        if self.axis == SplitAxis::Vertical {
-            Size::new(cross, main)
-        } else {
-            Size::new(main, cross)
-        }
-    }
-
-    fn point(self, main: f32) -> Point {
-        if self.axis == SplitAxis::Vertical {
-            Point::new(0., main)
-        } else {
-            Point::new(main, 0.)
-        }
-    }
 }
 
 /// Two panes with a controlled divider size.
 #[must_use = "call .show(ui, first, second) to render"]
+#[derive(plico::Defaults)]
+#[required(value)]
 pub struct SplitPane<'a> {
     value: &'a mut f32,
+    #[initial("Divider")]
     label: &'a str,
     style: BoxStyle,
     options: Options,
 }
 
 pub fn split_pane(value: &mut f32) -> SplitPane<'_> {
-    SplitPane {
-        value,
-        label: "Divider",
-        style: BoxStyle::default(),
-        options: Options {
-            axis: SplitAxis::Horizontal,
-            direction: None,
-            moving: false,
-            percent: false,
-            second: false,
-            gap: None,
-            reset: None,
-            limits: SplitLimits::default(),
-        },
-    }
-    .width(Length::Percent(100.))
+    SplitPane::with_defaults(value).width(Length::Percent(100.))
 }
 
 impl<'a> SplitPane<'a> {
@@ -175,26 +139,25 @@ impl Widget for SplitWidget {
         self.children = Some([first, handle, second]);
         let opts = self.spec.options;
         let gap = opts.gap.unwrap_or(1.);
-        let space = f32::from(cx.theme().metrics.spacing);
-        let max = opts.axes(constraints.max);
-        let min = opts.axes(constraints.min);
-        let (main, cross) = if opts.axis == SplitAxis::Vertical {
-            (self.spec.style.height, self.spec.style.width)
-        } else {
-            (self.spec.style.width, self.spec.style.height)
-        };
+        let metrics = cx.theme().metrics;
+        let space = f32::from(metrics.spacing);
+        let axis = Axis::from_vertical(opts.axis == SplitAxis::Vertical);
+        let max = axis.size(constraints.max);
+        let min = axis.size(constraints.min);
+        let (cross, main) = axis.orient(self.spec.style.width, self.spec.style.height);
+        let size = |main, cross| axis.size(Size::new(cross, main));
 
-        let main = BoxStyle::resolve_axis(main, max[0], max[0]);
+        let main = BoxStyle::resolve_axis(main, max.height, max.height);
         let total = if main.is_finite() {
-            main.clamp(min[0], max[0])
+            main.clamp(min.height, max.height)
         } else {
             let unbounded = BoxConstraints {
                 min: Size::ZERO,
-                max: opts.size(f32::INFINITY, max[1]),
+                max: size(f32::INFINITY, max.width),
             };
-            let first = opts.axes(cx.layout_child(first, unbounded))[0];
-            let second = opts.axes(cx.layout_child(second, unbounded))[0];
-            (first + second + gap).max(min[0])
+            let first = axis.size(cx.layout_child(first, unbounded)).height;
+            let second = axis.size(cx.layout_child(second, unbounded)).height;
+            (first + second + gap).max(min.height)
         };
         let gap = gap.min(total);
         let room = total - gap;
@@ -210,22 +173,23 @@ impl Widget for SplitWidget {
         // Keep the handle reachable even when both minimums exceed the window.
         let leading = geometry.lengths[0].min(room);
         let trailing = geometry.lengths[1].min(room - leading);
-        let cross = BoxStyle::resolve_axis(cross, max[1], f32::INFINITY);
-        let cross = if cross.is_finite() || min[1] == max[1] {
-            cross.clamp(min[1], max[1])
+        let cross = BoxStyle::resolve_axis(cross, max.width, f32::INFINITY);
+        let cross = if cross.is_finite() || min.width == max.width {
+            cross.clamp(min.width, max.width)
         } else {
             let measure = |cx: &mut LayoutCx<'_>, child, main| {
-                opts.axes(cx.layout_child(
+                axis.size(cx.layout_child(
                     child,
                     BoxConstraints {
-                        min: opts.size(main, 0.),
-                        max: opts.size(main, max[1]),
+                        min: size(main, 0.),
+                        max: size(main, max.width),
                     },
-                ))[1]
+                ))
+                .width
             };
             measure(cx, first, leading)
                 .max(measure(cx, second, trailing))
-                .clamp(min[1], max[1])
+                .clamp(min.width, max.width)
         };
         let grip = (space * 1.5).max(gap).min(total);
         let divider_center = if opts.reversed() {
@@ -234,9 +198,9 @@ impl Widget for SplitWidget {
             leading + gap * 0.5
         };
         let divider_origin = divider_center - grip * 0.5;
-        cx.layout_child(first, BoxConstraints::tight(opts.size(leading, cross)));
-        cx.layout_child(second, BoxConstraints::tight(opts.size(trailing, cross)));
-        cx.layout_child(handle, BoxConstraints::tight(opts.size(grip, cross)));
+        cx.layout_child(first, BoxConstraints::tight(size(leading, cross)));
+        cx.layout_child(second, BoxConstraints::tight(size(trailing, cross)));
+        cx.layout_child(handle, BoxConstraints::tight(size(grip, cross)));
         let first_origin = if opts.reversed() { total - leading } else { 0. };
         let second_origin = if opts.reversed() {
             total - leading - gap - trailing
@@ -244,15 +208,15 @@ impl Widget for SplitWidget {
             leading + gap
         };
         for (child, origin) in [(first, first_origin), (second, second_origin)] {
-            let origin = opts.point(origin);
+            let origin = axis.point(0., origin);
             let rest = if opts.moving { Point::ZERO } else { origin };
             cx.tree.set_child_placement(child, origin, rest);
         }
-        cx.place_child(handle, opts.point(divider_origin));
+        cx.place_child(handle, axis.point(0., divider_origin));
         if let Some(divider) = cx.tree.pod_mut(handle).widget_mut::<Divider>() {
-            divider.measure(geometry, leading, room, space * 2.5);
+            divider.measure(geometry, leading, room, opts.axis.step(metrics) as f32);
         }
-        opts.size(total, cross)
+        size(total, cross)
     }
 
     fn pointer_priority_children(&self) -> &[NodeId] {
@@ -268,8 +232,6 @@ impl Widget for SplitWidget {
             cx.paint_child(handle, scene);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for SplitSpec {
@@ -287,11 +249,7 @@ impl WidgetSpec for SplitSpec {
     }
 
     fn update(self, widget: &mut SplitWidget) -> (DirtyFlags, ()) {
-        let dirty = if widget.spec != self {
-            DirtyFlags::LAYOUT
-        } else {
-            DirtyFlags::empty()
-        };
+        let dirty = DirtyFlags::LAYOUT.only_if(widget.spec != self);
         widget.spec = self;
         (dirty, ())
     }

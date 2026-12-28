@@ -1,8 +1,8 @@
 use plico_example_icons as icons;
+use plico_renderer::PictureSource;
 use plico_renderer::svg::{SvgImage, usvg};
-use plico_renderer::{FrameSource, PaintCommand, PictureSource, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
-use std::{sync::Arc, time::Duration};
+use plico_tree::testing::prelude::*;
+use std::sync::Arc;
 fn stroke(group: &usvg::Group) -> Option<u32> {
     for node in group.children() {
         match node {
@@ -69,20 +69,15 @@ fn icons_inherit_foreground_and_share_one_document_across_colors_and_themes() {
         }
 
         fn theme(&self) -> Theme {
-            if self.0 {
-                Theme::dark()
-            } else {
-                Theme::light()
-            }
+            Theme::from_dark(self.0)
         }
     }
 
-    let mut ui = TreeTester::with_viewport(Demo(false), Size::new(480., 400.));
+    let mut ui = TreeTester::with_viewport(Demo(false), (480., 400.));
     let mut shared = None;
     for dark in [false, true] {
-        ui.source.update(|view| view.0 = dark);
-        ui.frame();
-        let theme = if dark { Theme::dark() } else { Theme::light() };
+        ui.update(|view| view.0 = dark);
+        let theme = Theme::from_dark(dark);
         let scene = ui.scene.flattened();
         let icons: Vec<_> = scene
             .commands
@@ -115,26 +110,22 @@ fn icons_follow_font_size_and_keep_the_artwork_aspect_in_a_stretched_column() {
     static WIDE: plico::SvgAsset = plico::SvgAsset::new(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4"/></svg>"#,
     );
-    struct Demo(f32);
-    impl TreeView for Demo {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().width(180.).font_size(self.0).show(ui, |ui| {
-                // The manual dependency stays constant while the inherited size changes.
-                ui.memo((), |ui| icon(&WIDE).aria_label("Inherited size").show(ui));
-                let name = if self.0 == 13. { "Save" } else { "" };
-                icon(&WIDE).size(25., 16.).aria_label(name).show(ui);
-                svg(&WIDE).size(8., 4.).aria_label("SVG").show(ui);
-                icon(&WIDE)
-                    .font_size(7.)
-                    .aria_label("Explicit font size")
-                    .show(ui);
-            });
-        }
-    }
-    let mut ui = TreeTester::with_viewport(Demo(13.), Size::new(200., 120.));
+
+    let mut ui = TreeTester::render_with((200., 120.), 13., |state: &mut f32, ui| {
+        column().width(180.).font_size(*state).show(ui, |ui| {
+            // The manual dependency stays constant while the inherited size changes.
+            ui.memo((), |ui| icon(&WIDE).aria_label("Inherited size").show(ui));
+            let name = if *state == 13. { "Save" } else { "" };
+            icon(&WIDE).size(25., 16.).aria_label(name).show(ui);
+            svg(&WIDE).size(8., 4.).aria_label("SVG").show(ui);
+            icon(&WIDE)
+                .font_size(7.)
+                .aria_label("Explicit font size")
+                .show(ui);
+        });
+    });
     for em in [13., 21.] {
-        ui.source.update(|view| view.0 = em);
-        ui.frame();
+        ui.set_model(em);
         let semantics = ui.semantics();
         let size = |label| {
             let [x0, y0, x1, y1] = semantics
@@ -151,6 +142,7 @@ fn icons_follow_font_size_and_keep_the_artwork_aspect_in_a_stretched_column() {
 
 #[test]
 fn checkbox_animates_vector_check_with_theme_color_and_keeps_layout() {
+    #[derive(Default)]
     struct Checkbox {
         checked: bool,
         dark: bool,
@@ -159,32 +151,28 @@ fn checkbox_animates_vector_check_with_theme_color_and_keeps_layout() {
     impl TreeView for Checkbox {
         fn show(&mut self, ui: &mut Ui<'_>) {
             if self.visible {
-                column().align(Align::Start).show(ui, |ui| {
-                    checkbox("Choice", &mut self.checked).show(ui);
-                });
+                column()
+                    .align(Align::Start)
+                    .child(checkbox("Choice", &mut self.checked))
+                    .show(ui);
             }
         }
 
         fn theme(&self) -> Theme {
-            let mut theme = if self.dark {
-                Theme::dark()
-            } else {
-                Theme::light()
-            };
+            let mut theme = Theme::from_dark(self.dark);
             theme.metrics = Metrics::compact();
             theme
         }
     }
     let mut ui = TreeTester::with_viewport(
         Checkbox {
-            checked: false,
-            dark: false,
             visible: true,
+            ..Default::default()
         },
-        Size::new(480., 400.),
+        (480., 400.),
     );
     let check_color = |ui: &TreeTester<Checkbox>| {
-        ui.scene.flattened().commands.iter().find_map(|command| {
+        ui.scene.find_command_map(|command| {
             if let PaintCommand::Stroke {
                 shape,
                 brush: peniko::Brush::Solid(color),
@@ -200,29 +188,25 @@ fn checkbox_animates_vector_check_with_theme_color_and_keeps_layout() {
     };
 
     assert!(check_color(&ui).is_none());
-    ui.source.update(|view| view.checked = true);
-    ui.frame();
+    ui.update(|view| view.checked = true);
     ui.advance(Duration::from_millis(70));
     assert_eq!(check_color(&ui), Some(Theme::light().on_accent));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     ui.advance(Duration::from_millis(70));
     assert_eq!(check_color(&ui), Some(Theme::light().on_accent));
-    assert!(!ui.scene.flattened().commands.iter().any(|command| {
+    assert!(!ui.scene.any_command(|command| {
         matches!(
             command,
             PaintCommand::Svg { .. } | PaintCommand::FilteredPicture { .. }
         )
     }));
     assert!(!ui.source.has_anim());
-    ui.source.update(|view| view.dark = true);
-    ui.frame();
+    ui.update(|view| view.dark = true);
     assert_eq!(check_color(&ui), Some(Theme::dark().on_accent));
-    ui.source.update(|view| view.checked = false);
-    ui.frame();
+    ui.update(|view| view.checked = false);
     ui.advance(Duration::from_millis(140));
     assert!(check_color(&ui).is_none());
-    ui.source.update(|view| view.visible = false);
-    ui.frame();
+    ui.update(|view| view.visible = false);
     assert!(ui.find("Choice").is_none());
 }
 
@@ -257,28 +241,19 @@ fn rotating_a_wide_icon_keeps_its_center_and_reuses_equivalent_angles() {
     static BAR: plico::SvgAsset = plico::SvgAsset::new(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 4"><rect width="20" height="4" fill="blue"/></svg>"#,
     );
-    struct Bar(f32);
-    impl TreeView for Bar {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(12.).show(ui, |ui| {
-                icon(&BAR)
-                    .size(20., 4.)
-                    .color(Color::Literal(0xff0000))
-                    .rotate(self.0)
-                    .aria_label("Bar")
-                    .show(ui);
-            });
-        }
+    #[rustfmt::skip]
+    fn draw_bar(angle: &mut f32, ui: &mut Ui<'_>) {
+        column().padding(12.).child(
+            icon(&BAR).size(20., 4.).color(Color::Literal(0xff0000)).rotate(*angle).aria_label("Bar")).show(ui);
     }
-    let mut ui = TreeTester::with_viewport(Bar(0.), Size::new(44., 32.));
+    let mut ui = TreeTester::render_with((44., 32.), 0., draw_bar);
     ui.source = ui.source.with_background(peniko::Color::TRANSPARENT);
     let mut gpu = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut uploads = None;
     for angle in [0., 90., -270., 450.01, 0.] {
-        ui.source.update(|bar| bar.0 = angle);
-        ui.frame();
+        ui.set_model(angle);
         let semantic = ui.semantics();
-        let bar = semantic.expect_node(plico_renderer::SemanticRole::Image, "Bar");
+        let bar = semantic.expect_node(SemanticRole::Image, "Bar");
         assert_eq!(bar.bounds, [12., 12., 32., 16.]);
         let pixels = gpu
             .render_scene(&ui.scene, [44, 32], [0.; 4], true)
@@ -292,7 +267,7 @@ fn rotating_a_wide_icon_keeps_its_center_and_reuses_equivalent_angles() {
             );
         }
         if angle != 0. {
-            let count = gpu.image_cache_stats().2;
+            let count = gpu.image_uploads();
             assert_eq!(count, *uploads.get_or_insert(count));
         }
     }

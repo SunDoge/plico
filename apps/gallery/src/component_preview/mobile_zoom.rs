@@ -9,10 +9,8 @@ use plico_tree::widgets::mobile::{ZoomOptions, ZoomState, zoomable};
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(ZoomState::default, |view, ui| {
         column().gap(12.).align(Align::Start).show(ui, |ui| {
-            if button("Reset view").show(ui).clicked() {
-                view.reset();
-            }
-            column().width(280.).height(180.).show(ui, |ui| {
+            button("Reset view").on_click(|| view.reset()).show(ui);
+            column().size(280., 180.).show(ui, |ui| {
                 zoomable(ui, "Shore photograph", view, ZoomOptions::default(), |ui| {
                     image(&SHORE).size(280., 180.).cover(true).show(ui);
                 });

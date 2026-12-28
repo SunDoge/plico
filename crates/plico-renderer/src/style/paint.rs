@@ -15,7 +15,17 @@ pub struct CornerRadii {
     pub bottom_left: f32,
 }
 
+impl From<f32> for CornerRadii {
+    fn from(radius: f32) -> Self {
+        Self::uniform(radius)
+    }
+}
+
 impl CornerRadii {
+    pub(crate) fn uniform_radius(self) -> Option<f32> {
+        (self == Self::uniform(self.top_left)).then_some(self.top_left)
+    }
+
     /// Create four equal corner radii.
     #[must_use]
     pub const fn uniform(radius: f32) -> Self {
@@ -99,7 +109,7 @@ impl CornerRadii {
 pub use plico::CursorStyle;
 
 /// Resolved text and background values for native paragraph and widget styling.
-#[derive(Clone)]
+#[derive(Clone, plico::Defaults)]
 pub struct Paint {
     /// Resolved background fill.
     pub background: Option<Color>,
@@ -108,10 +118,13 @@ pub struct Paint {
     /// Styled byte ranges within [`Self::text`].
     pub text_runs: Arc<[crate::text::TextRun]>,
     /// Resolved foreground/text color.
+    #[initial(Color::BLACK)]
     pub text_color: Color,
     /// Resolved font size in logical pixels.
+    #[initial(16.)]
     pub font_size: f32,
     /// Resolved numeric CSS font weight.
+    #[initial(400.)]
     pub font_weight: f32,
     /// Whether text uses an italic face or synthetic skew.
     pub font_italic: bool,
@@ -121,6 +134,7 @@ pub struct Paint {
     /// `None` means CSS `normal` (engine default metrics).
     pub line_height: Option<(f32, bool)>,
     /// Whether normal line wrapping is allowed (resolved `white-space`).
+    #[initial(true)]
     pub wrap_text: bool,
     /// Whether a constrained single line is shortened with an ellipsis.
     pub text_ellipsis: bool,
@@ -129,32 +143,10 @@ pub struct Paint {
     /// Whether a multiline clamp clips instead of appending an ellipsis.
     pub text_clip_lines: bool,
     /// Resolved horizontal text alignment.
+    #[initial(TextAlign::Start)]
     pub text_align: TextAlign,
     /// Resolved font family (`None` = parley default sans-serif).
     pub font_family: Option<Arc<str>>,
     /// Shape digits with OpenType tabular figures (`tnum`).
     pub tabular_nums: bool,
-}
-
-impl Default for Paint {
-    fn default() -> Self {
-        Self {
-            background: None,
-            text: None,
-            text_runs: Arc::default(),
-            text_color: Color::BLACK,
-            font_size: 16.,
-            font_weight: 400.,
-            font_italic: false,
-            letter_spacing: 0.,
-            line_height: None,
-            wrap_text: true,
-            text_ellipsis: false,
-            text_max_lines: 0,
-            text_clip_lines: false,
-            text_align: TextAlign::Start,
-            font_family: None,
-            tabular_nums: false,
-        }
-    }
 }

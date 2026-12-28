@@ -114,22 +114,16 @@ fn screenshot(mut commands: Commands, mut frames: Local<u32>) {
             .observe(bevy::render::view::screenshot::save_to_disk(path));
     }
 }
+#[derive(plico::Defaults)]
 struct Settings {
     count: i32,
     paused: bool,
+    #[initial(0.6)]
     speed: f64,
+    #[initial("你好，Bevy！".into())]
     name: String,
 }
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            count: 0,
-            paused: false,
-            speed: 0.6,
-            name: "你好，Bevy！".into(),
-        }
-    }
-}
+
 impl plico_tree::TreeView for Settings {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
@@ -141,16 +135,10 @@ impl plico_tree::TreeView for Settings {
                         text("Plico × Bevy").font_size(28.).weight(700).show(ui);
                         text("One window. One GPU. Ordinary Rust UI.").color(Color::Muted).show(ui);
                         text_input("Name", &mut self.name).width_full().show(ui);
-                        row().gap(10.).align(Align::Center).show(ui, |ui| {
-                            if button("−").ghost().show(ui).clicked() {
-                                self.count -= 1;
-                                ui.request_rebuild();
-                            }
+                        control_row(10.).show(ui, |ui| {
+                            button("−").ghost().on_click(|| self.count -= 1).show(ui);
                             text_fmt(format_args!("{}", self.count)).font_size(22.).grow(1.).show(ui);
-                            if button("+").primary().show(ui).clicked() {
-                                self.count += 1;
-                                ui.request_rebuild();
-                            }
+                            button("+").primary().on_click(|| self.count += 1).show(ui);
                         });
                         switch("Pause scene", &mut self.paused).show(ui);
                         slider("Rotation speed", &mut self.speed, 0. ..=2.).width_full().show(ui);
@@ -158,19 +146,15 @@ impl plico_tree::TreeView for Settings {
                             "UI state stays on the main thread. The 3D scene is rendered by Bevy.",
                         ).color(Color::Muted).show(ui);
                     });
-                scroll().height(210.).width_full().padding(16.).gap(12.).radius(12.)
-                    .background(Color::Panel).show(ui, |ui| {
-                        text("Scrollable controls").weight(650).show(ui);
-                        for i in 0_usize..12 {
-                            row().key(i).gap(8.).show(ui, |ui| {
-                                text_fmt(format_args!("Item {:02}", i + 1)).grow(1.).show(ui);
-                                if button("Add").ghost().show(ui).clicked() {
-                                    self.count += 1;
-                                    ui.request_rebuild();
-                                }
-                            });
-                        }
-                    });
+                scroll().size(FULL, 210.).padding(16.).gap(12.).radius(12.).background(Color::Panel).show(ui, |ui| {
+                    text("Scrollable controls").weight(650).show(ui);
+                    for i in 0_usize..12 {
+                        row().key(i).gap(8.).show(ui, |ui| {
+                            text_fmt(format_args!("Item {:02}", i + 1)).grow(1.).show(ui);
+                            button("Add").ghost().on_click(|| self.count += 1).show(ui);
+                        });
+                    }
+                });
             });
         });
     }

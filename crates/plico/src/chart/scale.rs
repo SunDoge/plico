@@ -8,6 +8,11 @@ pub struct Span {
 }
 
 impl Span {
+    /// Endpoints in plot order, including descending axes.
+    pub const fn new(lo: f32, hi: f32) -> Self {
+        Self { lo, hi }
+    }
+
     pub const fn midpoint(self) -> f32 {
         (self.lo + self.hi) * 0.5
     }
@@ -19,6 +24,23 @@ pub struct Tick {
     pub at: f32,
     pub value: f64,
     pub label: String,
+}
+
+impl Tick {
+    pub(super) fn project(
+        values: Vec<f64>,
+        at: impl Fn(f64) -> f32,
+        mut label: impl FnMut(f64) -> String,
+    ) -> Vec<Self> {
+        values
+            .into_iter()
+            .map(|value| Self {
+                at: at(value),
+                value,
+                label: label(value),
+            })
+            .collect()
+    }
 }
 
 /// A linear numeric scale. Descending domains place the larger value first.
@@ -70,10 +92,7 @@ impl Linear {
     }
 
     pub fn span(self, lo: f64, hi: f64) -> Span {
-        Span {
-            lo: self.at(lo),
-            hi: self.at(hi),
-        }
+        Span::new(self.at(lo), self.at(hi))
     }
 
     /// Extend the domain to powers of ten multiplied by 1, 2, or 5.
@@ -122,15 +141,12 @@ impl Linear {
         })
     }
 
-    pub fn ticks_with(self, count: usize, mut label: impl FnMut(f64) -> String) -> Vec<Tick> {
-        tick_values(self.lo, self.hi, count as f64)
-            .into_iter()
-            .map(|value| Tick {
-                at: self.at(value),
-                value,
-                label: label(value),
-            })
-            .collect()
+    pub fn ticks_with(self, count: usize, label: impl FnMut(f64) -> String) -> Vec<Tick> {
+        Tick::project(
+            tick_values(self.lo, self.hi, count as f64),
+            |value| self.at(value),
+            label,
+        )
     }
 }
 
@@ -272,10 +288,7 @@ impl<'a> Band<'a> {
     pub fn band(&self, index: usize) -> Span {
         let (step, start) = self.step();
         let lo = start + step * index as f32;
-        Span {
-            lo,
-            hi: lo + step * (1. - self.inner),
-        }
+        Span::new(lo, lo + step * (1. - self.inner))
     }
 
     pub fn width(&self) -> f32 {

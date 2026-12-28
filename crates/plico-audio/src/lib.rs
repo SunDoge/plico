@@ -46,6 +46,13 @@ pub enum Error {
     Invalid { reason: &'static str },
 }
 
+impl Error {
+    #[cold]
+    pub(crate) fn invalid(reason: &'static str) -> Self {
+        Self::Invalid { reason }
+    }
+}
+
 impl From<io::Error> for Error {
     fn from(source: io::Error) -> Self {
         Self::Io { source }
@@ -71,9 +78,7 @@ fn visit_samples(
 ) -> Result<()> {
     let ch = usize::from(decoder.channels());
     if ch == 0 || decoder.sample_rate() == 0 {
-        return Err(Error::Invalid {
-            reason: "empty audio format",
-        });
+        return Err(Error::invalid("empty audio format"));
     }
     let mut samples = vec![0.; (4096 / ch).max(1) * ch];
     loop {
@@ -82,9 +87,7 @@ fn visit_samples(
             return Ok(());
         }
         if count > samples.len() || !count.is_multiple_of(ch) {
-            return Err(Error::Invalid {
-                reason: "invalid decoded sample count",
-            });
+            return Err(Error::invalid("invalid decoded sample count"));
         }
         visit(&samples[..count]);
     }
@@ -100,9 +103,9 @@ pub struct Sound {
 impl Sound {
     pub fn new(sample_rate: u32, channels: u16, mut samples: Vec<f32>) -> Result<Self> {
         if !matches!(channels, 1 | 2) || sample_rate == 0 {
-            return Err(Error::Invalid {
-                reason: "a sound needs mono or stereo samples and a positive sample rate",
-            });
+            return Err(Error::invalid(
+                "a sound needs mono or stereo samples and a positive sample rate",
+            ));
         }
         let ch = usize::from(channels);
         samples.truncate(samples.len() / ch * ch);

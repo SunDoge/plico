@@ -27,7 +27,7 @@ pub fn request_from_paint(paint: &Paint, width: Option<f32>) -> Option<Paragraph
         family: paint
             .font_family
             .clone()
-            .unwrap_or_else(|| crate::text::DEFAULT_UI_FONT_FAMILY.into()),
+            .unwrap_or_else(crate::text::ui_family),
         width,
         wrap: paint.wrap_text || paint.text_max_lines > 0,
         break_all: false,

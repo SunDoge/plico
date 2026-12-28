@@ -1,5 +1,6 @@
 //! Editor text, selection and caret using the renderer's shared shaping cache.
 
+use plico_renderer::BoxContour;
 use std::{cell::OnceCell, collections::BTreeMap, rc::Rc, sync::Arc};
 
 use kurbo::{Affine, Line, Rect, Stroke};
@@ -13,8 +14,10 @@ use plico_renderer::{
 };
 
 use super::TextInputWidget;
-use crate::{Color, PaintCx, style::resolve_color, widgets::field_frame::input_border};
+use crate::{Color, PaintCx, widgets::field_frame::input_border};
 
+#[derive(plico::Defaults)]
+#[required(revision, layout, text)]
 pub(super) struct InputLayout {
     pub(super) revision: u64,
     layout: ParagraphLayout,
@@ -57,11 +60,10 @@ impl TextInputWidget {
                 let outset = f64::from(width);
                 scene.draw_inside_border(
                     Affine::IDENTITY,
-                    cx.rect().inflate(outset, outset),
-                    plico_renderer::style::CornerRadii::uniform(style.radius + width),
-                    style.corner_smoothing,
+                    BoxContour::new(cx.rect().inflate(outset, outset), style.radius + width)
+                        .smoothing(style.corner_smoothing),
                     width,
-                    resolve_color(cx.theme(), Color::Focus)
+                    cx.color(Color::Focus)
                         .multiply_alpha(0.6 * style.opacity * focus),
                 );
             }
@@ -86,7 +88,7 @@ impl TextInputWidget {
         let inner_width =
             (rect.width() - f64::from(style.padding.left + style.padding.right)).max(0.);
         let width = self.multiline.then_some(inner_width as f32);
-        let foreground = resolve_color(cx.theme(), color);
+        let foreground = cx.color(color);
         let text = cx.text();
         let mut request = text.text_request(content.clone(), self.font_size);
         request.color = brush_for_color(foreground);
@@ -104,15 +106,11 @@ impl TextInputWidget {
             .as_ref()
             .is_none_or(|hit| hit.revision != revision || !same_layout(&hit.layout, layout))
         {
-            *cached = Some(InputLayout {
+            *cached = Some(InputLayout::with_defaults(
                 revision,
-                layout: layout.clone(),
-                text: content,
-                visual: OnceCell::new(),
-                offset: [0.; 2],
-                viewport_height: 0.,
-                semantic_layout: None,
-            });
+                layout.clone(),
+                content,
+            ));
         }
         let hit = cached.as_mut().expect("shaped input");
         let layout = &hit.layout;
@@ -129,10 +127,7 @@ impl TextInputWidget {
         let caret = visual
             .as_ref()
             .and_then(|(_, [upstream, _])| {
-                hit.carets().caret_rect(VisualCaret {
-                    byte: head,
-                    upstream: *upstream,
-                })
+                hit.carets().caret_rect(VisualCaret::new(head, *upstream))
             })
             .or_else(|| layout.caret_rect(head))
             .map_or(Rect::ZERO, |[left, top, right, bottom]| {
@@ -158,57 +153,53 @@ impl TextInputWidget {
         let focused = cx.focused() && !style.disabled;
         let caret_width = 1. / cx.device_scale();
         if visible {
-            if style.opacity < 1. {
-                scene.push_opacity_layer(style.opacity);
-            }
-            scene.push_clip(&Rect::new(x0, rect.y0, x0 + inner_width, rect.y1));
-            if focused {
-                let logical = head.min(anchor)..head.max(anchor);
-                let ranges = visual
-                    .as_ref()
-                    .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
-                for range in ranges.iter().filter(|range| !range.is_empty()) {
-                    for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
-                        scene.fill_transformed(
-                            Affine::translate((x, y)),
-                            resolve_color(cx.theme(), Color::Selection),
-                            &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
-                        );
+            scene.fade(style.opacity, None, |scene| {
+                scene.push_clip(&Rect::new(x0, rect.y0, x0 + inner_width, rect.y1));
+                if focused {
+                    let logical = head.min(anchor)..head.max(anchor);
+                    let ranges = visual
+                        .as_ref()
+                        .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
+                    for range in ranges.iter().filter(|range| !range.is_empty()) {
+                        for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
+                            scene.fill_transformed(
+                                Affine::translate((x, y)),
+                                cx.color(Color::Selection),
+                                &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
+                            );
+                        }
                     }
                 }
-            }
-            let transform = Affine::translate((x, y));
-            if focused && !secret && self.is_composing() && !self.preedit_spans.is_empty() {
-                let (head, anchor) = self.buffer.selection_bytes();
-                let start = head.min(anchor);
-                let accent = resolve_color(cx.theme(), Color::Accent);
-                for span in &self.preedit_spans {
-                    for [left, top, right, bottom] in
-                        layout.selection_rects(start + span.range.start..start + span.range.end)
-                    {
-                        span.style.paint(
-                            scene,
-                            Rect::new(left.into(), top.into(), right.into(), bottom.into()),
-                            transform,
-                            accent,
-                        );
+                let transform = Affine::translate((x, y));
+                if focused && !secret && self.is_composing() && !self.preedit_spans.is_empty() {
+                    let (head, anchor) = self.buffer.selection_bytes();
+                    let start = head.min(anchor);
+                    let accent = cx.color(Color::Accent);
+                    for span in &self.preedit_spans {
+                        for [left, top, right, bottom] in
+                            layout.selection_rects(start + span.range.start..start + span.range.end)
+                        {
+                            span.style.paint(
+                                scene,
+                                Rect::new(left.into(), top.into(), right.into(), bottom.into()),
+                                transform,
+                                accent,
+                            );
+                        }
                     }
                 }
-            }
-            shaped.draw(cx.text(), scene, transform);
-            if focused {
-                let caret_x = caret.x0 + caret_width * 0.5;
-                let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
-                scene.stroke_shape(
-                    &Stroke::new(caret_width),
-                    resolve_color(cx.theme(), Color::Accent),
-                    &caret_line,
-                );
-            }
-            scene.pop_layer();
-            if style.opacity < 1. {
+                shaped.draw(cx.text(), scene, transform);
+                if focused {
+                    let caret_x = caret.x0 + caret_width * 0.5;
+                    let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
+                    scene.stroke_shape(
+                        &Stroke::new(caret_width),
+                        cx.color(Color::Accent),
+                        &caret_line,
+                    );
+                }
                 scene.pop_layer();
-            }
+            });
         }
         // Geometry is still needed for hit testing, IME and accessibility.
         if focused {
@@ -263,10 +254,8 @@ impl InputLayout {
         let upstream = buffer
             .visual_selection()
             .is_some_and(|(_, affinity)| affinity[0]);
-        let [caret_x, top, _, bottom] = self.carets().caret_rect(VisualCaret {
-            byte: head,
-            upstream,
-        })?;
+        let [caret_x, top, _, bottom] =
+            self.carets().caret_rect(VisualCaret::new(head, upstream))?;
         let x = goal.unwrap_or(caret_x);
         let height = (bottom - top).max(1.);
         let lines = if matches!(key, "PageUp" | "PageDown") {
@@ -342,16 +331,13 @@ impl InputLayout {
         let byte = self.layout.hit_test(x, y);
         let distance = |upstream| {
             self.carets()
-                .caret_rect(VisualCaret { byte, upstream })
+                .caret_rect(VisualCaret::new(byte, upstream))
                 .map_or(f32::INFINITY, |r| {
                     let dy = (y - r[3]).max(r[1] - y).max(0.);
                     (r[0] - x).powi(2) + dy.powi(2)
                 })
         };
-        VisualCaret {
-            byte,
-            upstream: distance(true) < distance(false),
-        }
+        VisualCaret::new(byte, distance(true) < distance(false))
     }
 
     pub(super) fn hit(&self, x: f64, y: f64) -> VisualCaret {
@@ -388,19 +374,13 @@ impl InputLayout {
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
         let (start, end) = utf16_bytes(&self.text, &range);
-        let mut rect = self.carets().caret_rect(VisualCaret {
-            byte: start,
-            upstream: false,
-        })?;
+        let mut rect = self.carets().caret_rect(VisualCaret::downstream(start))?;
         let mut last = start;
         if start < end {
             // NSTextInputClient returns only the first visual line.
             for (delta, ch) in self.text.get(start..end)?.char_indices() {
                 let next = start + delta + ch.len_utf8();
-                let Some(r) = self.carets().caret_rect(VisualCaret {
-                    byte: next,
-                    upstream: true,
-                }) else {
+                let Some(r) = self.carets().caret_rect(VisualCaret::upstream(next)) else {
                     continue;
                 };
                 if r[1] >= rect[3] || r[3] <= rect[1] {
@@ -415,9 +395,9 @@ impl InputLayout {
             *v += self.offset[i % 2] as f32;
         }
         let a = self.text[..start].encode_utf16().count();
-        Some(plico::ImeRangeResult {
-            value: rect,
-            actual_range: Some(a..a + self.text[start..last].encode_utf16().count()),
-        })
+        Some(plico::ImeRangeResult::new(
+            rect,
+            a..a + self.text[start..last].encode_utf16().count(),
+        ))
     }
 }

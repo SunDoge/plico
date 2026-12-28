@@ -29,66 +29,15 @@ pub struct WidgetAccessibility {
     pub multiline: bool,
 }
 
-/// Snapshot exposed by a focused native text widget to the platform IME.
-///
-/// This is backend-neutral. Platform selection and marked ranges use UTF-16
-/// code units, while `surrounding_*` offsets use UTF-8 bytes as required by
-/// Winit's platform IME adapters.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub use plico::WidgetImePurpose;
+
+/// A widget-local candidate exclusion area and its text-input snapshot.
+/// Projecting the caret into window coordinates never rebuilds the input.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct WidgetImeState {
     /// Local area which the candidate window should avoid.
     pub cursor_area: [f32; 4],
-    /// Committed text around the caret, excluding an active preedit range.
-    pub surrounding_text: String,
-    /// Caret byte offset within `surrounding_text`.
-    pub surrounding_cursor: usize,
-    /// Selection anchor byte offset within `surrounding_text`.
-    pub surrounding_anchor: usize,
-    /// Current selection in UTF-16 code units.
-    pub selection_utf16: std::ops::Range<usize>,
-    /// Whether the moving end precedes the fixed end.
-    pub selection_reversed: bool,
-    /// Active preedit range in UTF-16 code units.
-    pub marked_range_utf16: Option<std::ops::Range<usize>>,
-    /// Semantic input purpose used by the platform keyboard/IME.
-    pub purpose: WidgetImePurpose,
-    /// Whether the editor accepts line breaks.
-    pub multiline: bool,
-    /// Whether completion suggestions are desirable.
-    pub completion: bool,
-    /// Whether spelling corrections are desirable.
-    pub spellcheck: bool,
-}
-
-/// Backend-neutral text-input purpose.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WidgetImePurpose {
-    /// General text entry.
-    #[default]
-    Normal,
-    /// Sensitive password entry.
-    Password,
-    /// Terminal command entry.
-    Terminal,
-    /// Signed or decimal number entry.
-    Number,
-    /// Telephone number entry.
-    Phone,
-    /// URL entry.
-    Url,
-    /// Email-address entry.
-    Email,
-    /// Sensitive numeric PIN entry.
-    Pin,
-    /// Calendar date entry.
-    Date,
-    /// Time-of-day entry.
-    Time,
-    /// Combined date and time entry.
-    DateTime,
-    /// Offer an OS-suggested verification code when supported.
-    OneTimeCode {
-        /// Request a digit keypad when the code contains only digits.
-        numeric: bool,
-    },
+    /// Text, selection and keyboard hints, independent of widget geometry.
+    #[serde(flatten)]
+    pub input: plico::TextInputSnapshot,
 }

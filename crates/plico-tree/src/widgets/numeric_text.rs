@@ -1,16 +1,12 @@
 //! Single-line numeric content transitions. Source: MyGO ui/content.go,
 //! revision 2b2ff53d (MIT), see licenses/MyGo-MIT.txt.
 
-use std::{cell::RefCell, sync::Arc, time::Duration};
+use std::{cell::RefCell, sync::Arc};
 
-use kurbo::{Affine, Rect};
+use crate::widget::prelude::*;
+
 use plico::{Animation, SpringOptions, ValueChannel};
-use plico_renderer::{Scene, SemanticNode, SemanticRole, TextContext, text::brush_for_color};
-
-use crate::{
-    AccessCx, BoxConstraints, Color, DirtyFlags, LayoutCx, PaintCx, Size, Theme, Ui, Widget,
-    WidgetSpec, style::resolve_color,
-};
+use plico_renderer::TextContext;
 
 use plico_renderer::text::ShapedParagraph as Layout;
 
@@ -69,6 +65,9 @@ impl<'a> NumericText<'a> {
         color(color: Color);
         weight(weight: u16);
         animation(animation: Animation);
+        /// Roll changed ASCII digits from left to right with this delay between
+        /// them. Unchanged separators stay still. Other changes roll as one group.
+        stagger_digits(delay: Duration) => stagger = delay;
     }
 
     /// Set the distance traveled by changing characters, as a fraction of line height.
@@ -76,13 +75,6 @@ impl<'a> NumericText<'a> {
         if line_heights.is_finite() {
             self.travel = line_heights.clamp(0., 1.);
         }
-        self
-    }
-
-    /// Roll changed ASCII digits from left to right with this delay between
-    /// them. Unchanged separators stay still. Other changes roll as one group.
-    pub fn stagger_digits(mut self, delay: Duration) -> Self {
-        self.stagger = delay;
         self
     }
 
@@ -108,16 +100,15 @@ impl<'a> NumericText<'a> {
     }
 }
 
+leaf_component!(NumericText<'_> => ());
+
 /// Animate changed characters. Assistive technology reads the target value
 /// throughout the transition. Use `down` to roll the changed part downwards.
 pub fn numeric_text(value: &str, down: bool) -> NumericText<'_> {
     NumericText {
         value,
         down,
-        animation: Animation {
-            spring: SpringOptions::CONTENT_REPLACEMENT,
-            ..Animation::SMOOTH
-        },
+        animation: Animation::spring(SpringOptions::CONTENT_REPLACEMENT),
         size: None,
         color: Color::Foreground,
         weight: 400,
@@ -145,7 +136,7 @@ impl NumericTextWidget {
         (
             self.size
                 .unwrap_or_else(|| f32::from(theme.metrics.font_size)),
-            brush_for_color(resolve_color(theme, self.color)),
+            theme.resolve_rgba(self.color).to_be_bytes(),
         )
     }
 }
@@ -250,8 +241,6 @@ impl Widget for NumericTextWidget {
         node.role = SemanticRole::Label;
         node.label = Some(self.value.to_string());
     }
-
-    crate::impl_widget_any!();
 }
 
 impl Replacement {
@@ -327,7 +316,7 @@ fn staggered_digits(
         if !old.is_ascii_digit() || !new.is_ascii_digit() {
             return Vec::new();
         }
-        let mut channel = ValueChannel::new(0., now);
+        let mut channel = ValueChannel::new(0.);
         channel.sample(now, 1., animation, false);
         digits.push(DigitRoll {
             byte,
@@ -381,9 +370,7 @@ impl WidgetSpec for NumericText<'_> {
         let mut dirty = DirtyFlags::empty();
         let old = (widget.value.as_ref() != self.value)
             .then(|| std::mem::replace(&mut widget.value, Arc::from(self.value)));
-        if old.is_some() {
-            dirty |= DirtyFlags::ALL;
-        }
+        dirty |= DirtyFlags::ALL.only_if(old.is_some());
         let slot = widget.replacement.get_mut();
         if let Some((previous, progress)) = self.sampled {
             if let Some(roll) = slot.as_mut().filter(|roll| {
@@ -409,7 +396,7 @@ impl WidgetSpec for NumericText<'_> {
                 }
             }
         } else if let Some(previous) = old {
-            let mut channel = ValueChannel::new(0., self.now);
+            let mut channel = ValueChannel::new(0.);
             channel.sample(self.now, 1., self.animation, false);
             let digits = staggered_digits(
                 &previous,
@@ -431,10 +418,8 @@ impl WidgetSpec for NumericText<'_> {
             *slot = None;
             dirty |= DirtyFlags::PAINT;
         }
-        if crate::widget::update_fields!(widget, self, size, weight) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        dirty.update(&mut widget.color, self.color, DirtyFlags::PAINT);
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => size, weight);
+        dirty |= update_fields!(widget, self, PAINT => color);
         (dirty, ())
     }
 }
@@ -443,7 +428,7 @@ impl NumericText<'_> {
     fn sampled_replacement(&self, previous: &str, progress: f32) -> Option<Replacement> {
         (progress < 1. && previous != self.value).then(|| Replacement {
             previous: Arc::from(previous),
-            channel: ValueChannel::new(0., self.now),
+            channel: ValueChannel::new(0.),
             down: self.down,
             animation: self.animation,
             travel: self.travel,
@@ -462,10 +447,9 @@ mod tests {
     fn explicit_roll_is_seekable_without_replaying_the_previous_value() {
         struct Counter(f32);
         impl crate::TreeView for Counter {
+            #[rustfmt::skip]
             fn show(&mut self, ui: &mut Ui<'_>) {
-                numeric_text("10°", false)
-                    .at_progress("9°", self.0)
-                    .show(ui);
+                numeric_text("10°", false).at_progress("9°", self.0).show(ui);
             }
         }
         let mut tester = crate::TreeTester::new(Counter(0.3));
@@ -474,11 +458,9 @@ mod tests {
             !tester.frame_pending(),
             "a sampled roll needs no internal clock"
         );
-        tester.source.update(|view| view.0 = 1.);
-        tester.frame();
+        tester.update(|view| view.0 = 1.);
         assert!(tester.scene.flattened() != middle);
-        tester.source.update(|view| view.0 = 0.3);
-        tester.frame();
+        tester.update(|view| view.0 = 0.3);
         assert!(
             tester.scene.flattened() == middle,
             "seeking back must reproduce the first frame"

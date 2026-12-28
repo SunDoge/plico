@@ -3,6 +3,7 @@ mod history;
 mod ime;
 mod visual;
 mod word;
+pub use history::EditHistory;
 use history::History;
 pub use ime::ImeCommitSelection;
 #[cfg(not(target_has_atomic = "64"))]
@@ -10,18 +11,17 @@ use portable_atomic::AtomicU64;
 #[cfg(target_has_atomic = "64")]
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
-use std::{
-    collections::VecDeque,
-    ops::Range,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use std::{collections::VecDeque, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
 pub use word::visual_word_boundary;
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone)]
 pub struct TextBuffer(Arc<Mutex<State>>);
+#[derive(crate::Defaults)]
+#[required(secret, multiline)]
 struct State {
     value: Zeroizing<String>,
     preedit: Zeroizing<String>,
@@ -31,8 +31,10 @@ struct State {
     multiline: bool,
     head: usize,
     anchor: usize,
+    #[initial(next_revision())]
     revision: u64,
     value_revision: u64,
+    #[initial(next_revision())]
     layout_revision: u64,
     caret_box: Option<(u64, [f32; 4])>,
     submitted: u64,
@@ -133,24 +135,9 @@ impl TextBuffer {
         self.0.lock().unwrap().multiline
     }
     fn create(secret: bool, multiline: bool) -> Self {
-        Self(Arc::new(Mutex::new(State {
-            value: Zeroizing::new(String::new()),
-            preedit: Zeroizing::new(String::new()),
-            preedit_selection: (0, 0),
-            pointer_commit: None,
-            secret,
-            multiline,
-            head: 0,
-            anchor: 0,
-            revision: next_revision(),
-            value_revision: 0,
-            layout_revision: next_revision(),
-            caret_box: None,
-            submitted: 0,
-            navigation: VecDeque::new(),
-            history: History::default(),
-            visual: None,
-        })))
+        Self(Arc::new(Mutex::new(State::with_defaults(
+            secret, multiline,
+        ))))
     }
     #[doc(hidden)]
     pub fn same_storage(&self, other: &Self) -> bool {
@@ -228,19 +215,14 @@ impl TextBuffer {
         state.revision = next_revision();
         state.layout_revision = state.revision;
     }
-    pub fn is_empty(&self) -> bool {
-        self.0.lock().unwrap().value.is_empty()
-    }
-    pub fn revision(&self) -> u64 {
-        self.0.lock().unwrap().revision
-    }
-    /// Submit counter; transports use it to detect Enter across images.
-    pub fn submitted_count(&self) -> u64 {
-        self.0.lock().unwrap().submitted
-    }
-    /// Committed content revision, excluding caret and preedit presentation changes.
-    pub fn value_revision(&self) -> u64 {
-        self.0.lock().unwrap().value_revision
+    crate::field_getters! {
+        (&self);
+        is_empty: bool => self.0.lock().unwrap().value.is_empty(),
+        revision: u64 => self.0.lock().unwrap().revision,
+        /// Submit counter; transports use it to detect Enter across images.
+        submitted_count: u64 => self.0.lock().unwrap().submitted,
+        /// Committed content revision, excluding caret and preedit presentation changes.
+        value_revision: u64 => self.0.lock().unwrap().value_revision,
     }
 
     /// The committed public value, layout revision and scalar anchor/head.
@@ -318,11 +300,10 @@ impl TextBuffer {
         state.revision = next_revision();
         state.layout_revision = state.revision;
     }
-    pub fn can_undo(&self) -> bool {
-        self.0.lock().unwrap().history.can_undo()
-    }
-    pub fn can_redo(&self) -> bool {
-        self.0.lock().unwrap().history.can_redo()
+    crate::field_getters! {
+        (&self);
+        can_undo: bool => self.0.lock().unwrap().history.can_undo(),
+        can_redo: bool => self.0.lock().unwrap().history.can_redo(),
     }
     pub fn selected_text(&self) -> Option<String> {
         let s = self.0.lock().unwrap();
@@ -713,21 +694,28 @@ impl State {
             .map_or(self.value.len(), |(i, _)| self.head + i)
     }
     fn replace_range(&mut self, range: Range<usize>, value: &str) {
-        if &self.value[range.clone()] == value {
-            self.head = range.start + value.len();
-            self.anchor = self.head;
-            return;
-        }
-        // A new zeroizing buffer avoids leaving removed secret bytes in capacity.
-        let mut next = Zeroizing::new(String::with_capacity(self.value.len() + value.len()));
-        next.push_str(&self.value[..range.start]);
-        next.push_str(value);
-        next.push_str(&self.value[range.end..]);
         self.head = range.start + value.len();
         self.anchor = self.head;
-        self.value = next;
-        self.value_revision = self.value_revision.saturating_add(1);
+        replace_bytes(&mut self.value, &mut self.value_revision, range, value);
     }
+}
+
+fn replace_bytes(
+    text: &mut Zeroizing<String>,
+    revision: &mut u64,
+    range: Range<usize>,
+    value: &str,
+) {
+    if &text[range.clone()] == value {
+        return;
+    }
+    // A new zeroizing buffer avoids leaving removed secret bytes in capacity.
+    let mut next = Zeroizing::new(String::with_capacity(text.len() + value.len()));
+    next.push_str(&text[..range.start]);
+    next.push_str(value);
+    next.push_str(&text[range.end..]);
+    *text = next;
+    *revision = revision.saturating_add(1);
 }
 
 fn filter_input(value: &str, multiline: bool) -> Zeroizing<String> {

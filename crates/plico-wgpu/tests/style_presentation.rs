@@ -1,11 +1,7 @@
-use crate::image_fixture::pixel_at;
-use crate::render_fixture::render_full;
-use plico::VirtualClock;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
+use crate::prelude::*;
+use plico::{Color, VirtualClock};
+use plico_renderer::FrameSource;
 use plico_tree::prelude::*;
-use plico_wgpu::Renderer;
-use std::time::Duration;
 
 struct Panel {
     x: f32,
@@ -14,38 +10,22 @@ struct Panel {
 }
 
 impl TreeView for Panel {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         column().align(Align::Start).show(ui, |ui| {
-            column()
-                .size(72., 52.)
-                .clip(true)
-                .align(Align::Start)
-                .show(ui, |ui| {
-                    column()
-                        .size(52., 44.)
-                        .radius(10.)
-                        .opacity(self.opacity)
-                        .translate(self.x, 0.)
-                        .background(Color::Accent)
-                        .show_animated(
-                            ui,
-                            Animation::tween(Duration::from_millis(200), Easing::Linear),
-                            |ui| {
-                                box_()
-                                    .size(30., 26.)
-                                    .radius(6.)
-                                    .background(Color::Panel)
-                                    .show(ui);
-                                // The second child extends beyond the animated group's layout box.
-                                box_()
-                                    .absolute(48., 4.)
-                                    .size(16., 12.)
-                                    .background(Color::Panel)
-                                    .show(ui);
-                            },
-                        );
-                });
+            column().size(72., 52.).clip(true).align(Align::Start).show(ui, |ui| {
+                column().size(52., 44.).radius(10.).opacity(self.opacity).translate(self.x, 0.)
+                    .background(Color::Accent).show_animated(
+                    ui,
+                    Animation::tween(Duration::from_millis(200), Easing::Linear),
+                    |ui| {
+                        box_().size(30., 26.).radius(6.).background(Color::Panel).show(ui);
+                        // The second child extends beyond the animated group's layout box.
+                        box_().absolute(48., 4.).size(16., 12.).background(Color::Panel).show(ui);
+                    },
+                );
+            });
         });
     }
 }
@@ -65,17 +45,13 @@ fn retained_style_presentation_matches_fresh_pixels(mut renderer: Renderer) {
     let mut render = |source: &mut TreeSource<Panel>| {
         let mut scene = Scene::new();
         draw_frame(source, &mut scene, &mut text, (96, 64), 1.5);
-        let opacity = scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                PaintCommand::PushLayer {
-                    alpha, clip: None, ..
-                } => Some(*alpha),
-                _ => None,
-            });
-        let pixels = render_full(&mut renderer, &scene, [144, 96]);
+        let opacity = scene.find_command_map(|command| match command {
+            PaintCommand::PushLayer {
+                alpha, clip: None, ..
+            } => Some(*alpha),
+            _ => None,
+        });
+        let pixels = renderer.render_full(&scene, [144, 96]);
         (pixels, opacity)
     };
     let (rest, resting_alpha) = render(&mut source);

@@ -109,10 +109,9 @@ impl Desktop {
         let failure = if menu.items.is_empty() {
             Some(crate::EffectResult::ContextMenuSelection(None))
         } else {
-            opened().err().map(|message| crate::EffectResult::Error {
-                code: crate::EffectErrorCode::PlatformFailure,
-                message,
-            })
+            opened()
+                .err()
+                .map(|message| crate::EffectErrorCode::PlatformFailure.with_message(message))
         };
         if let Some(error) = failure
             && let Some(app) = self.apps.get_mut(&requester)
@@ -191,23 +190,14 @@ fn forward_owner_input(
 
 #[test]
 fn grabbed_menu_routes_only_its_seats_input() {
-    use plico_renderer::{KeyEvent, Point, PointerEvent};
+    use plico_renderer::Point;
     let event = |seat, event| WindowEvent {
         seat,
         event,
         stamp: Default::default(),
     };
-    let key = |name| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, name, Default::default()));
-    let down = || {
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Down,
-            position: Point { x: 0., y: 0. },
-            button: Some(plico_renderer::PointerButton::Primary),
-            buttons: 1,
-            modifiers: Default::default(),
-            properties: Default::default(),
-        })
-    };
+    let key = |name| UiEvent::key_down(name, Default::default());
+    let down = || PointerButton::Primary.at(PointerPhase::Down, Point::new(0., 0.));
     let mut events = vec![
         event(1, down()),
         event(1, key("Enter")),

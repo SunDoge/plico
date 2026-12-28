@@ -588,29 +588,26 @@ mod tests {
         let (client, extension) = integration(options()).unwrap();
         let handle = client.handle();
         assert!(handle.notify(1, notification()).is_ok());
-        assert!(matches!(
-            handle.notify(2, notification()),
-            Err(DesktopError::Busy)
-        ));
-        assert!(matches!(
+        std::assert_matches!(handle.notify(2, notification()), Err(DesktopError::Busy));
+        std::assert_matches!(
             extension.commands.try_recv().unwrap(),
             Command::Notify(1, _)
-        ));
+        );
         drop(extension);
-        assert!(matches!(
+        std::assert_matches!(
             handle.notify(3, notification()),
             Err(DesktopError::Unavailable)
-        ));
+        );
     }
     #[test]
     fn disabled_notifications_are_not_queued_and_policy_updates_are_immediate() {
         let (client, extension) = integration(options()).unwrap();
         let handle = client.handle();
         handle.set_notifications_enabled(false);
-        assert!(matches!(
+        std::assert_matches!(
             handle.notify(1, notification()),
             Err(DesktopError::Unavailable)
-        ));
+        );
         assert!(extension.commands.try_recv().is_err());
         handle.set_close_to_tray(false);
         assert!(!extension.client.shared.close.load(Ordering::Relaxed));

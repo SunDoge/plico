@@ -68,8 +68,6 @@ fn main() -> plico_shell::Result<()> {
         .context_menus()
         .run_source(
             Demo::default(),
-            WindowOptions::new()
-                .title("Plico · Right-click for menu")
-                .initial_inner_size(360, 200),
+            WindowOptions::titled("Plico · Right-click for menu", 360, 200),
         )
 }

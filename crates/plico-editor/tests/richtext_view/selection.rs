@@ -18,10 +18,7 @@ fn rich_text_clicks_and_drags_select_whole_words_and_paragraphs() {
         document.set_selection(offset, offset);
         view.paint();
         let [x, top, _, bottom] = view.widget().ime_cursor_area().unwrap();
-        Point {
-            x: f64::from(x),
-            y: f64::from((top + bottom) * 0.5),
-        }
+        Point::new(f64::from(x), f64::from((top + bottom) * 0.5))
     };
     let (alpha, beta, gamma, second) = (position(2), position(8), position(14), position(22));
     let send = |view: &mut WidgetHarness<RichTextEditor>, point, phase| {
@@ -61,10 +58,7 @@ fn rich_text_clicks_and_drags_select_whole_words_and_paragraphs() {
     document.set_selection(1, 1);
     view.paint();
     let [x, top, _, bottom] = view.widget().ime_cursor_area().unwrap();
-    let kana = Point {
-        x: f64::from(x),
-        y: f64::from((top + bottom) * 0.5),
-    };
+    let kana = Point::new(f64::from(x), f64::from((top + bottom) * 0.5));
     time(&mut view, 1_000);
     send(&mut view, kana, PointerPhase::Down);
     send(&mut view, kana, PointerPhase::Up);
@@ -93,10 +87,7 @@ fn hosted_rich_text_uses_event_time_without_requiring_a_new_frame() {
     focus_note(&mut host);
     frames.draw(&mut host);
     let [x, top, _, bottom] = host.ime_state().unwrap().cursor_area;
-    let point = Point {
-        x,
-        y: (top + bottom) * 0.5,
-    };
+    let point = Point::new(x, (top + bottom) * 0.5);
     let click = |host: &mut TreeSource<Host>, point| {
         host.handle_event(selection_pointer(point, PointerPhase::Down));
         host.handle_event(selection_pointer(point, PointerPhase::Up));
@@ -141,16 +132,10 @@ fn dragging_outside_rich_text_scrolls_and_keeps_the_original_anchor() {
     document.set_selection(2, 2);
     view.paint();
     let [x, top, _, bottom] = view.widget().ime_cursor_area().unwrap();
-    let inside = Point {
-        x: f64::from(x),
-        y: f64::from((top + bottom) * 0.5),
-    };
+    let inside = Point::new(f64::from(x), f64::from((top + bottom) * 0.5));
     view.event(&selection_pointer(inside, PointerPhase::Down));
     let anchor = document.selection()[0];
-    let outside = Point {
-        x: inside.x,
-        y: 155.,
-    };
+    let outside = Point::new(inside.x, 155.);
     view.event(&selection_pointer(outside, PointerPhase::Move));
     let first = document.selection()[1];
     view.paint();
@@ -238,7 +223,7 @@ fn hosted_rich_text_pages_beyond_the_viewport_with_exact_column_and_shift_anchor
     let page_down = key("PageDown", Modifiers::SHIFT);
     host.prepare_for_input(&mut frames.text, &page_down)
         .unwrap();
-    assert!(host.handle_event(page_down).handled);
+    host.handle_event(page_down).assert_handled();
     let [anchor, down] = document.selection();
     assert_eq!(anchor, start);
     assert_eq!(down % row.len(), 5);
@@ -246,7 +231,7 @@ fn hosted_rich_text_pages_beyond_the_viewport_with_exact_column_and_shift_anchor
 
     let page_up = key("PageUp", Modifiers::SHIFT);
     host.prepare_for_input(&mut frames.text, &page_up).unwrap();
-    assert!(host.handle_event(page_up).handled);
+    host.handle_event(page_up).assert_handled();
     assert_eq!(document.selection(), [start, start]);
 }
 
@@ -284,24 +269,28 @@ fn rich_ime_queries_use_absolute_offsets_across_paragraphs_and_bounded_context()
     let base = prefix.encode_utf16().count();
     let document = Document::new(text);
     document.set_selection(start, start + 2);
-    let mut editor = harness(document.clone(), [320., 100.]);
+    let mut editor = harness(document, [320., 100.]);
     editor.paint();
     editor.event(&UiEvent::ime_preedit("😀拼", Some((7, 4))));
     editor.paint();
     let snapshot = editor.widget().ime_state().unwrap();
-    assert!(snapshot.surrounding_text.len() < 4000);
+    assert!(snapshot.input.surrounding_text.len() < 4000);
     assert_eq!(
-        &snapshot.surrounding_text[snapshot.surrounding_cursor..],
+        &snapshot.input.surrounding_text[snapshot.input.surrounding_cursor..],
         "右"
     );
-    assert_eq!(snapshot.selection_utf16, base + 2..base + 3);
-    assert!(snapshot.selection_reversed);
-    assert_eq!(snapshot.marked_range_utf16, Some(base..base + 3));
+    assert_eq!(snapshot.input.selection_utf16, base + 2..base + 3);
+    assert!(snapshot.input.selection_reversed);
+    assert_eq!(snapshot.input.marked_range_utf16, Some(base..base + 3));
     let result = editor.widget().ime_query_text(base + 1..base + 3).unwrap();
     assert_eq!(result.value, "😀拼");
     assert_eq!(result.actual_range, Some(base..base + 3));
     assert_eq!(
-        editor.widget().ime_text_for_range(0..4).as_deref(),
+        editor
+            .widget()
+            .ime_query_text(0..4)
+            .map(|r| r.value)
+            .as_deref(),
         Some("左😀\n")
     );
 }

@@ -14,6 +14,7 @@ const FOREGROUND_LAYERS: usize = 64;
 const OTHER_STAGES: usize = 192;
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct GpuPassTotal {
     pub count: u32,
     pub elapsed_ms: f64,
@@ -55,6 +56,7 @@ impl StageStamp {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct ForegroundGpuTiming {
     pub origin: [f32; 2],
     pub size: [u32; 2],
@@ -63,6 +65,7 @@ pub struct ForegroundGpuTiming {
 }
 
 #[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct GpuStageSample {
     pub frame_ms: f64,
     pub foreground: Vec<ForegroundGpuTiming>,
@@ -145,12 +148,11 @@ impl GpuTimer {
                     usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 }),
-                readback: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Plico frame budget readback"),
-                    size: buffer_size,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
+                readback: crate::bindings::readback_buffer(
+                    device,
+                    Some("Plico frame budget readback"),
+                    buffer_size,
+                ),
                 mapped: Arc::new(AtomicU8::new(MAP_PENDING)),
                 #[cfg(feature = "profiling")]
                 probe: None,

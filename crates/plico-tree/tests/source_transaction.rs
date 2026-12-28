@@ -1,7 +1,6 @@
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 
+#[derive(Default)]
 struct Repair {
     width: f32,
     invalid: bool,
@@ -31,8 +30,7 @@ impl TreeView for Repair {
 fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     let mut source = TreeSource::new(Repair {
         width: 100.,
-        invalid: false,
-        calls: 0,
+        ..Default::default()
     });
     source.set_semantics_enabled(true);
     let mut text = TextContext::new();
@@ -40,9 +38,8 @@ fn duplicate_keys_preserve_the_published_frame_and_retry_until_repaired() {
     draw_frame(&mut source, &mut scene, &mut text, (400, 300), 1.);
     let good_scene = scene.flattened().commands;
     let good_semantics = source.semantics();
-    let bounds = |snapshot: &plico_renderer::SemanticSnapshot| {
-        snapshot.expect_node(SemanticRole::Button, "Box").bounds
-    };
+    let bounds =
+        |snapshot: &SemanticSnapshot| snapshot.expect_node(SemanticRole::Button, "Box").bounds;
     assert_eq!(
         bounds(&good_semantics)[2] - bounds(&good_semantics)[0],
         100.
@@ -104,18 +101,15 @@ mod dialogs {
             EffectResult::DialogMessage("ok".into()),
             EffectResult::DialogMessage("cancel".into()),
             EffectResult::Cancelled,
-            EffectResult::Error {
-                code: EffectErrorCode::Unsupported,
-                message: "no host".into(),
-            },
+            EffectErrorCode::Unsupported.with_message("no host"),
             EffectResult::DialogMessage("unexpected".into()),
         ] {
             app.click_button("Delete");
             let request = app.source.take_effect().unwrap();
             assert!(matches!(request.scope, EffectScope::Window(_)));
-            assert!(matches!(&request.payload, EffectPayload::DialogMessage(msg)
+            std::assert_matches!(&request.payload, EffectPayload::DialogMessage(msg)
                 if msg.title.as_deref() == Some("Delete?") && msg.message == "Cannot undo"
-                    && msg.buttons == MessageDialogButtons::OkCancel));
+                    && msg.buttons == MessageDialogButtons::OkCancel);
             app.frame();
             assert!(app.view().pending.is_pending());
             assert!(app.source.take_effect().is_none());
@@ -166,15 +160,13 @@ mod dialogs {
         let mut app = TreeTester::new(Pickers::default());
         let [notice, files, save, folder] =
             std::array::from_fn(|_| app.source.take_effect().unwrap());
-        assert!(
-            matches!(&notice.payload, EffectPayload::DialogMessage(msg) if msg.buttons == MessageDialogButtons::Ok)
+        std::assert_matches!(
+            &notice.payload,
+            EffectPayload::DialogMessage(msg) if msg.buttons == MessageDialogButtons::Ok
         );
         assert!(matches!(&files.payload, EffectPayload::DialogOpen(req) if req.multiple));
         assert!(matches!(save.payload, EffectPayload::DialogSave(_)));
-        assert!(matches!(
-            folder.payload,
-            EffectPayload::DialogPickDirectory(_)
-        ));
+        std::assert_matches!(folder.payload, EffectPayload::DialogPickDirectory(_));
         let selected = vec!["a".into(), "b".into()];
         for (request, result) in [
             (folder, EffectResult::DialogPaths(None)),

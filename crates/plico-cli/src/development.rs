@@ -102,9 +102,7 @@ fn select_package<'m>(
             .iter()
             .copied()
             .find(|p| p.name.as_str() == name)
-            .ok_or_else(|| Error::Workspace {
-                message: format!("workspace package {name} not found"),
-            })?
+            .ok_or_else(|| Error::workspace(format!("workspace package {name} not found")))?
     } else if let Some(package) = members
         .iter()
         .copied()
@@ -126,31 +124,28 @@ fn select_package<'m>(
         match candidates.as_slice() {
             [package] => *package,
             [] => {
-                return Err(Error::Workspace {
-                    message: "no application found for plico dev; choose an application directory"
-                        .into(),
-                });
+                return Err(Error::workspace(
+                    "no application found for plico dev; choose an application directory",
+                ));
             }
             _ => {
-                return Err(Error::Workspace {
-                    message: format!(
-                        "multiple applications found; run plico dev <directory> (or use -p): {}",
-                        candidates
-                            .iter()
-                            .map(|p| {
-                                p.manifest_path
-                                    .parent()
-                                    .unwrap()
-                                    .as_std_path()
-                                    .strip_prefix(metadata.workspace_root.as_std_path())
-                                    .unwrap_or(p.manifest_path.parent().unwrap().as_std_path())
-                                    .display()
-                                    .to_string()
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                });
+                return Err(Error::workspace(format!(
+                    "multiple applications found; run plico dev <directory> (or use -p): {}",
+                    candidates
+                        .iter()
+                        .map(|p| {
+                            p.manifest_path
+                                .parent()
+                                .unwrap()
+                                .as_std_path()
+                                .strip_prefix(metadata.workspace_root.as_std_path())
+                                .unwrap_or(p.manifest_path.parent().unwrap().as_std_path())
+                                .display()
+                                .to_string()
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
             }
         }
     };
@@ -366,15 +361,12 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
     let directory = directory.canonicalize().context(IoSnafu)?;
     let selected = select_package(&metadata, &directory, package.as_deref())?;
     let wasm: Option<WasmDev> = if wasm {
-        let config = selected
-            .metadata
-            .pointer("/plico/wasm")
-            .ok_or_else(|| Error::Workspace {
-                message: format!(
-                    "{} needs [package.metadata.plico.wasm] for dev --wasm",
-                    selected.name
-                ),
-            })?;
+        let config = selected.metadata.pointer("/plico/wasm").ok_or_else(|| {
+            Error::workspace(format!(
+                "{} needs [package.metadata.plico.wasm] for dev --wasm",
+                selected.name
+            ))
+        })?;
         Some(serde_json::from_value(config.clone()).context(JsonSnafu)?)
     } else {
         None
@@ -389,9 +381,9 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
         && !no_watch
         && (watch_paths.is_empty() || watch_paths.iter().any(|p| !p.exists()))
     {
-        return Err(Error::Workspace {
-            message: "wasm.watch must name existing guest source files or directories".into(),
-        });
+        return Err(Error::workspace(
+            "wasm.watch must name existing guest source files or directories",
+        ));
     }
     let binaries: Vec<_> = selected.targets.iter().filter(|t| t.is_bin()).collect();
     let binary = wasm
@@ -400,16 +392,13 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
         .or(bin.as_deref())
         .or(selected.default_run.as_deref())
         .or_else(|| (binaries.len() == 1).then(|| binaries[0].name.as_str()))
-        .ok_or_else(|| Error::Workspace {
-            message: format!(
+        .ok_or_else(|| {
+            Error::workspace(format!(
                 "{} needs --bin or package.default-run when it has multiple binaries",
                 selected.name
-            ),
+            ))
         })?;
-    let mut host_flags = wasm
-        .as_ref()
-        .map(|w| w.build_flags(false))
-        .unwrap_or_default();
+    let mut host_flags = wasm.as_ref().map_or_default(|w| w.build_flags(false));
     if release {
         host_flags.push("--release".into());
     }
@@ -493,9 +482,7 @@ pub fn run(directory: &Path, manifest: &Path, options: Options) -> Result<u8> {
     ctrlc::set_handler(move || {
         stop.store(true, Ordering::Release);
     })
-    .map_err(|e| Error::Workspace {
-        message: e.to_string(),
-    })?;
+    .map_err(|e| Error::workspace(e.to_string()))?;
     let module_dir = wasm
         .as_ref()
         .map(|_| tempfile::tempdir())
@@ -678,9 +665,7 @@ pub fn create(path: &Path, name: Option<&str>, framework: &Path) -> Result<()> {
     let name = name
         .map(str::to_owned)
         .or_else(|| path.file_name().and_then(|n| n.to_str()).map(str::to_owned))
-        .ok_or_else(|| Error::Workspace {
-            message: "application needs a UTF-8 package name".into(),
-        })?;
+        .ok_or_else(|| Error::workspace("application needs a UTF-8 package name"))?;
     snafu::ensure!(
         !name.is_empty()
             && name.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -853,10 +838,10 @@ mod tests {
         assert!(main.contains(".render_tree("));
         assert!(main.contains(".record_tree_mp4("));
         assert_eq!(
-            crate::formatting::run(
+            formatting::run(
                 &app,
                 &app.join("Cargo.toml"),
-                crate::formatting::Options {
+                formatting::Options {
                     check: true,
                     package: None,
                     all: false,

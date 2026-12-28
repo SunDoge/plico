@@ -1,7 +1,7 @@
 #![cfg(feature = "desktop")]
 use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
-use plico_tree::{TreeSource, prelude::*};
+
+use plico_tree::testing::prelude::*;
 use services_demo::{Application, TaskCommand, TaskSnapshot, TaskStatus};
 
 #[derive(Default)]
@@ -38,48 +38,19 @@ impl HostService for Resident {
 
 #[test]
 fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actions() {
-    let mut source = TreeSource::new(TreeServiceView::new(
-        Application::default(),
-        Resident::default(),
-    ));
-    let mut tcx = TextContext::new();
-    source.prepare_layout(&mut tcx, 620, 520).unwrap();
-    let counter = source
-        .semantics()
-        .expect_node(SemanticRole::Button, "Increment view counter")
-        .id;
-    assert!(source.handle_semantic_action(SemanticAction::Click { target: counter }));
-    source.prepare_layout(&mut tcx, 620, 520).unwrap();
-
-    assert!(
-        source
-            .semantics()
-            .exposed_nodes()
-            .iter()
-            .any(|node| node.label.as_deref() == Some("View counter: 1"))
-    );
+    let app = TreeServiceView::new(Application::default(), Resident::default());
+    let mut source = TreeTester::with_viewport(app, (620., 520.));
+    source.activate(SemanticRole::Button, "Increment view counter");
+    source.expect("View counter: 1");
     assert_eq!(source.view().services.sends, 0);
-    let id = source
-        .semantics()
-        .expect_node(SemanticRole::Button, "Start task")
-        .id;
-    source.handle_semantic_action(SemanticAction::Click { target: id });
-    for _ in 0..4 {
-        source.prepare_layout(&mut tcx, 620, 520).unwrap();
+    source.activate(SemanticRole::Button, "Start task");
+    for _ in 1..4 {
+        source.frame();
     }
     assert_eq!(source.view().services.sends, 1);
     assert_eq!(source.view().services.snapshot().started, 1);
-    let node = source
-        .semantics()
-        .expect_node(SemanticRole::Button, "Start task")
-        .clone();
-    assert!(node.disabled);
-    let id = source
-        .semantics()
-        .expect_node(SemanticRole::Button, "Cancel task")
-        .id;
-    source.handle_semantic_action(SemanticAction::Click { target: id });
-    source.prepare_layout(&mut tcx, 620, 520).unwrap();
+    assert!(source.node(SemanticRole::Button, "Start task").disabled);
+    source.activate(SemanticRole::Button, "Cancel task");
     assert_eq!(source.view().services.sends, 2);
     assert_eq!(
         source.view().services.snapshot().status,
@@ -128,9 +99,7 @@ impl TreeServiceApp for ProjectionApp {
         self.observed = *services.snapshot();
         column().padding(16.).gap(8.).show(ui, |ui| {
             text("Projection").show(ui);
-            if button("Advance").show(ui).clicked() {
-                services.send(());
-            }
+            button("Advance").on_click(|| services.send(())).show(ui);
         });
     }
 }

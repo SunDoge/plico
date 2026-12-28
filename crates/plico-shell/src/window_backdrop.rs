@@ -17,7 +17,7 @@ pub(crate) struct WindowBackdrop {
 
 impl WindowBackdrop {
     pub(crate) fn install(window: &dyn HasWindowHandle, options: &WindowOptions) -> Self {
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        #[cfg(not(desktop_target))]
         let _ = (window, options);
         Self {
             #[cfg(target_os = "macos")]

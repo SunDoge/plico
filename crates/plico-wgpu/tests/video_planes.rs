@@ -4,8 +4,5 @@
 #[path = "video_planes/reference.rs"]
 mod reference;
 
-#[path = "video_planes/textures.rs"]
-mod textures;
-
 #[path = "video_planes/scene.rs"]
 mod scene;

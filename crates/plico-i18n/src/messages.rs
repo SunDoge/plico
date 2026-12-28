@@ -107,6 +107,8 @@ impl Messages {
 
 type Fluent = FluentBundle<Arc<FluentResource>>;
 
+#[derive(plico::Defaults)]
+#[required(original)]
 struct Bundle {
     original: Fluent,
     resources: Vec<Arc<FluentResource>>,
@@ -116,12 +118,7 @@ struct Bundle {
 
 impl Bundle {
     fn new(language: LanguageIdentifier) -> Self {
-        Self {
-            original: Fluent::new_concurrent(vec![language]),
-            resources: Vec::new(),
-            accents: OnceLock::new(),
-            bidi: OnceLock::new(),
-        }
+        Self::with_defaults(Fluent::new_concurrent(vec![language]))
     }
 
     fn add(&mut self, source: &str) -> Result<(), Error> {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{FrameSource, PointerButton, PointerPhase, SemanticAction, SemanticRole};
 
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 type Driver = TreeTester<RetainedGallery>;
 
@@ -13,7 +13,7 @@ fn controls(width: f32, large: bool) -> Driver {
     let mut gallery = RetainedGallery::default();
     gallery.shell.navigation.go(Page::Controls);
     gallery.shell.large = large;
-    TreeTester::with_viewport(gallery, Size::new(width, 780.))
+    TreeTester::with_viewport(gallery, (width, 780.))
 }
 
 #[test]
@@ -27,8 +27,7 @@ fn clean_frame_reuses_nodes_and_palette_changes_repaint_without_layout() {
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.source.tree.last_paint_runs(), 0);
 
-    ui.source.update(|view| view.shell.dark = true);
-    ui.frame();
+    ui.update(|view| view.shell.dark = true);
     ui.advance(Duration::from_millis(32));
     assert_eq!(ui.node_id(SemanticRole::Button, "Increment"), increment);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
@@ -66,16 +65,10 @@ fn normal_and_large_controls_fit_at_supported_widths() {
 fn prepare_for_event_commits_updated_geometry_before_pointer_dispatch() {
     let mut ui = controls(920., false);
     let disabled = ui.node_id(SemanticRole::Button, "Disabled");
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target: disabled })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target: disabled }));
     let before = ui.node_bounds(SemanticRole::RadioButton, "Nightly");
     let target = ui.node_id(SemanticRole::CheckBox, "Large text");
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
+    assert!(ui.handle_action(SemanticAction::Click { target }));
     ui.source.prepare_for_event(&mut ui.text).unwrap();
     let after = ui.node_bounds(SemanticRole::RadioButton, "Nightly");
     assert!(after[3] - after[1] > before[3] - before[1]);
@@ -87,14 +80,13 @@ fn pointer_cancel_after_press_does_not_activate_on_release() {
     let position =
         plico_renderer::Point::center_of(ui.node_bounds(SemanticRole::Button, "Increment"));
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
-        let event = plico_renderer::UiEvent::mouse(
+        let event = plico_renderer::UiEvent::mouse_button(
             phase,
             position,
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
+            PointerButton::Primary,
             plico::Modifiers::empty(),
         );
-        ui.source.dispatch(&mut ui.text, event);
+        ui.dispatch_without_frame(event);
     }
     ui.frame();
     assert_eq!(

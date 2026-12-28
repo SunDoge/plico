@@ -3,6 +3,7 @@
 use plico::VirtualClock;
 use plico_renderer::{
     FrameSource, Point, Scene, SemanticAction, SemanticRole, TextContext, UiEvent, WheelDeltaMode,
+    testing::draw_frame,
 };
 use plico_tree::prelude::*;
 use std::{
@@ -84,9 +85,8 @@ impl TreeView for App {
                 let fill = if change && self.case == Case::Color { Color::Accent } else { Color::Panel };
                 let width = if change && self.case == Case::Size { 779. } else { 780. };
                 let x = if change && self.case == Case::Translate { 3. } else { 0. };
-                row().key(index).size(width, 24.).shrink(0.).background(fill).translate(x, 0.).show(ui, |ui| {
-                    text("Retained row").show(ui);
-                });
+                row().key(index).size(width, 24.).shrink(0.).background(fill).translate(x, 0.)
+                    .child(text("Retained row")).show(ui);
             }
             if self.flip && self.case == Case::Structure {
                 text("Conditional row").show(ui);
@@ -185,22 +185,19 @@ fn run(rows: usize, case: Case, counters: &Mutex<Counters>, count: usize) {
     let mut scene = Scene::new();
     let mut samples = Samples::default();
     let size = (800, 600);
-    source
-        .render_frame(&mut scene, &mut text, size, 1.)
-        .unwrap();
+    draw_frame(&mut source, &mut scene, &mut text, size, 1.);
     for frame in 0..count + 40 {
         clock.advance(Duration::from_millis(16)).unwrap();
         let forward = frame % 2 == 0;
         match case {
             Case::Idle => {}
             Case::Scroll | Case::VirtualScroll => {
-                let wheel = UiEvent::scroll(
-                    Point { x: 20., y: 20. },
+                let wheel = UiEvent::scroll_pixels(
+                    Point::new(20., 20.),
                     [0., if forward { 24. } else { -24. }],
-                    WheelDeltaMode::Pixel,
                 );
                 source.prepare_for_input(&mut text, &wheel).unwrap();
-                assert!(source.handle_event(wheel).handled);
+                source.handle_event(wheel).assert_handled();
             }
             _ => source.update(|view| view.flip = forward),
         }

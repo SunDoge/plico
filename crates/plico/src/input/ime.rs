@@ -4,9 +4,6 @@ use std::{ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
 use zeroize::{Zeroize, Zeroizing};
 
-// Winit's ImeSurroundingText accepts fewer than 4000 UTF-8 bytes.
-const SURROUNDING_BYTES: usize = 3999;
-
 pub(super) struct PointerCommit {
     range: Range<usize>,
     revision: u64,
@@ -238,24 +235,12 @@ impl TextBuffer {
                 None,
             )
         };
-        let before = left
-            .len()
-            .min((SURROUNDING_BYTES / 2).max(SURROUNDING_BYTES.saturating_sub(right.len())));
-        let from = left.ceil_char_boundary(left.len() - before);
-        let cursor = left.len() - from;
-        let after = right.floor_char_boundary((SURROUNDING_BYTES - cursor).min(right.len()));
-        let mut surrounding = String::with_capacity(cursor + after);
-        surrounding.push_str(&left[from..]);
-        surrounding.push_str(&right[..after]);
         Some(TextInputSnapshot {
-            marked_range: marked,
-            selection,
+            marked_range_utf16: marked,
+            selection_utf16: selection,
             selection_reversed: reversed,
-            surrounding_anchor: anchor.saturating_sub(from).min(surrounding.len()),
-            surrounding_cursor: cursor,
-            surrounding,
             multiline: s.multiline,
-            caret: None,
+            ..TextInputSnapshot::around(left, right, anchor)
         })
     }
     /// Query the displayed document (including preedit) in UTF-16 units.
@@ -290,10 +275,7 @@ impl TextBuffer {
             }
             offset = next;
         }
-        Some(crate::ImeRangeResult {
-            value,
-            actual_range: Some(actual_start..offset),
-        })
+        Some(crate::ImeRangeResult::new(value, actual_start..offset))
     }
 }
 

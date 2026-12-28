@@ -1,5 +1,4 @@
-use plico_tree::testing::TestView;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct KitDemo {
@@ -25,31 +24,26 @@ impl TreeView for KitDemo {
             }
             match self.tab {
                 0 => {
-                    panel(
-                        Some("Controls"),
-                        Some("Composed from owned builders"),
-                        |ui| {
-                            row().gap(8.).align(Align::Center).show(ui, |ui| {
-                                if chip("Pinned", self.chip_active).show(ui) {
-                                    self.chip_active = !self.chip_active;
-                                }
-                                tag("v2").show(ui);
-                                avatar("Plico Labs").size(28.).show(ui);
-                            });
-                            radio_group(&mut self.radio_choice, &["Fast", "Balanced"]).horizontal().show(ui);
-                            stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
-                            alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
-                        },
-                    ).show(ui);
+                    panel().title("Controls").description("Composed from owned builders").show(ui, |ui| {
+                        control_row(8.).show(ui, |ui| {
+                            if chip("Pinned", self.chip_active).show(ui) {
+                                self.chip_active = !self.chip_active;
+                            }
+                            tag("v2").show(ui);
+                            avatar("Plico Labs").size(28.).show(ui);
+                        });
+                        radio_group(&mut self.radio_choice, &["Fast", "Balanced"]).horizontal().show(ui);
+                        stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
+                        alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
+                    });
                 }
                 1 => {
                     let cols = [TableColumn::new("Name", 1.), TableColumn::new("State", 0.6)];
-                    table_header(ui, &cols);
+                    table_header(&cols).show(ui);
                     for (i, (name, state)) in [("Tree", "Active"), ("Renderer", "Ready")].into_iter().enumerate()
                     {
-                        if table_row(ui, i, self.selected_row == i, &cols, &[name, state]) {
-                            self.selected_row = i;
-                        }
+                        table_row(i, &cols, &[name, state]).selected(self.selected_row == i)
+                            .on_click(|| self.selected_row = i).show(ui);
                     }
                     tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
                         tree_item(ui, "lib.rs", true, None, 1, |_| {});
@@ -65,9 +59,8 @@ impl TreeView for KitDemo {
                             SelectOption::new("nightly", 2, "Nightly"),
                         ],
                     ).show(ui);
-                    anchored_popover("Open Popover", &mut self.popover_open).width(280.).show(ui, |ui| {
-                        text("Popover content").show(ui);
-                    });
+                    anchored_popover("Open Popover", &mut self.popover_open).width(280.).child(text("Popover content"))
+                        .show(ui);
                     toast(ui, Tone::Success, "Saved");
                     empty_state("Nothing here", "Add items to begin.", None).show(ui);
                 }
@@ -78,15 +71,14 @@ impl TreeView for KitDemo {
 
 #[test]
 fn kit_controls_interact_end_to_end() {
-    let mut t = TreeTester::with_viewport(KitDemo::default(), Size::new(800., 640.));
+    let mut t = TreeTester::with_viewport(KitDemo::default(), (800., 640.));
 
     // Overview tab: chip, radio, stepper, breadcrumbs
     t.click("Pinned");
     assert!(t.view().chip_active);
     t.click("Balanced");
     assert_eq!(t.view().radio_choice, 1);
-    let [left, top, right, bottom] =
-        t.node_bounds(plico_renderer::SemanticRole::SpinButton, "Workers");
+    let [left, top, right, bottom] = t.node_bounds(SemanticRole::SpinButton, "Workers");
     t.click_point((left + right) * 0.5, top + (bottom - top) * 0.25);
     assert_eq!(t.view().step_value, 1.);
     t.click("Workspace");
@@ -121,17 +113,14 @@ fn kit_controls_interact_end_to_end() {
 fn button_base_clips_painted_children_to_its_rounded_outline() {
     use plico_renderer::PaintCommand;
 
-    let view = TestView(|ui| {
+    let t = TreeTester::render((100., 70.), |ui| {
         button_base("Card")
             .size(100., 70.)
             .radius(14.)
             .clip(true)
-            .show_children(ui, |ui| {
-                box_().size_full().background(Color::Accent).show(ui)
-            });
+            .child(box_().size_full().background(Color::Accent))
+            .show(ui);
     });
-
-    let t = TreeTester::with_viewport(view, Size::new(100., 70.));
     let scene = t.scene.flattened();
     assert!(scene.commands.windows(3).any(|pass| matches!(
         pass,

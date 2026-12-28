@@ -48,6 +48,8 @@ impl NumberInput<'_> {
     }
 }
 
+leaf_component!(NumberInput<'_> => bool);
+
 fn show_field(
     ui: &mut Ui<'_>,
     draft: &mut Draft,
@@ -75,14 +77,9 @@ fn show_field(
     }
     if direction != 0 || response.submitted() || (draft.focused && !response.focused) {
         let canonical = format.format(*value);
-        if draft.text != canonical {
-            draft.text = canonical;
-            ui.request_rebuild();
-        }
+        ui.set_if_changed(&mut draft.text, canonical);
     }
-    if draft.value != *value {
-        ui.request_rebuild();
-    }
+    ui.request_rebuild_if(draft.value != *value);
     draft.focused = response.focused;
     draft.value = *value;
 }

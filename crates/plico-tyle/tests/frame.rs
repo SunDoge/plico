@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 use plico_tyle::FrameScript;
 use std::time::Duration;
 
@@ -20,15 +20,13 @@ fn raf_commits_one_complete_batch_per_virtual_frame() {
         }
     "#;
     let view = FrameScript::compile(source).unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(300., 160.));
-    assert!(tester.has_text("Frame 0"));
-    assert!(tester.has_text("Time 0.000"));
+    let mut tester = TreeTester::with_viewport(view, (300., 160.));
+    tester.assert_texts(&["Frame 0", "Time 0.000"]);
     assert_eq!(tester.view().committed_frames(), 1);
     tester.frame();
     assert_eq!(tester.view().committed_frames(), 1);
     tester.advance(Duration::from_millis(20));
-    assert!(tester.has_text("Frame 1"));
-    assert!(tester.has_text("Time 0.020"));
+    tester.assert_texts(&["Frame 1", "Time 0.020"]);
     assert_eq!(tester.view().committed_frames(), 2);
     tester.advance(Duration::from_millis(20));
     assert!(tester.has_text("Frame 2"));
@@ -49,15 +47,13 @@ fn cooperative_yields_and_failed_frames_preserve_last_commit() {
             raf();
         }
     "#;
-    let mut tester =
-        TreeTester::with_viewport(FrameScript::compile(source).unwrap(), Size::new(300., 160.));
+    let mut tester = TreeTester::with_viewport(FrameScript::compile(source).unwrap(), (300., 160.));
     assert!(tester.has_text("First frame"));
     tester.advance(Duration::from_millis(16));
     assert!(tester.has_text("First frame"));
     assert!(!tester.has_text("Second frame part A"));
     tester.advance(Duration::from_millis(16));
-    assert!(tester.has_text("Second frame part A"));
-    assert!(tester.has_text("Second frame part B"));
+    tester.assert_texts(&["Second frame part A", "Second frame part B"]);
     tester.advance(Duration::from_millis(16));
     assert!(tester.has_text("Second frame part A"));
     assert!(tester.view().error().is_some());
@@ -78,8 +74,7 @@ fn interrupted_frame_keeps_one_clock_sample_and_never_exposes_partial_ui() {
             raf();
         }
     "#;
-    let mut tester =
-        TreeTester::with_viewport(FrameScript::compile(source).unwrap(), Size::new(300., 160.));
+    let mut tester = TreeTester::with_viewport(FrameScript::compile(source).unwrap(), (300., 160.));
     tester.advance(Duration::from_millis(16));
     assert_eq!(tester.view().committed_frames(), 1);
     assert!(tester.has_text("Previous"));
@@ -90,6 +85,5 @@ fn interrupted_frame_keeps_one_clock_sample_and_never_exposes_partial_ui() {
         tester.advance(Duration::from_millis(16));
     }
     assert_eq!(tester.view().committed_frames(), 2);
-    assert!(tester.has_text("Start 0.016"));
-    assert!(tester.has_text("End 0.016 199990000"));
+    tester.assert_texts(&["Start 0.016", "End 0.016 199990000"]);
 }

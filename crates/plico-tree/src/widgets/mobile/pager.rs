@@ -1,19 +1,16 @@
 //! Horizontal swipe pager & page indicator dots for `plico-tree`
 //! following MyGO `ui/mobile/pager.go` (MIT).
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
 
-use plico::{Align, Color, Justify, Position};
-use plico_renderer::{SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
+use plico::{Color, Position};
 
-use super::spring::{AxisDrag, DragMode, DragSpring, DragStep, elastic};
-use crate::style::FlexDirection;
-use crate::widgets::{column, row};
+use super::spring::{DragMode, DragSpring, DragStep, elastic};
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Presentation,
-    Scene, Size, Ui, Widget, WidgetSpec,
+    Presentation,
+    style::FlexDirection,
+    widgets::{column, row},
 };
 
 #[derive(Default)]
@@ -23,7 +20,6 @@ struct PagerPhysics {
     target_page: usize,
     pending_page: Option<usize>,
     last_width: f32,
-    drag: AxisDrag,
 }
 
 impl PagerPhysics {
@@ -33,13 +29,8 @@ impl PagerPhysics {
 
     fn step(&mut self, now: Duration, reduce_motion: bool) -> bool {
         let target = self.target_offset();
-        self.spring.step(
-            DragSpring::STANDARD,
-            now,
-            target,
-            self.drag.dragging,
-            reduce_motion,
-        )
+        self.spring
+            .step(DragSpring::STANDARD, now, target, reduce_motion)
     }
 }
 
@@ -59,7 +50,7 @@ pub fn page_view(
         *selected = count - 1;
     }
     let now = ui.now();
-    let reduce_motion = ui.display_preferences().reduce_motion;
+    let reduce_motion = ui.reduced_motion();
 
     ui.local(
         || Rc::new(RefCell::new(PagerPhysics::default())),
@@ -70,13 +61,11 @@ pub fn page_view(
                     let clamped = next_page.min(count - 1);
                     *selected = clamped;
                     phys.target_page = clamped;
-                } else if !phys.drag.dragging && phys.target_page != *selected {
+                } else if !phys.spring.dragging && phys.target_page != *selected {
                     phys.target_page = *selected;
                     phys.spring.last_time = Some(now);
                 }
-                if phys.step(now, reduce_motion) {
-                    ui.request_animation_frame();
-                }
+                ui.request_animation_frame_if(phys.step(now, reduce_motion));
                 (phys.spring.position, phys.last_width)
             };
 
@@ -111,11 +100,11 @@ pub fn page_view(
 /// Page indicator dots for `page_view`.
 #[rustfmt::skip]
 pub fn page_dots(ui: &mut Ui<'_>, selected: usize, count: usize) {
-    row().gap(6.).align(Align::Center).justify(Justify::Center).width_percent(100.).show(ui, |ui| {
+    row().gap(6.).center().width_full().show(ui, |ui| {
         for i in 0..count {
             let active = i == selected;
-            column().key(i).width(if active { 8. } else { 6. }).height(if active { 8. } else { 6. }).radius(4.)
-                .background(if active { Color::Accent } else { Color::Border }).show(ui, |_| {});
+            column().key(i).size(if active { 8. } else { 6. }, if active { 8. } else { 6. }).radius(4.)
+                .background(if active { Color::Accent } else { Color::Border }).show_empty(ui);
         }
     });
 }
@@ -127,26 +116,18 @@ struct PagerWidget {
 }
 
 impl WidgetSpec for PagerWidget {
-    crate::widget::mount_self!();
-
-    fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
-        w.count = self.count;
-        w.physics = self.physics;
-        (dirty, ())
-    }
+    retain_fields!(Self {
+        ACCESS => label;
+        SYNC => count, physics;
+    });
 }
 
 impl Widget for PagerWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let style = crate::BoxStyle {
-            width: crate::Length::Percent(100.),
-            height: crate::Length::Percent(100.),
-            clip: true,
-            position: Position::Relative,
-            ..crate::BoxStyle::default()
-        };
+        let style = BoxStyle::default()
+            .size_full()
+            .clip(true)
+            .position(Position::Relative);
         style.to_taffy_flex(FlexDirection::Row)
     }
 
@@ -159,7 +140,7 @@ impl Widget for PagerWidget {
             let mut phys = self.physics.borrow_mut();
             if (phys.last_width - size.width).abs() > 0.5 && size.width > 0. {
                 phys.last_width = size.width;
-                if !phys.drag.dragging {
+                if !phys.spring.dragging {
                     phys.spring.position = -(phys.target_page as f32) * size.width;
                 }
             }
@@ -174,7 +155,7 @@ impl Widget for PagerWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        scene.push_clip(&kurbo::Rect::new(0., 0., rect.width(), rect.height()));
+        scene.push_clip(&Rect::new(0., 0., rect.width(), rect.height()));
         cx.paint_children(scene);
         scene.pop_layer();
     }
@@ -182,13 +163,14 @@ impl Widget for PagerWidget {
     crate::widget::capabilities!(interactive = true);
 
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
-        Some(crate::GestureAxis::Horizontal)
+        Some(DragMode::Horizontal.axis().into())
     }
 
-    fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
-        let phys = &mut *self.physics.borrow_mut();
-        phys.drag
-            .observe_down(ev, cx.now(), &mut phys.spring, DragMode::Horizontal);
+    fn observe_pointer_down(&mut self, ev: &plico_renderer::PointerEvent, at: Duration) {
+        self.physics
+            .borrow_mut()
+            .spring
+            .observe_down(ev, at, DragMode::Horizontal);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -199,10 +181,7 @@ impl Widget for PagerWidget {
         let phys = &mut *self.physics.borrow_mut();
         let width = phys.last_width.max(1.);
         let min_offset = -((self.count.saturating_sub(1)) as f32) * width;
-        match phys
-            .drag
-            .pointer_step(ev, now, &mut phys.spring, 1., DragMode::Horizontal)
-        {
+        match phys.spring.pointer_step(ev, now, 1., DragMode::Horizontal) {
             DragStep::Respond(reply) => return reply,
             DragStep::Tap => return EventResult::IGNORED,
             DragStep::Move(offset) => {
@@ -224,8 +203,7 @@ impl Widget for PagerWidget {
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Group, &self.label);
     }
 }
 
@@ -239,7 +217,7 @@ impl WidgetSpec for PagerPageWidget {
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let dirty = if (w.width - self.width).abs() > 0.5 {
             w.width = self.width;
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
+            DirtyFlags::LAYOUT_PAINT
         } else {
             DirtyFlags::empty()
         };
@@ -249,19 +227,7 @@ impl WidgetSpec for PagerPageWidget {
 
 impl Widget for PagerPageWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let style = crate::BoxStyle {
-            width: crate::Length::Px(self.width),
-            height: crate::Length::Percent(100.),
-            ..crate::BoxStyle::default()
-        };
+        let style = BoxStyle::default().size(self.width, FULL);
         style.to_taffy_flex(FlexDirection::Column)
     }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        cx.layout_children(self.taffy_style(), constraints)
-    }
-
-    crate::widget::impl_paint_children!();
-
-    crate::impl_widget_any!();
 }

@@ -1,13 +1,10 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use kurbo::{BezPath, Cap, Join, Point, Rect, Stroke};
-use plico_renderer::Scene;
+use crate::widget::prelude::*;
+use kurbo::{BezPath, Cap, Join, Point, Stroke};
 
 use super::DiscreteControl;
-use crate::{
-    style::{Color, Metrics, resolve_color},
-    widget::{PaintCx, Size},
-};
+use crate::style::Metrics;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Face {
@@ -65,9 +62,10 @@ impl Face {
             } => {
                 let hovered = control.hovered.filter(|_| cx.hovered());
                 let filled = hovered.unwrap_or(control.range.value as u8);
-                let ink = resolve_color(cx.theme(), Color::Warning)
+                let ink = cx
+                    .color(Color::Warning)
                     .multiply_alpha(if hovered.is_some() { 0.6 } else { 1. });
-                let muted = resolve_color(cx.theme(), Color::Muted);
+                let muted = cx.color(Color::Muted);
                 let stroke = Stroke::new(1.2);
                 for index in 0..count {
                     let physical = if control.rtl {
@@ -88,14 +86,10 @@ impl Face {
         if cx.focus_visible() && !rect.is_zero_area() {
             let shape = plico_renderer::corner_shape::corner_shape(
                 rect.inset(2.),
-                plico_renderer::style::CornerRadii::uniform(control.style.radius + 2.),
+                CornerRadii::uniform(control.style.radius + 2.),
                 control.style.corner_smoothing,
             );
-            scene.stroke_shape(
-                &Stroke::new(1.5),
-                resolve_color(cx.theme(), Color::Focus),
-                &shape,
-            );
+            scene.stroke_shape(&Stroke::new(1.5), cx.color(Color::Focus), &shape);
         }
     }
 }
@@ -118,7 +112,7 @@ fn star(left: f64, size: f64) -> BezPath {
 
 fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl) {
     let rect = cx.rect();
-    let style = crate::BoxStyle {
+    let style = BoxStyle {
         background: Some(Color::Surface),
         border_width: 1.,
         border_color: Some(Color::Border),
@@ -128,7 +122,7 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
     // Clip the hover fill inside the border.
     let inside = plico_renderer::corner_shape::corner_shape(
         rect.inset(-1.),
-        plico_renderer::style::CornerRadii::uniform((control.style.radius - 1.).max(0.)),
+        CornerRadii::uniform((control.style.radius - 1.).max(0.)),
         control.style.corner_smoothing,
     );
     scene.push_clip(&inside);
@@ -146,7 +140,7 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
             } else {
                 Color::ControlHover
             };
-            scene.fill_shape(resolve_color(cx.theme(), color), &part);
+            scene.fill_shape(cx.color(color), &part);
         }
         let center = part.center();
         let d = half * 0.22;
@@ -155,12 +149,11 @@ fn paint_stepper(cx: &PaintCx<'_>, scene: &mut Scene, control: &DiscreteControl)
         arrow.move_to((center.x - d, center.y + dy));
         arrow.line_to((center.x, center.y - dy));
         arrow.line_to((center.x + d, center.y + dy));
-        let enabled =
-            control.range.normalize_stepper(control.stepped(up, 1.)) != control.range.value;
+        let enabled = control.range.snap_to_grid(control.stepped(up, 1.)) != control.range.value;
         let ink = if enabled {
-            resolve_color(cx.theme(), Color::Foreground)
+            cx.color(Color::Foreground)
         } else {
-            resolve_color(cx.theme(), Color::Muted).multiply_alpha(0.5)
+            cx.color(Color::Muted).multiply_alpha(0.5)
         };
         scene.stroke_shape(&stroke, ink, &arrow);
     }

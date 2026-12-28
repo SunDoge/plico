@@ -10,7 +10,7 @@ fn rich_ranges_respect_wrap_affinity_and_report_the_represented_text() {
     let editor = h.widget();
     let first = editor.ime_query_bounds(0..0).unwrap();
     let wrap = (1..22)
-        .find(|&i| editor.ime_bounds_for_range(i..i).unwrap()[1] > first.value[1])
+        .find(|&i| editor.ime_query_bounds(i..i).unwrap().value[1] > first.value[1])
         .unwrap();
     let line = editor.ime_query_bounds(0..wrap).unwrap();
     assert_eq!(line.actual_range, Some(0..wrap));
@@ -28,14 +28,14 @@ fn rich_ranges_respect_wrap_affinity_and_report_the_represented_text() {
     assert_eq!(second.actual_range, Some(wrap..wrap + 1));
     let [x, y, _, bottom] = second.value;
     assert_eq!(
-        editor.ime_character_index_for_point(Point {
-            x: f64::from(x + 0.1),
-            y: f64::from((y + bottom) * 0.5)
-        }),
+        editor.ime_character_index_for_point(Point::new(
+            f64::from(x + 0.1),
+            f64::from((y + bottom) * 0.5)
+        )),
         Some(wrap)
     );
     doc.insert_text("updated ");
-    assert!(h.widget().ime_bounds_for_range(0..1).is_none());
+    assert!(h.widget().ime_query_bounds(0..1).is_none());
 }
 
 #[test]
@@ -50,12 +50,12 @@ fn rich_geometry_uses_virtual_utf16_offsets_during_composition() {
     let composed = editor.ime_query_bounds(2..4).unwrap();
     assert_eq!(composed.actual_range, Some(1..4));
     for offset in [0, 1, 3, 4, 5] {
-        let [x, y, _, bottom] = editor.ime_bounds_for_range(offset..offset).unwrap();
+        let [x, y, _, bottom] = editor.ime_query_bounds(offset..offset).unwrap().value;
         assert_eq!(
-            editor.ime_character_index_for_point(Point {
-                x: f64::from(x + 0.1),
-                y: f64::from((y + bottom) * 0.5)
-            }),
+            editor.ime_character_index_for_point(Point::new(
+                f64::from(x + 0.1),
+                f64::from((y + bottom) * 0.5)
+            )),
             Some(offset)
         );
     }
@@ -68,18 +68,18 @@ fn rich_geometry_excludes_offscreen_paragraphs_and_tracks_scroll() {
     doc.set_selection(0, 0);
     let mut h = harness(doc.clone(), [190., 96.]);
     h.paint();
-    assert!(h.widget().ime_bounds_for_range(0..4).is_some());
+    assert!(h.widget().ime_query_bounds(0..4).is_some());
     let tail = 149 * 7;
-    assert!(h.widget().ime_bounds_for_range(tail..tail + 4).is_none());
+    assert!(h.widget().ime_query_bounds(tail..tail + 4).is_none());
     doc.set_selection(149 * 6, 149 * 6);
     h.paint();
-    assert!(h.widget().ime_bounds_for_range(0..4).is_none());
-    let [x, top, _, bottom] = h.widget().ime_bounds_for_range(tail..tail + 4).unwrap();
+    assert!(h.widget().ime_query_bounds(0..4).is_none());
+    let [x, top, _, bottom] = h.widget().ime_query_bounds(tail..tail + 4).unwrap().value;
     assert_eq!(
-        h.widget().ime_character_index_for_point(Point {
-            x: f64::from(x + 0.1),
-            y: f64::from((top + bottom) * 0.5)
-        }),
+        h.widget().ime_character_index_for_point(Point::new(
+            f64::from(x + 0.1),
+            f64::from((top + bottom) * 0.5)
+        )),
         Some(tail)
     );
 }
@@ -104,10 +104,10 @@ fn native_range_queries_floor_surrogate_offsets_near_the_end_of_a_long_paragraph
     );
     let [x, top, _, bottom] = before_emoji.value;
     assert_eq!(
-        editor.ime_character_index_for_point(Point {
-            x: f64::from(x + 0.1),
-            y: f64::from((top + bottom) * 0.5),
-        }),
+        editor.ime_character_index_for_point(Point::new(
+            f64::from(x + 0.1),
+            f64::from((top + bottom) * 0.5)
+        )),
         Some(unit)
     );
 }

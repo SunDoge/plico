@@ -29,25 +29,7 @@ impl App {
             .with_cursor_area()
             .with_hint_and_purpose()
             .with_surrounding_text();
-        let (position, size) =
-            ime_cursor_rect(self.ime_state.as_ref().map(|state| state.cursor_area));
-        let surrounding = self
-            .ime_state
-            .as_ref()
-            .and_then(|state| {
-                ImeSurroundingText::new(
-                    state.surrounding_text.clone(),
-                    state.surrounding_cursor,
-                    state.surrounding_anchor,
-                )
-                .ok()
-            })
-            .unwrap_or_else(|| ImeSurroundingText::new(String::new(), 0, 0).unwrap());
-        let (hint, purpose) = ime_hint_and_purpose(self.ime_state.as_ref());
-        let data = ImeRequestData::default()
-            .with_cursor_area(position.into(), size.into())
-            .with_hint_and_purpose(hint, purpose)
-            .with_surrounding_text(surrounding);
+        let data = self.ime_data(true);
         let request = ImeRequest::Enable(
             ImeEnableRequest::new(capabilities, data)
                 .expect("IME capabilities and initial data must match"),
@@ -102,32 +84,18 @@ impl App {
         if self.ime_requested && !self.ime_enabled {
             self.enable_ime_if_ready();
         }
-        if !changed {
-            return;
-        }
-        if !self.ime_enabled {
+        if !changed || !self.ime_enabled {
             return;
         }
         if let Some(shell) = self.state.as_ref() {
-            let (position, size) =
-                ime_cursor_rect(self.ime_state.as_ref().map(|state| state.cursor_area));
-            let mut data = ImeRequestData::default().with_cursor_area(position.into(), size.into());
-            let (hint, purpose) = ime_hint_and_purpose(self.ime_state.as_ref());
-            data = data.with_hint_and_purpose(hint, purpose);
-            if let Some(state) = self.ime_state.as_ref()
-                && let Ok(surrounding) = ImeSurroundingText::new(
-                    state.surrounding_text.clone(),
-                    state.surrounding_cursor,
-                    state.surrounding_anchor,
-                )
-            {
-                data = data.with_surrounding_text(surrounding);
-            }
+            let data = self.ime_data(false);
             if shell
                 .window()
                 .request_ime_update(ImeRequest::Update(data))
                 .is_ok()
             {
+                let (position, size) =
+                    ime_cursor_rect(self.ime_state.as_ref().map(|state| state.cursor_area));
                 tracing::debug!(
                     target: "plico::ime",
                     x = position.x,
@@ -137,6 +105,33 @@ impl App {
                     "updated IME caret area"
                 );
             }
+        }
+    }
+
+    fn ime_data(&self, enabling: bool) -> ImeRequestData {
+        let state = self.ime_state.as_ref();
+        let (position, size) = ime_cursor_rect(state.map(|s| s.cursor_area));
+        let (hint, purpose) = ime_hint_and_purpose(state);
+        let data = ImeRequestData::default()
+            .with_cursor_area(position.into(), size.into())
+            .with_hint_and_purpose(hint, purpose);
+        let surrounding = state.and_then(|state| {
+            let input = &state.input;
+            ImeSurroundingText::new(
+                input.surrounding_text.clone(),
+                input.surrounding_cursor,
+                input.surrounding_anchor,
+            )
+            .ok()
+        });
+        match surrounding {
+            Some(text) => data.with_surrounding_text(text),
+            // Initial data must supply every advertised capability. During
+            // updates an omitted surrounding context leaves it untouched.
+            None if enabling => {
+                data.with_surrounding_text(ImeSurroundingText::new(String::new(), 0, 0).unwrap())
+            }
+            None => data,
         }
     }
 }

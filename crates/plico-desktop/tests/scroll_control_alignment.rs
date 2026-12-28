@@ -1,7 +1,4 @@
-use plico::VirtualClock;
-use plico_renderer::{FrameSource, PaintCommand, Point, Scene, TextContext, WheelDeltaMode};
-use plico_tree::prelude::*;
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 const SWITCH_LABEL: &str = "Send a notification when downloads finish";
 
@@ -11,22 +8,20 @@ struct Controls {
 }
 
 impl TreeView for Controls {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().align(Align::Start).show(ui, |ui| {
             scroll().size(280., 173.).show(ui, |ui| {
                 button("Open downloads").size(201., 47.).show(ui);
-                switch(SWITCH_LABEL, &mut self.checked)
-                    .width(131.)
-                    .font_size(15.)
-                    .show(ui);
+                switch(SWITCH_LABEL, &mut self.checked).width(131.).font_size(15.).show(ui);
                 box_().size(260., 576.).show(ui);
             });
         });
     }
 }
 
-fn wheel_event(delta: f64, mode: WheelDeltaMode) -> plico_renderer::UiEvent {
-    plico_renderer::UiEvent::scroll(Point { x: 250., y: 80. }, [0., delta], mode)
+fn wheel_event(delta: f64, mode: WheelDeltaMode) -> UiEvent {
+    UiEvent::scroll(Point::new(250., 80.), [0., delta], mode)
 }
 
 #[cfg(feature = "wgpu")]
@@ -40,7 +35,7 @@ impl PixelReplay {
     fn new() -> Self {
         let incremental = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
         let mut full = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-        full.force_no_occlusion_culling(true);
+        full.override_paths(|o| o.no_occlusion_culling = true);
         Self { incremental, full }
     }
 
@@ -90,15 +85,11 @@ fn switch_matches_full_replay_through_fractional_scroll() {
         let mut counts = Vec::new();
         for delta in [0., 5.5, 24.25, 35.75, 60.5, 230.25, -39.75, -316.5] {
             if delta != 0. {
-                assert!(
-                    source
-                        .handle_event(wheel_event(delta, WheelDeltaMode::Pixel))
-                        .handled
-                );
+                source
+                    .handle_event(wheel_event(delta, WheelDeltaMode::Pixel))
+                    .assert_handled();
             }
-            source
-                .render_frame(&mut scene, &mut text, (360, 200), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (360, 200), scale);
             counts.push(replay.compare(&scene, size, delta, scale));
         }
         assert!(
@@ -111,7 +102,7 @@ fn switch_matches_full_replay_through_fractional_scroll() {
 #[cfg(feature = "wgpu")]
 #[plico_test::gpu]
 fn sliders_keep_ticks_and_pressed_lens_at_scroll_edges() {
-    use plico_renderer::{Modifiers, PointerButton, PointerPhase};
+    use plico_renderer::{Modifiers, PointerPhase};
 
     struct Sliders {
         value: f64,
@@ -121,22 +112,13 @@ fn sliders_keep_ticks_and_pressed_lens_at_scroll_edges() {
     }
 
     impl TreeView for Sliders {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().align(Align::Start).show(ui, |ui| {
                 scroll().size(280., 173.).show(ui, |ui| {
-                    slider("Stepped", &mut self.value, 0. ..=10.)
-                        .step(1.)
-                        .size(220., 28.)
-                        .show(ui);
-                    range_slider("Range", &mut self.low, &mut self.high, 0. ..=10.)
-                        .step(1.)
-                        .size(220., 30.)
-                        .show(ui);
-                    slider("Vertical", &mut self.vertical, 0. ..=10.)
-                        .step(1.)
-                        .vertical(true)
-                        .size(28., 92.)
-                        .show(ui);
+                    slider("Stepped", &mut self.value, 0. ..=10.).step(1.).size(220., 28.).show(ui);
+                    range_slider("Range", &mut self.low, &mut self.high, 0. ..=10.).step(1.).size(220., 30.).show(ui);
+                    slider("Vertical", &mut self.vertical, 0. ..=10.).step(1.).vertical(true).size(28., 92.).show(ui);
                     box_().size(220., 400.).show(ui);
                 });
             });
@@ -154,44 +136,27 @@ fn sliders_keep_ticks_and_pressed_lens_at_scroll_edges() {
         .with_background(peniko::Color::WHITE);
         source
             .tree
-            .set_display_preferences(plico::DisplayPreferences {
-                reduce_motion: true,
-                ..Default::default()
-            });
+            .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         let size = [(360. * scale) as u32, (200. * scale) as u32];
-        source
-            .render_frame(&mut scene, &mut text, (360, 200), scale)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (360, 200), scale);
         let resting = scene.flattened();
-        let target = Point { x: 10., y: 14. };
-        assert!(
-            source
-                .dispatch(
-                    &mut text,
-                    plico_renderer::UiEvent::mouse(
-                        PointerPhase::Down,
-                        target,
-                        Some(PointerButton::Primary),
-                        1,
-                        Modifiers::empty()
-                    )
-                )
-                .handled
-        );
+        let target = Point::new(10., 14.);
+        source
+            .dispatch(
+                &mut text,
+                UiEvent::mouse_drag(PointerPhase::Down, target, Modifiers::empty()),
+            )
+            .assert_handled();
         let mut counts = Vec::new();
         for delta in [0., 12.25, 18.5, 82.75, 102.25, -215.75] {
             if delta != 0. {
-                assert!(
-                    source
-                        .dispatch(&mut text, wheel_event(delta, WheelDeltaMode::Pixel))
-                        .handled
-                );
+                source
+                    .dispatch(&mut text, wheel_event(delta, WheelDeltaMode::Pixel))
+                    .assert_handled();
             }
-            source
-                .render_frame(&mut scene, &mut text, (360, 200), scale)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (360, 200), scale);
             if delta == 0. {
                 assert_ne!(scene.flattened(), resting);
             }
@@ -239,18 +204,19 @@ fn projected_control_alignment_matches_full_layout_during_scroll() {
     let (mut actual, mut reference) = (Scene::new(), Scene::new());
     projected.set_semantics_enabled(true);
     full.set_semantics_enabled(true);
-    projected
-        .render_frame(&mut actual, &mut projected_text, (640, 480), 1.)
-        .unwrap();
-    full.render_frame(&mut reference, &mut full_text, (640, 480), 1.)
-        .unwrap();
+    draw_frame(
+        &mut projected,
+        &mut actual,
+        &mut projected_text,
+        (640, 480),
+        1.,
+    );
+    draw_frame(&mut full, &mut reference, &mut full_text, (640, 480), 1.);
     for delta in [75., 64., -82.] {
         for source in [&mut projected, &mut full] {
-            assert!(
-                source
-                    .handle_event(wheel_event(delta, WheelDeltaMode::Line))
-                    .handled
-            );
+            source
+                .handle_event(wheel_event(delta, WheelDeltaMode::Line))
+                .assert_handled();
         }
         for step in 0..10 {
             clock.advance(Duration::from_millis(16)).unwrap();
@@ -258,11 +224,20 @@ fn projected_control_alignment_matches_full_layout_during_scroll() {
                 projected_text.clear_caches();
                 full_text.clear_caches();
             }
-            projected
-                .render_frame(&mut actual, &mut projected_text, (640, 480), 1.)
-                .unwrap();
-            full.render_frame(&mut reference, &mut full_text, (641 + step % 2, 480), 1.)
-                .unwrap();
+            draw_frame(
+                &mut projected,
+                &mut actual,
+                &mut projected_text,
+                (640, 480),
+                1.,
+            );
+            draw_frame(
+                &mut full,
+                &mut reference,
+                &mut full_text,
+                (641 + step % 2, 480),
+                1.,
+            );
             assert!(full.tree.last_layout_runs() > 0);
             if step == 4 {
                 assert!(projected.tree.last_layout_runs() > 0);
@@ -272,12 +247,7 @@ fn projected_control_alignment_matches_full_layout_during_scroll() {
             for label in ["Open downloads", SWITCH_LABEL] {
                 let bounds = |source: &mut TreeSource<Controls>| {
                     let semantics = source.semantics();
-                    semantics
-                        .nodes
-                        .iter()
-                        .find(|node| node.label.as_deref() == Some(label))
-                        .unwrap()
-                        .bounds
+                    semantics.named(label).next().unwrap().bounds
                 };
                 assert_eq!(bounds(&mut projected), bounds(&mut full));
             }

@@ -18,11 +18,10 @@ impl AtlasPage {
         format: wgpu::TextureFormat,
         pixels: Vec<u8>,
     ) -> Self {
-        let texture = crate::texture::create_2d(
+        let texture = crate::texture::single_level(
             device,
-            Some(label),
-            crate::texture::extent_2d(size),
-            1,
+            label,
+            size,
             format,
             wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         );

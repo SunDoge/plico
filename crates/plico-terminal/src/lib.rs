@@ -15,18 +15,13 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Rect, Stroke};
 use peniko::Color;
-use plico_renderer::Scene;
-use plico_renderer::platform::{EffectId, EffectPayload, EffectQueue, EffectResult, WindowCommand};
 use plico_renderer::{
     EffectCompletion, EffectRequest, ImeEvent, KeyPhase, Modifiers, PointerButton, PointerPhase,
-    UiEvent, WHEEL_LINE_DELTA, WakeCallback,
+    Scene, UiEvent, WHEEL_LINE_DELTA, WakeCallback,
+    platform::{EffectId, EffectPayload, EffectQueue, EffectResult, WindowCommand},
 };
 #[cfg(test)]
-use plico_renderer::{
-    Widget, WidgetEventResult, WidgetStyle,
-    style::Paint,
-    text::{TextContext, layout_text_styled},
-};
+use plico_renderer::{Widget, WidgetEventResult, WidgetStyle, style::Paint, text::TextContext};
 use rio_vt::ansi::CursorShape;
 use rio_vt::config::colors::term::TermColors;
 use rio_vt::config::colors::{AnsiColor, NamedColor};
@@ -270,6 +265,8 @@ impl EventListener for TerminalListener {
 /// Interactive terminal surface. Use [`TerminalWidget::spawn_default_shell`]
 /// for a real PTY, or [`TerminalWidget::headless`] to feed deterministic VT
 /// bytes in tests and previews.
+#[derive(plico::Defaults)]
+#[required(terminal, listener, size)]
 pub struct TerminalWidget {
     terminal: Arc<FairMutex<Terminal>>,
     visible_rows: Vec<Row<Square>>,
@@ -296,13 +293,19 @@ pub struct TerminalWidget {
     allow_clipboard_read: bool,
     sync_window_title: bool,
     size: TerminalSize,
+    #[initial(DEFAULT_FONT_SIZE)]
     font_size: f32,
+    #[initial(DEFAULT_LINE_HEIGHT)]
     line_height: f32,
+    #[initial(DEFAULT_CELL_WIDTH)]
     cell_width: f32,
+    #[initial(Arc::from("monospace"))]
     font_family: Arc<str>,
+    #[initial(true)]
     metrics_dirty: bool,
     explicit_line_height: Option<f32>,
     focused: bool,
+    #[initial(true)]
     cursor_on: bool,
     cursor_blink: Option<bool>,
     next_cursor_blink: Option<Instant>,
@@ -310,9 +313,12 @@ pub struct TerminalWidget {
     selecting: bool,
     selection_pointer_origin: Option<(f64, f64)>,
     selection_dragged: bool,
+    #[initial(DEFAULT_SELECTION_BACKGROUND)]
     selection_background: TerminalColor,
     selection_foreground: Option<TerminalColor>,
+    #[initial(color::terminal_named_color(NamedColor::Foreground, true))]
     theme_foreground: TerminalColor,
+    #[initial(color::terminal_named_color(NamedColor::Background, false))]
     theme_background: TerminalColor,
     transparent_background: bool,
     inherit_theme: bool,
@@ -322,8 +328,10 @@ pub struct TerminalWidget {
     remote_mouse_button: Option<PointerButton>,
     wheel_lines: WheelLineAccumulator,
     last_click: Option<(Instant, f32, f32, u8)>,
+    #[initial(Duration::from_millis(400))]
     multi_click_interval: Duration,
     graphics: TerminalGraphics,
+    #[initial(TerminalClock::system())]
     clock: TerminalClock,
 }
 
@@ -354,62 +362,7 @@ impl TerminalWidget {
             0,
             DEFAULT_SCROLLBACK,
         );
-        Self {
-            terminal: Arc::new(FairMutex::new(terminal)),
-            visible_rows: Vec::new(),
-            visible_styles: Vec::new(),
-            visible_extras: FxHashMap::default(),
-            row_paint_cache: widget::RowPaintCache::default(),
-            search: None,
-            listener,
-            parser: Processor::default(),
-            pty_send: None,
-            #[cfg(unix)]
-            child_pid: None,
-            launch: None,
-            app_shortcuts: &[],
-            keep_alive: false,
-            launch_started: false,
-            exit_reported: false,
-            pending_input: Vec::new(),
-            effects: EffectQueue::default(),
-            pending_events: VecDeque::new(),
-            last_reported_selection: TerminalSelection::default(),
-            last_reported_directory: None,
-            pending_clipboard_loads: HashMap::new(),
-            allow_clipboard_read: false,
-            sync_window_title: false,
-            size,
-            font_size: DEFAULT_FONT_SIZE,
-            line_height: DEFAULT_LINE_HEIGHT,
-            cell_width: DEFAULT_CELL_WIDTH,
-            font_family: Arc::from("monospace"),
-            metrics_dirty: true,
-            explicit_line_height: None,
-            focused: false,
-            cursor_on: true,
-            cursor_blink: None,
-            next_cursor_blink: None,
-            spawn_error: None,
-            selecting: false,
-            selection_pointer_origin: None,
-            selection_dragged: false,
-            selection_background: DEFAULT_SELECTION_BACKGROUND,
-            selection_foreground: None,
-            theme_foreground: color::terminal_named_color(NamedColor::Foreground, true),
-            transparent_background: false,
-            theme_background: color::terminal_named_color(NamedColor::Background, false),
-            inherit_theme: false,
-            selection_drag_point: None,
-            next_selection_scroll: None,
-            pending_hyperlink: None,
-            remote_mouse_button: None,
-            wheel_lines: WheelLineAccumulator::default(),
-            last_click: None,
-            multi_click_interval: Duration::from_millis(400),
-            graphics: TerminalGraphics::default(),
-            clock: TerminalClock::system(),
-        }
+        Self::with_defaults(Arc::new(FairMutex::new(terminal)), listener, size)
     }
 
     /// Spawn the user's default shell in a Rio PTY reader thread.
@@ -433,19 +386,14 @@ impl TerminalWidget {
         widget
     }
 
-    /// Requested terminal font size in logical pixels.
-    pub fn font_size(&self) -> f32 {
-        self.font_size
-    }
-
-    /// Current terminal line height in logical pixels.
-    pub fn line_height(&self) -> f32 {
-        self.line_height
-    }
-
-    /// Requested terminal font family.
-    pub fn font_family(&self) -> &str {
-        &self.font_family
+    plico::field_getters! {
+        (&self);
+        /// Requested terminal font size in logical pixels.
+        font_size: f32,
+        /// Current terminal line height in logical pixels.
+        line_height: f32,
+        /// Requested terminal font family.
+        font_family: &str => &self.font_family,
     }
 
     fn ensure_launched(&mut self) {

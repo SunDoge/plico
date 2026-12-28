@@ -87,9 +87,8 @@ fn older_compositors_get_integer_scaling_from_output_events() {
 fn exercise(extensions: Extensions, steps: &[(Scale, f64)]) {
     let with_viewport = extensions == Extensions::Fractional;
     let legacy_output = extensions == Extensions::OlderCompositor;
-    let (advance, events) = mpsc::channel();
     let (flushed, acknowledgements) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server, events| {
         if legacy_output {
             advertise_shell(&handle);
             handle.create_global::<SeatServer, WlCompositor, _>(4, ());
@@ -155,7 +154,7 @@ fn exercise(extensions: Extensions, steps: &[(Scale, f64)]) {
         .unwrap();
     driver.sync_outputs().unwrap();
     for &(event, expected) in steps {
-        advance.send(event).unwrap();
+        worker.send(event);
         acknowledgements
             .recv_timeout(Duration::from_secs(2))
             .unwrap();
@@ -185,8 +184,7 @@ fn exercise(extensions: Extensions, steps: &[(Scale, f64)]) {
     window.surface.pre_present_notify();
     window.surface.pre_present_notify();
     driver.sync_outputs().unwrap();
-    drop(advance);
-    let (fractional, buffer_scales, sources, destinations, frames) = worker.join().unwrap();
+    let (fractional, buffer_scales, sources, destinations, frames) = worker.finish();
     assert_eq!(fractional, with_viewport);
     assert_eq!(frames, 2 * (steps.len() + 1));
     if with_viewport {

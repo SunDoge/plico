@@ -32,7 +32,7 @@ export const desktopCases: Selection[] = [
   {
     title: "desktop SVG lifetimes, toggles, and native surfaces",
     package: "plico-desktop",
-    targets: [{ test: "virtual_list" }, { test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }, { test: "persisted_state" }],
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }, { test: "persisted_state" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",

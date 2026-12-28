@@ -1,6 +1,5 @@
-use crate::render_fixture::{
-    assert_scroll_clip, render_draws, render_full, render_incremental, renderer_pair,
-};
+use crate::render_fixture::SceneFixture;
+use crate::render_fixture::{RenderFixture, assert_scroll_clip, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::Color;
@@ -78,7 +77,7 @@ fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
             rgba_scene.draw_filtered_picture(source.clone(), transform, None, false);
             scene.draw_filtered_picture(source, transform, Some(tint), i % 3 == 0);
         }
-        let actual = render_full(&mut packed, &scene, size);
+        let actual = packed.render_full(&scene, size);
         let prepared = reference.prepare_scene(&rgba_scene, size).unwrap();
         let standalone_images: Vec<_> = prepared
             .draw_iter()
@@ -100,7 +99,7 @@ fn tinted_svgs_share_coverage_atlas_without_changing_pixels() {
             })
             .collect();
         let draws: Vec<_> = standalone_images.iter().map(Draw::Image).collect();
-        let expected = render_draws(&mut reference, &draws, size, [0.; 4]);
+        let expected = reference.render_draws(&draws, size, [0.; 4]);
         assert_eq!(actual, expected, "frame {frame}");
         assert_eq!(packed.image_cache_stats().0, 1);
         assert_eq!(reference.image_cache_stats().0, icons.len());
@@ -153,9 +152,9 @@ fn rotating_svg_reuses_vacant_coverage_without_reuploading_static_icons() {
             false,
         );
         let before = renderer.image_upload_bytes();
-        let actual = render_full(&mut renderer, &scene, size);
+        let actual = renderer.render_full(&scene, size);
         reference.trim_image_cache();
-        let expected = render_full(&mut reference, &scene, size);
+        let expected = reference.render_full(&scene, size);
         assert_eq!(actual, expected, "frame {i}");
         assert_eq!(renderer.image_cache_stats().0, 1);
         if i > 0 {
@@ -194,11 +193,11 @@ fn coverage_atlas_reclaims_space_after_size_changes() {
         false,
     );
     let (mut renderer, mut reference) = renderer_pair();
-    render_full(&mut renderer, &initial, size);
+    renderer.render_full(&initial, size);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
-    let expected = render_full(&mut reference, &stabilized, size);
+    let expected = reference.render_full(&stabilized, size);
     for draws in [2, 1, 1] {
-        let actual = render_full(&mut renderer, &stabilized, size);
+        let actual = renderer.render_full(&stabilized, size);
         assert_eq!(actual, expected);
         assert_eq!(renderer.batch_stats().draw_calls, draws);
     }
@@ -247,10 +246,7 @@ fn svg_grid(columns: u32, rows: u32, clipped: bool) -> Scene {
 fn grid_frame(grid: &Scene, x: f64, y: f64) -> Scene {
     let mut scene = Scene::new();
     scene.append_cached_scene(grid.clone(), Affine::IDENTITY);
-    scene.fill_shape(
-        Color::from_rgba8(237, 58, 86, 175),
-        &Rect::new(x, y, x + 11., y + 10.),
-    );
+    scene.fill_rgba([237, 58, 86, 175], [x, y, x + 11., y + 10.]);
     scene
 }
 
@@ -272,8 +268,8 @@ fn unchanged_svg_grid_replays_with_its_clip_and_preserves_damage_pixels() {
         {
             let scene = grid_frame(&grid, x, y);
             let before = kept.scene_prepare_stats().0;
-            let actual = render_incremental(&mut kept, &scene, size);
-            let expected = render_full(&mut full, &scene.flattened(), size);
+            let actual = kept.render_incremental(&scene, size);
+            let expected = full.render_full(&scene.flattened(), size);
             assert_eq!(actual, expected, "clipped={clipped}, frame={i}");
             let rebuild = matches!(i, 0 | 3);
             assert_eq!(
@@ -306,18 +302,16 @@ fn spinning_svg_reuses_one_texture_and_tracks_vector_rotation() {
         for angle in [0, 15, 45, 90, 135, 180, 270, 359, 0] {
             let scene = |source| {
                 let mut scene = Scene::new();
-                scene.push_clip(&Rect::new(0., 0., 58., 80.));
+                scene.clip_rect([0., 0., 58., 80.]);
                 scene.draw_filtered_picture(source, Affine::translate((36., 32.)), tint, false);
                 scene.pop_layer();
                 scene
             };
-            let actual = render_incremental(
-                &mut animated,
+            let actual = animated.render_incremental(
                 &scene(PictureSource::SpinningSvg(icon.clone(), angle * 16)),
                 [96, 80],
             );
-            let expected = render_full(
-                &mut reference,
+            let expected = reference.render_full(
                 &scene(PictureSource::RotatedSvg(icon.clone(), angle * 16)),
                 [96, 80],
             );

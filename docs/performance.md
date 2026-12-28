@@ -2585,7 +2585,7 @@ FROM frames WHERE presented GROUP BY resized;
 
 Linux 桌面默认仅编译 Vulkan。需要 GL 的应用启用 `plico-desktop/gles`，
 直接使用渲染器则启用 `plico-wgpu/gles`，之后可用 `WGPU_BACKEND=gl` 选择。
-`plico-video/mpv-wgpu-gl` 自动启用该功能。若其他依赖启用 wgpu 的默认功能，
+若其他依赖启用 wgpu 的默认功能，
 Cargo 仍会合并 GLES 后端。审计中加入 GLES 后精简宿主为 15.94 MiB。
 本机 GL 离屏测试通过，嵌套 KWin 和 Xvfb 上新旧 GL 构建都无法匹配窗口表面。
 

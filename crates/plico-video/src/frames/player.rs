@@ -5,6 +5,8 @@ const STALLED: Duration = Duration::from_millis(100);
 /// Paces a host decoder with presentation timestamps supplied by the caller.
 /// Construct once, outside a view. Worker notifications should wake the host;
 /// `advance` returns an absolute timestamp for its next timed repaint.
+#[derive(plico::Defaults)]
+#[required(source, current, first, duration)]
 pub struct FramePlayer<T> {
     source: Source<T>,
     first: Timed<T>,
@@ -14,6 +16,7 @@ pub struct FramePlayer<T> {
     last: Option<Duration>,
     due: Option<Duration>,
     seeking: Option<Duration>,
+    #[initial(1.)]
     rate: f64,
     paused: bool,
     ended: bool,
@@ -154,24 +157,7 @@ impl<T> FramePlayer<T> {
     }
 
     fn with_source(source: Source<T>, first: Timed<T>, duration: Option<Duration>) -> Self {
-        Self {
-            source,
-            current: first.clone(),
-            first,
-            duration,
-            position: Duration::ZERO,
-            last: None,
-            due: None,
-            seeking: None,
-            rate: 1.,
-            paused: false,
-            ended: false,
-            looping: false,
-            reduced: false,
-            waiting: false,
-            closed: false,
-            error: None,
-        }
+        Self::with_defaults(source, first.clone(), first, duration)
     }
 
     pub fn image(&self) -> &T {

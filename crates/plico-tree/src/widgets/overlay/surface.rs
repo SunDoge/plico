@@ -1,8 +1,9 @@
 //! Window-relative modal geometry and compositing.
 
-use kurbo::{Rect, Vec2};
+use kurbo::Vec2;
 
-use crate::{BoxConstraints, LayoutCx, PaintCx, Point, Scene, Size, style::Color};
+use crate::Point;
+use crate::widget::prelude::*;
 
 use super::ModalWidget;
 
@@ -31,18 +32,18 @@ impl ModalWidget {
         } else {
             let room = (vw - 32.).max(0.);
             let max_panel_w = match self.style.max_width {
-                crate::Length::Px(v) => v.min(room),
+                Length::Px(v) => v.min(room),
                 _ => 420.0_f32.min(room),
             };
             match self.style.width {
-                crate::Length::Px(v) => v.min(room),
+                Length::Px(v) => v.min(room),
                 _ => max_panel_w,
             }
         };
         let inner_w = (panel_w - self.style.padding.left - self.style.padding.right).max(0.);
         let vertical_insets = self.style.padding.top + self.style.padding.bottom;
         let height_limit = match self.style.max_height {
-            crate::Length::Px(height) => height.min(vh - 32.).max(0.),
+            Length::Px(height) => height.min(vh - 32.).max(0.),
             _ => (vh - 32.).max(0.),
         };
         let panel_h = if self.alert {
@@ -96,7 +97,7 @@ impl ModalWidget {
     }
 
     pub(super) fn paint_surface(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let progress = self.presence.sample(cx, self.open);
+        let progress = self.presence.sample(cx);
         if progress <= 0. {
             return;
         }
@@ -113,9 +114,6 @@ impl ModalWidget {
             panel_style.border_color = Some(Color::Border);
         }
         let previous = cx.rect;
-        if progress < 1. {
-            scene.push_opacity_layer(progress);
-        }
         let scale = cx.theme().metrics.overlay_start_scale;
         let zoom = scale > 0. && scale < 1.;
         let offset = if zoom {
@@ -127,6 +125,7 @@ impl ModalWidget {
             cx,
             scene,
             progress,
+            None,
             self.panel_rect.center(),
             Vec2::ZERO,
             |cx, scene| {
@@ -143,8 +142,5 @@ impl ModalWidget {
                 cx.rect = previous;
             },
         );
-        if progress < 1. {
-            scene.pop_layer();
-        }
     }
 }

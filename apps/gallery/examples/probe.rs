@@ -1,8 +1,8 @@
 //! Retained Gallery work counters with GPU submission and vsync excluded.
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
-use plico_desktop::testing::{Command, dispatch};
-use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
+use plico_desktop::testing::{Command, Target, dispatch};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent};
 use plico_tree::TreeSource;
 
 #[derive(usage_rs::Cli)]
@@ -52,11 +52,7 @@ impl Probe {
     fn scroll(&mut self, delta_y: f64) {
         self.source.dispatch(
             &mut self.text,
-            UiEvent::scroll(
-                Point { x: 560., y: 410. },
-                [0., delta_y],
-                WheelDeltaMode::Pixel,
-            ),
+            UiEvent::scroll_pixels(Point::new(560., 410.), [0., delta_y]),
         );
     }
 
@@ -83,11 +79,7 @@ fn controls_script() -> Vec<serde_json::Value> {
         ("large-text", "checkbox", "Large text"),
         ("theme", "switch", "Dark theme"),
     ] {
-        probe.action(Command::Click {
-            role: role.into(),
-            label: label.into(),
-            occurrence: None,
-        });
+        probe.action(Command::Click(Target::new(role, label)));
         results.push(probe.frame(phase));
     }
     results.push(probe.frame("idle-dark"));

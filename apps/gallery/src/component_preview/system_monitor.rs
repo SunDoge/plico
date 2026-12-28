@@ -2,8 +2,6 @@
 //! @family Showcase
 //! @tall
 
-use std::time::Duration;
-
 use plico::drawing::{BezPath, Drawing, Rect, Shape};
 use plico_tree::prelude::*;
 
@@ -160,6 +158,7 @@ fn paint_cpu(paused: &Option<Duration>, frame: CanvasFrame, drawing: &mut Drawin
     animated
 }
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(Monitor::default, |state, ui| {
         let now = ui.now();
@@ -181,15 +180,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         let compact = ui.viewport_width() < 600.;
         let split = ui.viewport_width() >= 780.;
         let table_height = (ui.viewport_size()[1] - 244.).clamp(135., 340.);
-        column()
-            .width_full()
-            .max_width(1100.)
-            .padding(if compact { 10. } else { 14. })
-            .gap(8.)
-            .radius(9.)
-            .border(1., Color::Border)
-            .background(Color::Surface)
-            .show(ui, |ui| {
+        column().width_full().max_width(1100.).padding(if compact { 10. } else { 14. }).gap(8.).radius(9.)
+            .border(1., Color::Border).background(Color::Surface).show(ui, |ui| {
                 header(ui, state, now, compact);
                 match state.page {
                     Page::Processes => {
@@ -199,62 +191,44 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     }
                     Page::Performance => performance_page(ui, state, now, table_height),
                 }
-                row()
-                    .width_full()
-                    .justify(Justify::SpaceBetween)
-                    .show(ui, |ui| {
-                        let status = if state.tour.is_some() {
-                            match tour_step {
-                                Some(1) => "Tour · Inspect a process",
-                                Some(2) => "Tour · Watch CPU activity",
-                                _ => "Tour · Browse processes",
-                            }
-                        } else {
-                            "Simulation"
-                        };
-                        text(status).font_size(11.).color(Color::Muted).show(ui);
-                        text("Sampling every second")
-                            .font_size(11.)
-                            .color(Color::Muted)
-                            .show(ui);
-                    });
+                row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
+                    let status = if state.tour.is_some() {
+                        match tour_step {
+                            Some(1) => "Tour · Inspect a process",
+                            Some(2) => "Tour · Watch CPU activity",
+                            _ => "Tour · Browse processes",
+                        }
+                    } else {
+                        "Simulation"
+                    };
+                    text(status).font_size(11.).color(Color::Muted).show(ui);
+                    text("Sampling every second").font_size(11.).color(Color::Muted).show(ui);
+                });
             });
     });
 }
 
+#[rustfmt::skip]
 fn header(ui: &mut Ui<'_>, state: &mut Monitor, now: Duration, compact: bool) {
-    row()
-        .width_full()
-        .align(Align::Center)
-        .gap(8.)
-        .show(ui, |ui| {
-            row().grow(1.).align(Align::Center).gap(7.).show(ui, |ui| {
-                box_().size(12., 12.).radius(4.).background(ACCENT).show(ui);
-                text("System monitor").font_size(14.).weight(650).show(ui);
-            });
-            if !compact && state.page == Page::Processes {
-                process_search(ui, state, 240.);
-            }
-            let touring = state.tour.is_some();
-            if button(if touring { "Stop tour" } else { "Play tour" })
-                .key("tour")
-                .primary()
-                .background(ACCENT)
-                .show(ui)
-                .clicked()
-            {
-                state.tour = (!touring).then_some(now);
-                if !touring {
-                    state.paused = None;
-                    state.query.clear();
-                }
-                ui.request_rebuild();
-            }
+    control_row(8.).width_full().show(ui, |ui| {
+        control_row(7.).grow(1.).show(ui, |ui| {
+            box_().square(12.).radius(4.).background(ACCENT).show(ui);
+            text("System monitor").font_size(14.).weight(650).show(ui);
         });
+        if !compact && state.page == Page::Processes {
+            process_search(ui, state, 240.);
+        }
+        let touring = state.tour.is_some();
+        button(if touring { "Stop tour" } else { "Play tour" }).key("tour").primary().background(ACCENT).on_click(|| {
+            state.tour = (!touring).then_some(now);
+            if !touring {
+                state.paused = None;
+                state.query.clear();
+            }
+        }).show(ui);
+    });
     let mut tab = usize::from(state.page == Page::Performance);
-    tabs(&mut tab, &["Processes", "Performance"])
-        .aria_label("Monitor views")
-        .show(ui);
+    tabs(&mut tab, &["Processes", "Performance"]).aria_label("Monitor views").show(ui);
     let page = [Page::Processes, Page::Performance][tab];
     if page != state.page {
         state.tour = None;
@@ -263,12 +237,10 @@ fn header(ui: &mut Ui<'_>, state: &mut Monitor, now: Duration, compact: bool) {
     }
 }
 
+#[rustfmt::skip]
 fn process_search(ui: &mut Ui<'_>, state: &mut Monitor, width: f32) {
     let previous = state.query.clone();
-    search_field("Search processes", &mut state.query)
-        .placeholder("Search name or PID")
-        .width(width)
-        .show(ui);
+    search_field("Search processes", &mut state.query).placeholder("Search name or PID").width(width).show(ui);
     if state.query != previous {
         state.tour = None;
         state.table.selected = None;
@@ -276,6 +248,7 @@ fn process_search(ui: &mut Ui<'_>, state: &mut Monitor, width: f32) {
     }
 }
 
+#[rustfmt::skip]
 fn machine_metrics(ui: &mut Ui<'_>, second: u64, compact: bool) {
     let usage = format!("{:.0}%", sample(second as i64));
     let metrics = [
@@ -307,42 +280,16 @@ fn machine_metrics(ui: &mut Ui<'_>, second: u64, compact: bool) {
         for (name, value, caption, color, ratio) in
             metrics.into_iter().take(if compact { 3 } else { 5 })
         {
-            column()
-                .key(name)
-                .grow(1.)
-                .min_width(0.)
-                .padding(7.)
-                .gap(4.)
-                .radius(6.)
-                .border(1., Color::Border)
-                .background(Color::Panel)
-                .show(ui, |ui| {
+            column().key(name).grow(1.).min_width(0.).padding(7.).gap(4.).radius(6.).border(1., Color::Border)
+                .background(Color::Panel).show(ui, |ui| {
                     text(name).font_size(11.).color(Color::Muted).show(ui);
-                    text(value)
-                        .font_size(if compact { 12. } else { 16. })
-                        .weight(650)
-                        .ellipsis(true)
-                        .show(ui);
+                    text(value).font_size(if compact { 12. } else { 16. }).weight(650).ellipsis(true).show(ui);
                     if compact {
-                        row()
-                            .width_full()
-                            .height(2.)
-                            .radius(1.)
-                            .background(Color::Border)
-                            .show(ui, |ui| {
-                                box_()
-                                    .width_percent(ratio * 100.)
-                                    .height(2.)
-                                    .radius(1.)
-                                    .background(color)
-                                    .show(ui);
-                            });
+                        row().size(FULL, 2.).radius(1.).background(Color::Border).child(
+                            box_().size(percent(ratio * 100.), 2.).radius(1.).background(color)).show(ui);
                     } else {
                         let phase = (ratio * 100.) as i64;
-                        canvas((second as i64 + phase, color), paint_sparkline)
-                            .width_full()
-                            .height(17.)
-                            .show(ui);
+                        canvas((second as i64 + phase, color), paint_sparkline).size(FULL, 17.).show(ui);
                         text(caption).font_size(10.).color(Color::Muted).show(ui);
                     }
                 });
@@ -371,6 +318,7 @@ fn paint_sparkline(
     false
 }
 
+#[rustfmt::skip]
 fn process_page(
     ui: &mut Ui<'_>,
     state: &mut Monitor,
@@ -383,77 +331,51 @@ fn process_page(
         process_search(ui, state, (ui.viewport_width() - 58.).max(170.));
     }
     machine_metrics(ui, second, compact);
-    row()
-        .width_full()
-        .gap(4.)
-        .align(Align::Center)
-        .show(ui, |ui| {
-            text("Process list").font_size(12.).weight(650).show(ui);
-            box_().grow(1.).show(ui);
-            if !compact {
-                text("Sort by").font_size(11.).color(Color::Muted).show(ui);
-            }
-            for (sort, label) in [
-                (Sort::Name, "Name"),
-                (Sort::Cpu, "CPU"),
-                (Sort::Memory, "Memory"),
-            ] {
-                let active = sort == state.sort;
-                let label = if active {
-                    let ascending = (sort == Sort::Name) != state.reversed;
-                    format!("{label} {}", if ascending { "↑" } else { "↓" })
-                } else {
-                    label.into()
-                };
-                if button(label)
-                    .key(sort as u8)
-                    .ghost()
-                    .font_size(12.)
-                    .show(ui)
-                    .clicked()
-                {
-                    state.tour = None;
-                    state.reversed = active && !state.reversed;
-                    state.sort = sort;
-                    ui.request_rebuild();
-                }
-            }
-        });
+    control_row(4.).width_full().show(ui, |ui| {
+        text("Process list").font_size(12.).weight(650).show(ui);
+        box_().grow(1.).show(ui);
+        if !compact {
+            text("Sort by").font_size(11.).color(Color::Muted).show(ui);
+        }
+        for (sort, label) in [
+            (Sort::Name, "Name"),
+            (Sort::Cpu, "CPU"),
+            (Sort::Memory, "Memory"),
+        ] {
+            let active = sort == state.sort;
+            let label = if active {
+                let ascending = (sort == Sort::Name) != state.reversed;
+                format!("{label} {}", if ascending { "↑" } else { "↓" })
+            } else {
+                label.into()
+            };
+            button(label).key(sort as u8).ghost().font_size(12.).on_click(|| {
+                state.tour = None;
+                state.reversed = active && !state.reversed;
+                state.sort = sort;
+            }).show(ui);
+        }
+    });
 
     let query = state.query.trim().to_ascii_lowercase();
-    let mut rows: Vec<_> = PROCESSES
-        .iter()
-        .filter(|process| {
-            query.is_empty()
-                || process.name.to_ascii_lowercase().contains(&query)
-                || process.pid.to_string().contains(&query)
-        })
-        .collect();
+    let mut rows: Vec<_> = PROCESSES.iter().filter(|process| {
+        query.is_empty()
+            || process.name.to_ascii_lowercase().contains(&query)
+            || process.pid.to_string().contains(&query)
+    }).collect();
     rows.sort_by(|a, b| {
         let order = match state.sort {
             Sort::Name => a.name.cmp(b.name),
             Sort::Cpu => b.cpu_at(second).cmp(&a.cpu_at(second)),
             Sort::Memory => b.memory.cmp(&a.memory),
         };
-        let order = if state.reversed {
-            order.reverse()
-        } else {
-            order
-        };
+        let order = if state.reversed { order.reverse() } else { order };
         order.then_with(|| a.pid.cmp(&b.pid))
     });
 
-    let layout = if split {
-        row().align(Align::Start)
-    } else {
-        column()
-    };
+    let layout = if split { row().align(Align::Start) } else { column() };
     layout.width_full().gap(8.).show(ui, |ui| {
-        let list = if split {
-            column().grow(1.).min_width(0.)
-        } else {
-            column().width_full()
-        };
+        let list = if split { column().grow(1.).min_width(0.) } else { column().width_full() };
         list.show(ui, |ui| {
             render_process_table(ui, state, compact, height, &rows, second)
         });
@@ -461,6 +383,7 @@ fn process_page(
     });
 }
 
+#[rustfmt::skip]
 fn render_process_table(
     ui: &mut Ui<'_>,
     state: &mut Monitor,
@@ -470,46 +393,27 @@ fn render_process_table(
     second: u64,
 ) {
     if rows.is_empty() {
-        column()
-            .height(height)
-            .width_full()
-            .padding(12.)
-            .gap(5.)
-            .radius(6.)
-            .border(1., Color::Border)
-            .background(Color::Panel)
-            .show(ui, |ui| {
+        column().size(FULL, height).padding(12.).gap(5.).radius(6.).border(1., Color::Border)
+            .background(Color::Panel).show(ui, |ui| {
                 text("No matching processes").weight(650).show(ui);
-                text("Try a different name or PID.")
-                    .font_size(12.)
-                    .color(Color::Muted)
-                    .show(ui);
+                text("Try a different name or PID.").font_size(12.).color(Color::Muted).show(ui);
             });
         return;
     }
     let previous_selection = state.table.selected;
     ui.keyed("process-table", |ui| {
-        data_table().height(height).aria_label("Processes").rows(
+        let table = data_table(rows, |process| process.key(), |process| process.name.into());
+        table.height(height).aria_label("Processes").show(
             ui,
             &mut state.table,
             &PROCESS_COLUMNS[..if compact { 3 } else { PROCESS_COLUMNS.len() }],
-            rows.len(),
-            |index| rows[index].key(),
-            |index| rows[index].name.into(),
-            |ui, index, column| {
-                let process = rows[index];
+            |ui, process, column| {
                 match column {
                     0 => text(process.name).font_size(13.).ellipsis(true).show(ui),
                     1 => fmt!("{}%", process.cpu_at(second)).font_size(12.).show(ui),
                     2 => fmt!("{} MB", process.memory).font_size(12.).show(ui),
-                    3 => fmt!("{}", process.pid)
-                        .font_size(12.)
-                        .color(Color::Muted)
-                        .show(ui),
-                    _ => fmt!("{} KB/s", process.memory / 7)
-                        .font_size(11.)
-                        .color(Color::Muted)
-                        .show(ui),
+                    3 => fmt!("{}", process.pid).font_size(12.).color(Color::Muted).show(ui),
+                    _ => fmt!("{} KB/s", process.memory / 7).font_size(11.).color(Color::Muted).show(ui),
                 };
             },
         );
@@ -519,151 +423,81 @@ fn render_process_table(
     }
 }
 
+#[rustfmt::skip]
 fn process_detail(ui: &mut Ui<'_>, state: &mut Monitor, split: bool, height: f32, second: u64) {
-    let selected = PROCESSES
-        .iter()
-        .find(|p| Some(p.key()) == state.table.selected);
-    let detail_opacity = ui.animate_to(
-        if selected.is_some() { 1. } else { 0. },
-        plico::Animation::tween(Duration::from_millis(150), plico::Easing::EaseOut),
-    );
-    let panel = if split {
-        column().width(218.).height(height)
-    } else {
-        column().width_full().height(66.)
-    };
-    panel
-        .padding(10.)
-        .gap(6.)
-        .radius(7.)
-        .border(1., Color::Border)
-        .background(Color::Panel)
-        .show(ui, |ui| {
-            if let Some(process) = selected {
-                row().align(Align::Center).gap(6.).show(ui, |ui| {
-                    text(process.name)
-                        .weight(650)
-                        .font_size(14.)
-                        .opacity(detail_opacity)
-                        .show(ui);
-                    if button("Close")
-                        .key("close-detail")
-                        .ghost()
-                        .font_size(12.)
-                        .show(ui)
-                        .clicked()
-                    {
-                        state.table.selected = None;
-                        state.tour = None;
-                        ui.request_rebuild();
-                    }
-                });
-                if split {
-                    column().opacity(detail_opacity).gap(5.).show(ui, |ui| {
-                        for (label, value) in [
-                            ("PID", process.pid.to_string()),
-                            ("CPU", format!("{}%", process.cpu_at(second))),
-                            ("Memory", format!("{} MB", process.memory)),
-                        ] {
-                            row()
-                                .key(label)
-                                .width_full()
-                                .padding_y(4.)
-                                .justify(Justify::SpaceBetween)
-                                .show(ui, |ui| {
-                                    text(label).color(Color::Muted).font_size(12.).show(ui);
-                                    text(value).font_size(12.).weight(600).show(ui);
-                                });
-                        }
-                    });
-                } else {
-                    fmt!(
-                        "PID {}  ·  CPU {}%  ·  {} MB RAM",
-                        process.pid,
-                        process.cpu_at(second),
-                        process.memory
-                    )
-                    .color(Color::Muted)
-                    .font_size(12.)
-                    .opacity(detail_opacity)
-                    .show(ui);
-                }
-            } else {
-                if split {
-                    text("System overview").weight(650).font_size(14.).show(ui);
-                    for (title, value) in [
-                        ("Processor", "8 cores · 3.6 GHz"),
-                        ("Installed memory", "32 GB"),
-                        ("System drive", "1 TB NVMe"),
+    let selected = PROCESSES.iter().find(|p| Some(p.key()) == state.table.selected);
+    let detail_opacity = ui.animate_to(if selected.is_some() { 1. } else { 0. },
+        Animation::tween(Duration::from_millis(150), Easing::EaseOut));
+    let panel = if split { column().size(218., height) } else { column().size(FULL, 66.) };
+    panel.padding(10.).gap(6.).radius(7.).border(1., Color::Border).background(Color::Panel).show(ui, |ui| {
+        if let Some(process) = selected {
+            control_row(6.).show(ui, |ui| {
+                text(process.name).weight(650).font_size(14.).opacity(detail_opacity).show(ui);
+                button("Close").key("close-detail").ghost().font_size(12.).on_click(|| {
+                    state.table.selected = None;
+                    state.tour = None;
+                }).show(ui);
+            });
+            if split {
+                column().opacity(detail_opacity).gap(5.).show(ui, |ui| {
+                    for (label, value) in [
+                        ("PID", process.pid.to_string()),
+                        ("CPU", format!("{}%", process.cpu_at(second))),
+                        ("Memory", format!("{} MB", process.memory)),
                     ] {
-                        column().key(title).gap(3.).padding_y(4.).show(ui, |ui| {
-                            text(title).font_size(11.).color(Color::Muted).show(ui);
-                            text(value).font_size(13.).show(ui);
+                        row().key(label).width_full().padding_y(4.).justify(Justify::SpaceBetween).show(ui, |ui| {
+                            text(label).color(Color::Muted).font_size(12.).show(ui);
+                            text(value).font_size(12.).weight(600).show(ui);
                         });
                     }
-                }
-                text("Select a process to inspect it.")
-                    .font_size(13.)
-                    .color(Color::Muted)
-                    .show(ui);
+                });
+            } else {
+                fmt!(
+                    "PID {}  ·  CPU {}%  ·  {} MB RAM",
+                    process.pid,
+                    process.cpu_at(second),
+                    process.memory
+                ).color(Color::Muted).font_size(12.).opacity(detail_opacity).show(ui);
             }
-        });
+        } else {
+            if split {
+                text("System overview").weight(650).font_size(14.).show(ui);
+                for (title, value) in [
+                    ("Processor", "8 cores · 3.6 GHz"),
+                    ("Installed memory", "32 GB"),
+                    ("System drive", "1 TB NVMe"),
+                ] {
+                    column().key(title).gap(3.).padding_y(4.).show(ui, |ui| {
+                        text(title).font_size(11.).color(Color::Muted).show(ui);
+                        text(value).font_size(13.).show(ui);
+                    });
+                }
+            }
+            text("Select a process to inspect it.").font_size(13.).color(Color::Muted).show(ui);
+        }
+    });
 }
 
+#[rustfmt::skip]
 fn performance_page(ui: &mut Ui<'_>, state: &mut Monitor, now: Duration, height: f32) {
     let second = state.paused.unwrap_or(now).as_secs();
     if state.paused.is_none() {
         ui.request_rebuild_at(Duration::from_secs(second + 1));
     }
     machine_metrics(ui, second, ui.viewport_width() < 600.);
-    row()
-        .width_full()
-        .align(Align::Center)
-        .gap(6.)
-        .show(ui, |ui| {
-            column().grow(1.).gap(3.).show(ui, |ui| {
-                text("CPU utilization").weight(650).font_size(14.).show(ui);
-                fmt!("{:.0}%", sample(second as i64))
-                    .weight(700)
-                    .font_size(32.)
-                    .show(ui);
-            });
-            if button(if state.paused.is_some() {
-                "Resume"
-            } else {
-                "Pause"
-            })
-            .key("pause-chart")
-            .show(ui)
-            .clicked()
-            {
-                state.tour = None;
-                state.paused = state.paused.is_none().then_some(now);
-                ui.request_rebuild();
-            }
+    control_row(6.).width_full().show(ui, |ui| {
+        column().grow(1.).gap(3.).show(ui, |ui| {
+            text("CPU utilization").weight(650).font_size(14.).show(ui);
+            fmt!("{:.0}%", sample(second as i64)).weight(700).font_size(32.).show(ui);
         });
-    canvas(state.paused, paint_cpu)
-        .width_full()
-        .height(height)
-        .radius(8.)
-        .clip(true)
-        .background(PLOT)
-        .show(ui);
-    row()
-        .width_full()
-        .justify(Justify::SpaceBetween)
-        .show(ui, |ui| {
-            text("24 seconds ago")
-                .font_size(12.)
-                .color(Color::Muted)
-                .show(ui);
-            text(if state.paused.is_some() {
-                "Paused"
-            } else {
-                "Now"
-            })
-            .font_size(12.)
-            .color(Color::Muted)
-            .show(ui);
-        });
+        button(if state.paused.is_some() { "Resume" } else { "Pause" }).key("pause-chart").on_click(|| {
+            state.tour = None;
+            state.paused = state.paused.is_none().then_some(now);
+        }).show(ui);
+    });
+    canvas(state.paused, paint_cpu).size(FULL, height).radius(8.).clip(true).background(PLOT).show(ui);
+    row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
+        text("24 seconds ago").font_size(12.).color(Color::Muted).show(ui);
+        text(if state.paused.is_some() { "Paused" } else { "Now" }).font_size(12.).color(Color::Muted).show(ui);
+    });
 }

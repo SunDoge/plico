@@ -1,5 +1,6 @@
 use plico_tree::prelude::*;
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     let options = [
         SelectOption::new("apple", "Apple", "Apple"),
@@ -11,10 +12,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(
         || ("Apple", String::new()),
         |(selected, query), ui| {
-            select("Fruit", selected, &options)
-                .searchable(query)
-                .width(220.)
-                .show(ui);
+            select("Fruit", selected, &options).searchable(query).width(220.).show(ui);
         },
     );
 }

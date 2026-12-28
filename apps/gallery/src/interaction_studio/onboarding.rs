@@ -1,10 +1,7 @@
 //! Onboarding playback sampled on the injected clock.
 
-use plico::{Easing, drawing::Drawing};
-use plico_tree::{
-    prelude::*,
-    widgets::interaction::{interaction_card, step_progress_ring_with_gap},
-};
+use plico::drawing::Drawing;
+use plico_tree::{prelude::*, widgets::interaction::interaction_card};
 
 use super::{action, beat, caption, heading, primary};
 
@@ -191,24 +188,24 @@ fn flight_dot(time: f32, departure: f32, landing: f32, end_y: f32) -> Option<[f3
 #[component]
 #[rustfmt::skip]
 pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
-    let reduced = ui.display_preferences().reduce_motion;
+    let reduced = ui.reduced_motion();
     let frame = SetupFrame::sample(phase, reduced);
     let listed = frame.listed;
     interaction_card(450.).height(frame.height).padding(25.).gap(0.).position(Position::Relative).show(ui, |ui| {
-        row().width_full().height(53.).align(Align::Center).show(ui, |ui| {
+        row().size(FULL, 53.).align(Align::Center).show(ui, |ui| {
             column().grow(1.).gap(3.).show(ui, |ui| {
                 heading(if frame.success >= 0.5 { "You’re all set" } else { "Get started" }).font_size(21.)
                     .weight(625).show(ui);
                 fmt!("{} of 5 complete", frame.total).font_size(16.).color(Color::Muted).show(ui);
             });
-            let window = column().size(53., 53.).position(Position::Relative);
+            let window = column().square(53.).position(Position::Relative);
             window.show(ui, |ui| {
-                column().opacity(1. - frame.success).show(ui, |ui| {
-                    step_progress_ring_with_gap(ui, 5, frame.completion, 53., GREEN, Color::Literal(0xe9e9e6),
-                        frame.gap);
-                });
+                column().opacity(1. - frame.success).child(
+                    progress_ring(frame.completion, 53.).steps(5).stroke(4.2)
+                        .colors(GREEN, Color::Literal(0xe9e9e6)).gap(frame.gap),
+                ).show(ui);
                 if frame.success > 0.005 {
-                    column().absolute(0., 0.).size_full().opacity(frame.success).show(ui, |ui| {
+                    column().absolute_fill().opacity(frame.success).show(ui, |ui| {
                         check_mark(ui, 53., 23.);
                     });
                 }
@@ -218,20 +215,19 @@ pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
         column().width_full().margin_top(17.).show(ui, |ui| {
             for (index, task) in frame.tasks.into_iter().enumerate() {
                 if task.presence > 0.002 {
-                    component_view(|ui| pending_task(ui, index, task)).show(ui);
+                    pending_task(ui, index, task);
                 }
             }
             if frame.dashboard > 0.005 {
-                column().width_full().height(56. * frame.dashboard).clip(true)
-                    .opacity(frame.dashboard).show(ui, |ui| {
-                        primary("Go to dashboard  →").width_full().height(56.).font_size(16.).show(ui);
-                    });
+                column().size(FULL, 56. * frame.dashboard).clip(true).opacity(frame.dashboard).show(ui, |ui| {
+                    primary("Go to dashboard  →").size(FULL, 56.).font_size(16.).show(ui);
+                });
             }
         });
 
         column().width_full().margin_top(15.).gap(6.).show(ui, |ui| {
             divider().show(ui);
-            row().width_full().height(37.).padding_x(10.).align(Align::Center).show(ui, |ui| {
+            row().size(FULL, 37.).padding_x(10.).align(Align::Center).show(ui, |ui| {
                 action(&format!("Completed ({listed}) ⌃")).font_size(16.).padding_x(4.)
                     .text_color(Color::Muted).height(34.).show(ui);
                 spacer().grow(1.).show(ui);
@@ -239,8 +235,8 @@ pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
             });
             for (index, name) in TASKS.iter().take(listed).enumerate() {
                 let opacity = if index + 1 == listed { frame.entry } else { 1. };
-                row().key(index).width_full().height(34.).padding_x(17.).gap(18.).align(Align::Center)
-                    .opacity(opacity).translate(0., 4. * (1. - opacity)).show(ui, |ui| {
+                control_row(18.).key(index).size(FULL, 34.).padding_x(17.).opacity(opacity)
+                    .translate(0., 4. * (1. - opacity)).show(ui, |ui| {
                         check_mark(ui, 20., 12.);
                         caption(*name).font_size(16.).show(ui);
                     });
@@ -248,8 +244,8 @@ pub(super) fn playback(ui: &mut Ui<'_>, phase: f32) {
         });
 
         if let Some([x, y, alpha]) = frame.dot {
-            column().absolute(0., 0.).size(8., 8.).translate(x - 4., y - 4.).radius(4.).background(GREEN)
-                .opacity(alpha).show(ui, |_| {});
+            column().absolute(0., 0.).square(8.).translate(x - 4., y - 4.).radius(4.).background(GREEN)
+                .opacity(alpha).show_empty(ui);
         }
     });
 }
@@ -260,17 +256,16 @@ fn pending_task(ui: &mut Ui<'_>, index: usize, pose: TaskFrame) {
     let height = 53. + 31. * pose.detail;
     let margin = if index < 2 { 11. * pose.presence } else { 0. };
     let background = ui.theme().with_alpha(PAPER, pose.detail);
-    column().key(index).width_full().height(height * pose.presence).margin_bottom(margin)
-        .opacity((pose.presence * 1.2).min(1.)).position(Position::Relative).clip(true).radius(16.)
-        .background(background).show(ui, |ui| {
-            row().absolute(0., 0.).width_full().height(58.).padding_x(15.).gap(16.).align(Align::Center).show(ui, |ui| {
-                column().size(24., 24.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+    column().key(index).size(FULL, height * pose.presence).margin_bottom(margin).opacity((pose.presence * 1.2).min(1.))
+        .position(Position::Relative).clip(true).radius(16.).background(background).show(ui, |ui| {
+            control_row(16.).absolute(0., 0.).size(FULL, 58.).padding_x(15.).show(ui, |ui| {
+                column().square(24.).center().show(ui, |ui| {
                     if matches!(pose.state, TaskState::Done) {
                         if pose.check > 0.005 {
                             column().opacity(pose.check).show(ui, |ui| check_mark(ui, 23., 14.));
                         }
                     } else {
-                        canvas(matches!(pose.state, TaskState::Working), paint_pending).size(24., 24.).show(ui);
+                        canvas(matches!(pose.state, TaskState::Working), paint_pending).square(24.).show(ui);
                     }
                 });
                 text(TASKS[index + 2]).font_size(17.).weight(580).grow(1.).ellipsis(true).show(ui);
@@ -293,28 +288,17 @@ fn pending_task(ui: &mut Ui<'_>, index: usize, pose: TaskFrame) {
                 }
             });
             if pose.detail > 0.005 {
-                column().absolute(55., 51.).width(Length::Percent(80.)).opacity(pose.detail).show(ui, |ui| {
-                    caption(DETAILS[index]).font_size(16.).show(ui);
-                });
+                column().absolute(55., 51.).width(Length::Percent(80.)).opacity(pose.detail)
+                    .child(caption(DETAILS[index]).font_size(16.)).show(ui);
             }
         });
 }
 
 #[component]
+#[rustfmt::skip]
 fn check_mark(ui: &mut Ui<'_>, diameter: f32, font_size: f32) {
-    column()
-        .size(diameter, diameter)
-        .radius(diameter / 2.)
-        .background(GREEN)
-        .center()
-        .show(ui, |ui| {
-            text("✓")
-                .font_size(font_size)
-                .weight(700)
-                .color(Color::Literal(0xffffff))
-                .semantic_hidden()
-                .show(ui);
-        });
+    column().square(diameter).radius(diameter / 2.).background(GREEN).center().child(
+        text("✓").font_size(font_size).weight(700).color(Color::Literal(0xffffff)).semantic_hidden()).show(ui);
 }
 
 fn paint_pending(active: &bool, frame: CanvasFrame, drawing: &mut Drawing) -> bool {

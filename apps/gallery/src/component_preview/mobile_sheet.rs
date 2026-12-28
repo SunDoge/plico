@@ -15,9 +15,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         column().gap(12.).align(Align::Start).show(ui, |ui| {
             switch("Require confirmation", &mut state.no_dismiss).show(ui);
-            if button("Open filters").show(ui).clicked() {
-                state.open = true;
-            }
+            button("Open filters").on_click(|| state.open = true).show(ui);
             sheet(
                 ui,
                 &mut state.open,

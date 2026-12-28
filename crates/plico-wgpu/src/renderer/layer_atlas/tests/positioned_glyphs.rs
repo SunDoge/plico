@@ -1,5 +1,5 @@
 use super::Renderer;
-use crate::render_fixture::render_full;
+use crate::render_fixture::RenderFixture;
 
 #[plico_test::gpu]
 fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
@@ -39,9 +39,9 @@ fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
     ] {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
-        let actual = render_full(&mut atlas, &scene, size);
+        let actual = atlas.render_full(&scene, size);
         separate.positioned_glyph_atlas = None;
-        let expected = render_full(&mut separate, &scene, size);
+        let expected = separate.render_full(&scene, size);
         assert!(actual == expected, "frame at offset {y}");
         assert!(actual.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
         assert_eq!(atlas.batch_stats().layer_color_passes, passes, "offset {y}");

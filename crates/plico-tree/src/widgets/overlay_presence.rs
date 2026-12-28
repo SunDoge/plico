@@ -4,7 +4,7 @@ use std::{cell::Cell, time::Duration};
 
 use plico::{Animation, Easing, Motion, ValueChannel};
 
-use crate::{NodeId, PaintCx, Ui};
+use crate::{DirtyFlags, NodeId, PaintCx, Ui};
 
 /// Paint a panel in its final coordinates. Only moving frames need a
 /// temporary scene. Keep glyph density stable across the uniform scale.
@@ -12,72 +12,114 @@ pub(super) fn paint_transformed(
     cx: &mut PaintCx<'_>,
     scene: &mut crate::Scene,
     progress: f32,
+    fade_bounds: Option<kurbo::Rect>,
     origin: kurbo::Point,
     slide: kurbo::Vec2,
     paint: impl FnOnce(&mut PaintCx<'_>, &mut crate::Scene),
 ) {
-    let start = cx.theme().metrics.overlay_start_scale;
-    let zoom = start > 0. && start < 1.;
-    if progress >= 1. || (!zoom && slide == kurbo::Vec2::ZERO) {
-        paint(cx, scene);
-        return;
-    }
-    let remaining = f64::from(1. - progress);
-    let scale = if zoom {
-        1. - f64::from(1. - start) * remaining
-    } else {
-        1.
-    };
-    let mut content = crate::Scene::new();
-    paint(cx, &mut content);
-    let transform =
-        kurbo::Affine::translate(slide * remaining) * kurbo::Affine::scale_about(scale, origin);
-    scene.append_scale_animation(content, transform, cx.device_scale());
+    scene.fade(progress, fade_bounds, |scene| {
+        let start = cx.theme().metrics.overlay_start_scale;
+        let zoom = start > 0. && start < 1.;
+        if progress >= 1. || (!zoom && slide == kurbo::Vec2::ZERO) {
+            paint(cx, scene);
+            return;
+        }
+        let remaining = f64::from(1. - progress);
+        let scale = if zoom {
+            1. - f64::from(1. - start) * remaining
+        } else {
+            1.
+        };
+        let mut content = crate::Scene::new();
+        paint(cx, &mut content);
+        let transform =
+            kurbo::Affine::translate(slide * remaining) * kurbo::Affine::scale_about(scale, origin);
+        scene.append_scale_animation(content, transform, cx.device_scale());
+    });
 }
 
 pub(super) struct Presence {
+    pub(super) open: bool,
+    pub(super) dismissed: bool,
     channel: ValueChannel,
-    pub(super) tween: Option<(Duration, Easing)>,
+    tween: Option<(Duration, Easing)>,
     sampled_until: Cell<Duration>,
-    pub(super) motion: Motion,
-    pub(super) exit_at: Option<Duration>,
+    motion: Motion,
+    exit_at: Option<Duration>,
 }
 
 impl Presence {
-    pub(super) fn new(now: Duration, open: bool, motion: Motion) -> Self {
-        Self::with_tween(now, open, motion, None)
-    }
-
-    pub(super) fn with_tween(
+    pub(super) fn new(
         now: Duration,
         open: bool,
         motion: Motion,
         tween: Option<(Duration, Easing)>,
     ) -> Self {
-        let mut presence = Self {
+        let mut state = Self {
+            open,
+            dismissed: false,
             tween,
-            channel: ValueChannel::new(0., now),
+            channel: ValueChannel::new(0.),
             sampled_until: Cell::new(now),
             motion,
             exit_at: None,
         };
         if open {
-            presence.set_open(now, true, motion);
+            state.retarget(now);
         }
-        presence
+        state
     }
 
-    pub(super) fn set_open(&mut self, now: Duration, open: bool, motion: Motion) {
-        self.motion = motion;
-        self.exit_at =
-            (!open && motion != Motion::None).then(|| now.saturating_add(self.timing().0));
+    pub(super) fn present(&self) -> bool {
+        self.open || self.exit_at.is_some()
+    }
+
+    /// Closed overlays keep their content until the exit finishes. An effect
+    /// can own the exit duration, but only on an actual open-to-closed edge.
+    pub(super) fn update(
+        &mut self,
+        now: Duration,
+        open: bool,
+        motion: Motion,
+        tween: Option<(Duration, Easing)>,
+        effect_exit: Option<Duration>,
+    ) -> (DirtyFlags, OverlayStatus) {
+        let was_present = self.present();
+        let opened = open && !self.open;
+        let closed = !open && self.open;
+        let changed = open != self.open || motion != self.motion || tween != self.tween;
+        if changed {
+            self.open = open;
+            self.motion = motion;
+            self.tween = tween;
+            self.retarget(now);
+            self.exit_at = if open || !was_present {
+                None
+            } else if closed && let Some(duration) = effect_exit {
+                Some(now.saturating_add(duration))
+            } else {
+                (motion != Motion::None).then(|| now.saturating_add(self.timing().0))
+            };
+        }
+        self.exit_at = self.exit_at.filter(|end| now < *end);
+        let status = OverlayStatus {
+            opened,
+            closed,
+            presence_changed: was_present != self.present(),
+            dismissed: std::mem::take(&mut self.dismissed),
+            exit_at: self.exit_at,
+        };
+        (DirtyFlags::PAINT_ACCESS.only_if(changed), status)
+    }
+
+    fn retarget(&mut self, now: Duration) {
         // An input can arrive before the projected frame time. Reverse
         // from the last displayed value without shifting the exit deadline.
         self.channel.sample(
             now.max(self.sampled_until.get()),
-            f32::from(open),
+            f32::from(self.open),
             self.settings(),
-            motion == Motion::None,
+            self.motion == Motion::None,
         );
     }
 
@@ -93,13 +135,13 @@ impl Presence {
         Animation::tween(duration, easing)
     }
 
-    pub(super) fn sample(&self, cx: &mut PaintCx<'_>, open: bool) -> f32 {
+    pub(super) fn sample(&self, cx: &mut PaintCx<'_>) -> f32 {
         let mut channel = self.channel;
         let at = cx.presentation_time().max(self.sampled_until.get());
         self.sampled_until.set(at);
         let (opacity, moving) = channel.sample(
             at,
-            f32::from(open),
+            f32::from(self.open),
             self.settings(),
             cx.display_preferences().reduce_motion,
         );
@@ -110,6 +152,8 @@ impl Presence {
     }
 }
 
+#[derive(plico::Defaults)]
+#[required(opened, presence_changed)]
 pub struct OverlayStatus {
     pub(super) opened: bool,
     pub(super) closed: bool,
@@ -120,13 +164,7 @@ pub struct OverlayStatus {
 
 impl OverlayStatus {
     pub(super) fn mounted(present: bool, interactive: bool) -> Self {
-        Self {
-            opened: interactive,
-            closed: false,
-            presence_changed: present,
-            dismissed: false,
-            exit_at: None,
-        }
+        Self::with_defaults(interactive, present)
     }
 
     pub(super) fn finish_closed(&self, ui: &mut Ui<'_>, node: NodeId) {

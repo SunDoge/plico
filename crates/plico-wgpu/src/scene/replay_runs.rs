@@ -91,20 +91,17 @@ impl Projection<'_> {
         }
         renderer
             .prepare_scene_with_clip(super::SceneSource::Layer(self.commands), size, clip, None)
-            .map_err(|mut error| {
-                if let crate::Error::Unsupported { command, .. } = &mut error {
-                    *command += self.start;
-                }
-                error
-            })
+            .map_err(|error| error.offset_command(self.start))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::ReplayRunLookup;
-    use crate::Renderer;
-    use crate::render_fixture::{render_against, render_on_white};
+    use crate::{
+        Renderer,
+        render_fixture::{RenderFixture, SceneFixture},
+    };
     use kurbo::{Affine, Rect};
     use peniko::Color;
     use plico_renderer::Scene;
@@ -120,22 +117,21 @@ mod tests {
             Affine::IDENTITY,
             Rect::new(10., 10., 180., 160.),
             Color::BLACK,
-            5.,
-            4.,
+            plico_renderer::ShadowProfile::new(5., 4.),
         );
         let mut retained = None;
         for i in 0..7 {
             if i == 6 {
-                panel.fill_shape(Color::WHITE, &Rect::new(0., 0., 24., 24.));
+                panel.fill_rect(Color::WHITE, [0., 0., 24., 24.]);
             }
             let mut scene = Scene::new();
             let x = if i < 4 { 8. } else { 24. };
             scene.append_cached_scene(panel.clone(), Affine::translate((x, 8.)));
             let left = 20. + f64::from(i);
-            scene.fill_shape(Color::WHITE, &Rect::new(left, 10., left + 5., 16.));
+            scene.fill_rect(Color::WHITE, [left, 10., left + 5., 16.]);
             let prepared = renderer.prepare_scene(&scene, SIZE).unwrap();
-            let actual = render_on_white(&mut renderer, &scene, SIZE, true);
-            let expected = render_on_white(&mut oracle, &scene.flattened(), SIZE, false);
+            let actual = renderer.render_on_white(&scene, SIZE, true);
+            let expected = oracle.render_on_white(&scene.flattened(), SIZE, false);
             assert!(actual == expected, "frame {i}");
             match i {
                 2 => retained = Some(prepared.replay_runs[0].scene.clone()),
@@ -160,11 +156,11 @@ mod tests {
         let x = (index % 32) as f64 * 4.;
         let y = (index / 32) as f64 * 4.;
         let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(x, y, x + 48., y + 24.));
+        scene.clip_rect([x, y, x + 48., y + 24.]);
         for offset in 0..128 {
             let x = x + f64::from(offset % 16) * 3.;
             let y = y + f64::from(offset / 16) * 3.;
-            scene.fill_shape(color, &Rect::new(x, y, x + 3., y + 3.));
+            scene.fill_rect(color, [x, y, x + 3., y + 3.]);
         }
         scene.pop_layer();
         scene
@@ -175,7 +171,7 @@ mod tests {
         for fragment in fragments {
             scene.append_cached_scene(fragment, Affine::IDENTITY);
         }
-        scene.fill_shape(Color::WHITE, &Rect::new(offset, 0., offset + 1., 1.));
+        scene.fill_rect(Color::WHITE, [offset, 0., offset + 1., 1.]);
         scene
     }
 
@@ -232,9 +228,9 @@ mod tests {
             }
         }
         let bg = [0.2, 0.3, 0.4, 1.];
-        let actual = renderer.render_scene(&reordered, SIZE, bg, true).unwrap();
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-        let expected = render_against(&mut oracle, &reordered.flattened(), SIZE, bg);
+        let actual = renderer.read_scene(&reordered, SIZE, bg, true);
+        let mut oracle = crate::render_fixture::fresh_renderer();
+        let expected = oracle.render_against(&reordered.flattened(), SIZE, bg);
         assert_eq!(actual, expected);
     }
 
@@ -245,7 +241,12 @@ mod tests {
         for i in 0..512 {
             let mut item = Scene::new();
             let rect = Rect::new(0., 0., 18., 18.);
-            item.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 3., 4.);
+            item.draw_box_shadow(
+                Affine::IDENTITY,
+                rect,
+                Color::BLACK,
+                plico_renderer::ShadowProfile::new(3., 4.),
+            );
             let color = Color::from_rgba8(i as u8, (i / 4) as u8, 210, 255);
             item.fill_shape(color, &rect);
             grid.append_cached_scene(
@@ -261,14 +262,14 @@ mod tests {
             (0., 0., 1.),
         ] {
             let mut frame = Scene::new();
-            frame.push_clip(&Rect::new(26., 40., 206., 180.));
+            frame.clip_rect([26., 40., 206., 180.]);
             frame.append_cached_scene(
                 grid.clone(),
                 Affine::translate((x, y)) * Affine::scale(scale),
             );
             frame.pop_layer();
-            let actual = renderer.render_scene(&frame, SIZE, bg, true).unwrap();
-            let expected = render_against(&mut oracle, &frame.flattened(), SIZE, bg);
+            let actual = renderer.read_scene(&frame, SIZE, bg, true);
+            let expected = oracle.render_against(&frame.flattened(), SIZE, bg);
             assert!(actual == expected, "grid at {x}, {y}, scale {scale}");
         }
     }

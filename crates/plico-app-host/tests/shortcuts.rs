@@ -1,8 +1,7 @@
-use plico::{KeyEvent, Modifiers, Shortcut};
+use plico::{KeyEvent, Shortcut};
 use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView};
-use plico_renderer::UiEvent;
-use plico_renderer::testing::{Command, dispatch};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::testing::{Command, Target, dispatch};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Demo {
@@ -15,7 +14,7 @@ impl TreeView for Demo {
         text_input("Query", &mut self.input).show(ui);
     }
 
-    fn on_unhandled_key(&mut self, event: &KeyEvent, _: std::time::Duration) -> bool {
+    fn on_unhandled_key(&mut self, event: &KeyEvent, _: Duration) -> bool {
         if Shortcut::primary("k").matches(event) || Shortcut::primary("c").matches(event) {
             self.count += 1;
             true
@@ -31,20 +30,14 @@ fn key(name: &str) -> UiEvent {
 
 #[test]
 fn tree_view_receives_combinations_but_text_editing_and_ime_keep_priority() {
-    let mut driver = TreeTester::with_viewport(Demo::default(), Size::new(400., 300.));
-    let send = |driver: &mut TreeTester<Demo>, event| {
-        driver.source.dispatch(&mut driver.text, event).handled
-    };
+    let mut driver = TreeTester::with_viewport(Demo::default(), (400., 300.));
+    let send = |driver: &mut TreeTester<Demo>, event| driver.dispatch_without_frame(event).handled;
     assert!(send(&mut driver, key("k")));
     assert_eq!(driver.view().count, 1);
     dispatch(
         &mut driver.source,
         &mut driver.text,
-        &Command::Focus {
-            role: "textbox".into(),
-            label: "Query".into(),
-            occurrence: None,
-        },
+        &Command::Focus(Target::new("textbox", "Query")),
     )
     .unwrap();
     assert!(send(&mut driver, key("k")));
@@ -109,7 +102,7 @@ impl HostService for Host {
 #[test]
 fn static_services_and_full_testing_commands_use_the_same_hook() {
     let view = TreeServiceView::new(ServiceDemo, Host::default());
-    let mut driver = TreeTester::with_viewport(view, Size::new(400., 300.));
+    let mut driver = TreeTester::with_viewport(view, (400., 300.));
     let UiEvent::Key(event) = key("k") else {
         unreachable!()
     };
@@ -138,10 +131,7 @@ fn locked_motion_forwards_only_handled_service_commands() {
             unaccelerated: (dx, 0.),
             timestamp_us: 123,
         });
-        assert_eq!(
-            driver.source.dispatch(&mut driver.text, event).handled,
-            dx > 0.
-        );
+        assert_eq!(driver.dispatch_without_frame(event).handled, dx > 0.);
     }
     assert_eq!(driver.view().services.commands, [4]);
 }
@@ -198,6 +188,5 @@ fn statically_constructed_apps_do_not_require_default_or_serialization() {
         ConstructedServiceApp { label: "services" },
         ConstructedHost,
     ));
-    assert!(services.has_text("services"));
-    assert!(services.has_text("local snapshot"));
+    services.assert_texts(&["services", "local snapshot"]);
 }

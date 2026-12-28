@@ -1,7 +1,7 @@
 use super::*;
 
 impl App {
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn logical_pointer_position(&self, position: PhysicalPosition<f64>) -> Point {
         let scale = self
             .state
@@ -74,7 +74,7 @@ impl App {
 
     // A pressed response can be observed by multiple rebuilds. Only arm once
     // per gesture, preserving the origin across those repeated commands.
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    #[cfg(desktop_target)]
     pub(super) fn arm_window_drag(&mut self) -> bool {
         #[cfg(all(target_os = "macos", feature = "wgpu"))]
         if let Some(service) = &self.native_host
@@ -97,7 +97,7 @@ impl App {
         self.pending_window_drag.is_some()
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    #[cfg(desktop_target)]
     pub(super) fn take_window_drag(&mut self, id: PointerId, position: Point) -> bool {
         let Some((owner, origin)) = self.pending_window_drag else {
             return false;
@@ -121,50 +121,25 @@ impl App {
         true
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    #[cfg(desktop_target)]
     pub(super) fn hand_off_window_drag(&mut self, position: Point, properties: PointerProperties) {
         // Wayland delivers the release to the compositor, not the pressed
         // widget. Retire the press before dispatch so a rebuild cannot reuse it.
         self.pointer_states.remove(&properties.id);
         self.pointer_buttons = 0;
-        self.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Cancel,
+        self.dispatch_event(UiEvent::Pointer(PointerEvent::cancel(
             position,
-            button: None,
-            buttons: 0,
-            modifiers: self.modifiers,
             properties,
-        }));
+            self.modifiers,
+        )));
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn handle_pointer_motion(
         &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window: WindowId,
         phase: PointerPhase,
-        position: PhysicalPosition<f64>,
-        properties: PointerProperties,
-    ) -> Option<NativeDragRequest> {
-        let position = self.logical_pointer_position(position);
-        let buttons = self
-            .pointer_states
-            .get(&properties.id)
-            .map_or(0, |state| state.1);
-        self.update_pointer_state(position, buttons, properties);
-        let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase,
-            position,
-            button: None,
-            buttons,
-            modifiers: self.modifiers,
-            properties,
-        }));
-        self.sync_pointer_cursor();
-        response.start_native_drag
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    pub(super) fn handle_pointer_left(
-        &mut self,
         position: Option<PhysicalPosition<f64>>,
         properties: PointerProperties,
     ) {
@@ -175,19 +150,26 @@ impl App {
             .unwrap_or(self.pointer_position);
         let buttons = old.map_or(0, |state| state.1);
         self.update_pointer_state(position, buttons, properties);
-        self.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Leave,
+        let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
+            phase,
             position,
             button: None,
             buttons,
             modifiers: self.modifiers,
             properties,
         }));
-        self.pointer_states.remove(&properties.id);
+        if phase == PointerPhase::Leave {
+            self.pointer_states.remove(&properties.id);
+        }
         self.sync_pointer_cursor();
+        if phase != PointerPhase::Leave
+            && let Some(request) = response.start_native_drag
+        {
+            self.begin_outgoing_drag(event_loop, window, request);
+        }
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn handle_pointer_button(
         &mut self,
         position: PhysicalPosition<f64>,
@@ -197,11 +179,7 @@ impl App {
     ) {
         if let Some(key) = pointer_navigation_key(&source) {
             self.dispatch_event(UiEvent::Key(KeyEvent::logical(
-                if state == ElementState::Pressed {
-                    KeyPhase::Down
-                } else {
-                    KeyPhase::Up
-                },
+                KeyPhase::from_pressed(state == ElementState::Pressed),
                 key,
                 self.modifiers,
             )));
@@ -241,16 +219,7 @@ impl App {
                 }
             }
         }
-        let phase = match state {
-            ElementState::Pressed => {
-                buttons |= button_mask(button);
-                PointerPhase::Down
-            }
-            ElementState::Released => {
-                buttons &= !button_mask(button);
-                PointerPhase::Up
-            }
-        };
+        let phase = button.transition(&mut buttons, state == ElementState::Pressed);
         self.update_pointer_state(position, buttons, properties);
         self.dispatch_event(UiEvent::Pointer(PointerEvent {
             phase,
@@ -262,7 +231,7 @@ impl App {
         }));
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn handle_wheel(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {
         let (delta_x, delta_y, delta_mode) = match delta {
             // Winit reports the direction content should move; the DOM/Wabou
@@ -288,20 +257,17 @@ impl App {
         };
         // Winit's wheel event has no position, so expose the latest logical
         // pointer position as a stable framework invariant.
-        self.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: self.pointer_position,
-            delta_x,
-            delta_y,
-            delta_mode,
-            phase: gesture_phase(phase),
-            modifiers: self.modifiers,
-        }));
+        self.dispatch_event(UiEvent::Wheel(
+            WheelEvent::new(self.pointer_position, [delta_x, delta_y], delta_mode)
+                .phase(gesture_phase(phase))
+                .modifiers(self.modifiers),
+        ));
     }
 
     /// Drain work which does not require a native surface. This remains active
     /// for close-to-tray windows whose frame source is intentionally retained.
     pub(super) fn poll_background_work(&mut self) -> bool {
-        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        #[cfg(not(desktop_target))]
         let (surface_ready, device_lost) = {
             let surface_ready = self
                 .state
@@ -314,7 +280,7 @@ impl App {
                 && !self.gpu_recovery.waiting();
             (surface_ready, device_lost)
         };
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        #[cfg(desktop_target)]
         let (surface_ready, device_lost) = (false, false);
         let underlays_changed = self
             .embedded_views

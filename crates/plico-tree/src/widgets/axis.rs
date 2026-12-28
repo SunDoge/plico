@@ -2,15 +2,15 @@ use kurbo::{Rect, Vec2};
 
 use crate::{FlexDirection, Point, Size};
 
-/// Direction in which the viewport lays out and scrolls its children.
+/// Main axis for viewports, dividers and tracks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ScrollAxis {
+pub enum Axis {
     #[default]
     Vertical,
     Horizontal,
 }
 
-impl ScrollAxis {
+impl Axis {
     pub(super) fn other(self) -> Self {
         match self {
             Self::Vertical => Self::Horizontal,
@@ -18,6 +18,16 @@ impl ScrollAxis {
         }
     }
 
+    pub(super) fn from_vertical(vertical: bool) -> Self {
+        if vertical {
+            Self::Vertical
+        } else {
+            Self::Horizontal
+        }
+    }
+
+    /// Map (x, y) to (cross, along), or back. Logical reversal (RTL, bottom
+    /// to top) is a separate decision made by the control.
     pub(super) fn orient<T>(self, x: T, y: T) -> (T, T) {
         match self {
             Self::Vertical => (x, y),
@@ -54,25 +64,11 @@ impl ScrollAxis {
     }
 }
 
-impl super::ScrollWidget {
-    pub(super) fn horizontal_rtl(&self) -> bool {
-        self.axis == ScrollAxis::Horizontal && self.rtl()
-    }
-
-    pub(super) fn rtl(&self) -> bool {
-        self.style.direction == plico::Direction::Rtl
-    }
-
-    pub(super) fn axis_delta(&self, axis: ScrollAxis, delta: f32) -> f32 {
-        if axis == ScrollAxis::Horizontal && self.rtl() {
-            -delta
-        } else {
-            delta
+impl From<Axis> for crate::GestureAxis {
+    fn from(axis: Axis) -> Self {
+        match axis {
+            Axis::Vertical => Self::Vertical,
+            Axis::Horizontal => Self::Horizontal,
         }
-    }
-
-    /// Convert a physical-axis displacement to a logical distance from the leading edge.
-    pub(crate) fn logical_delta(&self, delta: f32) -> f32 {
-        self.axis_delta(self.axis, delta)
     }
 }

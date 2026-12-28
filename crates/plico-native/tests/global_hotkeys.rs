@@ -1,13 +1,22 @@
 #![cfg(all(feature = "global-hotkeys", target_os = "linux"))]
 use plico_native::hotkeys::{GlobalShortcuts, HotkeyEvent};
 use std::{
+    process::Command,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
+
+fn child(test: &str, flag: &str) -> Command {
+    let mut cmd = Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--ignored", "--exact", test]).env(flag, "1");
+    cmd
+}
+
 #[test]
 #[ignore = "requires an isolated X11 display and xdotool; run under xvfb-run"]
 fn native_registration_delivery_conflict_and_release() {
-    if std::env::var_os("PLICO_HOTKEY_TEST_CONFLICT_CHILD").is_some() {
+    const CHILD: &str = "PLICO_HOTKEY_TEST_CONFLICT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
         let mut keys = GlobalShortcuts::<()>::new(Arc::new(|| {})).unwrap();
         let error = keys
             .register("foreign", "Ctrl+Shift+K", "Conflict", ())
@@ -23,10 +32,7 @@ fn native_registration_delivery_conflict_and_release() {
     .unwrap();
     keys.register("toggle", "Ctrl+Shift+K", "Toggle test window", 17)
         .unwrap();
-    assert!(matches!(
-        keys.try_next(),
-        Some(HotkeyEvent::Registered { .. })
-    ));
+    std::assert_matches!(keys.try_next(), Some(HotkeyEvent::Registered { .. }));
     while rx.try_recv().is_ok() {}
     let mut second = GlobalShortcuts::<u32>::new(Arc::new(|| {})).unwrap();
     assert!(
@@ -35,20 +41,14 @@ fn native_registration_delivery_conflict_and_release() {
             .is_err()
     );
     assert!(
-        std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--exact",
-                "native_registration_delivery_conflict_and_release",
-            ])
-            .env("PLICO_HOTKEY_TEST_CONFLICT_CHILD", "1")
+        child("native_registration_delivery_conflict_and_release", CHILD)
             .status()
             .unwrap()
             .success()
     );
     // Root has focus, not any application window. This exercises the OS grab.
     assert!(
-        std::process::Command::new("xdotool")
+        Command::new("xdotool")
             .args(["key", "ctrl+shift+k"])
             .status()
             .unwrap()
@@ -93,18 +93,13 @@ fn native_registration_delivery_conflict_and_release() {
 #[test]
 #[ignore = "launches an isolated child without an X11 display"]
 fn missing_display_is_an_error_instead_of_success() {
-    if std::env::var_os("PLICO_HOTKEY_TEST_CHILD").is_some() {
+    const CHILD: &str = "PLICO_HOTKEY_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
         assert!(GlobalShortcuts::<()>::new(Arc::new(|| {})).is_err());
         return;
     }
     assert!(
-        std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--exact",
-                "missing_display_is_an_error_instead_of_success"
-            ])
-            .env("PLICO_HOTKEY_TEST_CHILD", "1")
+        child("missing_display_is_an_error_instead_of_success", CHILD)
             .env("XDG_SESSION_TYPE", "x11")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")

@@ -12,6 +12,8 @@ struct Swipe {
 
 /// Gesture and settling state for an infinitely wrapping horizontal carousel.
 /// Layouts can place repeated slots using `position` and resolve their items with `index_at`.
+#[derive(crate::Defaults)]
+#[required(count)]
 pub struct CarouselMotion {
     count: usize,
     selected: i32,
@@ -22,13 +24,7 @@ pub struct CarouselMotion {
 
 impl CarouselMotion {
     pub fn new(count: usize) -> Self {
-        Self {
-            count: count.min(i32::MAX as usize),
-            selected: 0,
-            position: 0.,
-            swipe: None,
-            last: None,
-        }
+        Self::with_defaults(count.min(i32::MAX as usize))
     }
 
     pub fn item_count(&self) -> usize {

@@ -1,7 +1,7 @@
 use plico::{Color, Easing, SpringOptions, Theme};
 use plico_render::{Extrapolate, Frame, Interpolation, interpolate, interpolate_color};
 use plico_tree::{
-    TreeTester, TreeView, Ui,
+    TreeTester,
     widgets::{TextWidget, text},
 };
 use std::time::Duration;
@@ -17,25 +17,22 @@ fn shift_keeps_negative_preroll_and_sequence_layers_keep_identity() {
     assert_eq!(before.seconds(), -0.125);
     assert_eq!(before.looped(4).index, 1);
 
-    struct Sequence(i64);
-    impl TreeView for Sequence {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            let frame = Frame::new(self.0, 4, 30.);
+    let mut ui = TreeTester::new(plico_tree::testing::TestState::new(
+        0,
+        |state: &mut i64, ui| {
+            let frame = Frame::new(*state, 4, 30.);
             frame.sequence(ui, 1, 2, |ui, _| text("first").show(ui));
             frame.sequence(ui, 2, 0, |ui, _| text("second").show(ui));
             text("after").show(ui);
-        }
-    }
-
-    let mut ui = TreeTester::new(Sequence(0));
+        },
+    ));
     let after = ui
         .source
         .tree
         .find_widget::<TextWidget>(|w| w.content == "after");
     assert!(after.is_some());
     for index in 0..4 {
-        ui.source.update(|sequence| sequence.0 = index);
-        ui.frame();
+        ui.set_model(index);
         assert_eq!(
             ui.source
                 .tree

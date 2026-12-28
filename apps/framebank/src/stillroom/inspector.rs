@@ -3,22 +3,18 @@ use super::*;
 
 impl Library {
     #[rustfmt::skip]
-    pub(super) fn stillroom_inspector(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
-        column().width(width).height_full().shrink(0.).gap(10.).show(ui, |ui| {
-            row().width_full().height(48.).padding(6.).gap(4.).shrink(0.).show(ui, |ui| {
+    pub(super) fn show_stillroom_inspector(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
+        column().size(width, FULL).shrink(0.).gap(10.).show(ui, |ui| {
+            row().size(FULL, 48.).padding(6.).gap(4.).shrink(0.).show(ui, |ui| {
                 let _ = glass_surface(ui, glass(0.76), 24., 0.);
                 for (related, label) in [(false, "Info"), (true, "Similar")] {
                     let active = self.related == related;
-                    if button(label).key(label).width(0.).grow(1.).height(36.).radius(18.).ghost()
-                        .selected(active)
-                        .background(if active { Color::Selection } else { Color::rgba(0, 0, 0, 0) }).show(ui)
-                        .clicked()
-                    {
-                        self.related = related;
-                    }
+                    button(label).key(label).flex_width().height(36.).radius(18.).ghost().selected(active)
+                        .background(if active { Color::Selection } else { Color::rgba(0, 0, 0, 0) })
+                        .on_click(|| self.related = related).show(ui);
                 }
             });
-            scroll().key(self.related).width_full().height(0.).grow(1.).gap(8.).show(ui, |ui| {
+            scroll().key(self.related).width_full().flex_height().gap(8.).show(ui, |ui| {
                 if self.related {
                     self.stillroom_similar(ui, asset);
                 } else {
@@ -81,13 +77,9 @@ impl Library {
             for pair in related[..related.len().min(4)].chunks(2) {
                 row().key(pair[0].1.id).width_full().gap(8.).show(ui, |ui| {
                     for (_, item) in pair {
-                        if button_base(item.title.as_str()).key(item.id).width(0.).grow(1.).height(64.).radius(8.)
-                            .clip(true).show_children(ui, |ui| {
-                            image(&item.thumbnail).size_full().cover(true).show(ui);
-                        }).clicked()
-                        {
-                            target = Some(item.id);
-                        }
+                        button_base(item.title.as_str()).key(item.id).flex_width().height(64.).radius(8.).clip(true)
+                            .child(image(&item.thumbnail).size_full().cover(true)).on_click(|| target = Some(item.id))
+                            .show(ui);
                     }
                 });
             }
@@ -107,7 +99,7 @@ impl Library {
             for (index, &color) in asset.palette.iter().enumerate() {
                 let label = hex(color);
                 let rgb = u32::from_be_bytes([0, color[0], color[1], color[2]]);
-                if button_base(format!("Copy {label}")).key(index).width(0.).grow(1.).height(28.)
+                if button_base(format!("Copy {label}")).key(index).flex_width().height(28.)
                     .background(Color::Literal(rgb)).radius(7.).border(1., LINE).show(ui).clicked()
                 {
                     self.effects.push_back(Effect::Copy(label.clone()));

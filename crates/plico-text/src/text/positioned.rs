@@ -97,9 +97,10 @@ impl Font {
             return Err(Error::InvalidRequest);
         }
         let length = bytes.as_ref().as_ref().len();
-        if length == 0 || length > 1024 * 1024 * 1024 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            (1..=1024 * 1024 * 1024).contains(&length),
+            super::InvalidRequestSnafu
+        );
         let library = cairo::freetype::Library::init().context(super::FreeTypeSnafu)?;
         let mut native = library
             .new_memory_face2(
@@ -615,7 +616,7 @@ mod tests {
             for glyph in glyphs {
                 context.save().unwrap();
                 context.translate(glyph.x, glyph.y);
-                context.transform(cairo::Matrix::new(
+                context.transform(Matrix::new(
                     matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5],
                 ));
                 context

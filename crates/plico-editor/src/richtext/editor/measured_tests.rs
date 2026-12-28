@@ -64,14 +64,13 @@ fn prepared_paragraph_tops_follow_measurement_and_bottom_clamp() {
 fn ordered_marker_layout_follows_splices_and_font_changes() {
     use crate::richtext::{ListKind, Paragraph, ParagraphStyle, Run};
 
-    let item = Paragraph {
-        style: ParagraphStyle {
+    let item = Paragraph::new(
+        ParagraphStyle {
             list: ListKind::Numbers,
             ..Default::default()
         },
-        runs: vec![Run::new("list entry", Attributes::default())],
-        ..Default::default()
-    };
+        vec![Run::plain("list entry")],
+    );
     let original = Text::from_paragraphs(std::iter::repeat_n(item.clone(), 4));
     let mut editor = editor(&original);
     let mut fonts = TextContext::new();

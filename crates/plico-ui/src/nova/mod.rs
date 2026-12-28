@@ -22,42 +22,23 @@ pub const INSET: f32 = 16.;
 
 pub fn theme(dark: bool) -> Theme {
     let base = crate::desktop_theme(dark);
-    let mut theme = if dark {
-        Theme {
-            foreground: 0xfafafa,
-            muted: 0xa3a3a3,
-            surface: 0x0a0a0a,
-            panel: 0x171717,
-            control: 0x202020,
-            control_hover: 0x292929,
-            control_pressed: 0x383838,
-            border: 0x353535,
-            selection: 0x303030,
-            accent: 0xe5e5e5,
-            on_accent: 0x171717,
-            accent_hover: 0xbdbdbd,
-            accent_pressed: 0xa3a3a3,
-            focus: 0x737373,
-            ..base
-        }
-    } else {
-        Theme {
-            foreground: 0x0a0a0a,
-            muted: 0x737373,
-            surface: 0xfafafa,
-            panel: 0xffffff,
-            control: 0xf5f5f5,
-            control_hover: 0xededed,
-            control_pressed: 0xe0e0e0,
-            border: 0xe5e5e5,
-            selection: 0xeaeaea,
-            accent: 0x171717,
-            on_accent: 0xfafafa,
-            accent_hover: 0x454545,
-            accent_pressed: 0x303030,
-            focus: 0xa3a3a3,
-            ..base
-        }
+    let color = Theme::color_pair(dark);
+    let mut theme = Theme {
+        foreground: color(0x0a0a0a, 0xfafafa),
+        muted: color(0x737373, 0xa3a3a3),
+        surface: color(0xfafafa, 0x0a0a0a),
+        panel: color(0xffffff, 0x171717),
+        control: color(0xf5f5f5, 0x202020),
+        control_hover: color(0xededed, 0x292929),
+        control_pressed: color(0xe0e0e0, 0x383838),
+        border: color(0xe5e5e5, 0x353535),
+        selection: color(0xeaeaea, 0x303030),
+        accent: color(0x171717, 0xe5e5e5),
+        on_accent: color(0xfafafa, 0x171717),
+        accent_hover: color(0x454545, 0xbdbdbd),
+        accent_pressed: color(0x303030, 0xa3a3a3),
+        focus: color(0xa3a3a3, 0x737373),
+        ..base
     };
     let m = &mut theme.metrics;
     m.desktop_chrome = false;
@@ -80,8 +61,7 @@ pub fn button<'a>(label: impl Into<Cow<'a, str>>) -> Button<'a> {
     plico_tree::widgets::button(label)
         .press_feedback()
         .height(CONTROL)
-        .padding_y(0.)
-        .padding_x(10.)
+        .padding([0., 10.])
         .radius(RADIUS)
         .gap(6.)
         .font_size(14.)
@@ -94,8 +74,7 @@ pub fn field(input: TextInput<'_>) -> TextInput<'_> {
         .height(CONTROL)
         .font_size(14.)
         .radius(RADIUS)
-        .padding_x(10.)
-        .padding_y(0.)
+        .padding([0., 10.])
         .background(Color::Panel)
 }
 
@@ -113,7 +92,7 @@ pub fn toolbar_button<'a>(ui: &Ui, label: impl Into<Cow<'a, str>>) -> Button<'a>
 pub fn icon_button<'a>(label: impl Into<Cow<'a, str>>) -> Button<'a> {
     crate::icon_button(label, ControlSize::Large)
         .press_feedback()
-        .size(CONTROL, CONTROL)
+        .square(CONTROL)
         .min_height(CONTROL)
         .max_height(CONTROL)
         .min_width(CONTROL)
@@ -200,7 +179,7 @@ pub fn dialog<'a>(title: impl Into<Cow<'a, str>>, open: bool) -> plico_tree::wid
         .padding(INSET)
         .gap(INSET)
         .backdrop_alpha(26)
-        .tween(std::time::Duration::from_millis(100), Easing::EaseOut)
+        .tween(Duration::from_millis(100), Easing::EaseOut)
 }
 
 /// Use inside switch_base for a custom label, or use switch for a simple row.
@@ -213,14 +192,14 @@ pub fn switch_track(checked: bool) -> impl Component<Response = ()> {
 fn draw_track(ui: &mut Ui, checked: bool) {
     use plico_tree::widgets::SwitchMotion;
     let motion = SwitchMotion::sample(ui, checked, false,
-        plico::Animation::tween(std::time::Duration::from_millis(150), Easing::EaseOut));
+        Animation::tween(Duration::from_millis(150), Easing::EaseOut));
     let (width, height) = (32., 18.4);
     let diameter = height - 4.;
     let x = motion.center_x(width, height) - diameter * 0.5;
     let background = ui.theme().blend(Color::Border, Color::Accent, motion.position);
     let thumb = ui.theme().blend(Color::Panel, Color::OnAccent, motion.position);
     row().size(width, height).shrink(0.).radius(height / 2.).align(Align::Center).background(background).show(ui, |ui| {
-        column().size(diameter, diameter).radius(diameter / 2.).translate(x, 0.).background(thumb).show(ui, |_| {});
+        column().square(diameter).radius(diameter / 2.).translate(x, 0.).background(thumb).show_empty(ui);
     });
 }
 

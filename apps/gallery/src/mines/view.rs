@@ -25,14 +25,7 @@ static CLOCK: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="#8e918c" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 6v6l4 2"/></g></svg>"##,
 );
 fn shadow(y: f32, blur: f32, opacity: f32) -> BoxShadow {
-    BoxShadow {
-        offset_x: 0.,
-        offset_y: y,
-        blur,
-        spread: 0.,
-        color: Color::Literal(0x6b6455),
-        opacity,
-    }
+    BoxShadow::new([0., y], blur, opacity).color(Color::Literal(0x6b6455))
 }
 fn stamp(seconds: u64) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)

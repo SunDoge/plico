@@ -44,18 +44,7 @@ pub enum Error {
 /// Result returned by the Windows text service.
 pub type Result<T> = std::result::Result<T, Error>;
 /// Alignment relative to the paragraph's reading direction.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Alignment {
-    /// Leading edge (left for LTR, right for RTL).
-    #[default]
-    Start,
-    /// Center within the available width.
-    Center,
-    /// Trailing edge.
-    End,
-    /// Expand eligible lines to fill the available width.
-    Justify,
-}
+pub use crate::TextAlign as Alignment;
 /// Font overrides for a UTF-8 byte range. Later overlapping spans win.
 #[derive(Clone, Debug)]
 pub struct StyleSpan {
@@ -217,9 +206,7 @@ impl Context {
     /// installed; the caller decides its fallback rather than silently choosing.
     /// This selects the primary family, not per-character fallback coverage.
     pub fn resolve_family(&self, candidates: &[&str]) -> Result<Option<String>> {
-        if candidates.len() > 128 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(candidates.len() <= 128, InvalidRequestSnafu);
         for candidate in candidates {
             let candidate = candidate.trim();
             if candidate.is_empty() || candidate.len() > 4096 || candidate.contains('\0') {
@@ -261,11 +248,8 @@ impl Context {
     pub fn layout_spans(&self, request: &Request<'_>, spans: &[StyleSpan]) -> Result<Paragraph> {
         if request.text.len() > 1024 * 1024
             || request.family.is_empty()
-            || request.family.len() > 4096
-            || request.family.contains('\0')
-            || !request.size.is_finite()
-            || request.size <= 0.
-            || request.size > 4096.
+            || !crate::engine::valid_family(request.family)
+            || !crate::engine::valid_font_size(f64::from(request.size))
             || !(1..=1000).contains(&request.weight)
             || !request.letter_spacing.is_finite()
             || request.letter_spacing.abs() > 4096.
@@ -279,25 +263,19 @@ impl Context {
         {
             return Err(Error::InvalidRequest);
         }
-        if spans.len() > 4096 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(spans.len() <= 4096, InvalidRequestSnafu);
         let indices = TextIndices::new(request.text);
         let ranges = spans
             .iter()
             .map(|span| {
-                if span.range.start > span.range.end
-                    || !span.size.is_finite()
-                    || span.size <= 0.
-                    || span.size > 4096.
+                if !crate::engine::valid_font_size(f64::from(span.size))
                     || !(1..=1000).contains(&span.weight)
                 {
                     return Err(Error::InvalidRequest);
                 }
-                let start = indices
-                    .utf16(span.range.start)
+                let [start, end] = indices
+                    .utf16_range(span.range.clone())
                     .ok_or(Error::InvalidRequest)?;
-                let end = indices.utf16(span.range.end).ok_or(Error::InvalidRequest)?;
                 Ok(DWRITE_TEXT_RANGE {
                     startPosition: start,
                     length: end - start,
@@ -419,9 +397,10 @@ impl Context {
         unsafe {
             layout.GetMetrics(&mut native).context(NativeSnafu)?;
             max_content_width = native.widthIncludingTrailingWhitespace;
-            if !max_content_width.is_finite() || !(0. ..=1e7).contains(&max_content_width) {
-                return Err(Error::InvalidRequest);
-            }
+            snafu::ensure!(
+                (0. ..=1e7).contains(&max_content_width),
+                InvalidRequestSnafu
+            );
             min_content_width = if request.wrap {
                 layout
                     .SetWordWrapping(if request.break_all {
@@ -481,9 +460,7 @@ impl Context {
             return Err(Error::InvalidRequest);
         }
         let mut count = native.lineCount;
-        if count > 100_000 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(count <= 100_000, InvalidRequestSnafu);
         let mut raw = vec![DWRITE_LINE_METRICS::default(); count as usize];
         if count > 0 {
             // SAFETY: the slice has exactly the size requested by DirectWrite.
@@ -493,9 +470,7 @@ impl Context {
             && let Some(first) = raw.first()
         {
             let baseline = first.baseline + (height - first.height) * 0.5;
-            if !baseline.is_finite() || baseline < 0. {
-                return Err(Error::InvalidRequest);
-            }
+            snafu::ensure!(baseline.is_finite() && baseline >= 0., InvalidRequestSnafu);
             // SAFETY: the retained layout owns all shaping data. Uniform line
             // spacing changes vertical geometry, not wrapping or source ranges.
             unsafe {
@@ -507,9 +482,7 @@ impl Context {
                     .GetLineMetrics(Some(&mut raw), &mut count)
                     .context(NativeSnafu)?;
             }
-            if !native.height.is_finite() || !(0. ..=1e7).contains(&native.height) {
-                return Err(Error::InvalidRequest);
-            }
+            snafu::ensure!((0. ..=1e7).contains(&native.height), InvalidRequestSnafu);
         }
         // SAFETY: the retained layout owns all glyph data used by the query.
         let overhang = unsafe { layout.GetOverhangMetrics() }.context(NativeSnafu)?;
@@ -519,9 +492,7 @@ impl Context {
             native.layoutWidth + overhang.right,
             native.layoutHeight + overhang.bottom,
         ];
-        if !ink.iter().all(|v| v.is_finite() && v.abs() <= 1e9) {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(ink.iter().all(|v| v.abs() <= 1e9), InvalidRequestSnafu);
         let clipped = request.max_lines != 0 && count as usize > request.max_lines;
         let visible_units = clipped.then(|| {
             raw.iter()
@@ -631,9 +602,7 @@ impl Paragraph {
     }
     /// Nearest source insertion boundary to a logical point, respecting clusters.
     pub fn hit_test(&self, x: f32, y: f32) -> Result<usize> {
-        if !x.is_finite() || !y.is_finite() || x.abs() > 1e9 || y.abs() > 1e9 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(x.abs() <= 1e9 && y.abs() <= 1e9, InvalidRequestSnafu);
         let mut trailing = BOOL::default();
         let mut inside = BOOL::default();
         let mut hit = DWRITE_HIT_TEST_METRICS::default();
@@ -654,13 +623,12 @@ impl Paragraph {
     }
     /// One-physical-pixel caret [x,y,width,height] at a valid UTF-8 boundary.
     pub fn caret_rect(&self, byte: usize, scale: f32) -> Result<[f32; 4]> {
-        if !scale.is_finite() || scale <= 0. || scale > 8. {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            crate::valid_device_scale(f64::from(scale)),
+            InvalidRequestSnafu
+        );
         let mut position = self.indices.utf16(byte).ok_or(Error::InvalidRequest)?;
-        if byte > self.visible_end {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(byte <= self.visible_end, InvalidRequestSnafu);
         let trailing = self.clip_end_trailing && byte == self.visible_end && byte != 0;
         if trailing {
             let previous = self.source[..byte]
@@ -682,21 +650,21 @@ impl Paragraph {
     }
     /// Bidi-aware selection rectangles [x,y,width,height], in logical DIPs.
     pub fn selection_rects(&self, range: Range<usize>) -> Result<Vec<[f32; 4]>> {
-        if range.start > range.end || range.end > self.source.len() {
-            return Err(Error::InvalidRequest);
+        // Reject invalid input even beyond the visible lines. The clip
+        // excludes a final newline, unlike the rasterizer's visible_units.
+        let end_byte = range.end;
+        let mut units = self
+            .indices
+            .utf16_range(range)
+            .ok_or(Error::InvalidRequest)?;
+        if end_byte > self.visible_end {
+            let limit = self
+                .indices
+                .utf16(self.visible_end)
+                .ok_or(Error::InvalidRequest)?;
+            units = units.map(|n| n.min(limit));
         }
-        self.indices
-            .utf16(range.start)
-            .ok_or(Error::InvalidRequest)?;
-        self.indices.utf16(range.end).ok_or(Error::InvalidRequest)?;
-        let start = self
-            .indices
-            .utf16(range.start.min(self.visible_end))
-            .ok_or(Error::InvalidRequest)?;
-        let end = self
-            .indices
-            .utf16(range.end.min(self.visible_end))
-            .ok_or(Error::InvalidRequest)?;
+        let [start, end] = units;
         if start == end {
             return Ok(Vec::new());
         }
@@ -715,9 +683,7 @@ impl Paragraph {
         if count == 0 {
             return Ok(Vec::new());
         }
-        if count > 100_000 {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(count <= 100_000, InvalidRequestSnafu);
         let mut raw = vec![DWRITE_HIT_TEST_METRICS::default(); count as usize];
         // SAFETY: checked range and correctly sized writable output slice.
         unsafe {

@@ -2,8 +2,9 @@
 
 mod segment;
 
+use crate::Component;
 use crate::{
-    Color, NodeId, Ui,
+    BuilderExt, Color, NodeId, Ui,
     widgets::{
         box_, button_base,
         field_frame::{field_row, input_border},
@@ -12,7 +13,7 @@ use crate::{
 };
 use plico::{DayPeriods, Localizer, TimeOfDay};
 use segment::{Action, SegmentSpec};
-use std::{borrow::Cow, rc::Rc, time::Duration};
+use std::{borrow::Cow, time::Duration};
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 enum Part {
@@ -94,13 +95,11 @@ impl<'a> TimeInput<'a> {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, state: &mut State) -> bool {
         let before = *self.time;
-        let inherited = ui.env::<Rc<dyn Localizer>>().cloned();
-        let locale = self
-            .locale
-            .or(inherited.as_deref())
-            .unwrap_or_else(|| plico::english());
+        let inherited = ui.inherited_localizer();
+        let locale = self.locale.or(inherited.as_deref()).unwrap_or_else(|| plico::english());
         let format = locale.time_input_format();
         let periods = format.day_periods.as_ref();
         let twelve = periods.is_some();
@@ -123,21 +122,13 @@ impl<'a> TimeInput<'a> {
         let focused = state.ids.iter().flatten().any(|&id| ui.is_focused(id));
         let mut target = None;
         let mut ids = [None; 3];
-        field_row(metrics)
-            .group(self.label.as_ref())
-            .padding_x(spacing * 2.)
-            .padding_y(metrics.control_inset(spacing * 1.5))
-            .border(1., input_border(focused))
-            .shrink(0.)
-            .show(ui, |ui| {
+        field_row(metrics).group(self.label.as_ref()).padding_x(spacing * 2.)
+            .padding_y(metrics.control_inset(spacing * 1.5)).border(1., input_border(focused))
+            .shrink(0.).show(ui, |ui| {
                 for (index, &part) in order.iter().enumerate() {
                     if part == Part::Minute {
-                        row().padding_x(1.).show(ui, |ui| {
-                            text(format.separator.as_ref())
-                                .color(Color::Muted)
-                                .semantic_hidden()
-                                .show(ui);
-                        });
+                        row().padding_x(1.).child(
+                            text(format.separator.as_ref()).color(Color::Muted).semantic_hidden()).show(ui);
                     } else if index > 0 {
                         box_().width(spacing).show(ui);
                     }
@@ -149,20 +140,11 @@ impl<'a> TimeInput<'a> {
                     } else {
                         format!("{} {}", self.label, part.label(locale))
                     };
-                    let mut visual = button_base(label)
-                        .radius(spacing)
-                        .padding(0.)
-                        .padding_x(spacing * 0.5);
-                    if selected {
-                        visual = visual.background(Color::Accent);
-                    }
+                    let visual = button_base(label).radius(spacing).padding(0.).padding_x(spacing * 0.5)
+                        .when(selected, |visual| visual.background(Color::Accent));
                     let day_period = periods.filter(|_| part == Part::Period);
                     let display = if let Some(periods) = day_period {
-                        if value == 0 {
-                            periods.am.to_string()
-                        } else {
-                            periods.pm.to_string()
-                        }
+                        if value == 0 { periods.am.to_string() } else { periods.pm.to_string() }
                     } else {
                         let width = if part == Part::Hour && twelve { 1 } else { 2 };
                         locale.time_input_number(value, width)
@@ -177,14 +159,8 @@ impl<'a> TimeInput<'a> {
                                 initials: day_period.map(period_initials),
                             },
                             |ui| {
-                                text(display.as_str())
-                                    .semantic_hidden()
-                                    .color(if selected {
-                                        Color::OnAccent
-                                    } else {
-                                        Color::Foreground
-                                    })
-                                    .show(ui);
+                                text(display.as_str()).semantic_hidden()
+                                    .color(if selected { Color::OnAccent } else { Color::Foreground }).show(ui);
                             },
                         )
                     });
@@ -192,10 +168,7 @@ impl<'a> TimeInput<'a> {
                     if let Some(action) = action {
                         target = edit(self.time, part, action, twelve, &mut state.pending, now);
                         if let Action::Move(delta) = action {
-                            target = index
-                                .checked_add_signed(delta)
-                                .and_then(|index| order.get(index))
-                                .copied();
+                            target = index.checked_add_signed(delta).and_then(|index| order.get(index)).copied();
                         }
                     }
                 }
@@ -205,12 +178,12 @@ impl<'a> TimeInput<'a> {
             ui.set_focus(id);
         }
         state.last = Some(*self.time);
-        if before != *self.time || target.is_some() {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(before != *self.time || target.is_some());
         before != *self.time
     }
 }
+
+leaf_component!(TimeInput<'_> => bool);
 
 fn period_initials(periods: &DayPeriods<'_>) -> [char; 2] {
     [

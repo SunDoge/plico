@@ -1,6 +1,6 @@
 //! Authored blocks and task changes on the retained tree.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use plico::InlineLinkActivation;
 use plico_tree::prelude::*;
@@ -17,6 +17,7 @@ impl Stream {
 
     /// Declare Markdown with application-controlled links, tasks, and anchors.
     /// Returns whether document navigation has taken over the scroll position.
+    #[rustfmt::skip]
     pub fn show_with_options(&mut self, ui: &mut Ui<'_>, options: ViewOptions<'_, '_>) -> bool {
         let ViewOptions {
             anchor_block,
@@ -25,21 +26,18 @@ impl Stream {
             on_open_url,
         } = options;
         let now = ui.now();
-        self.tick_with_motion_preference(now, ui.display_preferences().reduce_motion);
+        self.tick_with_motion_preference(now, ui.reduced_motion());
         let anchor = if let Some(offset) = self.pending_reference.take() {
-            footnotes::definitions(self.document.blocks())
-                .into_iter()
-                .find(|block| block.source.start == offset)
+            footnotes::definitions(self.document.blocks()).into_iter().find(|block| block.source.start == offset)
                 .map(anchor::Target::from)
         } else {
             self.anchor_target(anchor_block)
         };
         let mut view = DocumentView {
             now,
-            reduced: self.reduced_motion || ui.display_preferences().reduce_motion,
+            reduced: self.reduced_motion || ui.reduced_motion(),
             source: self.document.source(),
-            open_end: (self.is_receiving() || self.is_revealing())
-                .then(|| self.document.source().len()),
+            open_end: (self.is_receiving() || self.is_revealing()).then(|| self.document.source().len()),
             body_size: f32::from(FONT),
             body_color: Color::Foreground,
             on_task,
@@ -48,32 +46,26 @@ impl Stream {
             activation: None,
         };
         let source = Arc::downgrade(&self.document.source);
-        let copy_label = ui
-            .tr("markdown-copy-source", "Copy as Markdown")
-            .into_owned();
-        column()
-            .width_full()
-            .gap(14.)
-            .copy_selection(copy_label, move |parts, mode| {
-                super::copy::payload(source.upgrade()?.as_str(), parts, mode)
-            })
-            .show(ui, |ui| {
-                ui.inline_link_menu(handlers.menu.take());
-                if let Some(selection) = ui.take_inline_link_menu_selection()
-                    && let Some(handle) = &mut handlers.on_menu_command
-                {
-                    handle(&selection.destination, &selection.command);
-                    ui.request_rebuild();
-                }
-                let blocks = self.document.blocks();
-                view.blocks(ui, blocks);
-                if view.source.contains("[^") {
-                    view.footnotes(ui, blocks);
-                }
-                if let Some(preview) = handlers.preview_content {
-                    ui.inline_tooltip(preview);
-                }
-            });
+        let copy_label = ui.tr("markdown-copy-source", "Copy as Markdown").into_owned();
+        column().width_full().gap(14.).copy_selection(copy_label, move |parts, mode| {
+            super::copy::payload(source.upgrade()?.as_str(), parts, mode)
+        }).show(ui, |ui| {
+            ui.inline_link_menu(handlers.menu.take());
+            if let Some(selection) = ui.take_inline_link_menu_selection()
+                && let Some(handle) = &mut handlers.on_menu_command
+            {
+                handle(&selection.destination, &selection.command);
+                ui.request_rebuild();
+            }
+            let blocks = self.document.blocks();
+            view.blocks(ui, blocks);
+            if view.source.contains("[^") {
+                view.footnotes(ui, blocks);
+            }
+            if let Some(preview) = handlers.preview_content {
+                ui.inline_tooltip(preview);
+            }
+        });
         let scrolled = match view.activation {
             Some(InlineLinkActivation::Destination(destination))
                 if let Some(handle) = &mut handlers.on_link =>
@@ -112,9 +104,7 @@ impl Stream {
             }
             None => false,
         };
-        if self.is_revealing() {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(self.is_revealing());
         scrolled || anchor.is_some()
     }
 }
@@ -133,15 +123,11 @@ struct DocumentView<'a, 'task> {
 }
 
 impl DocumentView<'_, '_> {
+    #[rustfmt::skip]
     fn blocks(&mut self, ui: &mut Ui<'_>, blocks: &[Block]) {
-        for block in blocks
-            .iter()
-            .filter(|block| block.kind != BlockKind::Footnote)
+        for block in blocks.iter().filter(|block| block.kind != BlockKind::Footnote)
         {
-            let (id, _) = column()
-                .key(block.source.start)
-                .width_full()
-                .show_id(ui, |ui| self.block(ui, block));
+            let (id, _) = column().key(block.source.start).width_full().show_id(ui, |ui| self.block(ui, block));
             if self.anchor == Some(block.into()) {
                 ui.reveal_in_scroll(id);
             }
@@ -159,12 +145,12 @@ impl DocumentView<'_, '_> {
                 });
                 row().width_full().gap(f32::from(FONT) * 0.85).align(Align::Stretch).show(ui, |ui| {
                     box_().width(3.).shrink(0.).background(accent).show(ui);
-                    column().width(0.).grow(1.).gap(f32::from(FONT) * 0.5).show(ui, |ui| {
+                    column().flex_width().gap(f32::from(FONT) * 0.5).show(ui, |ui| {
                         if let Some(alert) = alert {
                             row().gap(f32::from(FONT) * 0.5).align(Align::Center).show(
                                 ui,
                                 |ui| {
-                                    svg(alert.kind.icon()).size(16., 16.).color(accent).show(ui);
+                                    svg(alert.kind.icon()).square(16.).color(accent).show(ui);
                                     text(alert.kind.title()).selectable(false).font_size(f32::from(FONT))
                                         .color(accent).weight(600).opacity(alpha).show(ui);
                                 },
@@ -241,7 +227,7 @@ impl DocumentView<'_, '_> {
             } else {
                 text(marker.unwrap_or("•")).selectable(false).color(Color::Muted).opacity(alpha).show(ui);
             }
-            column().width(0.).grow(1.).gap(8.).show(ui, |ui| {
+            column().flex_width().gap(8.).show(ui, |ui| {
                 self.blocks(ui, &item.children);
             });
         });
@@ -263,11 +249,10 @@ impl DocumentView<'_, '_> {
             divider().show(ui);
             for (index, note) in notes.into_iter().enumerate() {
                 let (id, _) = row().key(note.source.start).width_full().align(Align::Start).show_id(ui, |ui| {
-                    column().width(f32::from(FONT) * 1.6).shrink(0.).show(ui, |ui| {
-                        text(format!("{}.", index + 1)).selectable(false).color(Color::Muted).font_size(size)
-                            .show(ui);
-                    });
-                    column().width(0.).grow(1.).gap(8.).show(ui, |ui| self.blocks(ui, &note.children));
+                    column().width(f32::from(FONT) * 1.6).shrink(0.).child(
+                        text(format!("{}.", index + 1)).selectable(false).color(Color::Muted).font_size(size),
+                    ).show(ui);
+                    column().flex_width().gap(8.).show(ui, |ui| self.blocks(ui, &note.children));
                 });
                 if self.anchor == Some(note.into()) {
                     ui.reveal_in_scroll(id);
@@ -289,7 +274,7 @@ impl DocumentView<'_, '_> {
         elapsed.as_secs_f32() / fade.as_secs_f32()
     }
 
-#[rustfmt::skip]
+    #[rustfmt::skip]
     fn table(&mut self, ui: &mut Ui<'_>, table: &Table, open: bool, alpha: f32) {
         use super::table::{FONT, MAX_CELL, PAD_X, PAD_Y};
         let count = table.alignments.len();

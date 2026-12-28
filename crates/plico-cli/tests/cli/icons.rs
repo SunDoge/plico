@@ -1,14 +1,6 @@
 use super::RunCommand;
 use std::{fs, path::Path, process::Command};
 
-pub(super) struct SvgAsset(&'static str);
-
-impl SvgAsset {
-    const fn new(xml: &'static str) -> Self {
-        Self(xml)
-    }
-}
-
 #[allow(dead_code)]
 mod fixtures {
     include!("../../../plico/src/icons.rs");
@@ -30,7 +22,7 @@ fn fixture() -> tempfile::TempDir {
     let dir = root.path();
     fs::create_dir_all(dir.join("source/icons")).unwrap();
     for (name, asset) in [("check", fixtures::CHECK), ("x", fixtures::X)] {
-        fs::write(dir.join(format!("source/icons/{name}.svg")), asset.0).unwrap();
+        fs::write(dir.join(format!("source/icons/{name}.svg")), asset.source()).unwrap();
     }
     fs::write(
         dir.join("source/LICENSE"),
@@ -59,9 +51,12 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
     add_from_source("lucide:x").run_ok();
     let before = fs::read(&output).unwrap();
     let rust = String::from_utf8(before.clone()).unwrap();
-    assert!(rust.contains("pub const CHECK: SvgAsset = lucide_svg!("));
-    assert!(rust.contains("pub const X: SvgAsset = lucide_svg!("));
-    assert!(!rust.contains("pub const SAVE:"));
+    assert!(rust.contains("use ::plico::svg_asset;"));
+    assert_eq!(rust.matches("svg_asset!").count(), 1);
+    assert!(rust.contains("    lucide;"));
+    assert!(rust.contains("    CHECK => r#"));
+    assert!(rust.contains("    X => r#"));
+    assert!(!rust.contains("    SAVE =>"));
     let manifest = dir.path().join("my app/icons.rs.json");
     let metadata = fs::read(&manifest).unwrap();
     fs::remove_dir_all(dir.path().join("source")).unwrap();
@@ -75,7 +70,7 @@ fn add_merges_deterministically_and_check_works_without_cargo_or_source_cache() 
         &["icons", "check", "--output", "my app/icons.rs"],
     );
     check.run_ok();
-    fs::write(&output, rust.replace("<svg", "<bad")).unwrap();
+    fs::write(&output, rust.replace("lucide;", "bad;")).unwrap();
     check.run_err();
     add_from_source("lucide:check").run_err();
 }

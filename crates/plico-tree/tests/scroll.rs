@@ -2,20 +2,17 @@ mod scroll {
     pub(super) mod pointer_input;
     pub(super) mod presentation;
     pub(super) mod snapping;
+    pub(super) mod virtual_list;
     pub(super) mod wheel_motion;
 }
 
-use plico_renderer::{
-    GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
-};
-use plico_tree::testing::TestView;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 // Inspect the visible 6-DIP thumbs produced by the test scrollports.
-fn painted_thumb(scene: &plico_renderer::Scene, axis: ScrollAxis) -> Option<(kurbo::Rect, f32)> {
+fn painted_thumb(scene: &Scene, axis: ScrollAxis) -> Option<(kurbo::Rect, f32)> {
     let scene = scene.flattened();
     let mut thumbs = scene.commands.iter().filter_map(|command| {
-        let plico_renderer::PaintCommand::Fill {
+        let PaintCommand::Fill {
             brush: peniko::Brush::Solid(color),
             shape,
             transform,
@@ -38,14 +35,14 @@ fn painted_thumb(scene: &plico_renderer::Scene, axis: ScrollAxis) -> Option<(kur
 
 fn wheel<V: TreeView>(ui: &mut TreeTester<V>, delta_y: f64, delta_mode: WheelDeltaMode) {
     ui.dispatch_event(UiEvent::scroll(
-        Point { x: 30., y: 60. },
+        Point::new(30., 60.),
         [0., delta_y],
         delta_mode,
     ));
 }
 
 fn line_or_pixel_wheel(delta_y: f64, mode: WheelDeltaMode) -> UiEvent {
-    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta_y], mode)
+    UiEvent::scroll(Point::new(20., 20.), [0., delta_y], mode)
 }
 
 fn vertical_offset<V: TreeView>(ui: &TreeTester<V>) -> f32 {
@@ -66,7 +63,7 @@ fn visibility_only_redeclares_when_an_observed_threshold_changes() {
             column().align(Align::Start).show(ui, |ui| {
                 scroll().size(240., 120.).show(ui, |ui| {
                     box_().height(144.).show(ui);
-                    column().width_full().height(80.).show(ui, |ui| {
+                    column().size(FULL, 80.).show(ui, |ui| {
                         self.visible = ui.in_view(0.5, Edges::all(0.));
                     });
                     box_().height(140.).show(ui);
@@ -89,31 +86,34 @@ fn visibility_only_redeclares_when_an_observed_threshold_changes() {
     assert_eq!(ui.view().declarations, declarations + 1);
 }
 
+fn reveal_nested(axis: ScrollAxis) -> std::sync::Arc<SemanticSnapshot> {
+    #[rustfmt::skip]
+    fn nested_viewports(axis: &mut ScrollAxis, ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            scroll().size(280., 160.).aria_label("Outer").show(ui, |ui| {
+                box_().height(220.).show(ui);
+                scroll().axis(*axis).size(220., 100.).aria_label("Inner").show(ui, |ui| {
+                    let spacer = |width| match axis {
+                        ScrollAxis::Vertical => box_().height(140.),
+                        ScrollAxis::Horizontal => box_().width(width),
+                    };
+                    spacer(300.).show(ui);
+                    button("Target").focus_ring_offset(3.).show(ui);
+                    spacer(240.).show(ui);
+                });
+                box_().height(220.).show(ui);
+            });
+        });
+    }
+
+    let mut ui = TreeTester::render_with((360., 240.), axis, nested_viewports);
+    ui.press_key("Tab");
+    ui.semantics()
+}
+
 #[test]
 fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
-    let view = TestView(|ui| {
-        column().align(Align::Start).show(ui, |ui| {
-            scroll()
-                .size(280., 160.)
-                .aria_label("Outer")
-                .show(ui, |ui| {
-                    box_().height(220.).show(ui);
-                    scroll()
-                        .size(220., 100.)
-                        .aria_label("Inner")
-                        .show(ui, |ui| {
-                            box_().height(140.).show(ui);
-                            button("Target").focus_ring_offset(3.).show(ui);
-                            box_().height(140.).show(ui);
-                        });
-                    box_().height(220.).show(ui);
-                });
-        });
-    });
-
-    let mut ui = TreeTester::with_viewport(view, Size::new(360., 240.));
-    ui.press_key("Tab");
-    let semantics = ui.semantics();
+    let semantics = reveal_nested(ScrollAxis::Vertical);
     let target = semantics.expect_node(SemanticRole::Button, "Target");
     assert_eq!(semantics.focus, Some(target.id));
     for label in ["Outer", "Inner"] {
@@ -125,30 +125,7 @@ fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
 
 #[test]
 fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view() {
-    let view = TestView(|ui| {
-        column().align(Align::Start).show(ui, |ui| {
-            scroll()
-                .size(280., 160.)
-                .aria_label("Outer")
-                .show(ui, |ui| {
-                    box_().height(220.).show(ui);
-                    scroll()
-                        .axis(ScrollAxis::Horizontal)
-                        .size(220., 100.)
-                        .aria_label("Inner")
-                        .show(ui, |ui| {
-                            box_().width(300.).show(ui);
-                            button("Target").focus_ring_offset(3.).show(ui);
-                            box_().width(240.).show(ui);
-                        });
-                    box_().height(220.).show(ui);
-                });
-        });
-    });
-
-    let mut ui = TreeTester::with_viewport(view, Size::new(360., 240.));
-    ui.press_key("Tab");
-    let semantics = ui.semantics();
+    let semantics = reveal_nested(ScrollAxis::Horizontal);
     let target = semantics.expect_node(SemanticRole::Button, "Target");
     let outer = semantics.expect_node(SemanticRole::Group, "Outer");
     let inner = semantics.expect_node(SemanticRole::Group, "Inner");
@@ -161,41 +138,24 @@ fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view()
 fn shift_wheel_routes_vertical_deltas_to_the_horizontal_axis() {
     use plico_tree::widgets::ScrollWidget;
 
-    let view = TestView(|ui| {
+    let mut ui = TreeTester::render((300., 120.), |ui| {
         scroll()
             .axis(ScrollAxis::Horizontal)
             .size(300., 120.)
-            .show(ui, |ui| {
-                box_().width(800.).show(ui);
-            });
+            .child(box_().width(800.))
+            .show(ui);
     });
-
-    let mut ui = TreeTester::with_viewport(view, Size::new(300., 120.));
     let id = ui
         .source
         .tree
         .find_widget::<ScrollWidget>(|_| true)
         .unwrap();
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x: 150., y: 30. },
-            delta_x: 0.,
-            delta_y: 40.,
-            delta_mode: WheelDeltaMode::Line,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::SHIFT,
-        }),
-    );
-    ui.advance(std::time::Duration::from_millis(160));
-    let scroll = ui
-        .source
-        .tree
-        .mounted_widget(id)
-        .unwrap()
-        .as_any()
-        .downcast_ref::<ScrollWidget>()
-        .unwrap();
+    ui.dispatch_without_frame(UiEvent::Wheel(
+        WheelEvent::new(Point::new(150., 30.), [0., 40.], WheelDeltaMode::Line)
+            .modifiers(Modifiers::SHIFT),
+    ));
+    ui.advance(Duration::from_millis(160));
+    let scroll = ui.source.tree.get_widget::<ScrollWidget>(id).unwrap();
     assert_eq!(scroll.offset(), 40.);
 }
 
@@ -209,13 +169,10 @@ fn declared_offsets_clamp_to_layout_and_remain_after_the_command_is_removed() {
     }
 
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            let viewport = scroll().axis(ScrollAxis::Horizontal).size(200., 100.);
-            let viewport = if let Some(offset) = self.offset {
-                viewport.scroll_to(offset)
-            } else {
-                viewport
-            };
+            let viewport = scroll().axis(ScrollAxis::Horizontal).size(200., 100.)
+                .when_some(self.offset, |viewport, offset| viewport.scroll_to(offset));
             viewport.show(ui, |ui| box_().width(self.width).show(ui));
         }
     }
@@ -225,46 +182,24 @@ fn declared_offsets_clamp_to_layout_and_remain_after_the_command_is_removed() {
             width: 500.,
             offset: Some(700.),
         },
-        Size::new(200., 100.),
+        (200., 100.),
     );
-    let id = tester
-        .source
-        .tree
-        .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 300.)
-        .unwrap();
+    let current = |tree: &plico_tree::Tree, offset| {
+        tree.find_widget::<ScrollWidget>(|scroll| scroll.offset() == offset)
+    };
+    let id = current(&tester.source.tree, 300.).unwrap();
 
-    tester.source.update(|view| {
+    tester.update(|view| {
         view.offset = Some(125.5);
         view.width = 350.;
     });
-    tester.frame();
-    assert_eq!(
-        tester
-            .source
-            .tree
-            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 125.5),
-        Some(id)
-    );
+    assert_eq!(current(&tester.source.tree, 125.5), Some(id));
 
-    tester.source.update(|view| view.offset = None);
-    tester.frame();
-    assert_eq!(
-        tester
-            .source
-            .tree
-            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 125.5),
-        Some(id)
-    );
+    tester.update(|view| view.offset = None);
+    assert_eq!(current(&tester.source.tree, 125.5), Some(id));
 
-    tester.source.update(|view| view.width = 180.);
-    tester.frame();
-    assert_eq!(
-        tester
-            .source
-            .tree
-            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 0.),
-        Some(id)
-    );
+    tester.update(|view| view.width = 180.);
+    assert_eq!(current(&tester.source.tree, 0.), Some(id));
 }
 
 #[test]
@@ -275,12 +210,10 @@ fn zoomed_content_pans_to_both_edges_and_restores_the_fit_on_reset() {
     }
 
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll()
-                .size(200., 120.)
-                .border(2., Color::Border)
-                .zoomed_content(2., self.zoom, self.position)
-                .show(ui, |ui| text("picture").show(ui));
+            scroll().size(200., 120.).border(2., Color::Border).zoomed_content(2., self.zoom, self.position)
+                .child(text("picture")).show(ui);
         }
     }
 
@@ -289,13 +222,12 @@ fn zoomed_content_pans_to_both_edges_and_restores_the_fit_on_reset() {
             zoom: 2.,
             position: 0.,
         },
-        Size::new(200., 120.),
+        (200., 120.),
     );
     let left = tester.text_bounds("picture").unwrap();
     assert_eq!((left.x0, left.width(), left.height()), (2., 392., 196.));
 
-    tester.source.update(|view| view.position = 1.);
-    tester.frame();
+    tester.update(|view| view.position = 1.);
     let right = tester.text_bounds("picture").unwrap();
     assert_eq!(right.x1, 198.);
     assert_eq!(right.size(), left.size());
@@ -303,8 +235,7 @@ fn zoomed_content_pans_to_both_edges_and_restores_the_fit_on_reset() {
     wheel(&mut tester, 70., WheelDeltaMode::Pixel);
     assert_eq!(tester.text_bounds("picture").unwrap().y0, -68.);
 
-    tester.source.update(|view| view.zoom = 1.);
-    tester.frame();
+    tester.update(|view| view.zoom = 1.);
     let fit = tester.text_bounds("picture").unwrap();
     assert_eq!(
         (fit.x0, fit.y0, fit.width(), fit.height()),
@@ -320,8 +251,9 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
     }
 
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size(120., 120.).axis(self.axis).show(ui, |ui| {
+            scroll().square(120.).axis(self.axis).show(ui, |ui| {
                 for (label, body, color) in [
                     ("First header", "First item", 0xd8293e),
                     ("Second header", "Second item", 0x2e823d),
@@ -331,33 +263,16 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
                         ScrollAxis::Horizontal => (along, 100.),
                     };
                     let (w, h) = size(20.);
-                    column()
-                        .key(label)
-                        .size(w, h)
-                        .background(Color::Literal(color))
-                        .sticky_header(0.)
-                        .show(ui, |ui| {
-                            if button_base(label)
-                                .size_full()
-                                .show_children(ui, |_| {})
-                                .response
-                                .clicked()
-                            {
-                                self.clicked = Some(label);
-                            }
-                        });
+                    column().key(label).size(w, h).background(Color::Literal(color)).sticky_header(0.).show(ui, |ui| {
+                        if button_base(label).size_full().show_children(ui, |_| {}).clicked() {
+                            self.clicked = Some(label);
+                        }
+                    });
                     let (w, h) = size(80.);
-                    if button(body)
-                        .key(body)
-                        .size(w, h)
-                        .background(Color::Literal(0x3050e0))
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.clicked = Some(body);
-                    }
+                    button(body).key(body).size(w, h).background(Color::Literal(0x3050e0))
+                        .on_click(|| self.clicked = Some(body)).show(ui);
                 }
-                box_().size(100., 100.).show(ui);
+                box_().square(100.).show(ui);
             });
         }
     }
@@ -368,26 +283,22 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
                 axis,
                 clicked: None,
             },
-            Size::new(120., 120.),
+            (120., 120.),
         );
         let movement = |ui: &mut TreeTester<View>, delta| {
             let (delta_x, delta_y) = if along == 1 { (0., delta) } else { (delta, 0.) };
-            let response = ui.source.dispatch(
-                &mut ui.text,
-                UiEvent::scroll(
-                    Point { x: 50., y: 50. },
-                    [delta_x, delta_y],
-                    WheelDeltaMode::Pixel,
-                ),
-            );
+            let response = ui.dispatch_without_frame(UiEvent::scroll_pixels(
+                Point::new(50., 50.),
+                [delta_x, delta_y],
+            ));
             assert!(response.handled);
             ui.frame();
             assert_eq!(ui.source.tree.last_layout_runs(), 0);
         };
-        let first = ui.find("First header").unwrap();
+        let first = ui.expect("First header");
         assert_eq!(first.bounds[along], 0.);
         movement(&mut ui, 60.);
-        let pinned = ui.find("First header").unwrap();
+        let pinned = ui.expect("First header");
         assert_eq!(pinned.id, first.id);
         assert_eq!(pinned.bounds[along], 0.);
         let flat = ui.scene.flattened();
@@ -395,7 +306,7 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
         let item = peniko::Color::from_rgb8(0x30, 0x50, 0xe0);
         let position = |color| {
             flat.commands.iter().position(|command| {
-            matches!(command, plico_renderer::PaintCommand::Fill { brush: peniko::Brush::Solid(fill), .. } if *fill == color)
+            matches!(command, PaintCommand::Fill { brush: peniko::Brush::Solid(fill), .. } if *fill == color)
         }).unwrap()
         };
         assert!(position(header) > position(item));
@@ -403,13 +314,13 @@ fn sticky_section_headers_push_in_flow_and_keep_paint_and_input_aligned() {
         assert_eq!(ui.view().clicked, Some("First header"));
 
         movement(&mut ui, 30.);
-        assert_eq!(ui.find("First header").unwrap().bounds[along], -10.);
-        assert_eq!(ui.find("Second header").unwrap().bounds[along], 10.);
+        assert_eq!(ui.expect("First header").bounds[along], -10.);
+        assert_eq!(ui.expect("Second header").bounds[along], 10.);
         movement(&mut ui, 20.);
-        assert_eq!(ui.find("Second header").unwrap().bounds[along], 0.);
+        assert_eq!(ui.expect("Second header").bounds[along], 0.);
         movement(&mut ui, -110.);
-        assert_eq!(ui.find("First header").unwrap().bounds[along], 0.);
-        assert_eq!(ui.find("Second header").unwrap().bounds[along], 100.);
+        assert_eq!(ui.expect("First header").bounds[along], 0.);
+        assert_eq!(ui.expect("Second header").bounds[along], 100.);
     }
 }
 
@@ -424,37 +335,24 @@ fn dual_axis_viewport_moves_both_offsets_and_drags_the_horizontal_thumb() {
     struct View(Direction, usize);
 
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.1 += 1;
             column().align(Align::Start).show(ui, |ui| {
-                scroll()
-                    .both_axes()
-                    .direction(self.0)
-                    .size(160., 120.)
-                    .show(ui, |ui| {
-                        column().size(360., 240.).show(ui, |ui| {
-                            button("Target")
-                                .absolute(290., 190.)
-                                .size(52., 30.)
-                                .show(ui);
-                        });
-                    });
+                scroll().both_axes().direction(self.0).size(160., 120.).child(
+                    column().size(360., 240.).child(button("Target").absolute(290., 190.).size(52., 30.))).show(ui);
             });
         }
     }
 
     for direction in [Direction::Ltr, Direction::Rtl] {
-        let mut ui = TreeTester::with_viewport(View(direction, 0), Size::new(220., 180.));
+        let mut ui = TreeTester::with_viewport(View(direction, 0), (220., 180.));
         let sign = if direction == Direction::Ltr { 1. } else { -1. };
         let declarations = ui.view().1;
-        let result = ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::scroll(
-                Point { x: 60., y: 60. },
-                [32. * sign, 28.],
-                WheelDeltaMode::Pixel,
-            ),
-        );
+        let result = ui.dispatch_without_frame(UiEvent::scroll_pixels(
+            Point::new(60., 60.),
+            [32. * sign, 28.],
+        ));
         assert!(result.handled);
         assert!(result.request_redraw);
         ui.frame();
@@ -514,7 +412,7 @@ fn scroll_repositions_only_its_subtree_with_static_siblings() {
         column().align(Align::Start).show(ui, |ui| {
             scroll().size(240., 120.).shrink(0.).show(ui, |ui| {
                 box_().height(90.).show(ui);
-                button("Target").width(120.).height(24.).show(ui);
+                button("Target").size(120., 24.).show(ui);
                 box_().height(220.).show(ui);
             });
             for key in 0..1000 {
@@ -524,16 +422,16 @@ fn scroll_repositions_only_its_subtree_with_static_siblings() {
     });
 
     let mut ui = TreeTester::new(view);
-    let start = ui.find("Target").unwrap().bounds;
+    let start = ui.expect("Target").bounds;
     wheel(&mut ui, 40., WheelDeltaMode::Pixel);
-    assert_eq!(ui.find("Target").unwrap().bounds[1], start[1] - 40.);
+    assert_eq!(ui.expect("Target").bounds[1], start[1] - 40.);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.source.tree.last_placement_visits(), 4);
     assert_eq!(
         ui.source
             .hit_test(Point { x: 30., y: 60. })
-            .map(plico_tree::NodeId::raw),
-        Some(ui.find("Target").unwrap().id)
+            .map(NodeId::raw),
+        Some(ui.expect("Target").id)
     );
 }
 

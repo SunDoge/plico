@@ -17,8 +17,8 @@ impl TreeView for Demo {
                     (260., 160., 0x74b9d9),
                     (520., 48., 0xa9c6af),
                 ] {
-                    box_().key(color as u64).absolute(x, y).size(300., 300.).radius(150.)
-                        .background(Color::Literal(color)).show(ui);
+                    box_().key(color as u64).absolute(x, y).square(300.).radius(150.).background(Color::Literal(color))
+                        .show(ui);
                 }
                 let glass = LiquidGlass {
                     enabled: !self.opaque,
@@ -38,8 +38,8 @@ impl TreeView for Demo {
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_source(
-        TreeSource::new(Demo::default()),
+    plico_desktop::run_tree(
+        Demo::default(),
         plico_desktop::WindowOptions::new().title("Plico materials"),
     )
 }

@@ -113,6 +113,4 @@ impl Widget for Text {
     }
 
     fn paint(&self, _cx: &mut PaintCx<'_>, _scene: &mut Scene) {}
-
-    plico_tree::impl_widget_any!();
 }

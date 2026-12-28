@@ -1,10 +1,12 @@
 #![cfg(feature = "wgpu")]
 //! Material tone, contrast and reflection regressions.
-use plico_renderer::FrameSource;
-use plico_tree::{TreeSource, prelude::*};
+use plico_renderer::testing::draw_frame;
+use plico_tree::prelude::*;
 
 #[plico_test::gpu]
-fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity() {
+fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity(
+    mut renderer: plico_wgpu::Renderer,
+) {
     use plico_renderer::{Scene, TextContext};
     struct ToneProbe {
         dark: bool,
@@ -13,28 +15,15 @@ fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity(
         glass: LiquidGlass,
     }
     impl TreeView for ToneProbe {
-        fn theme(&self) -> plico::Theme {
-            if self.dark {
-                plico::Theme::dark()
-            } else {
-                plico::Theme::light()
-            }
+        fn theme(&self) -> Theme {
+            Theme::from_dark(self.dark)
         }
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .width(self.size)
-                .height(self.size)
-                .background(Color::Literal(self.background))
-                .show(ui, |ui| {
-                    column()
-                        .size_full()
-                        .radius(16.)
-                        .material(self.glass)
-                        .show(ui, |_| {});
-                });
+            column().square(self.size).background(Color::Literal(self.background))
+                .child(box_().size_full().radius(16.).material(self.glass)).show(ui);
         }
     }
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut render = |dark, size, background, mut glass: LiquidGlass| {
         glass.rim = 0.;
         let mut source = TreeSource::with_clock(
@@ -48,9 +37,13 @@ fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity(
         );
         let mut text = TextContext::new();
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (size as u32, size as u32), 1.)
-            .unwrap();
+        draw_frame(
+            &mut source,
+            &mut scene,
+            &mut text,
+            (size as u32, size as u32),
+            1.,
+        );
         renderer
             .render_scene(&scene, [size as u32, size as u32], [0.; 4], false)
             .unwrap()
@@ -95,28 +88,19 @@ fn regular_and_clear_glass_follow_mygo_tones_and_preserve_small_control_clarity(
 }
 
 #[plico_test::gpu]
-fn primary_glass_buttons_keep_default_theme_label_contrast() {
+fn primary_glass_buttons_keep_default_theme_label_contrast(mut renderer: plico_wgpu::Renderer) {
     use plico_renderer::{Scene, TextContext};
-    struct Primary(plico::Theme);
+    struct Primary(Theme);
     impl TreeView for Primary {
-        fn theme(&self) -> plico::Theme {
+        fn theme(&self) -> Theme {
             self.0
         }
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .width(120.)
-                .height(40.)
-                .background(Color::Panel)
-                .show(ui, |ui| {
-                    button("")
-                        .aria_label("Primary")
-                        .primary()
-                        .width(120.)
-                        .height(40.)
-                        .radius(20.)
-                        .material(LiquidGlass::regular())
-                        .show(ui);
-                });
+            column().size(120., 40.).background(Color::Panel).child(
+                button("").aria_label("Primary").primary().size(120., 40.).radius(20.)
+                    .material(LiquidGlass::regular()),
+            ).show(ui);
         }
     }
     let luminance = |rgb: [u8; 3]| {
@@ -130,18 +114,11 @@ fn primary_glass_buttons_keep_default_theme_label_contrast() {
         };
         linear(rgb[0]) * 0.2126 + linear(rgb[1]) * 0.7152 + linear(rgb[2]) * 0.0722
     };
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    for preset in [
-        plico::Theme::default(),
-        plico::Theme::light(),
-        plico::Theme::dark(),
-    ] {
+    for preset in [Theme::default(), Theme::light(), Theme::dark()] {
         let mut source = TreeSource::with_clock(Primary(preset), plico::VirtualClock::default());
         let mut text = TextContext::new();
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (120, 40), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (120, 40), 1.);
         // The first frame installs the view's theme in the engine.
         let label = source.tree.theme().on_accent;
         assert_eq!(label, preset.on_accent);
@@ -168,50 +145,41 @@ fn primary_glass_buttons_keep_default_theme_label_contrast() {
 }
 
 #[plico_test::gpu]
-fn glass_reflection_tracks_colors_outside_the_pane() {
+fn glass_reflection_tracks_colors_outside_the_pane(mut renderer: plico_wgpu::Renderer) {
     use plico_renderer::{Scene, TextContext};
 
-    struct Reflection(u32);
-    impl TreeView for Reflection {
-        fn show(&mut self, ui: &mut Ui<'_>) {
+    let mut source = TreeSource::with_clock(
+        plico_tree::testing::TestState::new(0, |state: &mut u32, ui| {
             column()
-                .width(140.)
-                .height(80.)
+                .size(140., 80.)
                 .background(Color::Literal(0x101014))
                 .show(ui, |ui| {
-                    column()
+                    box_()
                         .absolute(0., 0.)
-                        .width(140.)
-                        .height(20.)
-                        .background(Color::Literal(self.0))
-                        .show(ui, |_| {});
-                    column()
+                        .size(140., 20.)
+                        .background(Color::Literal(*state))
+                        .show(ui);
+                    box_()
                         .absolute(0., 60.)
-                        .width(140.)
-                        .height(20.)
+                        .size(140., 20.)
                         .background(Color::Literal(0x438aff))
-                        .show(ui, |_| {});
+                        .show(ui);
                     grid()
                         .absolute(10., 20.)
-                        .width(120.)
-                        .height(40.)
+                        .size(120., 40.)
                         .radius(20.)
                         .material(LiquidGlass::reflection())
                         .show(ui, |_| {});
                 });
-        }
-    }
-
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    let mut source = TreeSource::with_clock(Reflection(0), plico::VirtualClock::default());
+        }),
+        plico::VirtualClock::default(),
+    );
     let mut scene = Scene::new();
     let mut text = TextContext::new();
     let size = [900, 700];
     let mut render = |color| {
-        source.update(|view| view.0 = color);
-        source
-            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
-            .unwrap();
+        source.update(|view| view.model = color);
+        draw_frame(&mut source, &mut scene, &mut text, (size[0], size[1]), 1.);
         renderer.render_scene(&scene, size, [0.; 4], true).unwrap()
     };
     let red = render(0xff5544);

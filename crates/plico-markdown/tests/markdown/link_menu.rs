@@ -1,11 +1,7 @@
 use plico::ContextMenuItem;
 use plico_markdown::{LinkHandlers, Stream, ViewOptions};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
-    UiEvent,
-    platform::{EffectPayload, EffectRequest, EffectResult},
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::platform::{EffectPayload, EffectRequest, EffectResult};
+use plico_tree::testing::prelude::*;
 use std::sync::Arc;
 
 const FILE: &str = "file:///proj/notes.md";
@@ -81,7 +77,7 @@ fn preview(outer_menu: bool) -> TreeTester<Preview> {
             commands: Vec::new(),
             outer_menu,
         },
-        Size::new(500., 350.),
+        (500., 350.),
     )
 }
 
@@ -94,10 +90,7 @@ fn caret(ui: &mut TreeTester<Preview>, label: &str, byte: usize) -> Point {
         .find(|shown| shown.starts_with(label))
         .unwrap();
     let rect = ui.text_caret(shown, byte).unwrap();
-    Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }
+    Point::new(rect.x0 + 0.1, rect.center().y)
 }
 
 fn pointer(
@@ -175,7 +168,7 @@ fn link_menu_beats_ancestor_menu_and_routes_custom_submenu_commands() {
             "fallback menu for {label}",
         );
         ui.press_key("Escape");
-        assert!(ui.settle_for(30, std::time::Duration::from_millis(16)));
+        assert!(ui.settle_for(30, Duration::from_millis(16)));
     }
 }
 
@@ -212,20 +205,11 @@ fn link_menu_preserves_selection_and_edit_commands_cannot_collide_with_custom_id
 fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands() {
     let mut ui = preview(false);
     let snapshot = ui.source.semantics();
-    snapshot.expect_absent(plico_renderer::SemanticRole::Link, "Notes");
-    let target = snapshot
-        .expect_node(plico_renderer::SemanticRole::Link, "Website")
-        .id;
-    ui.perform_action(plico_renderer::SemanticAction::Focus { target });
-    assert!(
-        ui.source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                "F10",
-                Modifiers::SHIFT
-            )))
-            .handled
-    );
+    snapshot.expect_absent(SemanticRole::Link, "Notes");
+    let target = snapshot.expect_node(SemanticRole::Link, "Website").id;
+    ui.focus(target);
+    ui.handle_event(UiEvent::key_down("F10", Modifiers::SHIFT))
+        .assert_handled();
     let request = ui.source.take_effect().unwrap();
     assert_eq!(
         items(&request)[0],
@@ -236,13 +220,12 @@ fn shift_f10_opens_focused_table_link_and_replaced_links_reject_stale_commands()
     };
     assert!(menu.keyboard_focus.is_some());
 
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.stream = Stream::default();
         view.stream.reduced_motion = true;
         view.stream
             .push(&MARKDOWN.replace(WEB, "https://new.example.org/"));
     });
-    ui.frame();
     complete(&mut ui.source, request, Some("link-0"));
     ui.frame();
     assert!(ui.view().commands.is_empty());

@@ -4,22 +4,6 @@ use super::{KeyEvent, KeyPhase, Modifiers, Shortcut};
 const FUNCTIONS: &[&str] = &[
     "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
 ];
-const NAMED: &[&str] = &[
-    "Enter",
-    "Tab",
-    "Escape",
-    "Backspace",
-    "Delete",
-    "Insert",
-    "Home",
-    "End",
-    "PageUp",
-    "PageDown",
-    "ArrowLeft",
-    "ArrowRight",
-    "ArrowUp",
-    "ArrowDown",
-];
 
 fn key_name(name: &str) -> Option<&'static str> {
     const KEYS: &str = "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`+ ";
@@ -34,7 +18,7 @@ fn key_name(name: &str) -> Option<&'static str> {
         "right" => Some("ArrowRight"),
         "up" => Some("ArrowUp"),
         "down" => Some("ArrowDown"),
-        _ => NAMED
+        _ => KeyEvent::EDITING_KEYS
             .iter()
             .chain(FUNCTIONS)
             .copied()

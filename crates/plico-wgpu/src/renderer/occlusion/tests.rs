@@ -1,15 +1,15 @@
 use super::*;
-use crate::{Draw, Renderer, render_fixture::render_draws};
+use crate::{Draw, Renderer, render_fixture::RenderFixture};
 
 #[test]
 fn small_tiles_skip_planning_but_can_still_be_hidden_by_a_panel() {
     let tile = Quad::new([8., 8., 24., 24.], [1.; 4]);
     let panel = Quad::new([0., 0., 96., 96.], [1.; 4]);
-    let mut draws = vec![crate::Draw::Quad(&tile); 128];
+    let mut draws = vec![Draw::Quad(&tile); 128];
     let mut plan = Plan::default();
     assert_eq!(plan.build(DrawSource::Borrowed(&draws), 0, None), 0);
     assert_eq!(plan.draws.capacity(), 0);
-    draws.push(crate::Draw::Quad(&panel));
+    draws.push(Draw::Quad(&panel));
     assert_eq!(plan.build(DrawSource::Borrowed(&draws), 0, None), 128);
 }
 
@@ -19,10 +19,10 @@ fn later_opaque_rectangles_cull_only_fully_hidden_draws() {
     let crossing = Quad::new([95., 20., 10., 10.], [0., 1., 0., 0.5]);
     let cover = Quad::new([0., 0., 100., 100.], [0., 0., 1., 1.]);
     let draws = [
-        crate::Draw::Quad(&hidden),
-        crate::Draw::Quad(&crossing),
-        crate::Draw::Quad(&cover),
-        crate::Draw::Quad(&hidden),
+        Draw::Quad(&hidden),
+        Draw::Quad(&crossing),
+        Draw::Quad(&cover),
+        Draw::Quad(&hidden),
     ];
     let mut plan = Plan::default();
     assert_eq!(plan.build(DrawSource::Borrowed(&draws), 0, None), 1);
@@ -42,19 +42,18 @@ fn later_opaque_rectangles_cull_only_fully_hidden_draws() {
 }
 
 #[plico_test::gpu]
-fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner() {
+fn continuous_panel_culls_its_center_without_hiding_content_near_a_corner(mut renderer: Renderer) {
     let hidden = Quad::new([36., 36., 20., 20.], [1., 0., 0., 1.]);
     let corner = Quad::new([2., 2., 14., 14.], [0., 1., 0., 1.]);
     let mut cover = Quad::new([4.25, 4.25, 96., 96.], [0., 0., 1., 1.]);
     cover.radii = [18.; 4];
     cover.shadow_smoothing = 1.;
     let draws = [hidden, corner, cover];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for general in [false, true] {
-        renderer.force_general_pipelines(general);
-        renderer.force_no_occlusion_culling(true);
+        renderer.override_paths(|o| o.general_pipelines = general);
+        renderer.override_paths(|o| o.no_occlusion_culling = true);
         let intended = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
-        renderer.force_no_occlusion_culling(false);
+        renderer.override_paths(|o| o.no_occlusion_culling = false);
         let culled = renderer.render(&draws, [104, 104], [0.; 4], 0.).unwrap();
         assert!(culled == intended, "general pipelines: {general}");
         assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
@@ -107,7 +106,7 @@ fn overlapping_cores_subtract_only_whole_pixels_once() {
     .map(Cover::new);
     let mut areas = Vec::new();
     let mut saved = 0;
-    assert!(matches!(
+    std::assert_matches!(
         split(
             &mut areas,
             &mut saved,
@@ -116,7 +115,7 @@ fn overlapping_cores_subtract_only_whole_pixels_once() {
             &covers
         ),
         Visibility::Clipped(_)
-    ));
+    );
     let mut expected_saved = 0;
     for y in 16..336 {
         for x in 12..492 {
@@ -232,12 +231,12 @@ fn partial_occlusion_preserves_fractional_gradients_transparency_and_merged_bord
     let right = Quad::new([327.25, 78.5, 262.75, 381.], [0.1, 0.6, 0.3, 1.]);
     let draws = [&gradient, &fill, &border, &left, &right].map(Draw::Quad);
     for general in [false, true] {
-        renderer.force_general_pipelines(general);
-        renderer.force_no_occlusion_culling(true);
-        let expected = render_draws(&mut renderer, &draws, [640, 480], [0.1; 4]);
+        renderer.override_paths(|o| o.general_pipelines = general);
+        renderer.override_paths(|o| o.no_occlusion_culling = true);
+        let expected = renderer.render_draws(&draws, [640, 480], [0.1; 4]);
         let reference = renderer.batch_stats();
-        renderer.force_no_occlusion_culling(false);
-        let actual = render_draws(&mut renderer, &draws, [640, 480], [0.1; 4]);
+        renderer.override_paths(|o| o.no_occlusion_culling = false);
+        let actual = renderer.render_draws(&draws, [640, 480], [0.1; 4]);
         let stats = renderer.batch_stats();
         assert_eq!(stats.instances, 4);
         assert_eq!(stats.instances, reference.instances);
@@ -254,15 +253,15 @@ fn partial_occlusion_respects_damage_and_never_draws_in_gaps(mut renderer: Rende
     let base = Quad::new([1., 1., 766., 510.], [0.7, 0.2, 0.1, 0.6]);
     let cover = Quad::new([180.5, 30.25, 394., 452.], [0.1, 0.2, 0.3, 1.]);
     let draws = [Draw::Quad(&base), Draw::Quad(&cover)];
-    renderer.force_no_occlusion_culling(true);
-    let full = render_draws(&mut renderer, &draws, size, [0.; 4]);
-    renderer.force_no_occlusion_culling(false);
+    renderer.override_paths(|o| o.no_occlusion_culling = true);
+    let full = renderer.render_draws(&draws, size, [0.; 4]);
+    renderer.override_paths(|o| o.no_occlusion_culling = false);
     for (regions, clipped) in [
         (&[[32, 41, 624, 389]][..], 1),
         (&[[32, 41, 300, 389], [380, 41, 276, 389]][..], 1),
         (&[[96, 64, 192, 64]][..], 0),
     ] {
-        let mut expected = render_draws(&mut renderer, &[], size, [0., 0., 1., 1.]);
+        let mut expected = renderer.render_draws(&[], size, [0., 0., 1., 1.]);
         for &[x, y, w, h] in regions {
             for row in y..y + h {
                 let start = ((row * size[0] + x) * 4) as usize;

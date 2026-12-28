@@ -180,19 +180,7 @@ impl SystemText {
         });
         self.context.set_gravity_hint(pango::GravityHint::Natural);
         let layout = pango::Layout::new(&self.context);
-        let mut font = pango::FontDescription::new();
-        font.set_family(request.family);
-        font.set_absolute_size(request.size * request.scale * f64::from(pango::SCALE));
-        use pango::glib::translate::from_glib;
-        // SAFETY: gtk-rs represents unrecognized PangoWeight values with its
-        // unknown variant. Pango permits numeric OpenType weights, validated above.
-        font.set_weight(unsafe { from_glib(i32::from(request.weight)) });
-        font.set_style(if request.italic {
-            pango::Style::Italic
-        } else {
-            pango::Style::Normal
-        });
-        layout.set_font_description(Some(&font));
+        layout.set_font_description(Some(&request.font_description()));
         layout.set_text(request.text);
         layout.set_wrap(pango::WrapMode::WordChar);
         if let Some(width) = request.width {
@@ -238,21 +226,8 @@ impl SystemText {
                 for pixel in row[..width as usize * 4].as_chunks::<4>().0 {
                     // Cairo ARGB32 is native-endian and premultiplied. Peniko's
                     // ordinary image path expects straight RGBA, not darkened RGB.
-                    let argb = u32::from_ne_bytes(*pixel);
-                    let a = (argb >> 24) as u8;
-                    let straight = |v: u32| {
-                        if a == 0 {
-                            0
-                        } else {
-                            ((v * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8
-                        }
-                    };
-                    rgba.extend_from_slice(&[
-                        straight((argb >> 16) & 255),
-                        straight((argb >> 8) & 255),
-                        straight(argb & 255),
-                        a,
-                    ]);
+                    let [a, r, g, b] = u32::from_ne_bytes(*pixel).to_be_bytes();
+                    rgba.extend_from_slice(&crate::engine::straight_rgba([r, g, b, a]));
                 }
             }
         }
@@ -280,8 +255,7 @@ pub(super) fn validate(r: &TextRequest<'_>) -> Result<(), Error> {
     let good = |x: f64, max: f64| x.is_finite() && x > 0. && x <= max;
     if r.text.len() > 64 * 1024
         || r.text.contains('\0')
-        || r.family.len() > 4096
-        || r.family.contains('\0')
+        || !crate::engine::valid_family(r.family)
         || !good(r.size, 1024.)
         || !good(r.scale, 8.)
         || !(1..=1000).contains(&r.weight)

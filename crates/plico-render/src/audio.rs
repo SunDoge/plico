@@ -96,6 +96,8 @@ pub(crate) struct Play {
     looping: bool,
 }
 
+#[derive(plico::Defaults)]
+#[required(num, den)]
 struct Mixer {
     num: u64,
     den: u64,
@@ -106,14 +108,7 @@ struct Mixer {
 }
 impl Mixer {
     fn new(num: u64, den: u64) -> Self {
-        Self {
-            num,
-            den,
-            volumes: HashMap::default(),
-            next: HashMap::default(),
-            filters: HashMap::default(),
-            samples: Vec::new(),
-        }
+        Self::with_defaults(num, den)
     }
     fn sample_at(&self, i: u64) -> u128 {
         u128::from(i) * u128::from(OUTPUT_RATE) * u128::from(self.den) / u128::from(self.num)

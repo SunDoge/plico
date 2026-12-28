@@ -190,6 +190,8 @@ fn visible(run: Range<usize>, x: impl Fn(usize) -> f32) -> Option<Range<usize>> 
     Some(first.saturating_sub(1).max(run.start)..(end + 1).min(run.end))
 }
 
+#[derive(crate::Defaults)]
+#[required(output, source, x, width)]
 struct SampleOutput<'a, X> {
     output: &'a mut Vec<[f32; 2]>,
     source: &'a [[f32; 2]],
@@ -202,15 +204,7 @@ struct SampleOutput<'a, X> {
 
 impl<'a, X: Fn(usize) -> f32> SampleOutput<'a, X> {
     fn new(output: &'a mut Vec<[f32; 2]>, source: &'a [[f32; 2]], x: X, width: usize) -> Self {
-        Self {
-            output,
-            source,
-            x,
-            width,
-            last: None,
-            extrema: [0; 2],
-            bucket: 0.,
-        }
+        Self::with_defaults(output, source, x, width)
     }
 
     fn column(&self, index: usize) -> f64 {

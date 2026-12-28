@@ -15,7 +15,7 @@ use plico_renderer::{
     animated_image::AnimatedImage,
     image_surface::{ImageLoadStatus, ImageSurfaceState},
 };
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn image_page() -> RetainedGallery {
     let mut gallery = RetainedGallery::default();
@@ -27,18 +27,15 @@ fn loading_image() -> (TreeTester<RetainedGallery>, ImageSurfaceState, u64) {
     let gallery = image_page();
     let surface = gallery.images().surface.clone();
     let ticket = surface.begin_loading();
-    let tester = TreeTester::with_viewport(gallery, Size::new(1120., 820.));
+    let tester = TreeTester::with_viewport(gallery, (1120., 820.));
     (tester, surface, ticket)
 }
 
 fn shows_frame(tester: &TreeTester<RetainedGallery>, image: &AnimatedImage, frame: usize) -> bool {
     let expected = image.frame(frame).unwrap().brush().clone().into();
-    tester
-        .scene
-        .flattened()
-        .commands
-        .iter()
-        .any(|command| matches!(command, PaintCommand::Fill { brush, .. } if *brush == expected))
+    tester.scene.any_command(
+        |command| matches!(command, PaintCommand::Fill { brush, .. } if *brush == expected),
+    )
 }
 
 #[test]
@@ -71,10 +68,7 @@ fn animated_image_repaints_on_frame_deadlines_and_pause_replay_work() {
     tester.click_button("Replay");
     assert!(!surface.paused());
     assert!(shows_frame(&tester, &image, 0));
-    tester
-        .source
-        .update(|view| view.shell.navigation.go(Page::Workspace));
-    tester.frame();
+    tester.update(|view| view.shell.navigation.go(Page::Workspace));
     assert!(tester.source.animation_deadline().is_none());
 }
 
@@ -135,7 +129,7 @@ fn desktop_host_downloads_decodes_and_schedules_both_formats() {
         let gallery = image_page();
         let state = gallery.images().surface.clone();
         gallery.images().request(format, true);
-        let mut tester = TreeTester::with_viewport(gallery, Size::new(1120., 820.));
+        let mut tester = TreeTester::with_viewport(gallery, (1120., 820.));
         let (tx, rx) = mpsc::channel();
         tester.source.set_wake_callback(Arc::new(move || {
             let _ = tx.send(());
@@ -163,7 +157,7 @@ fn desktop_host_downloads_decodes_and_schedules_both_formats() {
 
 #[test]
 fn cloned_image_state_can_be_compared_without_blocking() {
-    let (done, result) = std::sync::mpsc::channel();
+    let (done, result) = mpsc::channel();
     std::thread::spawn(move || {
         let images = gallery::images::Images::default();
         let independent = gallery::images::Images::default();
@@ -174,6 +168,6 @@ fn cloned_image_state_can_be_compared_without_blocking() {
         done.send(()).unwrap();
     });
     result
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(5))
         .expect("image state comparison must complete");
 }

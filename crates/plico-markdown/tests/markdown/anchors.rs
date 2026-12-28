@@ -3,11 +3,7 @@ mod anchor_document;
 
 use anchor_document::{filler, resolve};
 use plico_markdown::{AnchorResolver, Stream};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticRole, UiEvent,
-    WheelDeltaMode,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 fn panel(ui: &mut Ui<'_>, stream: &mut Stream, anchor: Option<AnchorResolver<'_>>) {
     scroll().size_full().show(ui, |ui| {
@@ -44,11 +40,7 @@ fn visible<V: TreeView>(ui: &TreeTester<V>, label: &str) -> bool {
 }
 
 fn top<V: TreeView>(ui: &mut TreeTester<V>) {
-    ui.send_event(UiEvent::scroll(
-        Point { x: 60., y: 80. },
-        [0., -10000.],
-        WheelDeltaMode::Pixel,
-    ));
+    ui.send_event(UiEvent::scroll_pixels(Point::new(60., 80.), [0., -10000.]));
     assert_eq!(offsets(ui), vec![0.]);
 }
 
@@ -58,10 +50,7 @@ fn heading_links_resolve_formatted_unicode_slugs_without_an_external_effect() {
         "[Jump](#B%C3%BCcher-%E7%AB%A0_42)\n\n{}# *Bücher* 章_42!\n\nEnd.",
         filler()
     );
-    let mut ui = TreeTester::with_viewport(
-        Preview(crate::stream(&markdown, true)),
-        Size::new(400., 200.),
-    );
+    let mut ui = TreeTester::with_viewport(Preview(crate::stream(&markdown, true)), (400., 200.));
     assert!(!visible(&ui, "Bücher 章_42!"));
     click(&mut ui, "Jump");
     ui.frame();
@@ -84,45 +73,30 @@ fn programmatic_anchor_is_one_shot_and_can_be_reissued() {
     let markdown = format!("# Intro\n\n{}# Target\n\nEnd.", filler());
     let mut stream = crate::stream(&markdown, true);
     stream.reveal_anchor("#TARGET");
-    let mut ui = TreeTester::with_viewport(Preview(stream), Size::new(400., 200.));
+    let mut ui = TreeTester::with_viewport(Preview(stream), (400., 200.));
     assert!(visible(&ui, "Target"));
     top(&mut ui);
     ui.source.request_rebuild();
     ui.frame();
     assert_eq!(offsets(&ui), vec![0.]);
-    ui.source
-        .update(|preview| preview.0.reveal_anchor("target"));
-    ui.frame();
+    ui.update(|preview| preview.0.reveal_anchor("target"));
     assert!(visible(&ui, "Target"));
 }
 
 #[test]
 fn streamed_anchor_waits_for_a_finished_matching_heading() {
     let markdown = format!("[Jump](#target)\n\n{}", filler());
-    let mut ui = TreeTester::with_viewport(
-        Preview(crate::stream(&markdown, false)),
-        Size::new(400., 200.),
-    );
+    let mut ui = TreeTester::with_viewport(Preview(crate::stream(&markdown, false)), (400., 200.));
     for name in ["Tab", "Enter"] {
-        assert!(
-            ui.source
-                .handle_event(UiEvent::Key(KeyEvent::logical(
-                    KeyPhase::Down,
-                    name,
-                    Modifiers::empty()
-                )))
-                .handled
-        );
+        ui.handle_event(UiEvent::key_down(name, Modifiers::empty()))
+            .assert_handled();
     }
     ui.frame();
     assert_eq!(offsets(&ui), vec![0.]);
 
-    ui.source.update(|preview| preview.0.push("# Target"));
-    ui.frame();
+    ui.update(|preview| preview.0.push("# Target"));
     assert_eq!(offsets(&ui), vec![0.]);
-    ui.source
-        .update(|preview| preview.0.push(" pending\n\n# Target\n\n"));
-    ui.frame();
+    ui.update(|preview| preview.0.push(" pending\n\n# Target\n\n"));
     assert!(visible(&ui, "Target"));
     assert!(ui.source.take_effect().is_none());
 }
@@ -134,15 +108,11 @@ fn matching_anchor_names_in_neighboring_previews_stay_scoped() {
         second: Stream,
     }
     impl TreeView for Pair {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             row().size_full().show(ui, |ui| {
                 for (key, stream) in [("left", &mut self.first), ("right", &mut self.second)] {
-                    column()
-                        .key(key)
-                        .width(0.)
-                        .grow(1.)
-                        .height_full()
-                        .show(ui, |ui| panel(ui, stream, None));
+                    column().key(key).flex_width().height_full().show(ui, |ui| panel(ui, stream, None));
                 }
             });
         }
@@ -152,7 +122,7 @@ fn matching_anchor_names_in_neighboring_previews_stay_scoped() {
         &format!("[Right jump](#target)\n\n{}# Target\n\nEnd.", filler()),
         true,
     );
-    let mut ui = TreeTester::with_viewport(Pair { first, second }, Size::new(480., 200.));
+    let mut ui = TreeTester::with_viewport(Pair { first, second }, (480., 200.));
     click(&mut ui, "Right jump");
     ui.frame();
     let offsets = offsets(&ui);
@@ -168,10 +138,7 @@ fn jumps_to_a_heading_inside_a_list_in_a_long_quote_before_a_duplicate() {
         "[Jump](#chapitre-%E7%AB%A0)\n\n{preceding}> - Introduction\n>   \n>   ### *Chapitre* 章!\n>   \n>   After the nested heading.\n\n{}### Chapitre 章\n",
         filler(),
     );
-    let mut ui = TreeTester::with_viewport(
-        Preview(crate::stream(&markdown, true)),
-        Size::new(400., 200.),
-    );
+    let mut ui = TreeTester::with_viewport(Preview(crate::stream(&markdown, true)), (400., 200.));
     assert!(!visible(&ui, "Chapitre 章!"));
 
     click(&mut ui, "Jump");
@@ -193,17 +160,12 @@ fn jumps_to_a_heading_inside_a_list_in_a_long_quote_before_a_duplicate() {
 #[test]
 fn streamed_nested_heading_can_change_before_its_line_is_closed() {
     let markdown = format!("[Jump](#target)\n\n{}- Group\n  ## Target", filler());
-    let mut ui = TreeTester::with_viewport(
-        Preview(crate::stream(&markdown, false)),
-        Size::new(400., 200.),
-    );
+    let mut ui = TreeTester::with_viewport(Preview(crate::stream(&markdown, false)), (400., 200.));
     click(&mut ui, "Jump");
     ui.frame();
     assert_eq!(offsets(&ui), vec![0.]);
 
-    ui.source
-        .update(|preview| preview.0.push(" pending\n  ## Target\n"));
-    ui.frame();
+    ui.update(|preview| preview.0.push(" pending\n  ## Target\n"));
     assert!(visible(&ui, "Target"));
     assert!(ui.source.take_effect().is_none());
 }
@@ -240,7 +202,7 @@ End.",
             stream: crate::stream(&markdown, true),
             resolve: &resolve,
         },
-        Size::new(400., 200.),
+        (400., 200.),
     );
     click(&mut ui, "Click here");
     ui.frame();
@@ -249,14 +211,11 @@ End.",
     assert!(ui.source.take_effect().is_none());
 
     top(&mut ui);
-    ui.source.update(|view| view.stream.reveal_anchor("target"));
-    ui.frame();
+    ui.update(|view| view.stream.reveal_anchor("target"));
     assert!(visible(&ui, "Destination ^Case"));
 
     top(&mut ui);
-    ui.source
-        .update(|view| view.stream.reveal_anchor("FOREIGN"));
-    ui.frame();
+    ui.update(|view| view.stream.reveal_anchor("FOREIGN"));
     assert!(visible(&ui, "Foreign"));
 }
 
@@ -273,19 +232,18 @@ fn unresolved_custom_anchor_retries_as_the_stream_grows_then_settles() {
             stream: crate::stream(&markdown, false),
             resolve: &resolve,
         },
-        Size::new(400., 200.),
+        (400., 200.),
     );
     click(&mut ui, "Jump");
     ui.frame();
     assert_eq!(offsets(&ui), vec![0.]);
 
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.stream.push(
             "New destination ^Late
 ",
         )
     });
-    ui.frame();
     assert!(visible(&ui, "New destination ^Late"));
     top(&mut ui);
     ui.source.request_rebuild();
@@ -314,39 +272,29 @@ fn custom_list_items_reveal_the_item_and_table_rows_or_cells_reveal_the_table() 
             stream: crate::stream(&markdown, true),
             resolve: &resolve,
         },
-        Size::new(400., 200.),
+        (400., 200.),
     );
-    ui.source.update(|view| view.stream.reveal_anchor("#^item"));
-    ui.frame();
+    ui.update(|view| view.stream.reveal_anchor("#^item"));
     assert!(visible(&ui, "Current ^item"));
 
     top(&mut ui);
-    ui.source.update(|view| view.stream.reveal_anchor("^row"));
-    ui.frame();
+    ui.update(|view| view.stream.reveal_anchor("^row"));
     assert!(visible(&ui, "Header"));
     assert!(!visible(&ui, "Target ^cell"));
     let row_offsets = ui.scroll_offsets(ScrollAxis::Vertical);
 
     let (port, _, _) = ui.scroll_viewports(ScrollAxis::Horizontal)[0];
-    assert!(
-        ui.source
-            .handle_event(UiEvent::scroll(
-                Point {
-                    x: port.center().x,
-                    y: (port.y0 + 15.).min(port.y1)
-                },
-                [30., 0.],
-                WheelDeltaMode::Pixel
-            ))
-            .handled
-    );
+    ui.handle_event(UiEvent::scroll_pixels(
+        Point::new(port.center().x, (port.y0 + 15.).min(port.y1)),
+        [30., 0.],
+    ))
+    .assert_handled();
     ui.frame();
     let horizontal_offset = ui.scroll_offsets(ScrollAxis::Horizontal)[0];
     assert!(horizontal_offset > 0.);
 
     top(&mut ui);
-    ui.source.update(|view| view.stream.reveal_anchor("^cell"));
-    ui.frame();
+    ui.update(|view| view.stream.reveal_anchor("^cell"));
     assert_eq!(ui.scroll_offsets(ScrollAxis::Vertical), row_offsets);
     assert_eq!(
         ui.scroll_offsets(ScrollAxis::Horizontal)[0],

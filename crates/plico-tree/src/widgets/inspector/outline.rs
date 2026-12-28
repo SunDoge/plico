@@ -69,7 +69,7 @@ impl Outline {
         let mut open = expanded.get(&self.id).copied().unwrap_or(depth < 2);
         let initial = open;
         ui.keyed(self.id, |ui| {
-            if tree_item(
+            tree_item(
                 ui,
                 &self.name,
                 *selected == Some(self.id),
@@ -77,11 +77,7 @@ impl Outline {
                 depth,
                 |_| {},
             )
-            .clicked()
-            {
-                *selected = Some(self.id);
-                ui.request_rebuild();
-            }
+            .on_click(ui, || *selected = Some(self.id));
         });
         if initial != open {
             expanded.insert(self.id, open);

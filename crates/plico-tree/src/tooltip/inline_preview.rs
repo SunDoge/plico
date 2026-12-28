@@ -131,13 +131,6 @@ impl WidgetSpec for InlineLayer {
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
         let changed = self != *widget;
         *widget = self;
-        (
-            if changed {
-                DirtyFlags::LAYOUT | DirtyFlags::PAINT
-            } else {
-                DirtyFlags::empty()
-            },
-            (),
-        )
+        (DirtyFlags::LAYOUT_PAINT.only_if(changed), ())
     }
 }

@@ -122,12 +122,11 @@ impl BrowserVideoPlayer {
     pub fn pause(&self) {
         self.element.pause();
     }
-    pub fn playing(&self) -> bool {
-        self.element.is_playing()
-    }
-    /// Playback intent persists while visibility or reduced motion holds the media.
-    pub fn wants_playback(&self) -> bool {
-        self.element.wants_playback()
+    plico::field_getters! {
+        (&self);
+        playing: bool => self.element.is_playing(),
+        /// Playback intent persists while visibility or reduced motion holds the media.
+        wants_playback: bool => self.element.wants_playback(),
     }
     pub fn state(&self) -> BrowserVideoState {
         match self.element.state().as_str() {

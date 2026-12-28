@@ -128,6 +128,7 @@ impl TerminalWidget {
 }
 
 /// Positions in shell characters, which can differ from both grid cells and bytes.
+#[derive(Default)]
 struct RowOffsets {
     used: usize,
     cursor: usize,
@@ -136,11 +137,7 @@ struct RowOffsets {
 
 impl RowOffsets {
     fn measure(terminal: &Terminal, line: i32, cursor: Pos, target: Pos, wrapped: bool) -> Self {
-        let mut result = Self {
-            used: 0,
-            cursor: 0,
-            target: 0,
-        };
+        let mut result = Self::default();
         let mut count = 0;
         for (col, square) in terminal.grid[Line(line)].inner.iter().enumerate() {
             if matches!(square.wide(), Wide::Spacer | Wide::LeadingSpacer) {

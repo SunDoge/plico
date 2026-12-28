@@ -88,7 +88,7 @@ fn compile_module(source: &str, extra: &str) -> Result<Module, ScriptError> {
 #[cfg(feature = "compiler")]
 fn ui_source(source: &str, extra: &str) -> String {
     [
-        crate::content::value_types(false),
+        content::value_types(false),
         host::UiCommand::declaration(),
         UiColor::declaration(),
         UiAlign::declaration(),
@@ -98,7 +98,7 @@ fn ui_source(source: &str, extra: &str) -> String {
         UiBuilder::declaration(),
         extra.into(),
         // Project visibility is implicit in the single-file grammar.
-        crate::content::ui_api((!source.is_empty()).then_some(source)).replace("pub ", ""),
+        content::ui_api((!source.is_empty()).then_some(source)).replace("pub ", ""),
         include_str!("scopes.tyl").into(),
         source.into(),
     ]

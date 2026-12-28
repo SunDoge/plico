@@ -1,50 +1,16 @@
 use crate::{line_or_pixel_wheel as event, vertical_offset as offset};
-use plico_tree::testing::TestView;
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerPhase, SemanticAction, SemanticRole,
-    UiEvent, WheelDeltaMode,
-};
-use plico_tree::{
-    Size, TreeTester,
-    prelude::*,
-    widgets::ScrollAxis::{Horizontal, Vertical},
-};
+use plico_renderer::GesturePhase;
+use plico_tree::widgets::ScrollAxis::{Horizontal, Vertical};
 
 const HALF: Duration = Duration::from_millis(80);
 const FULL: Duration = Duration::from_millis(160);
 
-struct Demo {
-    count: usize,
-    built: Vec<usize>,
-}
-
-impl TreeView for Demo {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        self.built.clear();
-        column().align(Align::Start).show(ui, |ui| {
-            column().width(240.).show(ui, |ui| {
-                each(0..self.count)
-                    .item_height(40.)
-                    .height(180.)
-                    .show(ui, |ui, index| {
-                        self.built.push(index);
-                        text(format!("Item {index}")).show(ui);
-                    });
-            });
-        });
-    }
-}
-
-fn setup() -> TreeTester<Demo> {
-    TreeTester::with_viewport(
-        Demo {
-            count: 10_000,
-            built: Vec::new(),
-        },
-        Size::new(400., 300.),
-    )
+fn setup() -> TreeTester<super::virtual_list::FixedList> {
+    super::virtual_list::fixed_list(|ui, label| {
+        text(label).show(ui);
+    })
 }
 
 fn notch(delta: f64) -> UiEvent {
@@ -53,7 +19,7 @@ fn notch(delta: f64) -> UiEvent {
 
 fn send<V: TreeView>(ui: &mut TreeTester<V>, event: UiEvent) -> bool {
     ui.source.prepare_for_input(&mut ui.text, &event).unwrap();
-    ui.source.handle_event(event).handled
+    ui.handle_event(event).handled
 }
 
 #[test]
@@ -195,13 +161,10 @@ fn reduced_motion_snaps_pending_target_and_future_wheels() {
     ui.advance(Duration::from_millis(40));
     ui.source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
+        .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
     assert_eq!(offset(&ui), 4000.);
     // Preference changes and the next wheel event can arrive in one batch.
-    assert!(ui.source.handle_event(notch(200.)).handled);
+    ui.handle_event(notch(200.)).assert_handled();
     ui.frame();
     assert_eq!(offset(&ui), 4200.);
     assert!(!ui.frame_pending());
@@ -212,8 +175,7 @@ fn shrinking_content_cancels_out_of_range_motion() {
     let mut ui = setup();
     assert!(send(&mut ui, notch(4000.)));
     ui.advance(Duration::from_millis(40));
-    ui.source.update(|view| view.count = 1);
-    ui.frame();
+    ui.update(|view| view.count = 1);
     assert_eq!(offset(&ui), 0.);
     assert!(!ui.frame_pending());
     ui.advance(FULL);
@@ -230,7 +192,7 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
         .0
         .center();
     let pointer =
-        |phase, y| UiEvent::mouse_drag(phase, Point { x: position.x, y }, Modifiers::empty());
+        |phase, y| UiEvent::mouse_drag(phase, Point::new(position.x, y), Modifiers::empty());
     assert!(send(&mut ui, pointer(PointerPhase::Down, position.y)));
     ui.frame();
     assert_eq!(offset(&ui), 3500.);
@@ -243,7 +205,7 @@ fn grabbing_thumb_interrupts_animation_and_dragging_is_direct() {
 
 #[test]
 fn nested_smooth_ports_chain_to_ancestors_and_settle() {
-    let view = TestView(|ui| {
+    let mut ui = TreeTester::render((400., 300.), |ui| {
         column().align(Align::Start).show(ui, |ui| {
             scroll().size(240., 180.).show(ui, |ui| {
                 box_().height(100.).show(ui);
@@ -256,8 +218,7 @@ fn nested_smooth_ports_chain_to_ancestors_and_settle() {
             });
         });
     });
-    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
-    let event = UiEvent::scroll(Point { x: 20., y: 110. }, [0., 320.], WheelDeltaMode::Line);
+    let event = UiEvent::scroll(Point::new(20., 110.), [0., 320.], WheelDeltaMode::Line);
     assert!(send(&mut ui, event));
     ui.frame();
     assert_eq!(ui.scroll_offsets(Vertical), [0., 0.]);
@@ -271,7 +232,7 @@ fn nested_smooth_ports_chain_to_ancestors_and_settle() {
 
 #[test]
 fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
-    let view = TestView(|ui| {
+    let mut ui = TreeTester::render((400., 300.), |ui| {
         column().align(Align::Start).show(ui, |ui| {
             scroll().size(240., 180.).show(ui, |ui| {
                 for index in 0..20 {
@@ -283,12 +244,10 @@ fn focusing_a_control_cancels_scroll_and_reveals_it_immediately() {
             });
         });
     });
-
-    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     assert!(send(&mut ui, notch(400.)));
     assert!(ui.frame_pending());
     let target = ui.node_id(SemanticRole::Button, "Item 19");
-    ui.perform_action(SemanticAction::Focus { target });
+    ui.focus(target);
     let (_, offset, range) = ui.scroll_viewports(Vertical)[0];
     assert_eq!(offset, range);
     // The focus ring can still animate after the viewport has settled.
@@ -342,21 +301,18 @@ fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
 
 #[test]
 fn precise_contact_stops_both_axes_of_only_the_port_under_the_pointer() {
-    let view = TestView(|ui| {
+    let mut ui = TreeTester::render((400., 300.), |ui| {
         row().gap(12.).show(ui, |ui| {
             for key in ["left", "right"] {
                 scroll()
                     .key(key)
-                    .size(120., 120.)
+                    .square(120.)
                     .both_axes()
-                    .show(ui, |ui| {
-                        box_().size(820., 820.).show(ui);
-                    });
+                    .child(box_().square(820.))
+                    .show(ui);
             }
         });
     });
-
-    let mut ui = TreeTester::with_viewport(view, Size::new(400., 300.));
     let UiEvent::Wheel(mut wheel) = notch(400.) else {
         unreachable!();
     };

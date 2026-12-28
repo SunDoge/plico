@@ -22,3 +22,14 @@ pub enum Look {
     Cupertino,
     Material,
 }
+
+impl Look {
+    /// Resolve an explicit cupertino flag.
+    pub const fn from_cupertino(cupertino: bool) -> Self {
+        if cupertino {
+            Self::Cupertino
+        } else {
+            Self::Material
+        }
+    }
+}

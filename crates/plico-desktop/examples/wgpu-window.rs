@@ -39,15 +39,10 @@ fn content(ui: &mut Ui<'_>, count: &mut i32, value: &mut String, animated: &mut 
                 text("拖动选择文字 · 双击选词 · 三击选段落 · Ctrl+C 复制").font_size(14.).color(Color::Muted).show(ui);
                 text_input("Native input", value).placeholder("Type here · 中文 · 日本語").show(ui);
                 row().gap(10.).show(ui, |ui| {
-                    if button("Increment").primary().show(ui).clicked() {
-                        *count += 1;
-                    }
-                    if button("Reset").ghost().show(ui).clicked() {
-                        *count = 0;
-                    }
-                    if button(if *animated { "Pause effect" } else { "Animate effect" }).ghost().show(ui).clicked() {
-                        *animated = !*animated;
-                    }
+                    button("Increment").primary().on_click(|| *count += 1).show(ui);
+                    button("Reset").ghost().on_click(|| *count = 0).show(ui);
+                    button(if *animated { "Pause effect" } else { "Animate effect" }).ghost()
+                        .toggle_on_click(animated).show(ui);
                 });
                 shader(&PROGRESS).size(380., 12.).radius(6.).clip(true).values(&[count.rem_euclid(11) as f32 / 10.])
                     .animated(*animated).show(ui).expect("valid progress shader");
@@ -56,11 +51,9 @@ fn content(ui: &mut Ui<'_>, count: &mut i32, value: &mut String, animated: &mut 
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run_source(
-        TreeSource::with_clock(Counter::default(), plico::SystemClock::default()),
-        plico_desktop::WindowOptions::new()
-            .title("Plico — wgpu shared host")
-            .initial_inner_size(620, 480)
+    plico_desktop::run_tree(
+        Counter::default(),
+        plico_desktop::WindowOptions::titled("Plico — wgpu shared host", 620, 480)
             .min_inner_size(520, 450),
     )
 }

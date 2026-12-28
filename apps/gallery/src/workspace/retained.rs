@@ -19,7 +19,7 @@ impl Workspace {
                 "Choose a project, adjust its preferences, and save your changes.",
             )).font_size(size).color(Color::Muted).show(ui);
         });
-        scroll().height(0.).min_height(0.).grow(1.).width_full().show(ui, |ui| {
+        scroll().flex_height().min_height(0.).width_full().show(ui, |ui| {
             column().width_full().padding_y(space * 2.).padding_right(space * 6.).gap(space * 7.).show(ui, |ui| {
                 self.show_projects(ui, locale, space, size);
                 if let Some(project) = self.projects.iter_mut()
@@ -49,28 +49,26 @@ impl Workspace {
         column().gap(space * 3.).show(ui, |ui| {
             text(locale.text("projects", "Projects")).font_size(size + 2.).weight(650).show(ui);
             if self.projects.iter().all(|p| p.archived) {
-                panel(None, None, |ui| {
+                panel().show(ui, |ui| {
                     column().gap(space * 3.).padding(space * 3.).show(ui, |ui| {
-                        icon(&icons::FOLDER).size(28., 28.).color(Color::Muted).show(ui);
+                        icon(&icons::FOLDER).square(28.).color(Color::Muted).show(ui);
                         text(locale.text("no-active-projects", "No active projects")).font_size(size + 2.).weight(600)
                             .show(ui);
                         text(locale.text(
                             "your-projects-are-archived-restore-them-to-continue",
                             "Your projects are archived. Restore them to continue.",
                         )).font_size(size).color(Color::Muted).show(ui);
-                        if action(
+                        action(
                             locale.text("restore-projects", "Restore projects"),
                             &icons::ARCHIVE_RESTORE,
-                        ).show(ui).clicked()
-                        {
+                        ).on_click(|| {
                             for project in &mut self.projects {
                                 project.archived = false;
                             }
                             self.selected = self.projects.first().map_or(0, |project| project.id);
-                            ui.request_rebuild();
-                        }
+                        }).show(ui);
                     });
-                }).show(ui);
+                });
                 return;
             }
 
@@ -94,15 +92,15 @@ impl Workspace {
 fn project_tile(ui: &mut Ui<'_>, project: &Project, selected: bool, space: f32, size: f32) -> bool {
     let radius = f32::from(ui.theme().metrics.radius);
     let accent = if selected { Color::Accent } else { Color::Muted };
-    button_base(project.name.as_str()).key(project.id).width(0.).grow(1.).min_width(140.).min_height(104.)
-        .padding(space * 4.).radius(radius).align(Align::Start).selected(selected)
+    button_base(project.name.as_str()).key(project.id).flex_width().min_width(140.).min_height(104.).padding(space * 4.)
+        .radius(radius).align(Align::Start).selected(selected)
         .background(if selected { Color::Selection } else { Color::Panel }).border(
         1.,
         if selected { Color::Accent } else { Color::Border },
     ).hover_background(Color::ControlHover).pressed_background(Color::ControlPressed).show_children(ui, |ui| {
         column().width_full().min_width(0.).gap(space * 3.).show(ui, |ui| {
             row().width_full().min_width(0.).gap(space).show(ui, |ui| {
-                icon(&icons::FOLDER).size(16., 16.).color(accent).show(ui);
+                icon(&icons::FOLDER).square(16.).color(accent).show(ui);
                 text(project.name.as_str()).grow(1.).ellipsis(true).font_size(size).weight(650)
                     .color(if selected { Color::Accent } else { Color::Foreground }).semantic_hidden().show(ui);
             });
@@ -124,8 +122,8 @@ fn preferences(
         &locale.text("project-preferences", "Project preferences"),
         Some(&locale.text("workspace-preferences-description", "Changes apply only to the selected project.")),
         |ui| {
-            row().padding_y(space * 4.).gap(space * 2.).align(Align::Center).show(ui, |ui| {
-                icon(&icons::FOLDER).size(18., 18.).color(Color::Accent).show(ui);
+            control_row(space * 2.).padding_y(space * 4.).show(ui, |ui| {
+                icon(&icons::FOLDER).square(18.).color(Color::Accent).show(ui);
                 text(project.name.as_str()).font_size(size).weight(650).grow(1.).show(ui);
                 text(locale.text("workspace-selected-project", "Selected project")).font_size(size)
                     .color(Color::Muted).show(ui);
@@ -170,7 +168,7 @@ fn save_actions(
     size: f32,
 ) {
     let dirty = project.draft != project.saved;
-    row().padding_y(space * 4.).gap(space * 3.).wrap(true).align(Align::Center).show(ui, |ui| {
+    control_row(space * 3.).padding_y(space * 4.).wrap(true).show(ui, |ui| {
         let status = if dirty {
             locale.text("unsaved-changes", "Unsaved changes")
         } else {
@@ -178,14 +176,10 @@ fn save_actions(
         };
         text(status).font_size(size).color(if dirty { Color::Accent } else { Color::Muted }).grow(1.).show(ui);
         row().gap(space * 2.).wrap(true).show(ui, |ui| {
-            button(locale.text("reset-changes", "Reset changes")).ghost().disabled(!dirty).show(ui)
-                .on_click(ui, || project.draft = project.saved);
-            if action(locale.text("save-changes", "Save changes"), &icons::SAVE).primary().disabled(!dirty).show(ui)
-                .clicked()
-            {
-                project.saved = project.draft;
-                ui.request_rebuild();
-            }
+            button(locale.text("reset-changes", "Reset changes")).ghost().disabled(!dirty)
+                .on_click(|| project.draft = project.saved).show(ui);
+            action(locale.text("save-changes", "Save changes"), &icons::SAVE).primary().disabled(!dirty)
+                .on_click(|| project.saved = project.draft).show(ui);
         });
     });
 }

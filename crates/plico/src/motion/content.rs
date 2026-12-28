@@ -10,19 +10,10 @@ pub struct ContentTransitionFrame<T> {
 
 /// A timed transition between discrete content values, sampled by the
 /// declaration clock. The owner chooses how to draw and ease each frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(crate::Defaults, Clone, Copy, Debug, PartialEq)]
 pub struct ContentTransition<T> {
     current: Option<(T, T)>,
     started: Option<Duration>,
-}
-
-impl<T> Default for ContentTransition<T> {
-    fn default() -> Self {
-        Self {
-            current: None,
-            started: None,
-        }
-    }
 }
 
 impl<T: Copy + Eq> ContentTransition<T> {

@@ -214,32 +214,13 @@ pub struct Theme {
     pub danger: u32,
     pub metrics: Metrics,
 }
+
 impl Default for Theme {
     fn default() -> Self {
-        Self {
-            foreground: 0x18181b,
-            surface: 0xf8f8fa,
-            accent: 0x2563eb,
-            inactive_accent: None,
-            on_accent: 0xffffff,
-            muted: 0x686870,
-            panel: 0xffffff,
-            control: 0xf4f4f5,
-            selection: 0xdce7fc,
-            border: 0xe1e1e6,
-            control_hover: 0xe9e9ec,
-            control_pressed: 0xdddde1,
-            accent_hover: 0x1d4ed8,
-            accent_pressed: 0x1e40af,
-            focus: 0x87a9f4,
-            info: 0x1d4ed8,
-            success: 0x16a34a,
-            warning: 0xd97706,
-            danger: 0xdc2626,
-            metrics: Metrics::default(),
-        }
+        Self::light()
     }
 }
+
 impl Theme {
     /// Follow native contrast preferences without accumulating adjustments.
     /// MyGO ui/preferences.go uses 45% foreground for borders and 40% for
@@ -259,36 +240,58 @@ impl Theme {
         self
     }
     pub fn light() -> Self {
-        Self::default()
+        Self::from_dark(false)
     }
-    /// Whether the window surface reads as dark, using sRGB luminance weights.
-    pub fn is_dark(self) -> bool {
-        let [r, g, b] = [16, 8, 0].map(|shift| ((self.surface >> shift) & 255) as f32);
-        0.2126 * r + 0.7152 * g + 0.0722 * b < 128.
+
+    /// Select colors from (light, dark) pairs. Use one selector per palette
+    /// so both values for a role live together, including for custom themes.
+    pub fn color_pair<T>(dark: bool) -> impl Fn(T, T) -> T {
+        move |day, night| if dark { night } else { day }
     }
-    pub fn dark() -> Self {
+
+    /// Choose the standard palette for the host's dark-mode preference.
+    pub fn from_dark(dark: bool) -> Self {
+        let color = Self::color_pair(dark);
         Self {
-            foreground: 0xf4f4f5,
-            surface: 0x171719,
-            accent: 0x3b82f6,
+            foreground: color(0x18181b, 0xf4f4f5),
+            surface: color(0xf8f8fa, 0x171719),
+            accent: color(0x2563eb, 0x3b82f6),
             inactive_accent: None,
-            on_accent: 0x0b1020,
-            muted: 0xa1a1aa,
-            panel: 0x202023,
-            control: 0x28282c,
-            selection: 0x264273,
-            border: 0x39393f,
-            control_hover: 0x323236,
-            control_pressed: 0x3c3c41,
-            accent_hover: 0x60a5fa,
-            accent_pressed: 0x427fea,
-            focus: 0x436da1,
-            info: 0x93c5fd,
-            success: 0x22c55e,
-            warning: 0xf59e0b,
-            danger: 0xef4444,
+            on_accent: color(0xffffff, 0x0b1020),
+            muted: color(0x686870, 0xa1a1aa),
+            panel: color(0xffffff, 0x202023),
+            control: color(0xf4f4f5, 0x28282c),
+            selection: color(0xdce7fc, 0x264273),
+            border: color(0xe1e1e6, 0x39393f),
+            control_hover: color(0xe9e9ec, 0x323236),
+            control_pressed: color(0xdddde1, 0x3c3c41),
+            accent_hover: color(0x1d4ed8, 0x60a5fa),
+            accent_pressed: color(0x1e40af, 0x427fea),
+            focus: color(0x87a9f4, 0x436da1),
+            info: color(0x1d4ed8, 0x93c5fd),
+            success: color(0x16a34a, 0x22c55e),
+            warning: color(0xd97706, 0xf59e0b),
+            danger: color(0xdc2626, 0xef4444),
             metrics: Metrics::default(),
         }
+    }
+
+    /// Whether the window surface reads as dark, using sRGB luminance weights.
+    pub fn is_dark(self) -> bool {
+        self.surface_brightness() < 128.
+    }
+
+    pub(crate) fn surface_brightness(&self) -> f32 {
+        let [_, r, g, b] = self.surface.to_be_bytes().map(f32::from);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    pub(crate) fn shader_rgb(&self, color: Color) -> [f32; 3] {
+        let [r, g, b, _] = self.resolve_rgba(color).to_be_bytes();
+        [r, g, b].map(|value| f32::from(value) / 255.)
+    }
+    pub fn dark() -> Self {
+        Self::from_dark(true)
     }
     pub fn same_colors(mut self, other: Self) -> bool {
         self.metrics = other.metrics;
@@ -328,9 +331,7 @@ impl Theme {
     /// Resolve any color (literal or semantic token) and scale its alpha by
     /// `alpha` in `0..=1`.
     pub fn with_alpha(self, color: Color, alpha: f32) -> Color {
-        let [r, g, b, a] = self.resolve_rgba(color).to_be_bytes();
-        let next = (f32::from(a) * alpha.clamp(0., 1.)).round().clamp(0., 255.) as u8;
-        Color::rgba(r, g, b, next)
+        Color::Rgba(self.resolve_rgba(color)).with_alpha(alpha)
     }
     /// Derive a soft, dark-mode-aware tinted surface from any semantic or
     /// literal color (for badges, callouts, and subtle highlights).

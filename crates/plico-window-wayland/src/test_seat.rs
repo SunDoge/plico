@@ -52,15 +52,15 @@ use wayland_server::{
     },
 };
 
-#[derive(Default)]
+#[derive(plico_renderer::Defaults)]
 struct SeatServer {
     seats: Vec<WlSeat>,
     keyboards: Vec<WlKeyboard>,
     toplevels: Vec<WlSurface>,
     xdg_surface: Option<XdgSurface>,
     xdg_toplevel: Option<XdgToplevel>,
-    keyboard_only: bool,
-    pointer_only: bool,
+    #[initial(wl_seat::Capability::Touch)]
+    capability: wl_seat::Capability,
     pointer: Option<WlPointer>,
     hold: Option<Hold>,
     surface: Option<WlSurface>,
@@ -98,6 +98,15 @@ struct SeatServer {
     primary_selections: Vec<usize>,
 }
 
+impl SeatServer {
+    fn with_capability(capability: wl_seat::Capability) -> Self {
+        Self {
+            capability,
+            ..Default::default()
+        }
+    }
+}
+
 macro_rules! globals {
     ($advertise:ident; $($ty:ty => $version:expr),* $(,)?) => {
         fn $advertise(handle: &DisplayHandle) {
@@ -127,18 +136,39 @@ globals!(
     XdgWmBase => 4
 );
 globals!(advertise_tablet; Manager => 1);
+/// Dropping the command channel unblocks the server before joining it.
+struct Compositor<C, T> {
+    tx: mpsc::Sender<C>,
+    worker: thread::JoinHandle<T>,
+}
+
+impl<C, T> Compositor<C, T> {
+    #[track_caller]
+    fn send(&self, command: C) {
+        self.tx.send(command).unwrap();
+    }
+
+    fn finish(self) -> T {
+        drop(self.tx);
+        self.worker.join().unwrap()
+    }
+}
+
 /// Keep the server on its own thread so client round trips can block.
-fn spawn_compositor<T: Send + 'static>(
-    serve: impl FnOnce(Display<SeatServer>, DisplayHandle, UnixStream) -> T + Send + 'static,
-) -> (WaylandLoop, thread::JoinHandle<T>) {
+fn spawn_compositor<C: Send + 'static, T: Send + 'static>(
+    serve: impl FnOnce(Display<SeatServer>, DisplayHandle, UnixStream, mpsc::Receiver<C>) -> T
+    + Send
+    + 'static,
+) -> (WaylandLoop, Compositor<C, T>) {
+    let (tx, rx) = mpsc::channel();
     let (server, socket) = UnixStream::pair().unwrap();
     let worker = thread::spawn(move || {
         let display = Display::<SeatServer>::new().unwrap();
         let handle = display.handle();
-        serve(display, handle, server)
+        serve(display, handle, server, rx)
     });
     let driver = WaylandLoop::from_connection(Connection::from_socket(socket).unwrap()).unwrap();
-    (driver, worker)
+    (driver, Compositor { tx, worker })
 }
 
 fn connect_seat_v5(handle: &mut DisplayHandle, socket: UnixStream) -> Client {
@@ -150,6 +180,41 @@ fn open_test_window(driver: &mut WaylandLoop) -> Key {
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::new()).unwrap();
     key
+}
+
+impl WaylandLoop {
+    #[track_caller]
+    fn wait_until(
+        &mut self,
+        what: impl std::fmt::Display,
+        mut ready: impl FnMut(&mut Self) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !ready(self) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            self.dispatch(Some(Duration::from_millis(10))).unwrap();
+        }
+    }
+
+    fn wait_configured(&mut self, key: Key) {
+        self.wait_until("toplevel configure", |driver| {
+            driver.state.windows[&key].configured
+        });
+    }
+
+    fn drain_events(&mut self, key: Key) -> impl Iterator<Item = plico_window::WindowEvent> {
+        self.events(key).unwrap().0.drain(..)
+    }
+
+    #[track_caller]
+    fn receive<T>(&mut self, rx: &mpsc::Receiver<T>) -> T {
+        let mut packet = None;
+        self.wait_until("compositor reply", |_| {
+            packet = rx.try_recv().ok();
+            packet.is_some()
+        });
+        packet.unwrap()
+    }
 }
 
 fn dispatch_until_stopped(
@@ -185,13 +250,7 @@ impl GlobalDispatch<WlSeat, ()> for SeatServer {
         init: &mut DataInit<'_, Self>,
     ) {
         let seat = init.init(id, ());
-        seat.capabilities(if state.keyboard_only {
-            wl_seat::Capability::Keyboard
-        } else if state.pointer_only {
-            wl_seat::Capability::Pointer
-        } else {
-            wl_seat::Capability::Touch
-        });
+        seat.capabilities(state.capability);
         state.seats.push(seat);
     }
 }
@@ -485,9 +544,8 @@ impl Dispatch<XdgActivationTokenV1, ()> for SeatServer {
 
 #[test]
 fn activation_waits_for_mapping_and_releases_each_request() {
-    let (stop, rx) = mpsc::channel::<()>();
     let (events, observed) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, rx| {
         advertise(&dh);
         advertise_activation(&dh);
         connect_seat_v5(&mut dh, server);
@@ -507,19 +565,17 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     driver.command(first, WindowCommand::Show);
     driver.command(first, WindowCommand::Show);
     let expect = |driver: &mut WaylandLoop, event: &str| {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-            if let Ok(actual) = observed.try_recv() {
-                assert_eq!(actual, event);
-                return;
-            }
-        }
-        panic!("no activation event {event}");
+        assert_eq!(driver.receive(&observed), event);
     };
-    expect(&mut driver, "request");
-    expect(&mut driver, "app dev.plico.ActivationTest");
-    expect(&mut driver, "destroy");
+    let request = |driver: &mut WaylandLoop, options: &[&str]| {
+        expect(driver, "request");
+        for item in options {
+            expect(driver, item);
+        }
+        expect(driver, "destroy");
+    };
+    let app = "app dev.plico.ActivationTest";
+    request(&mut driver, &[app]);
     assert!(observed.try_recv().is_err());
     let map = |driver: &mut WaylandLoop, key| {
         let window = driver.state.windows.get_mut(&key).unwrap();
@@ -534,17 +590,13 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     driver.command(second, WindowCommand::Show);
     assert!(driver.activate_with_token(second, "explicit"));
     map(&mut driver, second);
-    expect(&mut driver, "request");
-    expect(&mut driver, "app dev.plico.ActivationTest");
-    expect(&mut driver, "destroy");
+    request(&mut driver, &[app]);
     expect(&mut driver, "activate explicit");
     assert!(observed.try_recv().is_err());
 
     driver.open(third, options).unwrap();
     driver.command(third, WindowCommand::RequestAttention);
-    expect(&mut driver, "request");
-    expect(&mut driver, "source surface 2");
-    expect(&mut driver, "destroy");
+    request(&mut driver, &["source surface 2"]);
 
     driver.command(third, WindowCommand::Show);
     driver.command(third, WindowCommand::RequestAttention);
@@ -557,14 +609,8 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     ));
     driver.command(third, WindowCommand::Show);
     driver.command(third, WindowCommand::Show);
-    expect(&mut driver, "request");
-    expect(&mut driver, "app dev.plico.ActivationTest");
-    expect(&mut driver, "destroy");
-    expect(&mut driver, "request");
-    expect(&mut driver, "serial 73");
-    expect(&mut driver, "source surface 0");
-    expect(&mut driver, "app dev.plico.ActivationTest");
-    expect(&mut driver, "destroy");
+    request(&mut driver, &[app]);
+    request(&mut driver, &["serial 73", "source surface 0", app]);
     // Another actual input before the target maps supersedes its buffered
     // token. Repeated Show commands for one input still share one request.
     let seat = &mut driver.state.devices[0];
@@ -574,20 +620,14 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     seat.input.remember(next_input);
     driver.command(third, WindowCommand::Show);
     driver.command(third, WindowCommand::Show);
-    expect(&mut driver, "request");
-    expect(&mut driver, "serial 74");
-    expect(&mut driver, "source surface 0");
-    expect(&mut driver, "app dev.plico.ActivationTest");
-    expect(&mut driver, "destroy");
+    request(&mut driver, &["serial 74", "source surface 0", app]);
     map(&mut driver, third);
     expect(&mut driver, "activate generated 6");
     assert!(observed.try_recv().is_err());
 
     // Attention never borrows the recent input serial of another window.
     driver.command(third, WindowCommand::RequestAttention);
-    expect(&mut driver, "request");
-    expect(&mut driver, "source surface 2");
-    expect(&mut driver, "destroy");
+    request(&mut driver, &["source surface 2"]);
     expect(&mut driver, "activate generated 7");
 
     driver
@@ -600,8 +640,7 @@ fn activation_waits_for_mapping_and_releases_each_request() {
     driver.command(third, WindowCommand::RequestAttention);
     driver.sync_outputs().unwrap();
     assert!(observed.try_recv().is_err());
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 requests!(WlSurface, |state, req, init| {
@@ -727,14 +766,10 @@ fn releasing_a_surface_cancels_a_hold_and_continuous_scroll() {
 
 #[test]
 fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
-    let (leave, commands) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, commands| {
         advertise(&dh);
         connect_seat_v5(&mut dh, server);
-        let mut state = SeatServer {
-            pointer_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Pointer);
         let mut sent_press = false;
         loop {
             display.dispatch_clients(&mut state).unwrap();
@@ -761,36 +796,30 @@ fn mouse_release_can_open_a_popup_until_pointer_focus_leaves() {
     });
     let key = open_test_window(&mut driver);
     let mut wait_for = |phase| {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            driver.dispatch(Some(Duration::from_millis(25))).unwrap();
-            if driver.events(key).unwrap().0.drain(..).any(
+        driver.wait_until(format_args!("pointer phase {phase:?}"), |driver| {
+            driver.drain_events(key).any(
                 |packet| matches!(packet.event, UiEvent::Pointer(pointer) if pointer.phase == phase),
-            ) {
-                return driver.state.devices[0].input.recent().map(|grab| grab.serial);
-            }
-            assert!(Instant::now() < deadline, "missing pointer phase {phase:?}");
-        }
+            )
+        });
+        driver.state.devices[0]
+            .input
+            .recent()
+            .map(|grab| grab.serial)
     };
     assert_eq!(wait_for(PointerPhase::Up), Some(32));
-    leave.send(()).unwrap();
+    worker.send(());
     assert_eq!(wait_for(PointerPhase::Leave), None);
-    drop(leave);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 fn check_hold_cancellation(remove_surface: bool) {
     use plico_renderer::{GestureEvent, GesturePhase, Point};
 
-    let (stop, rx) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, rx| {
         advertise(&dh);
         advertise_gestures(&dh);
         connect_seat_v5(&mut dh, server);
-        let mut state = SeatServer {
-            pointer_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Pointer);
         let mut sent = false;
         let mut touch_requested = false;
         dispatch_until_stopped(&mut display, &mut state, &rx, |state| {
@@ -836,19 +865,12 @@ fn check_hold_cancellation(remove_surface: bool) {
         });
     });
     let key = open_test_window(&mut driver);
-    let until = Instant::now() + Duration::from_secs(2);
     let mut holds = Vec::new();
     let mut mouse = Vec::new();
     let mut wheel_started = false;
     let mut pointer_moved = false;
-    while (if remove_surface {
-        !wheel_started || !pointer_moved
-    } else {
-        holds.len() < 2
-    }) && Instant::now() < until
-    {
-        driver.dispatch(Some(Duration::from_millis(50))).unwrap();
-        for packet in driver.events(key).unwrap().0.drain(..) {
+    driver.wait_until("hold and pointer input", |driver| {
+        for packet in driver.drain_events(key) {
             match packet.event {
                 UiEvent::Gesture(gesture @ GestureEvent::Hold { .. }) => holds.push(gesture),
                 UiEvent::Wheel(wheel) => wheel_started |= wheel.phase == GesturePhase::Started,
@@ -864,7 +886,12 @@ fn check_hold_cancellation(remove_surface: bool) {
                 _ => {}
             }
         }
-    }
+        if remove_surface {
+            wheel_started && pointer_moved
+        } else {
+            holds.len() >= 2
+        }
+    });
     if remove_surface {
         assert!(wheel_started && pointer_moved);
         let mut wheel_cancelled = false;
@@ -910,10 +937,9 @@ fn check_hold_cancellation(remove_surface: bool) {
             ],
         );
     }
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
     let expected = |phase| GestureEvent::Hold {
-        position: Some(Point { x: 10.5, y: 12.25 }),
+        position: Some(Point::new(10.5, 12.25)),
         fingers: Some(3),
         phase,
     };
@@ -928,8 +954,7 @@ fn check_hold_cancellation(remove_surface: bool) {
 
 #[test]
 fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
-    let (advance, steps) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, steps| {
         advertise_shell(&dh);
         dh.create_global::<SeatServer, WlCompositor, _>(4, ());
         dh.create_global::<SeatServer, WlOutput, _>(3, false);
@@ -969,7 +994,7 @@ fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
                         surface.enter(portrait);
                         phase += 1;
                     }
-                    2 => {
+                    2 | 10 => {
                         surface.leave(landscape);
                         phase += 1;
                     }
@@ -989,10 +1014,6 @@ fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
                         dh.remove_global::<SeatServer>(portrait_global.take().unwrap());
                         phase += 1;
                     }
-                    10 => {
-                        surface.leave(landscape);
-                        phase += 1;
-                    }
                     _ => {}
                 }
             }
@@ -1008,27 +1029,18 @@ fn monitor_mode_tracks_surface_membership_mode_changes_and_hot_unplug() {
         (Some([1920, 1080]), Some(120_000), 1.),
         (None, None, 1.),
     ] {
-        let until = Instant::now() + Duration::from_secs(2);
-        loop {
-            let actual = (
+        driver.wait_until(format_args!("monitor state {expected:?}"), |driver| {
+            (
                 driver.monitor_size(key),
                 driver.monitor_refresh_millihertz(key),
                 driver.state.windows[&key].metrics.scale_factor,
-            );
-            if actual == expected {
-                break;
-            }
-            if Instant::now() >= until {
-                assert_eq!(actual, expected);
-            }
-            driver.dispatch(Some(Duration::from_millis(50))).unwrap();
-        }
+            ) == expected
+        });
         if expected.0.is_some() {
-            advance.send(()).unwrap();
+            worker.send(());
         }
     }
-    drop(advance);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 // Xcursor reads the search path from the environment. Isolate it from other
@@ -1124,9 +1136,8 @@ fn stationary_mouse_cursor_reloads_after_output_hot_unplug() {
 }
 
 fn mouse_cursor_follows_scale(legacy: bool) {
-    let (stop, rx) = mpsc::channel::<()>();
     let (scaled, result) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor::<(), _>(move |mut display, mut dh, server, rx| {
         let mut unplug = if legacy {
             advertise_shell(&dh);
             dh.create_global::<SeatServer, WlCompositor, _>(4, ());
@@ -1138,7 +1149,7 @@ fn mouse_cursor_follows_scale(legacy: bool) {
         };
         connect_seat_v5(&mut dh, server);
         let mut state = SeatServer {
-            pointer_only: true,
+            capability: wl_seat::Capability::Pointer,
             check_mouse_cursor: true,
             mouse_cursor_legacy: legacy,
             ..Default::default()
@@ -1170,7 +1181,7 @@ fn mouse_cursor_follows_scale(legacy: bool) {
     while Instant::now() < until {
         let dispatch = driver.dispatch(Some(Duration::from_millis(50)));
         if result.try_recv().is_ok() {
-            worker.join().unwrap();
+            worker.finish();
             return;
         }
         dispatch.unwrap();
@@ -1182,8 +1193,7 @@ fn mouse_cursor_follows_scale(legacy: bool) {
             );
         }
     }
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
     panic!("stationary mouse cursor did not reload after the compositor changed its scale");
 }
 
@@ -1268,8 +1278,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
     } else {
         (tablet_tool::Type::Pen, plico_renderer::TabletToolKind::Pen)
     };
-    let (stop, rx) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, rx| {
         advertise(&dh);
         if cursor_shape {
             advertise_cursor_shape(&dh);
@@ -1408,7 +1417,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
             }
         }
 
-        for packet in driver.events(key).unwrap().0.drain(..) {
+        for packet in driver.drain_events(key) {
             match packet.event {
                 UiEvent::Pointer(p) => {
                     events.push(p);
@@ -1422,8 +1431,7 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
             }
         }
     }
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
     use PointerPhase::*;
     let mut phases = vec![
         Enter, Down, Down, Cancel, Leave, Down, Move, Cancel, Down, Up, Down, Cancel,
@@ -1483,43 +1491,43 @@ fn pen_removal_and_touch_cancel(cursor_shape: bool, builtin_cursor: bool) {
 #[test]
 fn touch_and_pen_resize_without_dispatching_content_clicks() {
     let (tx, rx) = mpsc::channel();
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
-        advertise(&dh);
-        let client = connect_seat_v5(&mut dh, server);
-        let mut state = SeatServer::default();
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            shutdown.recv_timeout(Duration::from_millis(1))
-        {
-            display.dispatch_clients(&mut state).unwrap();
-            if let (Some(surface), Some(tablet), Some(touch)) =
-                (state.grips.first(), &state.tablet, state.touches.first())
-                && state.pen.is_none()
+    let (mut driver, worker) =
+        spawn_compositor::<(), _>(move |mut display, mut dh, server, shutdown| {
+            advertise(&dh);
+            let client = connect_seat_v5(&mut dh, server);
+            let mut state = SeatServer::default();
+            while let Err(mpsc::RecvTimeoutError::Timeout) =
+                shutdown.recv_timeout(Duration::from_millis(1))
             {
-                assert_eq!(state.grips.len(), 1, "only the right edge is enabled");
-                let (pen, device) =
-                    send_input(&client, &dh, surface, tablet, tablet_tool::Type::Pen);
-                pen.up();
-                pen.down(5);
-                pen.up();
-                pen.down(7);
-                pen.up();
-                pen.proximity_out();
-                pen.frame(7);
-                state.pen = Some((pen, device));
-                touch.down(8, 8, surface, 15, 3., 150.);
-                touch.frame();
-                touch.up(9, 9, 15);
-                touch.frame();
+                display.dispatch_clients(&mut state).unwrap();
+                if let (Some(surface), Some(tablet), Some(touch)) =
+                    (state.grips.first(), &state.tablet, state.touches.first())
+                    && state.pen.is_none()
+                {
+                    assert_eq!(state.grips.len(), 1, "only the right edge is enabled");
+                    let (pen, device) =
+                        send_input(&client, &dh, surface, tablet, tablet_tool::Type::Pen);
+                    pen.up();
+                    pen.down(5);
+                    pen.up();
+                    pen.down(7);
+                    pen.up();
+                    pen.proximity_out();
+                    pen.frame(7);
+                    state.pen = Some((pen, device));
+                    touch.down(8, 8, surface, 15, 3., 150.);
+                    touch.frame();
+                    touch.up(9, 9, 15);
+                    touch.frame();
+                }
+                display.flush_clients().unwrap();
+                if state.resized.len() >= 4 {
+                    tx.send(state.resized.clone()).unwrap();
+                    break;
+                }
             }
-            display.flush_clients().unwrap();
-            if state.resized.len() >= 4 {
-                tx.send(state.resized.clone()).unwrap();
-                break;
-            }
-        }
-        let _ = shutdown.recv();
-    });
+            let _ = shutdown.recv();
+        });
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(
@@ -1535,18 +1543,9 @@ fn touch_and_pen_resize_without_dispatching_content_clicks() {
         &state.shm,
         state.sub.as_deref(),
     );
-    let until = Instant::now() + Duration::from_secs(2);
-    let serials = loop {
-        driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-        if let Ok(serials) = rx.try_recv() {
-            break serials;
-        }
-        assert!(Instant::now() < until, "missing compositor resize");
-    };
-    assert_eq!(serials, [2, 5, 7, 8]);
+    assert_eq!(driver.receive(&rx), [2, 5, 7, 8]);
     assert!(driver.events(key).unwrap().is_empty());
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 #[test]
@@ -1558,8 +1557,7 @@ fn losing_capabilities_preserves_the_other_seat() {
     concurrent_touch(false)
 }
 fn concurrent_touch(remove: bool) {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, shutdown| {
         advertise(&dh);
         let mut first = Some(dh.create_global::<SeatServer, WlSeat, _>(5, ()));
         let _client = connect_seat_v5(&mut dh, server);
@@ -1587,20 +1585,17 @@ fn concurrent_touch(remove: bool) {
         });
     });
     let key = open_test_window(&mut driver);
-    let until = Instant::now() + Duration::from_secs(2);
     let mut contacts = vec![];
-    while contacts.len() < 4 && Instant::now() < until {
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
-        for plico_window::WindowEvent { seat, event, .. } in driver.events(key).unwrap().0.drain(..)
-        {
+    driver.wait_until("both contacts", |driver| {
+        for plico_window::WindowEvent { seat, event, .. } in driver.drain_events(key) {
             if let UiEvent::Pointer(p) = event {
                 assert!(p.properties.primary);
                 contacts.push((seat, p.phase, p.position.x, p.properties.id.hi));
             }
         }
-    }
-    drop(stop);
-    worker.join().unwrap();
+        contacts.len() >= 4
+    });
+    worker.finish();
     use PointerPhase::*;
     let touch = 1 << 29;
     assert_eq!(
@@ -1617,9 +1612,10 @@ fn concurrent_touch(remove: bool) {
     assert!(d.input.take_press(key, None).is_none());
 }
 
-fn keyboard_keymap() -> (std::fs::File, u32) {
+fn focus_keyboards(keyboards: &[WlKeyboard], surface: &WlSurface, first_rate: i32, delay: i32) {
     use rustix::fs::{MemfdFlags, memfd_create};
     use std::io::Write;
+    use std::os::fd::AsFd;
     use xkbcommon::xkb;
     let map = xkb::Keymap::new_from_names(
         &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
@@ -1635,17 +1631,19 @@ fn keyboard_keymap() -> (std::fs::File, u32) {
     bytes.push(0);
     let mut file = std::fs::File::from(memfd_create("plico-keymap", MemfdFlags::CLOEXEC).unwrap());
     file.write_all(&bytes).unwrap();
-    (file, bytes.len() as u32)
+    for (i, key) in keyboards.iter().enumerate() {
+        key.keymap(
+            wl_keyboard::KeymapFormat::XkbV1,
+            file.as_fd(),
+            bytes.len() as u32,
+        );
+        key.repeat_info(if i == 0 { first_rate } else { 0 }, delay);
+        key.enter(i as u32 + 1, surface, vec![]);
+    }
 }
 
 fn send_keys(keyboards: &[WlKeyboard], windows: &[WlSurface]) {
-    use std::os::fd::AsFd;
-    let (file, length) = keyboard_keymap();
-    for (i, k) in keyboards.iter().enumerate() {
-        k.keymap(wl_keyboard::KeymapFormat::XkbV1, file.as_fd(), length);
-        k.repeat_info(0, 0);
-        k.enter(i as u32 + 1, &windows[0], vec![]);
-    }
+    focus_keyboards(keyboards, &windows[0], 0, 0);
     let (a, b) = (&keyboards[0], &keyboards[1]);
     a.key(2, 0, 40, wl_keyboard::KeyState::Pressed);
     a.key(2, 0, 40, wl_keyboard::KeyState::Released);
@@ -1681,17 +1679,13 @@ mod keyboard_repeat;
 
 #[test]
 fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, shutdown| {
         advertise(&dh);
         for _ in 0..2 {
             dh.create_global::<SeatServer, WlSeat, _>(5, ());
         }
         let _client = dh.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if state.keyboards.len() == 2 && state.toplevels.len() == 2 {
                 send_keys(&state.keyboards, &state.toplevels);
@@ -1703,17 +1697,13 @@ fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
     for k in keys {
         driver.open(k, WindowOptions::new()).unwrap();
     }
-    let until = Instant::now() + Duration::from_secs(2);
     let mut focus = [vec![], vec![]];
     let mut text = [vec![], vec![]];
     let mut shifted = Vec::new();
     let mut original_window_modifiers = Vec::new();
-    while Instant::now() < until && focus.iter().any(|v| v.len() < 2) {
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
+    driver.wait_until("both focus transitions", |driver| {
         for (i, k) in keys.iter().enumerate() {
-            for plico_window::WindowEvent { seat, event, .. } in
-                driver.events(*k).unwrap().0.drain(..)
-            {
+            for plico_window::WindowEvent { seat, event, .. } in driver.drain_events(*k) {
                 match event {
                     UiEvent::Focus(on) => focus[i].push((seat, on)),
                     UiEvent::TextInput(value) => text[i].push((seat, value)),
@@ -1734,7 +1724,8 @@ fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
                 }
             }
         }
-    }
+        focus.iter().all(|v| v.len() >= 2)
+    });
     // Once both keyboards leave, their old windows cannot use either seat's clipboard.
     for key in keys {
         assert!(driver.state.windows[&key].selection.current().is_none());
@@ -1762,8 +1753,7 @@ fn keyboard_focus_is_aggregated_but_modifiers_and_text_follow_the_seat() {
     state.devices[0].keyboard_leave(&mut state.windows);
     assert!(router.current().is_none());
     assert!(!state.windows[&keys[0]].metrics.focused);
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
     assert_eq!(
         focus,
         [vec![(0, true), (1, false)], vec![(0, true), (0, false)]]
@@ -1799,38 +1789,38 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     use sctk::reexports::csd_frame::DecorationsFrame;
     use xdg_toplevel::State::{Activated, Fullscreen, Maximized, TiledLeft, TiledRight};
     type Configure = ((i32, i32), Option<xdg_toplevel::State>, (i32, i32));
-    let (send, recv) = mpsc::channel::<Configure>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
-        advertise(&dh);
-        dh.insert_client(server, Arc::new(())).unwrap();
-        let mut server = SeatServer::default();
-        let mut serial = 1;
-        loop {
-            display.dispatch_clients(&mut server).unwrap();
-            if let (Some(surface), Some(toplevel)) = (&server.xdg_surface, &server.xdg_toplevel) {
-                match recv.try_recv() {
-                    Ok(((width, height), state, bounds)) => {
-                        let states = state
-                            .map(|state| u32::from(state).to_ne_bytes().to_vec())
-                            .unwrap_or_default();
-                        toplevel.configure_bounds(bounds.0, bounds.1);
-                        toplevel.configure(width, height, states);
-                        surface.configure(serial);
-                        serial += 1;
+    let (mut driver, worker) =
+        spawn_compositor::<Configure, _>(move |mut display, mut dh, server, recv| {
+            advertise(&dh);
+            dh.insert_client(server, Arc::new(())).unwrap();
+            let mut server = SeatServer::default();
+            let mut serial = 1;
+            loop {
+                display.dispatch_clients(&mut server).unwrap();
+                if let (Some(surface), Some(toplevel)) = (&server.xdg_surface, &server.xdg_toplevel)
+                {
+                    match recv.try_recv() {
+                        Ok(((width, height), state, bounds)) => {
+                            let states = state
+                                .map_or_default(|state| u32::from(state).to_ne_bytes().to_vec());
+                            toplevel.configure_bounds(bounds.0, bounds.1);
+                            toplevel.configure(width, height, states);
+                            surface.configure(serial);
+                            serial += 1;
+                        }
+                        Err(mpsc::TryRecvError::Disconnected) => break,
+                        Err(mpsc::TryRecvError::Empty) => {}
                     }
-                    Err(mpsc::TryRecvError::Disconnected) => break,
-                    Err(mpsc::TryRecvError::Empty) => {}
                 }
+                display.flush_clients().unwrap();
+                thread::sleep(Duration::from_millis(1));
             }
-            display.flush_clients().unwrap();
-            thread::sleep(Duration::from_millis(1));
-        }
-        (
-            server.size_hints,
-            server.window_mode_requests,
-            server.input_regions,
-        )
-    });
+            (
+                server.size_hints,
+                server.window_mode_requests,
+                server.input_regions,
+            )
+        });
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(
@@ -1845,32 +1835,22 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
         .unwrap();
     let configure_with_bounds =
         |driver: &mut WaylandLoop, size: (i32, i32), state, bounds: (i32, i32), expected| {
-            send.send((size, state, bounds)).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(2);
-            loop {
-                driver.dispatch(Some(Duration::from_millis(25))).unwrap();
+            worker.send((size, state, bounds));
+            driver.wait_until(format_args!("configure {size:?}"), |driver| {
                 let w = &driver.state.windows[&key];
-                if let Some(c) = &w.configure {
-                    let (width, height) = c.new_size;
-                    if (
-                        width.map_or(0, |v| v.get() as i32),
-                        height.map_or(0, |v| v.get() as i32),
-                    ) == size
-                        && c.suggested_bounds
-                            == (bounds != (0, 0)).then_some((bounds.0 as u32, bounds.1 as u32))
-                    {
-                        assert_eq!(
-                            (w.metrics.logical_width, w.metrics.logical_height),
-                            expected
-                        );
-                        break;
-                    }
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "configure {size:?} did not apply"
-                );
-            }
+                let Some(c) = &w.configure else {
+                    return false;
+                };
+                let (width, height) = c.new_size;
+                (
+                    width.map_or(0, |v| v.get() as i32),
+                    height.map_or(0, |v| v.get() as i32),
+                ) == size
+                    && c.suggested_bounds
+                        == (bounds != (0, 0)).then_some((bounds.0 as u32, bounds.1 as u32))
+            });
+            let metrics = &driver.state.windows[&key].metrics;
+            assert_eq!((metrics.logical_width, metrics.logical_height), expected);
         };
     let configure = |driver: &mut WaylandLoop, size, state, expected| {
         configure_with_bounds(driver, size, state, (0, 0), expected);
@@ -1923,19 +1903,27 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     configure_with_bounds(&mut driver, (0, 0), None, (100, 170), (180, 170));
     configure_with_bounds(&mut driver, (370, 0), None, (100, 170), (370, 170));
     configure(&mut driver, (0, 0), None, (370, 220));
-    driver.remove(key);
-    driver
-        .open(
-            key,
-            WindowOptions::new()
-                .initial_inner_size(300, 210)
-                .decorations(false)
-                .linux_csd(true)
-                .has_shadow(false)
-                .corner_radius(24),
-        )
-        .unwrap();
-    configure(&mut driver, (0, 0), None, (300, 210));
+
+    let base = || {
+        WindowOptions::new()
+            .initial_inner_size(300, 210)
+            .linux_csd(true)
+    };
+    let reopen = |driver: &mut WaylandLoop, options| {
+        driver.remove(key);
+        driver.open(key, options).unwrap();
+        // The test command channel can overtake the Wayland socket. Configure
+        // only after the server has replaced its reference to the old surface.
+        driver.conn.roundtrip().unwrap();
+        configure(driver, (0, 0), None, (300, 210));
+    };
+    reopen(
+        &mut driver,
+        base()
+            .decorations(false)
+            .has_shadow(false)
+            .corner_radius(24),
+    );
     let window = &driver.state.windows[&key];
     assert!(window.frame.is_none(), "requested shadow suppression");
     assert_eq!(
@@ -1951,18 +1939,7 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     configure(&mut driver, (0, 0), None, (300, 210));
     assert!(driver.state.windows[&key].metrics.tiled_edges.is_empty());
     assert_eq!(driver.state.windows[&key].grips.len(), 4);
-    driver.remove(key);
-    driver
-        .open(
-            key,
-            WindowOptions::new()
-                .initial_inner_size(300, 210)
-                .decorations(false)
-                .linux_csd(true)
-                .has_shadow(true),
-        )
-        .unwrap();
-    configure(&mut driver, (0, 0), None, (300, 210));
+    reopen(&mut driver, base().decorations(false).has_shadow(true));
     assert!(driver.state.windows[&key].frame.is_some());
     configure(&mut driver, (410, 240), Some(TiledRight), (410, 240));
     assert!(driver.state.windows[&key].frame.is_none());
@@ -1970,18 +1947,12 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     configure(&mut driver, (0, 0), None, (300, 210));
     assert!(driver.state.windows[&key].frame.is_some());
     assert!(driver.state.windows[&key].grips.is_empty());
-    driver.remove(key);
-    driver
-        .open(
-            key,
-            WindowOptions::new()
-                .initial_inner_size(300, 210)
-                .decorations(true)
-                .linux_csd(true)
-                .input_mode(plico_renderer::WindowInputMode::Passthrough),
-        )
-        .unwrap();
-    configure(&mut driver, (0, 0), None, (300, 210));
+    reopen(
+        &mut driver,
+        base()
+            .decorations(true)
+            .input_mode(plico_renderer::WindowInputMode::Passthrough),
+    );
     for decorations in [true, false, true] {
         driver.command(key, WindowCommand::SetDecorations(decorations));
         let window = &driver.state.windows[&key];
@@ -2017,8 +1988,7 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
     // take effect. The declared fixed client size stays authoritative.
     configure(&mut driver, (300, 210), None, (420, 270));
     driver.conn.roundtrip().unwrap();
-    drop(send);
-    let (hints, modes, input_regions) = worker.join().unwrap();
+    let (hints, modes, input_regions) = worker.finish();
     assert_eq!(input_regions, 1);
     assert!(hints.ends_with(&[
         (true, outer_w as i32, outer_h as i32),
@@ -2041,8 +2011,7 @@ fn configure_preserves_floating_size_and_tracks_fixed_window_hints() {
 
 #[test]
 fn floating_overlay_uses_a_toplevel_when_layer_shell_is_unavailable() {
-    let (stop, rx) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, rx| {
         advertise(&dh);
         dh.insert_client(server, Arc::new(())).unwrap();
         let mut server = SeatServer::default();
@@ -2051,6 +2020,5 @@ fn floating_overlay_uses_a_toplevel_when_layer_shell_is_unavailable() {
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver.open(key, WindowOptions::floating_overlay()).unwrap();
     assert!(driver.state.windows[&key].surface.role.window().is_some());
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }

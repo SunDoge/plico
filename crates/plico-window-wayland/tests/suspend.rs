@@ -95,6 +95,15 @@ fn command(op: &str) {
 #[test]
 #[ignore = "requires isolated Fakeland"]
 fn suspended_window_settles_without_presenting() {
+    // Private Vulkan presentation does not use wgpu's deferred surface acquisition.
+    if std::env::var("PLICO_WGPU_ASYNC_SURFACE").as_deref() == Ok("1") {
+        plico_wgpu::with_external_gpu_queue(|| suspend_probe(true));
+    } else {
+        suspend_probe(false);
+    }
+}
+
+fn suspend_probe(expect_deferred: bool) {
     let mut driver = WaylandLoop::connect().unwrap();
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
@@ -110,7 +119,7 @@ fn suspended_window_settles_without_presenting() {
     pump(&mut driver, key, &mut host, |h| {
         h.presented >= 3 && h.saw_compositor_presentation
     });
-    if std::env::var("PLICO_WGPU_ASYNC_SURFACE").as_deref() == Ok("1") {
+    if expect_deferred {
         assert!(host.saw_surface_wait, "no deferred drawable observed");
     }
     eprintln!("idle-phase playing");

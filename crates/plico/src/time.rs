@@ -51,14 +51,12 @@ impl TimeOfDay {
         })
     }
 
-    /// Hours since midnight, 0..=23.
-    pub const fn hour(self) -> u8 {
-        self.hour
-    }
-
-    /// Minutes past the hour, 0..=59.
-    pub const fn minute(self) -> u8 {
-        self.minute
+    crate::field_getters! {
+        const (self);
+        /// Hours since midnight, 0..=23.
+        hour: u8,
+        /// Minutes past the hour, 0..=59.
+        minute: u8,
     }
 
     /// Minutes since midnight, 0..=1439.

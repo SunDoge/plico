@@ -1,10 +1,9 @@
-use std::future::Future;
-use std::path::Path;
+use std::{future::Future, path::Path};
 
 use rfd::{AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(desktop_target))]
 pub(crate) use winit::window::Window;
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(desktop_target)]
 pub(crate) trait Window:
     raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 {

@@ -1,36 +1,27 @@
 //! Retained backend work with/without an application rebuild. CPU only.
 use plico::VirtualClock;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{Scene, TextContext, testing::draw_frame};
 use plico_tree::{prelude::*, widgets::reveal};
-use std::time::{Duration, Instant};
+use std::time::Instant;
+#[derive(Default)]
 struct Demo {
     changed: bool,
     calls: usize,
     animate: bool,
 }
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         column().show(ui, |ui| {
             if self.animate {
-                reveal()
-                    .timing(Duration::ZERO, Duration::from_secs(10))
-                    .show(ui, |ui| {
-                        text("Retained paragraph")
-                            .color(Color::Literal(0x222222))
-                            .show(ui);
-                    });
+                reveal().timing(Duration::ZERO, Duration::from_secs(10)).show(ui, |ui| {
+                    text("Retained paragraph").color(Color::Literal(0x222222)).show(ui);
+                });
             }
             for index in usize::from(self.animate)..1000 {
-                let color = if index == 0 && self.changed {
-                    0xff0000
-                } else {
-                    0x222222
-                };
-                text("Retained paragraph")
-                    .key(index)
-                    .color(Color::Literal(color))
-                    .show(ui);
+                let color = if index == 0 && self.changed { 0xff0000 } else { 0x222222 };
+                text("Retained paragraph").key(index).color(Color::Literal(color)).show(ui);
             }
         });
     }
@@ -49,9 +40,8 @@ fn main() {
         let clock = VirtualClock::default();
         let mut source = TreeSource::with_clock(
             Demo {
-                changed: false,
-                calls: 0,
                 animate: mode == "host_reveal",
+                ..Default::default()
             },
             clock.clone(),
         );
@@ -73,9 +63,7 @@ fn main() {
                 });
             }
             let start = Instant::now();
-            source
-                .render_frame(&mut scene, &mut text, (800, 600), 1.)
-                .unwrap();
+            draw_frame(&mut source, &mut scene, &mut text, (800, 600), 1.);
             let us = start.elapsed().as_secs_f64() * 1e6;
             if frame >= 16 {
                 samples.push(us);
@@ -83,12 +71,9 @@ fn main() {
                 paint_runs += source.tree.last_paint_runs();
                 if mode == "host_reveal" && (frame == 16 || frame == 135) {
                     let transform = scene
-                        .flattened()
-                        .commands
-                        .into_iter()
-                        .find_map(|command| match command {
+                        .find_command_map(|command| match command {
                             plico_renderer::PaintCommand::GlyphRun { transform, .. } => {
-                                Some(transform)
+                                Some(*transform)
                             }
                             _ => None,
                         })

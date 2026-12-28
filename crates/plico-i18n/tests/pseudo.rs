@@ -26,10 +26,7 @@ fn accents_pad_only_rendered_source_characters_and_preserve_values() {
     assert_eq!(cat.format("files", Some(&args)).unwrap(), "[Öñé ƒîļé one]");
     args.set("count", 2);
     assert_eq!(cat.format("files", Some(&args)).unwrap(), "[2 ƒîļéš one]");
-    assert!(matches!(
-        cat.format("hello", None),
-        Err(Error::Format { .. })
-    ));
+    std::assert_matches!(cat.format("hello", None), Err(Error::Format { .. }));
     assert_eq!(cat.text("unknown", "Untranslated"), "Untranslated");
 }
 

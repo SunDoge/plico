@@ -1,11 +1,10 @@
 //! CPU-only scroll declaration experiment. No window, GPU submission or sleeps.
 use plico::VirtualClock;
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerPhase, Scene, TextContext, UiEvent,
-    WheelDeltaMode,
+    FrameSource, Modifiers, Point, Scene, TextContext, UiEvent, testing::draw_frame,
 };
-use plico_tree::{TreeSource, prelude::*};
-use std::time::{Duration, Instant};
+use plico_tree::prelude::*;
+use std::time::Instant;
 struct Demo {
     labels: Vec<String>,
     observe: bool,
@@ -20,15 +19,14 @@ struct Demo {
 }
 impl Demo {
     #[component]
+    #[rustfmt::skip]
     fn scrolling_list(&mut self, ui: &mut Ui<'_>) {
         let viewport = scroll().size(300., 240.).shrink(0.);
         if self.observe {
-            viewport
-                .track_offset()
-                .show_with_viewport(ui, |ui, offset, maximum, _| {
-                    std::hint::black_box((offset, maximum));
-                    component_view(|ui: &mut Ui<'_>| self.rows(ui)).show(ui);
-                });
+            viewport.track_offset().show_with_viewport(ui, |ui, port| {
+                std::hint::black_box((port.offset, port.max));
+                component_view(|ui: &mut Ui<'_>| self.rows(ui)).show(ui);
+            });
         } else {
             viewport.show(ui, |ui| {
                 if self.selectable {
@@ -51,20 +49,12 @@ impl Demo {
             } else if let Some(value) = self.sliders.get_mut(id) {
                 slider(label.as_str(), value, 0. ..=10.).key(id).height(28.).shrink(0.).step(1.).show(ui);
             } else if self.controls.is_empty() {
-                let row = column().key(id).width_full().height(24.).shrink(0.);
-                let row = if self.sticky_headers && id % 100 == 0 {
+                column().key(id).size(FULL, 24.).shrink(0.).when(self.sticky_headers && id % 100 == 0, |row| {
                     row.sticky_header(0.).background(Color::Panel)
-                } else {
-                    row
-                };
-                let row = if self.track_hits { row.track_hover() } else { row };
-                row.show(ui, |ui| {
-                    text(label.as_str()).show(ui);
-                });
+                }).when(self.track_hits, |row| row.track_hover()).child(text(label.as_str())).show(ui);
             } else {
-                row().key(id).height(24.).shrink(0.).align(Align::Center).show(ui, |ui| {
-                    switch(label.as_str(), &mut self.controls[id]).show(ui);
-                });
+                row().key(id).height(24.).shrink(0.).align(Align::Center)
+                    .child(switch(label.as_str(), &mut self.controls[id])).show(ui);
             }
         }
     }
@@ -80,9 +70,7 @@ impl TreeView for Demo {
                 component_view(|ui: &mut Ui<'_>| self.scrolling_list(ui)).show(ui);
                 column().size(250., 240.).shrink(0.).clip(true).show(ui, |ui| {
                     for (id, label) in self.labels.iter().enumerate().skip(120) {
-                        column().key(id).height(24.).shrink(0.).show(ui, |ui| {
-                            text(label.as_str()).show(ui);
-                        });
+                        column().key(id).height(24.).shrink(0.).child(text(label.as_str())).show(ui);
                     }
                 });
             });
@@ -142,24 +130,16 @@ fn main() {
         );
         let mut text = TextContext::new();
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (600, 400), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (600, 400), 1.);
         let select_all = || {
             let shortcut = Modifiers::PRIMARY;
             UiEvent::key_down("a", shortcut)
         };
         if mode == "select_all" {
-            for (phase, buttons) in [(PointerPhase::Down, 1), (PointerPhase::Up, 0)] {
-                source.handle_event(UiEvent::mouse(
-                    phase,
-                    Point { x: 20., y: 10. },
-                    Some(PointerButton::Primary),
-                    buttons,
-                    Modifiers::empty(),
-                ));
+            for event in UiEvent::click(Point::new(20., 10.)) {
+                source.handle_event(event);
             }
-            assert!(source.handle_event(select_all()).handled);
+            source.handle_event(select_all()).assert_handled();
             assert_eq!(
                 source
                     .selected_text()
@@ -184,20 +164,18 @@ fn main() {
                 clock.advance(Duration::from_millis(16)).unwrap();
                 let before = source.view().calls;
                 let delta = if cycle % 2 == 0 { 24. } else { -24. };
-                let event =
-                    UiEvent::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel);
+                let event = UiEvent::scroll_pixels(Point::new(20., 20.), [0., delta]);
                 source.prepare_for_input(&mut text, &event).unwrap();
-                assert!(source.handle_event(event).handled);
+                source.handle_event(event).assert_handled();
                 if mode == "forced_declaration" {
                     source.request_rebuild();
                 }
                 if mode == "select_all" {
-                    assert!(source.handle_event(select_all()).handled);
+                    source.handle_event(select_all()).assert_handled();
                 }
                 let start = Instant::now();
-                let (_, build_ms, _) = source
-                    .render_frame(&mut scene, &mut text, (600, 400), 1.)
-                    .unwrap();
+                let (_, build_ms, _) =
+                    draw_frame(&mut source, &mut scene, &mut text, (600, 400), 1.);
                 let us = start.elapsed().as_secs_f64() * 1e6;
                 if mode == "select_all" && cycle >= 2 {
                     let start = Instant::now();
@@ -212,7 +190,7 @@ fn main() {
                     if cycle >= 2 {
                         hit_times.push(start.elapsed().as_secs_f64() * 1e6);
                         let start = Instant::now();
-                        std::hint::black_box(source.hit_test(Point { x: 20., y: 20. }));
+                        std::hint::black_box(source.hit_test(Point::new(20., 20.)));
                         warm_hit_times.push(start.elapsed().as_secs_f64() * 1e6);
                     }
                 }
@@ -238,10 +216,10 @@ fn main() {
                     paints += paint_runs;
                     if mode == "inputs" {
                         let start = Instant::now();
-                        std::hint::black_box(source.handle_event(UiEvent::mouse_move(Point {
-                            x: 280.,
-                            y: 20. + f64::from(frame % 2),
-                        })));
+                        std::hint::black_box(source.handle_event(UiEvent::mouse_move(Point::new(
+                            280.,
+                            20. + f64::from(frame % 2),
+                        ))));
                         pointer_times.push(start.elapsed().as_secs_f64() * 1e6);
                     }
                 }

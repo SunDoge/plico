@@ -1,7 +1,6 @@
 #![cfg(feature = "wgpu")]
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
-use plico_tree::{NodeId, TreeSource, prelude::*};
+
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct ScrollGlass {
@@ -10,35 +9,23 @@ struct ScrollGlass {
 }
 
 impl TreeView for ScrollGlass {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .size(200., 160.)
-            .background(Color::Literal(0xe2e8ec))
-            .show(ui, |ui| {
-                scroll()
-                    .absolute(24., 24.)
-                    .size(120., 100.)
-                    .radius(16.)
-                    .padding(8.)
-                    .gap(10.)
-                    .background(Color::Panel)
-                    .show(ui, |ui| {
-                        for index in 0..8 {
-                            let tile = column().key(index).size(100., 40.).shrink(0.).radius(18.);
-                            let tile = if self.glass {
-                                tile.material(LiquidGlass::default())
-                                    .elevation(Elevation::CONTROL)
-                                    .opacity(0.8)
-                            } else {
-                                tile
-                            };
-                            let (id, _) = tile.show_id(ui, |_| {});
-                            if index == 0 {
-                                self.first = Some(id);
-                            }
+        column().size(200., 160.).background(Color::Literal(0xe2e8ec)).show(ui, |ui| {
+            scroll().absolute(24., 24.).size(120., 100.).radius(16.).padding(8.).gap(10.)
+                .background(Color::Panel).show(ui, |ui| {
+                    for index in 0..8 {
+                        let tile = column().key(index).size(100., 40.).shrink(0.).radius(18.)
+                            .when(self.glass, |tile| {
+                            tile.material(LiquidGlass::default()).elevation(Elevation::CONTROL).opacity(0.8)
+                        });
+                        let (id, _) = tile.show_id(ui, |_| {});
+                        if index == 0 {
+                            self.first = Some(id);
                         }
-                    });
-            });
+                    }
+                });
+        });
     }
 }
 
@@ -47,8 +34,7 @@ fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales(
     mut renderer: plico_wgpu::Renderer,
 ) {
     for scale in [1., 1.5, 2.] {
-        let mut source =
-            TreeSource::with_clock(ScrollGlass::default(), plico::VirtualClock::default());
+        let mut source = TreeSource::with_clock(ScrollGlass::default(), VirtualClock::default());
         let mut text = TextContext::new();
         let size = [(200. * scale) as u32, (160. * scale) as u32];
         let mut scene = Scene::new();
@@ -59,11 +45,7 @@ fn scrolling_glass_and_shadows_cannot_escape_the_scrollport_at_multiple_scales(
         source.update(|view| view.glass = true);
         for delta in [0., -30., -70., 40., -200., 200.] {
             source.prepare_for_event(&mut text).unwrap();
-            source.handle_event(plico_renderer::UiEvent::scroll(
-                Point { x: 60., y: 60. },
-                [0., delta],
-                WheelDeltaMode::Pixel,
-            ));
+            source.handle_event(UiEvent::scroll_pixels(Point::new(60., 60.), [0., delta]));
             draw_frame(&mut source, &mut scene, &mut text, (200, 160), scale);
             let actual = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
             if delta == 0. {

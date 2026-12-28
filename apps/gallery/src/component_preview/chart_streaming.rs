@@ -8,9 +8,9 @@ use plico_tree::{
     chart::{Axes, grid_lines, plot},
     prelude::*,
 };
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc};
 
-use crate::charts::{retained::frame_bounds, waveforms::Waveforms};
+use crate::charts::waveforms::Waveforms;
 
 struct Playback {
     start: Option<Duration>,
@@ -35,7 +35,7 @@ impl PartialEq for Streaming {
 fn paint(state: &Streaming, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
     grid_lines(
         drawing,
-        frame_bounds(frame),
+        frame.size.to_rect(),
         &[],
         &state.ticks,
         Color::Border,
@@ -52,6 +52,7 @@ fn paint(state: &Streaming, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
 
 use super::support::charts::chart_column;
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     let now = ui.now();
     ui.local(
@@ -62,21 +63,14 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         },
         |state, ui| {
             let elapsed = state.previous
-                + state
-                    .start
-                    .map_or(Duration::ZERO, |start| now.saturating_sub(start));
+                + state.start.map_or(Duration::ZERO, |start| now.saturating_sub(start));
             chart_column().show(ui, |ui| {
                 let is_playing = state.start.is_some();
-                if button(if is_playing { "Pause" } else { "Resume" })
-                    .show(ui)
-                    .clicked()
-                {
+                if button(if is_playing { "Pause" } else { "Resume" }).show(ui).clicked() {
                     state.previous = elapsed;
                     state.start = (!is_playing).then_some(now);
                 }
-                if state.start.is_some() && !ui.display_preferences().reduce_motion {
-                    ui.request_animation_frame();
-                }
+                ui.request_animation_frame_if(state.start.is_some() && !ui.reduced_motion());
                 let xt = Linear::new(-15., 0.).ticks_with(5, |v| format!("{v:.0}s"));
                 let yt = Linear::new(0., 1.).ticks(5);
                 let sample = Streaming {
@@ -88,15 +82,10 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     left: &yt,
                     bottom: &xt,
                     ..Axes::default()
-                })
-                .height(195.)
-                .padding_x(18.)
-                .show(ui, |ui, area| {
-                    area.group("Three live waveforms")
-                        .clip(true)
-                        .show(ui, |ui| {
-                            canvas(sample, paint).absolute(0., 0.).size_full().show(ui);
-                        });
+                }).height(195.).padding_x(18.).show(ui, |ui, area| {
+                    area.group("Three live waveforms").clip(true).show(ui, |ui| {
+                        canvas(sample, paint).absolute(0., 0.).size_full().show(ui);
+                    });
                 });
                 fmt!("1 kHz per channel · {:.3} s", elapsed.as_secs_f64()).show(ui);
             });

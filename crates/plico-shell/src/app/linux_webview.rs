@@ -14,7 +14,7 @@ use raw_window_handle::RawWindowHandle;
 use std::{
     cell::RefCell,
     collections::HashMap,
-    rc::{Rc, Weak},
+    rc::Rc,
     sync::{Arc, OnceLock, mpsc},
 };
 use webkit2gtk::WebViewExt;
@@ -26,28 +26,20 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-/// Errors attaching or controlling the Linux WebKitGTK host.
-#[derive(Debug, snafu::Snafu)]
-pub enum WebViewError {
-    /// The underlying window or page is gone.
-    #[snafu(display("the window or browser page has closed"))]
-    Closed,
-    /// The window does not expose the surface required by this backend.
-    #[snafu(display("WebKitGTK embedding requires a compatible Linux window"))]
-    WindowUnavailable,
-    /// WebKitGTK or its display connection failed.
-    #[snafu(display("WebKitGTK: {message}"))]
-    Native {
-        /// Diagnostic from the native host.
-        message: String,
-    },
-}
-
 type NativeResult<T> = Result<T, String>;
 
 enum Navigation {
     Uri(String),
     Html(String, Option<String>),
+}
+
+impl Navigation {
+    fn load(self, browser: &webkit2gtk::WebView) {
+        match self {
+            Self::Uri(uri) => browser.load_uri(&uri),
+            Self::Html(html, base) => browser.load_html(&html, base.as_deref()),
+        }
+    }
 }
 
 enum Command {
@@ -151,12 +143,7 @@ impl NativeHost {
             }
             Command::Navigate(key, target) => {
                 if let Some(page) = self.pages.get(&key) {
-                    match target {
-                        Navigation::Uri(uri) => page.browser.load_uri(&uri),
-                        Navigation::Html(html, base) => {
-                            page.browser.load_html(&html, base.as_deref())
-                        }
-                    }
+                    target.load(&page.browser);
                 }
             }
             Command::Place {
@@ -445,7 +432,7 @@ fn region(
         .collect()
 }
 
-struct State {
+pub(super) struct State {
     thread: BrowserThread,
     parent: u32,
     wake: WakeCallback,
@@ -474,7 +461,7 @@ impl Drop for State {
     }
 }
 
-struct Host(Rc<State>, wayland::Routing);
+pub(super) struct Host(pub(super) Rc<State>, wayland::Routing);
 
 impl EmbeddedViewHost for Host {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey> {
@@ -569,12 +556,11 @@ impl EmbeddedViewHost for Host {
     }
 }
 
-/// Browser resources owned by one Plico Linux window.
-pub struct WebViews(Weak<State>);
+pub(super) type HostState = State;
+pub use webview_host::{WebView, WebViewError, WebViews};
 
-impl WebViews {
-    /// Attach WebKitGTK to a Wayland window or an alpha-capable X11 window.
-    pub fn attach(
+impl Host {
+    pub(super) fn new(
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
@@ -604,19 +590,13 @@ impl WebViews {
             tab_out,
             tab_exits,
         });
-        let views = Self(Rc::downgrade(&state));
-        context
-            .attach_embedded_view_host(key, Box::new(Host(state, Default::default())))
-            .then_some(views)
-            .ok_or(WebViewError::WindowUnavailable)
+        Ok(Self(state, Default::default()))
     }
+}
 
-    /// Allocate a persistent page for a `web_view` layout slot.
-    pub fn create(&self) -> Result<WebView, WebViewError> {
-        let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
-        let key = webview_host::next_key().ok_or_else(|| WebViewError::Native {
-            message: "resource keys exhausted".into(),
-        })?;
+impl WebViews {
+    pub(super) fn create_page(state: &HostState) -> Result<EmbeddedViewKey, WebViewError> {
+        let key = webview_host::next_key()?;
         let (reply, complete) = mpsc::sync_channel(1);
         let exit = TabExit {
             key,
@@ -633,47 +613,33 @@ impl WebViews {
             .map_err(|message| WebViewError::Native { message })?;
         state.live.borrow_mut().push(key);
         state.request_frame();
-        Ok(WebView {
-            state: self.0.clone(),
-            key,
-        })
+        Ok(key)
     }
-}
-
-/// A persistent page. The host preserves page state across layout changes.
-pub struct WebView {
-    state: Weak<State>,
-    key: EmbeddedViewKey,
 }
 
 impl WebView {
-    /// Resource key passed to the layout.
-    pub fn key(&self) -> EmbeddedViewKey {
-        self.key
-    }
-
     /// Navigate to a URL.
     pub fn load_url(&self, url: &url::Url) -> Result<(), WebViewError> {
         self.navigate(Navigation::Uri(url.to_string()))
     }
 
-    /// Load HTML with an optional base URL for relative resources.
-    pub fn load_html(&self, html: &str, base: Option<&url::Url>) -> Result<(), WebViewError> {
+    pub(super) fn load_markup(
+        &self,
+        html: &str,
+        base: Option<&url::Url>,
+    ) -> Result<(), WebViewError> {
         self.navigate(Navigation::Html(html.into(), base.map(ToString::to_string)))
     }
 
     fn navigate(&self, navigation: Navigation) -> Result<(), WebViewError> {
-        let state = self.state.upgrade().ok_or(WebViewError::Closed)?;
+        let state = self.host()?;
         state.thread.send(Command::Navigate(self.key, navigation))
     }
 
-    /// Retire the page from accepted placements and release its browser.
-    pub fn close(self) {
-        if let Some(state) = self.state.upgrade() {
-            state.live.borrow_mut().retain(|&key| key != self.key);
-            let _ = state.thread.send(Command::Close(self.key));
-            state.request_frame();
-        }
+    pub(super) fn retire(&self, state: &HostState) {
+        state.live.borrow_mut().retain(|&key| key != self.key);
+        let _ = state.thread.send(Command::Close(self.key));
+        state.request_frame();
     }
 }
 

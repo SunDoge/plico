@@ -1,12 +1,23 @@
 //! Deterministic headless test harness for `plico-tree` views.
 
-use std::sync::Arc;
-use std::time::Duration;
+/// A view's usual imports plus the headless harness, virtual clock and input types.
+pub mod prelude {
+    pub use super::{TestState, TestView, TreeTester};
+    pub use crate::{NodeId, Size, prelude::*};
+    pub use plico::{Direction, DisplayPreferences, VirtualClock};
+    pub use plico_renderer::{
+        FrameSource, KeyPhase, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, Scene,
+        SemanticAction, SemanticNode, SemanticRole, SemanticSnapshot, SemanticToggleState,
+        TextContext, UiEvent, WheelDeltaMode, WheelEvent, WindowMetrics, testing::draw_frame,
+    };
+}
+
+use std::{sync::Arc, time::Duration};
 
 use plico::{Clock, VirtualClock};
 use plico_renderer::{
     FrameSource, Modifiers, Point as RendererPoint, Scene, SemanticAction, SemanticNode,
-    SemanticRole, SemanticSnapshot, TextContext, UiEvent,
+    SemanticRole, SemanticSnapshot, TextContext, UiEvent, testing::draw_frame,
 };
 
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
@@ -16,6 +27,25 @@ use crate::{
     widget::Size,
     widgets::{ButtonWidget, TextInputWidget, ToggleWidget},
 };
+
+/// A fixture with a single owned model. Reuse the same view type across
+/// scenarios with the same model, without moving the state into a closure.
+pub struct TestState<T> {
+    pub model: T,
+    show: fn(&mut T, &mut crate::Ui<'_>),
+}
+
+impl<T> TestState<T> {
+    pub fn new(model: T, show: fn(&mut T, &mut crate::Ui<'_>)) -> Self {
+        Self { model, show }
+    }
+}
+
+impl<T: 'static> TreeView for TestState<T> {
+    fn show(&mut self, ui: &mut crate::Ui<'_>) {
+        (self.show)(&mut self.model, ui);
+    }
+}
 
 /// A stateless test scene. A function pointer lets unrelated fixtures share
 /// the same TreeSource and TreeTester instantiations without boxing the view.
@@ -53,13 +83,36 @@ pub struct TreeTester<V: TreeView> {
     reader: Option<(LiveRegions, LiveAnnouncements)>,
 }
 
+impl TreeTester<TestView> {
+    /// Build a stateless fixture and paint its first frame.
+    pub fn render(viewport: impl Into<Size>, show: fn(&mut crate::Ui<'_>)) -> Self {
+        Self::with_viewport(TestView(show), viewport)
+    }
+}
+
+impl<T: 'static> TreeTester<TestState<T>> {
+    /// Replace the model and render a frame, as if the application had updated it.
+    pub fn set_model(&mut self, model: T) {
+        self.update(|view| view.model = model);
+    }
+
+    /// Own the model between frames without a separate test-only TreeView type.
+    pub fn render_with(
+        viewport: impl Into<Size>,
+        model: T,
+        show: fn(&mut T, &mut crate::Ui<'_>),
+    ) -> Self {
+        Self::with_viewport(TestState::new(model, show), viewport)
+    }
+}
+
 impl<V: TreeView> TreeTester<V> {
     pub fn new(view: V) -> Self {
         Self::with_viewport(view, Size::new(800., 600.))
     }
 
-    pub fn with_viewport(view: V, viewport: Size) -> Self {
-        Self::with_clock(view, viewport, VirtualClock::default())
+    pub fn with_viewport(view: V, viewport: impl Into<Size>) -> Self {
+        Self::with_clock(view, viewport.into(), VirtualClock::default())
     }
 
     /// Mount with a shared clock so tests can advance time before dispatching input.
@@ -83,6 +136,13 @@ impl<V: TreeView> TreeTester<V> {
 
     pub fn view_mut(&mut self) -> &mut V {
         self.source.view_mut()
+    }
+
+    /// Apply one state change and present its resulting frame, just like an input event.
+    /// Use `source.update` directly to batch several changes before the next frame.
+    pub fn update(&mut self, change: impl FnOnce(&mut V)) {
+        self.source.update(change);
+        self.frame();
     }
 
     /// Advance the host's virtual clock and render any scheduled or active frames.
@@ -191,9 +251,7 @@ impl<V: TreeView> TreeTester<V> {
 
     pub fn frame(&mut self) {
         let size = self.viewport_size();
-        self.source
-            .render_frame(&mut self.scene, &mut self.text, size, 1.)
-            .expect("TreeTester render_frame");
+        draw_frame(&mut self.source, &mut self.scene, &mut self.text, size, 1.);
         let explicit = self.source.take_accessibility_announcements();
         if let Some((regions, pending)) = &mut self.reader {
             pending.polite.extend(explicit);
@@ -222,21 +280,44 @@ impl<V: TreeView> TreeTester<V> {
     pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
         self.reader
             .as_mut()
-            .map(|(_, pending)| std::mem::take(&mut pending.polite))
-            .unwrap_or_default()
+            .map_or_default(|(_, pending)| std::mem::take(&mut pending.polite))
     }
 
     pub fn take_accessibility_alerts(&mut self) -> Vec<String> {
         self.reader
             .as_mut()
-            .map(|(_, pending)| std::mem::take(&mut pending.assertive))
-            .unwrap_or_default()
+            .map_or_default(|(_, pending)| std::mem::take(&mut pending.assertive))
     }
 
+    /// Snapshot from the most recently rendered frame. After raw input,
+    /// query `source.semantics()` for pre-frame state or advance the frame first.
+    #[track_caller]
     pub fn semantics(&self) -> Arc<SemanticSnapshot> {
         self.source
             .semantic_snapshot()
-            .expect("TreeTester enables semantics")
+            .expect("no current snapshot, call frame() or query source.semantics() after raw input")
+    }
+
+    /// Require an active IME client and inspect what the platform receives.
+    #[track_caller]
+    pub fn ime_input(&self) -> plico::TextInputSnapshot {
+        self.source
+            .ime_state()
+            .expect("no focused IME client")
+            .input
+    }
+
+    /// Focus a node through its semantic action, without simulating a pointer click.
+    #[track_caller]
+    pub fn focus(&mut self, target: u64) {
+        self.perform_action(SemanticAction::Focus { target });
+    }
+
+    /// Check a specific node's focus without confusing a missing focus with an unknown ID.
+    #[track_caller]
+    pub fn assert_focused(&self, id: u64) {
+        let snapshot = self.semantics();
+        assert_eq!(snapshot.focus, Some(id), "unexpected keyboard focus");
     }
 
     /// Snapshot of the unique exposed node matching this role and label.
@@ -276,28 +357,39 @@ impl<V: TreeView> TreeTester<V> {
 
     /// Move an unpressed pointer without clicking or changing keyboard focus.
     pub fn move_pointer(&mut self, x: f32, y: f32) {
-        self.dispatch_event(UiEvent::mouse_move(RendererPoint {
-            x: f64::from(x),
-            y: f64::from(y),
-        }));
+        self.dispatch_event(UiEvent::mouse_move([x, y].into()));
     }
 
     pub fn click_point(&mut self, x: f32, y: f32) {
-        for event in UiEvent::click(RendererPoint {
-            x: f64::from(x),
-            y: f64::from(y),
-        }) {
-            self.source.dispatch(&mut self.text, event);
+        for event in UiEvent::click([x, y].into()) {
+            self.dispatch_without_frame(event);
         }
         self.frame();
+    }
+
+    /// Dispatch one phase of a primary drag, presenting its frame before returning.
+    pub fn drag_phase(&mut self, phase: plico_renderer::PointerPhase, position: RendererPoint) {
+        self.dispatch_event(UiEvent::mouse_drag(phase, position, Modifiers::empty()));
+    }
+
+    /// Press at the start, drag straight to the end and release. Use
+    /// [Self::drag_phase] to insert clock ticks, intermediate moves or a cancel.
+    pub fn drag(&mut self, start: impl Into<RendererPoint>, end: impl Into<RendererPoint>) {
+        use plico_renderer::PointerPhase::*;
+        let end = end.into();
+        self.drag_phase(Down, start.into());
+        self.drag_phase(Move, end);
+        self.drag_phase(Up, end);
     }
 
     fn click_widget<W: crate::Widget>(&mut self, label: &str, matches: impl Fn(&W) -> bool) {
         let tree = &self.source.tree;
         // A modal can repeat an action from the page underneath it.
         let id = tree
-            .find_widget_by(|id, widget| {
-                matches(widget) && tree.inner.in_active_modal(id) && !tree.inner.is_inert(id)
+            .widgets::<W>()
+            .find_map(|(id, widget)| {
+                (matches(widget) && tree.inner.in_active_modal(id) && !tree.inner.is_inert(id))
+                    .then_some(id)
             })
             .unwrap_or_else(|| panic!("no active {} for `{label}`", std::any::type_name::<W>()));
         let center = tree.rect_of(id).expect("laid-out widget").center();
@@ -317,11 +409,14 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn find(&self, label: &str) -> Option<SemanticNode> {
-        self.semantics()
-            .exposed_nodes()
-            .into_iter()
-            .find(|n| n.label.as_deref() == Some(label))
-            .cloned()
+        self.semantics().named(label).next().cloned()
+    }
+
+    /// Snapshot the first exposed node with this label. Use `node` for strict, role-based queries.
+    #[track_caller]
+    pub fn expect(&self, label: &str) -> SemanticNode {
+        self.find(label)
+            .unwrap_or_else(|| panic!("no exposed node named {label:?}"))
     }
 
     /// Returns the layout rectangle of a retained text widget, including decorative labels.
@@ -339,7 +434,7 @@ impl<V: TreeView> TreeTester<V> {
         axis: crate::widgets::ScrollAxis,
     ) -> Vec<(kurbo::Rect, f32, f32)> {
         let tree = &self.source.tree.inner;
-        let mut nodes = vec![tree.root];
+        let mut nodes = vec![tree.root()];
         let mut viewports = Vec::new();
         while let Some(id) = nodes.pop() {
             let Some(pod) = tree.get_pod(id) else {
@@ -401,15 +496,24 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn has_text(&self, label: &str) -> bool {
-        self.find(label).is_some()
+        self.semantics().named(label).next().is_some()
+    }
+
+    /// Check several labels against one accessibility snapshot.
+    #[track_caller]
+    pub fn assert_texts(&self, labels: &[&str]) {
+        let snapshot = self.semantics();
+        for &label in labels {
+            assert!(
+                snapshot.named(label).next().is_some(),
+                "missing exposed text {label:?}"
+            );
+        }
     }
 
     pub fn click(&mut self, label: &str) {
         let snap = self.semantics();
-        let mut matches = snap
-            .exposed_nodes()
-            .into_iter()
-            .filter(|node| node.label.as_deref() == Some(label));
+        let mut matches = snap.named(label);
         let first = matches
             .next()
             .unwrap_or_else(|| panic!("node `{label}` not found"));
@@ -426,24 +530,39 @@ impl<V: TreeView> TreeTester<V> {
             })
             .unwrap_or(first);
         assert!(
-            self.source
-                .handle_semantic_action(SemanticAction::Click { target: node.id }),
+            self.handle_action(SemanticAction::Click { target: node.id }),
             "semantic click on `{label}` was not handled"
         );
         self.frame();
     }
 
+    /// Settle layout before and after input, leaving paint to the caller.
+    /// Use this when several inputs belong to one displayed frame.
+    pub fn dispatch_without_frame(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
+        self.source.dispatch(&mut self.text, event)
+    }
+
     /// Prepare layout for input, dispatch through the tree and render one frame.
     /// Use [`Self::send_event`] for tests of raw host event handling.
     pub fn dispatch_event(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
-        let response = self.source.dispatch(&mut self.text, event);
+        let response = self.dispatch_without_frame(event);
         self.frame();
         response
     }
 
+    /// Forward a raw host event without building a frame, e.g. to batch input.
+    pub fn handle_event(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
+        self.source.handle_event(event)
+    }
+
+    /// Forward a semantic action without building a frame. Returns whether it was handled.
+    pub fn handle_action(&mut self, action: SemanticAction) -> bool {
+        self.source.handle_semantic_action(action)
+    }
+
     /// Deliver one raw host event and render its resulting frame.
     pub fn send_event(&mut self, event: UiEvent) -> plico_renderer::EventResponse {
-        let response = self.source.handle_event(event);
+        let response = self.handle_event(event);
         self.frame();
         response
     }
@@ -451,10 +570,7 @@ impl<V: TreeView> TreeTester<V> {
     /// Require an assistive action to be handled, then render one frame.
     #[track_caller]
     pub fn perform_action(&mut self, action: SemanticAction) {
-        assert!(
-            self.source.handle_semantic_action(action),
-            "unhandled semantic action"
-        );
+        assert!(self.handle_action(action), "unhandled semantic action");
         self.frame();
     }
 
@@ -471,6 +587,13 @@ impl<V: TreeView> TreeTester<V> {
 
     pub fn press_key(&mut self, key: &str) {
         self.dispatch_event(UiEvent::key_down(key, Modifiers::empty()));
+    }
+
+    /// Dispatch a sequence of unmodified keys, rendering a frame after each.
+    pub fn press_keys(&mut self, keys: &[&str]) {
+        for key in keys {
+            self.press_key(key);
+        }
     }
 
     pub fn type_text(&mut self, text: &str) {

@@ -13,7 +13,7 @@ const VIEWPORT: Size = Size::new(1120., 820.);
 
 fn history_key(ui: &mut Driver, key: &str) {
     let back = UiEvent::key_down(key, Modifiers::empty());
-    assert!(ui.source.dispatch(&mut ui.text, back).handled);
+    ui.dispatch_without_frame(back).assert_handled();
     ui.frame();
 }
 
@@ -54,9 +54,7 @@ fn channel_and_shader_controls_survive_navigation_and_reload() {
     let mut ui = reload(ui);
     assert!(ui.has_text("Resume shader"));
     assert_eq!(
-        ui.semantics()
-            .expect_node(SemanticRole::Slider, "Exposure")
-            .numeric_value,
+        ui.node(SemanticRole::Slider, "Exposure").numeric_value,
         Some(0.5)
     );
     ui.click("Controls");

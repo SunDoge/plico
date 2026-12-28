@@ -1,5 +1,4 @@
 //! Local demonstration credentials. Only a revealed key can be copied.
-use std::time::Duration;
 
 use plico_tree::{
     prelude::*,
@@ -46,20 +45,14 @@ impl Credentials {
         clipboard: &mut Option<String>,
     ) {
         let selected = phase.map_or(self.selected, |p| (p < MASK_AT).then_some(0));
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let recorded = phase.filter(|_| !reduced).map(KeyPose::recorded);
         let card_height = if phase.is_some() {
             339. + 54. * recorded.map_or(f32::from(selected.is_some()), |pose| pose.extent)
         } else {
             393.
         };
-        let motion = Animation {
-            spring: SpringOptions {
-                duration: Duration::from_millis(220),
-                ..SpringOptions::SMOOTH
-            },
-            ..Animation::SMOOTH
-        };
+        let motion = Animation::spring(SpringOptions::perceptual(Duration::from_millis(220), 0.));
         interaction_card(496.).height(card_height).padding_x(6.).padding_top(24.).padding_bottom(10.).gap(23.)
             .radius(24.).show(ui, |ui| {
                 row().width_full().padding_x(18.).align(Align::Center).show(ui, |ui| {
@@ -68,19 +61,17 @@ impl Credentials {
                         caption(if self.extra { "4 of 4 keys active" } else { "3 of 4 keys active" }).font_size(14.)
                             .show(ui);
                     });
-                    if action("+ Create key").height(32.).background(Color::Surface).disabled(
+                    action("+ Create key").height(32.).background(Color::Surface).disabled(
                         self.extra
                             || selected.is_some()
                             || phase.is_some_and(|p| p < COLLAPSE_AT),
-                    ).show(ui).clicked()
-                    {
+                    ).on_click(|| {
                         self.extra = true;
                         self.selected = Some(3);
                         self.copied = None;
-                        ui.request_rebuild();
-                    }
+                    }).show(ui);
                 });
-                scroll().width_full().height(0.).grow(1.).show(ui, |ui| {
+                scroll().width_full().flex_height().show(ui, |ui| {
                     column().width_full().gap(2.).show(ui, |ui| {
                         let extra = self.extra.then_some((
                             "Development",
@@ -107,38 +98,33 @@ impl Credentials {
                             column().key(name).width_full().position(Position::Relative).padding_y(8.).gap(0.)
                                 .radius(13.)
                                 .background(ui.theme().with_alpha(Color::Surface, pose.plate)).show(ui, |ui| {
-                                    row().width_full().height(31.).padding_x(18.).align(Align::Center)
-                                        .gap(7.).show(ui, |ui| {
-                                            text(name).font_size(15.).weight(575).grow(1.).show(ui);
-                                            if exposed {
-                                                if primary(if copied { "✓ Copied" } else { "Copy" }).width(110.)
-                                                    .height(29.).show(ui).clicked()
-                                                {
-                                                    *clipboard = Some(key.into());
-                                                    self.copied = Some(index);
-                                                    ui.request_rebuild();
-                                                }
-                                            } else if pose.actions > 0.005 && (copied || expanded) {
-                                                column().width(110.).height(29.).radius(9.).center()
-                                                    .opacity(pose.actions)
-                                                    .background(Color::Literal(0x1c1d1b)).show(ui, |ui| {
-                                                        text(if copied { "✓ Copied" } else { "Copy" }).font_size(13.)
-                                                            .color(Color::Literal(0xffffff)).semantic_hidden().show(ui);
-                                                    });
-                                            } else if index == 1
-                                                && let Some(p) = phase
-                                            {
-                                                let hover = beat(p, 1.26, 0.15)
-                                                    * (1. - beat(p, 1.76, 0.16));
-                                                if hover > 0.005 {
-                                                    column().height(24.).padding_x(8.).radius(6.)
-                                                        .border(1., Color::Border).background(Color::Panel)
-                                                        .justify(Justify::Center).opacity(hover).show(ui, |ui| {
-                                                            crate::page::caption("Revoke").semantic_hidden().show(ui);
-                                                        });
-                                                }
+                                    control_row(7.).size(FULL, 31.).padding_x(18.).show(ui, |ui| {
+                                        text(name).font_size(15.).weight(575).grow(1.).show(ui);
+                                        if exposed {
+                                            primary(if copied { "✓ Copied" } else { "Copy" }).width(110.)
+                                                .height(29.).on_click(|| {
+                                                *clipboard = Some(key.into());
+                                                self.copied = Some(index);
+                                            }).show(ui);
+                                        } else if pose.actions > 0.005 && (copied || expanded) {
+                                            column().size(110., 29.).radius(9.).center().opacity(pose.actions)
+                                                .background(Color::Literal(0x1c1d1b)).child(
+                                                text(if copied { "✓ Copied" } else { "Copy" }).font_size(13.)
+                                                    .color(Color::Literal(0xffffff)).semantic_hidden(),
+                                            ).show(ui);
+                                        } else if index == 1
+                                            && let Some(p) = phase
+                                        {
+                                            let hover = beat(p, 1.26, 0.15)
+                                                * (1. - beat(p, 1.76, 0.16));
+                                            if hover > 0.005 {
+                                                column().height(24.).padding_x(8.).radius(6.)
+                                                    .border(1., Color::Border).background(Color::Panel)
+                                                    .justify(Justify::Center).opacity(hover)
+                                                    .child(caption("Revoke").semantic_hidden()).show(ui);
                                             }
-                                        });
+                                        }
+                                    });
                                     disclosure_panel(
                                         ui,
                                         exposed,
@@ -147,48 +133,39 @@ impl Credentials {
                                             opacity: pose.ink,
                                         },
                                         |ui| {
-                                            component_view(|ui| {
-                                                key_strip(ui, if exposed { key } else { &masked }, exposed, pose)
-                                            }).show(ui);
+                                            key_strip(ui, if exposed { key } else { &masked }, exposed, pose);
                                         },
                                     );
-                                    row().width_full().height(27.).padding_x(18.).align(Align::Center)
-                                        .gap(5.).show(ui, |ui| {
-                                            let note = copied && expanded && pose.actions > 0.12;
-                                            text(if note { "Copied. Keep it somewhere safe." } else { detail })
-                                                .font_size(13.).color(Color::Muted).opacity(if note {
-                                                pose.actions
-                                            } else if expanded { 1. - pose.plate } else { 1. }).grow(1.).show(ui);
-                                            if exposed {
-                                                if action("Done").height(26.).background(Color::Panel)
-                                                    .border(1., Color::Border).show(ui).clicked()
-                                                {
-                                                    self.selected = None;
-                                                    ui.request_rebuild();
-                                                }
-                                            } else if pose.actions > 0.005 {
-                                                column().height(26.).padding_x(12.).radius(7.).border(1., Color::Border)
-                                                    .background(Color::Panel).opacity(pose.actions)
-                                                    .justify(Justify::Center).show(ui, |ui| {
-                                                        text("Done").font_size(12.).semantic_hidden().show(ui);
-                                                    });
-                                            } else if !expanded
-                                                && button_base(masked.as_str()).aria_label(format!("Reveal {name}"))
-                                                    .padding(0.).height(25.).radius(6.).show_children(ui, |ui| {
-                                                        text(masked.as_str()).font_family("monospace").font_size(14.)
-                                                            .show(ui);
-                                                    }).clicked()
-                                            {
-                                                self.selected = Some(index);
-                                                self.copied = None;
-                                                ui.request_rebuild();
-                                            }
-                                        });
+                                    control_row(5.).size(FULL, 27.).padding_x(18.).show(ui, |ui| {
+                                        let note = copied && expanded && pose.actions > 0.12;
+                                        text(if note { "Copied. Keep it somewhere safe." } else { detail })
+                                            .font_size(13.).color(Color::Muted).opacity(if note {
+                                            pose.actions
+                                        } else if expanded { 1. - pose.plate } else { 1. }).grow(1.).show(ui);
+                                        if exposed {
+                                            action("Done").height(26.).background(Color::Panel)
+                                                .border(1., Color::Border).on_click(|| self.selected = None)
+                                                .show(ui);
+                                        } else if pose.actions > 0.005 {
+                                            column().height(26.).padding_x(12.).radius(7.).border(1., Color::Border)
+                                                .background(Color::Panel).opacity(pose.actions)
+                                                .justify(Justify::Center).child(
+                                                    text("Done").font_size(12.).semantic_hidden()).show(ui);
+                                        } else if !expanded
+                                            && button_base(masked.as_str()).aria_label(format!("Reveal {name}"))
+                                                .padding(0.).height(25.).radius(6.).child(
+                                                text(masked.as_str()).font_family("monospace").font_size(14.),
+                                            ).show(ui).clicked()
+                                        {
+                                            self.selected = Some(index);
+                                            self.copied = None;
+                                            ui.request_rebuild();
+                                        }
+                                    });
                                     if pose.transferring && expanded {
                                         column().absolute(0., 45.).width_full().padding_x(18.).align(Align::End)
-                                            .translate(0., 7. * pose.extent).show(ui, |ui| {
-                                                key_text(&masked).semantic_hidden().show(ui);
-                                            });
+                                            .translate(0., 7. * pose.extent).child(key_text(&masked).semantic_hidden())
+                                            .show(ui);
                                     }
                                 });
                         }
@@ -247,8 +224,8 @@ fn key_strip(ui: &mut Ui<'_>, value: &str, exposed: bool, pose: KeyPose) {
         radius: 2.,
     }];
     column().width_full().padding_x(8.).padding_top(3.).padding_bottom(15.).show(ui, |ui| {
-        column().width_full().height(36.).padding_x(9.).radius(8.).border(1., Color::Border)
-            .background(Color::Panel).align(Align::End).justify(Justify::Center).show(ui, |ui| {
+        column().size(FULL, 36.).padding_x(9.).radius(8.).border(1., Color::Border).background(Color::Panel)
+            .align(Align::End).justify(Justify::Center).show(ui, |ui| {
                 if let Some(progress) = pose.mask.filter(|progress| *progress < 1.) {
                     let (prefix, suffix) = value.split_once("••••").unwrap_or_default();
                     row().max_width(Length::Percent(100.)).clip(true).height(24.)
@@ -268,23 +245,14 @@ fn key_strip(ui: &mut Ui<'_>, value: &str, exposed: bool, pose: KeyPose) {
 }
 
 #[component]
+#[rustfmt::skip]
 fn mask_segment(ui: &mut Ui<'_>, glyphs: &str, progress: f32, right: bool) {
     const NATURAL_WIDTH: f32 = 76.;
     let width = NATURAL_WIDTH * (1. - progress);
-    column()
-        .size(width, 22.)
-        .position(Position::Relative)
-        .clip(true)
-        .show(ui, |ui| {
-            column()
-                .absolute(if right { width - NATURAL_WIDTH } else { 0. }, 0.)
-                .width(NATURAL_WIDTH)
-                .blur(2.3 * progress)
-                .opacity(1. - 0.45 * progress)
-                .show(ui, |ui| {
-                    key_text(glyphs).semantic_hidden().show(ui);
-                });
-        });
+    column().size(width, 22.).position(Position::Relative).clip(true).child(
+        column().absolute(if right { width - NATURAL_WIDTH } else { 0. }, 0.).width(NATURAL_WIDTH)
+            .blur(2.3 * progress).opacity(1. - 0.45 * progress).child(key_text(glyphs).semantic_hidden()),
+    ).show(ui);
 }
 
 fn key_text(value: &str) -> plico_tree::widgets::Text<'_> {

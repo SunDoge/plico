@@ -1,7 +1,5 @@
 //! Retained declaration of the shared Sakuga checkbox artwork.
 
-use std::time::Duration;
-
 use plico::drawing::Drawing;
 use plico_tree::prelude::*;
 
@@ -22,16 +20,15 @@ struct State {
 pub(crate) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         let now = ui.now();
-        let calm = ui.display_preferences().reduce_motion;
+        let calm = ui.reduced_motion();
         state.impacts.retain(|change| !calm && now.saturating_sub(change.at).as_secs_f64() < change.life());
         column().size(264., 218.).position(Position::Relative).radius(14.).background(PAPER).show(ui, |ui| {
             let response = checkbox_base("Remember me", state.checked).absolute(48., 93.).size(168., 46.)
                 .focus_ring_color(Color::Rgba(0)).align(Align::Center).gap(12.).show_children(ui, |ui| {
-                    canvas((state.checked, state.change, state.focused), draw_face).size(38., 38.).shrink(0.)
-                        .show(ui);
+                    canvas((state.checked, state.change, state.focused), draw_face).square(38.).shrink(0.).show(ui);
                     text("Remember me").font_size(15.).weight(500).color(INK).semantic_hidden().show(ui);
                 }).response;
-            if response.clicked() {
+            response.on_click(ui, || {
                 state.checked = !state.checked;
                 if !calm {
                     let change = Change::next(state.change, state.checked, now);
@@ -40,21 +37,16 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                 } else {
                     state.change = None;
                 }
-                ui.request_rebuild();
-            }
-            if state.focused != response.focused() {
-                state.focused = response.focused();
-                ui.request_rebuild();
-            }
+            });
+            ui.set_if_changed(&mut state.focused, response.focused());
             for &change in &state.impacts {
                 column().key(change.sequence).absolute(0., 0.).size(264., 218.).show(ui, |ui| {
                     canvas(change, draw_impact).absolute(0., 0.).size(264., 218.).show(ui);
                     let age = now.saturating_sub(change.at).as_secs_f64();
                     if change.checked && age < 0.95 {
                         let [x, y, width, height, rotation] = word_pose(age);
-                        column().absolute(x - width * 0.5, y - height * 0.5).size(width, height).show(ui, |ui| {
-                            svg(&DOTTED_ZUZA).size(width, height).rotate(rotation).show(ui);
-                        });
+                        column().absolute(x - width * 0.5, y - height * 0.5).size(width, height)
+                            .child(svg(&DOTTED_ZUZA).size(width, height).rotate(rotation)).show(ui);
                         ui.request_animation_frame();
                     }
                 });

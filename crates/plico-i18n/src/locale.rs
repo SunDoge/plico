@@ -64,7 +64,7 @@ fn tag_direction(tag: &Locale) -> Direction {
             .is_some_and(|region| direction_key(language, Some(region.as_str())));
         direction_key(language, None) != regional_override
     };
-    if rtl { Direction::Rtl } else { Direction::Ltr }
+    Direction::from_rtl(rtl)
 }
 
 // Generated fixed-width CLDR records contain RTL scripts, RTL languages and

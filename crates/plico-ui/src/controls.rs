@@ -80,8 +80,7 @@ pub fn list_item<'a>(label: impl Into<Cow<'a, str>>, state: SelectionState) -> B
         .selected(state != SelectionState::Idle)
         .focus_ring_offset(-2.)
         .gap(10.)
-        .padding_x(10.)
-        .padding_y(6.)
+        .padding([6., 10.])
         .radius(CONTROL_RADIUS)
         .border(0., Color::Border)
         .background(state.fill())
@@ -120,11 +119,9 @@ impl SidebarSize {
 
     pub fn header<'a>(self, label: impl Into<Cow<'a, str>>) -> Button<'a> {
         button_base(label)
-            .width_full()
-            .height(self.header_height())
+            .size(FULL, self.header_height())
             .shrink(0.)
-            .padding_x(8.)
-            .padding_y(0.)
+            .padding([0., 8.])
             .gap(6.)
             .radius(CONTROL_RADIUS)
             .align(Align::Center)
@@ -155,7 +152,7 @@ pub fn settings_group() -> Flex {
 
 /// Wrap long localized choices instead of clipping the last action.
 pub fn settings_row() -> Flex {
-    row().width_full().wrap(true).align(Align::Center).gap(6.)
+    control_row(6.).width_full().wrap(true)
 }
 
 /// A localized preference with caller-owned state. Stable values identify
@@ -183,13 +180,13 @@ pub fn choice_row<'a, T: Copy + Eq + std::hash::Hash + 'a>(
                             segment_button(button_base(name), active, theme)
                                 .shrink(0.)
                                 .padding_y(0.)
-                                .show_children(ui, |ui| {
+                                .child(
                                     text(name)
                                         .font_size(font)
                                         .line_height(font + 3.)
-                                        .semantic_hidden()
-                                        .show(ui);
-                                })
+                                        .semantic_hidden(),
+                                )
+                                .show(ui)
                                 .clicked()
                         });
                         if clicked && !active {

@@ -1,6 +1,6 @@
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico::VirtualClock;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{Scene, TextContext, testing::draw_frame};
 use plico_tree::TreeSource;
 use std::{hint::black_box, time::Instant};
 fn main() {
@@ -19,11 +19,13 @@ fn main() {
         let mut scene = Scene::new();
         for _ in 0..100 {
             source.request_rebuild();
-            black_box(
-                source
-                    .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-                    .unwrap(),
-            );
+            black_box(draw_frame(
+                &mut source,
+                &mut scene,
+                &mut text,
+                (1120, 820),
+                1.,
+            ));
         }
         let mut elapsed = Vec::new();
         let mut builds = Vec::new();
@@ -31,9 +33,8 @@ fn main() {
         for _ in 0..3000 {
             source.request_rebuild();
             let start = Instant::now();
-            let (count, build_ms, _) = source
-                .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-                .unwrap();
+            let (count, build_ms, _) =
+                draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
             elapsed.push(start.elapsed().as_secs_f64() * 1e6);
             builds.push(build_ms * 1000.);
             checksum += black_box(count);

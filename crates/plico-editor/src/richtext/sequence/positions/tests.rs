@@ -16,10 +16,7 @@ fn checkpoints_preserve_surrogate_flooring_across_runs_and_edits() {
             },
         )
     });
-    let long = Paragraph {
-        runs: runs.collect(),
-        ..Default::default()
-    };
+    let long = Paragraph::from_runs(runs.collect());
     let mixed = Text::from_paragraphs([Paragraph::default(), long]);
     let edited = mixed.replace_string(73..75, "𐐷\n🌈", Attributes::default());
     for text in [

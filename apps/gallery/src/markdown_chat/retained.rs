@@ -15,7 +15,7 @@ impl Chat {
             "A reply that arrives at its own pace.",
         )).color(Color::Muted).show(ui);
         self.arrival_controls(ui, l);
-        let resume_follow = row().gap(12.).align(Align::Center).wrap(true).show(ui, |ui| {
+        let resume_follow = control_row(12.).wrap(true).show(ui, |ui| {
             segmented(&mut self.mode, &["Character", "Word", "Line", "At once"]).show(ui);
             self.stream.unit = [
                 RevealUnit::Character,
@@ -27,10 +27,9 @@ impl Chat {
                 && self.follow
         }).inner;
         divider().show(ui);
-        scroll().aria_label("Reply").width_full().height(0.).min_height(0.).grow(1.).padding(16.).padding_right(24.)
-            .gap(20.).radius(14.).background(Color::Surface).track_offset()
-            .show_with_viewport(ui, |ui, _, _, moved_back| {
-            if self.follow && !resume_follow && moved_back {
+        scroll().aria_label("Reply").width_full().flex_height().min_height(0.).padding(16.).padding_right(24.).gap(20.)
+            .radius(14.).background(Color::Surface).track_offset().show_with_viewport(ui, |ui, port| {
+            if self.follow && !resume_follow && port.moved_back {
                 self.follow = false;
                 ui.request_rebuild();
             }
@@ -39,8 +38,8 @@ impl Chat {
                 text("What makes a streaming interface feel good?").font_size(16.).show(ui);
             });
             column().width_full().gap(12.).padding(4.).show(ui, |ui| {
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    icon(&crate::icons::SPARKLES).size(18., 18.).show(ui);
+                control_row(8.).show(ui, |ui| {
+                    icon(&crate::icons::SPARKLES).square(18.).show(ui);
                     text("PLICO").font_size(11.).weight(700).color(Color::Muted).show(ui);
                     let status = if self.stream.is_receiving() {
                         "Receiving"
@@ -61,9 +60,7 @@ impl Chat {
                         ..Default::default()
                     },
                 );
-                if was_revealing && !self.stream.is_revealing() {
-                    ui.request_rebuild();
-                }
+                ui.request_rebuild_if(was_revealing && !self.stream.is_revealing());
                 if scrolled && self.follow {
                     self.follow = false;
                     ui.request_rebuild();
@@ -86,19 +83,12 @@ impl Chat {
 
     #[rustfmt::skip]
     fn arrival_controls(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
-        row().gap(8.).wrap(true).align(Align::Center).show(ui, |ui| {
-            button(l.text("replay", "Replay")).primary().show(ui).on_click(ui, || *self = Self::default());
-            button(if self.paused { "Resume" } else { "Pause arrival" }).show(ui)
-                .toggle_on_click(ui, &mut self.paused);
-            if button(l.text("send-remaining", "Send remaining")).disabled(self.sent == REPLY.len()).show(ui)
-                .clicked()
-            {
-                self.burst();
-                ui.request_rebuild();
-            }
+        control_row(8.).wrap(true).show(ui, |ui| {
+            button(l.text("replay", "Replay")).primary().on_click(|| *self = Self::default()).show(ui);
+            button(if self.paused { "Resume" } else { "Pause arrival" }).toggle_on_click(&mut self.paused).show(ui);
+            button(l.text("send-remaining", "Send remaining")).disabled(self.sent == REPLY.len())
+                .on_click(|| self.burst()).show(ui);
             checkbox(l.text("reduce-motion", "Reduce motion"), &mut self.stream.reduced_motion).show(ui);
         });
     }
 }
-
-use std::time::Duration;

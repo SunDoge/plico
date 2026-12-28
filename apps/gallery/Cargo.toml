@@ -31,7 +31,7 @@ plico-ui.workspace = true
 # GPU probes run only with the wgpu feature. Unconditional dev-dependencies
 # would compile the native GPU stack for the headless test suite too.
 plico-shell = { workspace = true, optional = true }
-plico-wgpu = { path = "../../crates/plico-wgpu", optional = true }
+plico-wgpu = { path = "../../crates/plico-wgpu", optional = true, features = ["serde"] }
 pollster = { version = "1.0", optional = true }
 wgpu = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }

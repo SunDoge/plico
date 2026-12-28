@@ -4,6 +4,8 @@ use plico_desktop::CapturedFrame;
 
 /// Only the last distinct image is retained. Its duration is known when the next
 /// image arrives. Keep its pixels shared while timestamping the final copies.
+#[derive(plico::Defaults)]
+#[required(constant_rate)]
 pub(super) struct HeldFrames {
     constant_rate: bool,
     pending: Option<(u64, Buffer)>,
@@ -12,11 +14,7 @@ pub(super) struct HeldFrames {
 
 impl HeldFrames {
     pub(super) fn new(constant_rate: bool) -> Self {
-        Self {
-            constant_rate,
-            pending: None,
-            end: 0,
-        }
+        Self::with_defaults(constant_rate)
     }
 
     pub(super) fn frame<E>(

@@ -1,12 +1,9 @@
 //! Verification keeps one editable code field, with timed feedback in the same slots.
 
-use std::time::Duration;
-
 use plico_tree::{
     prelude::*,
     widgets::interaction::{
-        CodeFeedback, CodeResultPose, code_result, code_slots_feedback, code_slots_sampled,
-        interaction_card,
+        CodeFeedback, CodeResultPose, code_result, code_slots, interaction_card,
     },
 };
 
@@ -152,7 +149,7 @@ impl Verification {
             },
             |cue| cue.accepted,
         );
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let result = accepted.map(|elapsed| {
             let elapsed =
                 Duration::from_secs_f32(elapsed * if phase.is_some() { 1. } else { 1.55 });
@@ -172,9 +169,8 @@ impl Verification {
         };
         let remaining = reading.as_ref().map_or(self.remaining, |cue| cue.remaining);
         interaction_card(442.).height(330.).padding(29.).gap(16.).radius(27.).show(ui, |ui| {
-            column().size(48., 48.).radius(14.).background(Color::Surface).center().show(ui, |ui| {
-                svg(&crate::icons::MAIL_OPEN).size(20., 20.).show(ui);
-            });
+            column().square(48.).radius(14.).background(Color::Surface).center()
+                .child(svg(&crate::icons::MAIL_OPEN).square(20.)).show(ui);
             column().gap(6.).show(ui, |ui| {
                 heading(if accepted.is_some() { "Welcome back, Maya" } else { "Check your email" }).font_size(21.)
                     .show(ui);
@@ -187,15 +183,14 @@ impl Verification {
                     text("Enter the code we sent to maya@arden.studio").font_size(15.).show(ui);
                 }
             });
-            column().width_full().height(66.).translate(shake, 0.).position(Position::Relative).show(ui, |ui| {
+            column().size(FULL, 66.).translate(shake, 0.).position(Position::Relative).show(ui, |ui| {
                 if let Some(result) = result {
                     code_result(ui, ACCEPTED, "✓  Verified", GREEN, result);
                 } else if let Some(cue) = &reading {
-                    if let Some(presence) = &cue.digit_presence {
-                        code_slots_sampled(ui, cue.code, 6, feedback, cue.caret, presence);
-                    } else {
-                        code_slots_feedback(ui, cue.code, 6, feedback, cue.caret);
-                    }
+                    code_slots(cue.code, 6).feedback(feedback).active(cue.caret)
+                        .when_some(cue.digit_presence.as_ref(), |slots, pose| {
+                        slots.sampled(pose)
+                    }).show(ui);
                 } else if one_time_code_input("Verification code", &mut self.code).length(6).feedback(feedback)
                     .show(ui).input.changed()
                 {
@@ -209,13 +204,13 @@ impl Verification {
                 }
             });
             if accepted.is_some() {
-                row().gap(3.).align(Align::Center).show(ui, |ui| {
+                control_row(3.).show(ui, |ui| {
                     caption("Not you?").font_size(13.).show(ui);
-                    action("Switch account").height(25.).padding_x(2.).font_size(13.).show(ui)
-                        .on_click(ui, || *self = Self::default());
+                    action("Switch account").height(25.).padding_x(2.).font_size(13.)
+                        .on_click(|| *self = Self::default()).show(ui);
                 });
             } else if let Some(cue) = &reading {
-                component_view(|ui| recorded_footer(ui, cue.mail, cue.resend_in)).show(ui);
+                recorded_footer(ui, cue.mail, cue.resend_in);
             } else if checking.is_some() {
                 caption("Checking code…").font_size(14.).show(ui);
             } else if action("Resend code").height(25.).show(ui).clicked() {
@@ -250,16 +245,16 @@ fn confirmation(timeline: &mut plico::TimelinePass<'_>) -> CodeResultPose {
 #[component]
 #[rustfmt::skip]
 fn recorded_footer(ui: &mut Ui<'_>, mail: f32, resend_in: u32) {
-    column().width_full().height(27.).position(Position::Relative).justify(Justify::Center).show(ui, |ui| {
+    column().size(FULL, 27.).position(Position::Relative).justify(Justify::Center).show(ui, |ui| {
         if mail < 0.995 {
             fmt!("Didn’t get a code? Resend in {resend_in}s").font_size(14.).color(Color::Muted)
                 .opacity((1. - 1.65 * mail).max(0.)).show(ui);
         }
         if mail > 0.005 {
-            row().absolute(0., 0.).height_full().padding_x(9.).radius(13.).background(Color::Surface)
-                .align(Align::Center).gap(5.).opacity(mail).show(ui, |ui| {
-                    svg(&crate::icons::MAIL_OPEN).size(13., 13.).color(Color::Muted).show(ui);
-                    crate::page::caption("From Mail").show(ui);
+            control_row(5.).absolute(0., 0.).height_full().padding_x(9.).radius(13.).background(Color::Surface)
+                .opacity(mail).show(ui, |ui| {
+                    svg(&crate::icons::MAIL_OPEN).square(13.).color(Color::Muted).show(ui);
+                    caption("From Mail").show(ui);
                     text("204 816").font_size(13.).weight(670).show(ui);
                 });
         }

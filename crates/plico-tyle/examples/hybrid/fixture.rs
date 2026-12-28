@@ -7,12 +7,9 @@ pub struct Counter {
 }
 
 #[plico_tyle::tyle_widget]
+#[rustfmt::skip]
 fn reset(ui: &mut Ui, label: &str, enabled: bool) -> Option<String> {
-    button(label)
-        .disabled(!enabled)
-        .show(ui)
-        .clicked()
-        .then(|| "reset".into())
+    button(label).disabled(!enabled).show(ui).clicked().then(|| "reset".into())
 }
 
 pub fn components() -> Result<NativeComponents, ScriptError> {

@@ -111,7 +111,7 @@ impl TreeInner {
     // that movement once, stopping at a parent that owns its own transition.
     // Never fold a live scroll offset or an explicit pose into the layout.
     fn layout_space(&self, id: NodeId) -> Space {
-        let mut root = self.pod(id).parent.unwrap_or(self.root);
+        let mut root = self.pod(id).parent.unwrap_or(self.root());
         let mut offset = Point::ZERO;
         loop {
             let pod = self.pod(root);
@@ -229,7 +229,7 @@ impl TreeInner {
             let count = if motion.resize { 4 } else { 2 };
             old.values()[..count]
                 .iter()
-                .map(|&v| ValueChannel::new(v, now))
+                .map(|&v| ValueChannel::new(v))
                 .collect()
         });
         let active = motion.sample(now);

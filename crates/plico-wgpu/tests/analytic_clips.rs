@@ -1,12 +1,8 @@
-use crate::render_fixture::{
-    render_against, render_draws, render_full, render_on_white, renderer_pair,
-};
-use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
-use kurbo::{Affine, Rect, RoundedRect};
-use peniko::{Color, Fill};
-use plico_renderer::Scene;
-use plico_renderer::testing::draw_frame;
-use plico_wgpu::{Quad, Renderer};
+use crate::prelude::*;
+use plico_renderer::BoxContour;
+
+use kurbo::RoundedRect;
+use peniko::Fill;
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];
 const CLIP_RADIUS: f32 = 42.;
@@ -28,7 +24,7 @@ fn clipped_scene_at(offset: f64) -> Scene {
         CLIP_RADIUS as f64,
     );
     scene.push_clip(&clip);
-    fill_rgba(&mut scene, [35, 110, 225, 220], [0., 0., 1024., 720.]);
+    scene.fill_rgba([35, 110, 225, 220], [0., 0., 1024., 720.]);
     scene.pop_layer();
     scene
 }
@@ -37,34 +33,21 @@ fn clipped_scene_at(offset: f64) -> Scene {
 fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
     let scene = clipped_scene();
     let (mut analytic, mut masked) = renderer_pair();
-    masked.force_no_analytic_clip_reduction(true);
+    masked.override_paths(|o| o.no_analytic_clip_reduction = true);
 
-    let actual = render_against(&mut analytic, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
+    let actual = analytic.render_against(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
     let prepared = analytic.prepare_scene(&scene, [1024, 720]).unwrap();
     let draws = prepared.draws();
-    let replayed = render_draws(&mut analytic, &draws, [1024, 720], [0.03, 0.04, 0.06, 1.]);
-    let masked_pixels = render_against(&mut masked, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
-    let mut direct = pollster::block_on(Renderer::new()).unwrap();
+    let replayed = analytic.render_draws(&draws, [1024, 720], [0.03, 0.04, 0.06, 1.]);
+    let masked_pixels = masked.render_against(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
+    let mut direct = crate::render_fixture::fresh_renderer();
     let mut quad = Quad::new(CLIP_RECT, FILL);
     quad.radii = [CLIP_RADIUS; 4];
     let expected = direct
         .render(&[quad], [1024, 720], [0.03, 0.04, 0.06, 1.], 0.)
         .unwrap();
 
-    let differences = actual
-        .iter()
-        .zip(&expected)
-        .enumerate()
-        .filter_map(|(index, (&actual, &expected))| {
-            (actual != expected).then_some((index, actual, expected))
-        })
-        .collect::<Vec<_>>();
-    assert!(
-        differences.is_empty(),
-        "{} differing bytes, first {:?}",
-        differences.len(),
-        &differences[..differences.len().min(16)]
-    );
+    assert_pixels!(actual, expected, 0, "rounded clip");
     assert_eq!(
         replayed, expected,
         "public prepared draw replay lost its clip"
@@ -80,77 +63,40 @@ fn leaf_rounded_clip_matches_direct_geometry_without_a_mask() {
 }
 
 #[plico_test::gpu]
-fn nested_clip_keeps_the_existing_mask_path() {
+fn nested_clip_keeps_the_existing_mask_path(mut renderer: Renderer) {
     let mut scene = Scene::new();
     scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 120., 88.), 18.));
-    clip_rect(&mut scene, [16., 12., 112., 80.]);
-    fill_rect(&mut scene, Color::WHITE, [0., 0., 128., 96.]);
+    scene.clip_rect([16., 12., 112., 80.]);
+    scene.fill_rect(Color::WHITE, [0., 0., 128., 96.]);
     scene.pop_layer();
     scene.pop_layer();
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    render_full(&mut renderer, &scene, [128, 96]);
+    renderer.render_full(&scene, [128, 96]);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 0);
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
 
-#[plico_test::gpu]
-fn translating_a_continuous_clip_reuses_its_raster() {
-    use plico_renderer::{PaintCommand, TextContext, corner_shape::corner_shape};
-    use plico_tree::prelude::*;
+fn verify_translated_raster(
+    mut renderer: Renderer,
+    view: fn(&mut f32, &mut plico_tree::Ui<'_>),
+    restore_geometry: fn(&mut Scene, f64, f64),
+) {
+    use plico_tree::{TreeSource, testing::TestState};
 
-    struct Panel(f32);
-    impl TreeView for Panel {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                column()
-                    .absolute(self.0, 8.)
-                    .size(64., 48.)
-                    .radius(12.)
-                    .clip(true)
-                    .show(ui, |ui| {
-                        box_()
-                            .size(64., 48.)
-                            .background(Color::Literal(0x3366cc))
-                            .show(ui);
-                    });
-            });
-        }
-    }
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    // Exercise the fallback cache at the original size even when the
-    // default renderer can represent this scope without a raster.
-    renderer.force_no_analytic_clip_reduction(true);
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = crate::render_fixture::fresh_renderer();
     for scale in [1.25, 1.5] {
         renderer.trim_raster_cache();
-        let mut source = TreeSource::new(Panel(8.));
+        let mut source = TreeSource::new(TestState::new(8., view));
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         let size = [(160. * scale) as u32, (80. * scale) as u32];
         for left in [8., 24., 44., -12.] {
-            source.update(|panel| panel.0 = left as f32);
+            source.update(|panel| panel.model = left as f32);
             draw_frame(&mut source, &mut scene, &mut text, (160, 80), scale);
             let mut original = scene.flattened();
-            let PaintCommand::PushClip { transform, clip } = original
-                .commands
-                .iter_mut()
-                .find(|command| {
-                    matches!(command, PaintCommand::PushClip { clip, .. } if clip.primitive().is_none())
-                })
-                .expect("continuous panel clip")
-            else {
-                unreachable!();
-            };
-            *transform = Affine::scale(scale);
-            *clip = corner_shape(
-                Rect::new(left, 8., left + 64., 56.),
-                plico_renderer::style::CornerRadii::uniform(12.),
-                1.,
-            );
-            let actual = render_on_white(&mut renderer, &scene, size, true);
-            let expected = render_on_white(&mut reference, &original, size, false);
+            restore_geometry(&mut original, left, scale);
+            let actual = renderer.render_on_white(&scene, size, true);
+            let expected = reference.render_on_white(&original, size, false);
             assert!(actual == expected, "scale {scale}, left {left}");
             if left >= 0. {
                 assert_eq!(renderer.raster_cache_stats()[0].0, 1);
@@ -160,84 +106,100 @@ fn translating_a_continuous_clip_reuses_its_raster() {
 }
 
 #[plico_test::gpu]
-fn translating_a_continuous_border_reuses_its_raster() {
-    use plico_renderer::{
-        PaintCommand, TextContext, corner_shape::corner_shape, style::CornerRadii,
-    };
+fn translating_a_continuous_clip_reuses_its_raster(mut renderer: Renderer) {
+    use plico_renderer::{corner_shape::corner_shape, style::CornerRadii};
     use plico_tree::prelude::*;
 
-    struct Border(f32);
-    impl TreeView for Border {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                // Keep the short side on the raster path for compact controls.
-                box_()
-                    .absolute(self.0, 8.)
-                    .size(64., 28.)
-                    .radius(12.)
-                    .border(1., Color::Literal(0x3366cc))
-                    .show(ui);
-            });
-        }
-    }
+    // Exercise the fallback cache at the original size even when the
+    // default renderer can represent this scope without a raster.
+    renderer.override_paths(|o| o.no_analytic_clip_reduction = true);
+    verify_translated_raster(
+        renderer,
+        |left, ui| {
+            let face = box_().size(64., 48.).background(Color::Literal(0x3366cc));
+            column()
+                .child(
+                    column()
+                        .absolute(*left, 8.)
+                        .size(64., 48.)
+                        .radius(12.)
+                        .clip(true)
+                        .child(face),
+                )
+                .show(ui);
+        },
+        |scene, left, scale| {
+            let (matrix, clip) = scene
+                .commands
+                .iter_mut()
+                .find_map(|command| match command {
+                    PaintCommand::PushClip { transform, clip } if clip.primitive().is_none() => {
+                        Some((transform, clip))
+                    }
+                    _ => None,
+                })
+                .expect("continuous panel clip");
+            *matrix = Affine::scale(scale);
+            *clip = corner_shape(
+                Rect::new(left, 8., left + 64., 56.),
+                CornerRadii::uniform(12.),
+                1.,
+            );
+        },
+    );
+}
 
-    let (mut renderer, mut reference) = renderer_pair();
-    let radii = CornerRadii::uniform(12.);
-    for scale in [1.25_f64, 1.5] {
-        renderer.trim_raster_cache();
-        let mut source = TreeSource::new(Border(8.));
-        let mut text = TextContext::new();
-        let mut scene = Scene::new();
-        let size = [(160. * scale) as u32, (80. * scale) as u32];
-        let width = f64::from((scale.round() / scale) as f32);
-        for left in [8., 24., 44., -12.] {
-            source.update(|border| border.0 = left as f32);
-            draw_frame(&mut source, &mut scene, &mut text, (160, 80), scale);
+#[plico_test::gpu]
+fn translating_a_continuous_border_reuses_its_raster(renderer: Renderer) {
+    use plico_renderer::{corner_shape::corner_shape, style::CornerRadii};
+    use plico_tree::prelude::*;
+
+    verify_translated_raster(
+        renderer,
+        |left, ui| {
+            // Keep the short side on the raster path for compact controls.
+            let face = box_()
+                .absolute(*left, 8.)
+                .size(64., 28.)
+                .radius(12.)
+                .border(1., Color::Literal(0x3366cc));
+            column().child(face).show(ui);
+        },
+        |scene, left, scale| {
+            let radii = CornerRadii::uniform(12.);
+            let width = f64::from((scale.round() / scale) as f32);
             let rect = Rect::new(left, 8., left + 64., 36.);
             let mut ring = corner_shape(rect, radii, 1.).into_bez_path();
             let inner = corner_shape(rect.inset(-width), radii.inset(width as f32), 1.);
             ring.extend(inner.into_bez_path().elements().iter().copied());
-            let mut original = scene.flattened();
-            let PaintCommand::Fill {
-                transform, shape, ..
-            } = original
+            let (matrix, shape) = scene
                 .commands
                 .iter_mut()
-                .find(|command| {
-                    matches!(
-                        command,
-                        PaintCommand::Fill {
-                            fill: Fill::EvenOdd,
-                            ..
-                        }
-                    )
+                .find_map(|command| match command {
+                    PaintCommand::Fill {
+                        transform,
+                        shape,
+                        fill: Fill::EvenOdd,
+                        ..
+                    } => Some((transform, shape)),
+                    _ => None,
                 })
-                .expect("continuous border ring")
-            else {
-                unreachable!();
-            };
-            *transform = Affine::scale(scale);
+                .expect("continuous border ring");
+            *matrix = Affine::scale(scale);
             *shape = ring.into();
-            let actual = render_on_white(&mut renderer, &scene, size, true);
-            let expected = render_on_white(&mut reference, &original, size, false);
-            assert!(actual == expected, "scale {scale}, left {left}");
-            if left >= 0. {
-                assert_eq!(renderer.raster_cache_stats()[0].0, 1);
-            }
-        }
-    }
+        },
+    );
 }
 
 #[plico_test::gpu]
-fn rounded_clip_never_becomes_a_rectangular_occluder() {
+fn rounded_clip_never_becomes_a_rectangular_occluder(mut renderer: Renderer) {
     let mut scene = Scene::new();
-    fill_rgb(&mut scene, [220, 30, 40], [0., 0., 96., 72.]);
+    scene.fill_rgb([220, 30, 40], [0., 0., 96., 72.]);
     scene.push_clip(&RoundedRect::from_rect(Rect::new(8., 8., 88., 64.), 24.));
-    fill_rgb(&mut scene, [20, 80, 230], [0., 0., 96., 72.]);
+    scene.fill_rgb([20, 80, 230], [0., 0., 96., 72.]);
     scene.pop_layer();
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [96, 72]);
+    let pixels = renderer.render_full(&scene, [96, 72]);
     assert_eq!(&pixels[..4], &[220, 30, 40, 255]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 0);
     assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
@@ -245,8 +207,6 @@ fn rounded_clip_never_becomes_a_rectangular_occluder() {
 
 #[plico_test::gpu]
 fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
-    use plico_renderer::style::CornerRadii;
-
     let size = [280, 180];
     let background = [0.1, 0.2, 0.3, 1.];
     let (mut incremental, mut full) = renderer_pair();
@@ -255,19 +215,15 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
         let mut scene = Scene::new();
         scene.push_box_clip(
             Affine::IDENTITY,
-            Rect::new(12., 12., 170., 148.),
-            CornerRadii::uniform(18.),
-            1.,
+            BoxContour::new(Rect::new(12., 12., 170., 148.), 18.),
         );
-        clip_rect(&mut scene, [19.25, 0., 200., 180.]);
-        fill_rgba(&mut scene, [230, 130, 15, 195], [x, 8., x + 34., 39.]);
+        scene.clip_rect([19.25, 0., 200., 180.]);
+        scene.fill_rgba([230, 130, 15, 195], [x, 8., x + 34., 39.]);
         scene.pop_layer();
         scene.pop_layer();
 
-        let actual = incremental
-            .render_scene(&scene, size, background, true)
-            .unwrap();
-        let expected = render_against(&mut full, &scene, size, background);
+        let actual = incremental.read_scene(&scene, size, background, true);
+        let expected = full.render_against(&scene, size, background);
         assert!(incremental.batch_stats().analytic_clip_draws > 0);
         let damage = incremental.scene_damage_coverage(size);
         if damage > 0. && damage < 1. {
@@ -290,31 +246,25 @@ fn incremental_repaint_preserves_a_fractionally_cropped_continuous_clip() {
 }
 
 #[plico_test::gpu]
-fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
-    use plico_renderer::style::CornerRadii;
+fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor(mut renderer: Renderer) {
     let size = [480, 320];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let outer = |scene: &mut Scene| {
         scene.push_box_clip(
             Affine::IDENTITY,
-            Rect::new(8., 8., 472., 312.),
-            CornerRadii::uniform(24.),
-            1.,
+            BoxContour::new(Rect::new(8., 8., 472., 312.), 24.),
         );
         // This sibling overlaps the outer corner, forcing a raster mask.
         scene.push_clip(&kurbo::Circle::new((24., 24.), 20.));
-        fill_rect(scene, Color::WHITE, [0., 0., 60., 60.]);
+        scene.fill_rect(Color::WHITE, [0., 0., 60., 60.]);
         scene.pop_layer();
     };
     let inner = |scene: &mut Scene, x: f64, y: f64| {
-        clip_rect(scene, [4., 4., 475., 315.]);
+        scene.clip_rect([4., 4., 475., 315.]);
         scene.push_box_clip(
             Affine::IDENTITY,
-            Rect::new(x, y, x + 240., y + 192.),
-            CornerRadii::uniform(16.),
-            1.,
+            BoxContour::new(Rect::new(x, y, x + 240., y + 192.), 16.),
         );
-        fill_rect(scene, Color::WHITE, [0., 0., 480., 320.]);
+        scene.fill_rect(Color::WHITE, [0., 0., 480., 320.]);
         scene.pop_layer();
         scene.pop_layer();
     };
@@ -324,103 +274,80 @@ fn interior_contour_bypasses_and_then_restores_a_rasterized_ancestor() {
         let mut nested = Scene::new();
         outer(&mut nested);
         inner(&mut nested, x, y);
-        fill_rect(&mut nested, Color::WHITE, [400., 260., 480., 320.]);
+        nested.fill_rect(Color::WHITE, [400., 260., 480., 320.]);
         nested.pop_layer();
-        let actual = render_full(&mut renderer, &nested, size);
+        let actual = renderer.render_full(&nested, size);
         assert_eq!(renderer.batch_stats().analytic_clip_draws, 1);
         let mut reference = Scene::new();
         outer(&mut reference);
-        fill_rect(&mut reference, Color::WHITE, [400., 260., 480., 320.]);
+        reference.fill_rect(Color::WHITE, [400., 260., 480., 320.]);
         reference.pop_layer();
         inner(&mut reference, x, y);
-        let expected = render_full(&mut renderer, &reference, size);
+        let expected = renderer.render_full(&reference, size);
         assert_eq!(actual.iter().zip(expected).position(|(a, b)| *a != b), None);
     }
 }
 
 #[plico_test::gpu]
 fn inset_contours_skip_only_fully_covered_ancestors(mut renderer: Renderer) {
-    use plico_renderer::style::CornerRadii;
     let size = [320, 240];
     let outer = Rect::new(5.25, 7.5, 310.25, 230.5);
     for (radius, inset) in [(28., 1.75), (14., 12.)] {
         let draw = |scene: &mut Scene| {
             scene.push_box_clip(
                 Affine::IDENTITY,
-                outer.inflate(-inset, -inset),
-                CornerRadii::uniform(radius),
-                1.,
+                BoxContour::new(outer.inflate(-inset, -inset), radius),
             );
-            fill_rect(scene, Color::WHITE, [0., 0., 320., 240.]);
+            scene.fill_rect(Color::WHITE, [0., 0., 320., 240.]);
             scene.pop_layer();
         };
         let mut scene = Scene::new();
-        scene.push_box_clip(Affine::IDENTITY, outer, CornerRadii::uniform(28.), 1.);
+        scene.push_box_clip(Affine::IDENTITY, BoxContour::new(outer, 28.));
         draw(&mut scene);
         scene.pop_layer();
-        let actual = render_full(&mut renderer, &scene, size);
+        let actual = renderer.render_full(&scene, size);
         assert_eq!(renderer.raster_cache_stats()[0].0, 0);
         assert!(renderer.batch_stats().analytic_clip_draws > 0);
         let mut reference = Scene::new();
         draw(&mut reference);
-        let expected = render_full(&mut renderer, &reference, size);
+        let expected = renderer.render_full(&reference, size);
         assert_eq!(actual.iter().zip(expected).position(|(a, b)| *a != b), None);
     }
 
     // A small-radius child can protrude through the parent's curved corners.
     let mut scene = Scene::new();
-    scene.push_box_clip(Affine::IDENTITY, outer, CornerRadii::uniform(48.), 1.);
+    scene.push_box_clip(Affine::IDENTITY, BoxContour::new(outer, 48.));
     scene.push_box_clip(
         Affine::IDENTITY,
-        outer.inflate(-2., -2.),
-        CornerRadii::uniform(4.),
-        1.,
+        BoxContour::new(outer.inflate(-2., -2.), 4.),
     );
-    fill_rect(&mut scene, Color::WHITE, [0., 0., 320., 240.]);
+    scene.fill_rect(Color::WHITE, [0., 0., 320., 240.]);
     scene.pop_layer();
     scene.pop_layer();
-    let pixels = render_full(&mut renderer, &scene, size);
+    let pixels = renderer.render_full(&scene, size);
     assert_eq!(pixels[(11 * 320 + 10) * 4 + 3], 0);
     assert!(renderer.raster_cache_stats()[0].0 > 0);
 }
 
 #[plico_test::gpu]
-fn changing_panel_sizes_keep_inset_shadows_off_the_raster_cache() {
+fn changing_panel_sizes_keep_inset_shadows_off_the_raster_cache(mut renderer: Renderer) {
     use plico_renderer::TextContext;
     use plico_tree::{prelude::*, widgets::inset_shadow};
 
-    struct Pane;
-    impl TreeView for Pane {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size_full()
-                .radius(8.)
-                .border(1., Color::Border)
-                .clip(true)
-                .show(ui, |ui| {
-                    inset_shadow(plico::BoxShadow {
-                        offset_x: 0.,
-                        offset_y: 3.,
-                        blur: 4.,
-                        spread: 0.,
-                        color: Color::Foreground,
-                        opacity: 0.8,
-                    })
-                    .absolute(0., 0.)
-                    .size_full()
-                    .radius(8.)
-                    .show(ui);
-                });
-        }
+    #[rustfmt::skip]
+    fn inset_panel(ui: &mut Ui<'_>) {
+        column().size_full().radius(8.).border(1., Color::Border).clip(true).child(
+            inset_shadow(plico::BoxShadow::new([0., 3.], 4., 0.8).color(Color::Foreground)).absolute_fill()
+                .radius(8.),
+        ).show(ui);
     }
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut source = TreeSource::new(Pane);
+    let mut source = TreeSource::new(plico_tree::testing::TestView(inset_panel));
     let mut text = TextContext::new();
     for width in [256, 288, 320] {
         let mut scene = Scene::new();
         draw_frame(&mut source, &mut scene, &mut text, (width, 160), 1.75);
-        let pixels = render_full(&mut renderer, &scene, [width * 7 / 4, 280]);
+        let pixels = renderer.render_full(&scene, [width * 7 / 4, 280]);
         assert!(pixels[(4 * width as usize * 7 / 4 + 60) * 4 + 3] > 0);
         assert_eq!(renderer.raster_cache_stats()[0].0, 0);
     }

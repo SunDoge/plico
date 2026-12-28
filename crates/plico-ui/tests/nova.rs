@@ -1,5 +1,4 @@
-use plico_renderer::SemanticRole;
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 use plico_ui::{SelectionState, nova};
 
 #[derive(Default)]
@@ -47,7 +46,7 @@ fn nova_sizes_and_switch_hit_testing_survive_theme_changes() {
     ui.click_point((l + r) / 2., (t + b) / 2.);
     assert!(ui.view().enabled);
     ui.view_mut().dark = true;
-    ui.advance(std::time::Duration::from_millis(250));
+    ui.advance(Duration::from_millis(250));
     assert_eq!(bounds(&ui), base);
     let [l, t, r, b] = ui.node_bounds(SemanticRole::Switch, "Enabled");
     ui.click_point((l + r) / 2., (t + b) / 2.);
@@ -117,19 +116,18 @@ fn borrowed_props_and_typed_actions_keep_identity_and_settle_without_polling() {
     }
 
     let mut ui = TreeTester::new(Page::default());
-    let ids = |ui: &TreeTester<Page>| ["First", "Second"].map(|label| ui.find(label).unwrap().id);
+    let ids = |ui: &TreeTester<Page>| ["First", "Second"].map(|label| ui.expect(label).id);
     let before = ids(&ui);
     assert_ne!(before[0], before[1]);
-    ui.source.update(|page| page.hint = Some("Recent".into()));
-    ui.frame();
+    ui.update(|page| page.hint = Some("Recent".into()));
     assert_eq!(ids(&ui), before);
     ui.click_button("Second");
     assert_eq!(ui.view().last, Some(Action::Open(2)));
     ui.click_button("First");
     assert_eq!(ui.view().last, Some(Action::Open(1)));
-    assert!(ui.settle_for(32, std::time::Duration::from_millis(8)));
+    assert!(ui.settle_for(32, Duration::from_millis(8)));
     let settled = ui.view().declarations;
-    ui.advance(std::time::Duration::from_secs(1));
+    ui.advance(Duration::from_secs(1));
     assert_eq!(ui.view().declarations, settled);
     assert!(!ui.frame_pending());
 }

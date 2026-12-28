@@ -1,9 +1,8 @@
 use crate::image_fixture::solid_pixel;
-use crate::render_fixture::{render_draws, render_full, render_on_white, renderer_pair};
+use crate::prelude::*;
 
 use peniko::{Blob, ImageBrush, ImageData};
-use plico_renderer::Scene;
-use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
+use plico_wgpu::image::ImageQuad;
 use std::sync::Arc;
 
 #[plico_test::gpu]
@@ -45,7 +44,7 @@ fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
     } else {
         images.iter().map(Draw::Image).collect()
     };
-    render_draws(renderer, &draws, [1024, 768], [0.; 4]);
+    renderer.render_draws(&draws, [1024, 768], [0.; 4]);
     assert_eq!(
         renderer.batch_stats().draw_calls,
         if interleaved_fills { 1 } else { 768 }
@@ -53,14 +52,13 @@ fn assert_batch_boundaries(renderer: &mut Renderer, interleaved_fills: bool) {
 }
 
 #[plico_test::gpu]
-fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
+fn adjacent_identical_image_bindings_use_one_ordered_draw_call(mut renderer: Renderer) {
     let brush = ImageBrush::new(solid_pixel([255, 0, 0, 255]));
     let mut scene = Scene::new();
     for x in 0..100 {
-        scene.draw_image((&brush).into(), kurbo::Affine::translate((x as f64, 0.)));
+        scene.draw_image((&brush).into(), Affine::translate((x as f64, 0.)));
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [100, 1]);
+    let pixels = renderer.render_full(&scene, [100, 1]);
     assert!(
         pixels
             .as_chunks::<4>()
@@ -72,13 +70,13 @@ fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
     assert_eq!(stats.instances, 100);
     assert_eq!(stats.draw_calls, 1);
     assert_eq!(stats.passes, 1);
-    assert_eq!(renderer.image_cache_stats().2, 1);
+    assert_eq!(renderer.image_uploads(), 1);
     // Registry reuse must not leave stale slots on another frame.
-    assert_eq!(pixels, render_full(&mut renderer, &scene, [100, 1]));
+    assert_eq!(pixels, renderer.render_full(&scene, [100, 1]));
     assert_eq!(renderer.batch_stats().draw_calls, 1);
 }
 #[plico_test::gpu]
-fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
+fn batching_never_sorts_transparent_images_or_collapses_instance_blending(mut renderer: Renderer) {
     let red = ImageQuad::new(
         Quad::new([0., 0., 8., 8.], [1.; 4]),
         solid_pixel([128, 0, 0, 128]),
@@ -87,9 +85,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
         Quad::new([0., 0., 8., 8.], [1.; 4]),
         solid_pixel([0, 0, 128, 128]),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mixed = render_draws(
-        &mut renderer,
+    let mixed = renderer.render_draws(
         &[Draw::Image(&red), Draw::Image(&blue), Draw::Image(&red)],
         [8, 8],
         [0.; 4],
@@ -105,7 +101,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
             assert!(a.abs_diff(b) <= 1);
         }
     }
-    let repeated = render_draws(&mut renderer, &[Draw::Image(&red); 3], [8, 8], [0.; 4]);
+    let repeated = renderer.render_draws(&[Draw::Image(&red); 3], [8, 8], [0.; 4]);
     assert_eq!(renderer.batch_stats().draw_calls, 1);
     for pixel in repeated.as_chunks::<4>().0 {
         for (a, b) in pixel.iter().zip([224, 0, 0, 224]) {
@@ -118,8 +114,7 @@ fn plain_geometry_shares_an_image_batch_in_painter_order(mut renderer: Renderer)
     let rect = [0., 0., 8., 8.];
     let top = ImageQuad::new(Quad::new(rect, [1.; 4]), solid_pixel([128, 0, 0, 128]));
     let bottom = Quad::new(rect, [0., 0., 1., 0.5]);
-    let pixels = render_draws(
-        &mut renderer,
+    let pixels = renderer.render_draws(
         &[Draw::Image(&top), Draw::Quad(&bottom), Draw::Image(&top)],
         [8, 8],
         [0.; 4],
@@ -134,7 +129,7 @@ fn plain_geometry_shares_an_image_batch_in_painter_order(mut renderer: Renderer)
 }
 
 #[plico_test::gpu]
-fn layer_local_slot_maps_cannot_alias_parent_bindings() {
+fn layer_local_slot_maps_cannot_alias_parent_bindings(mut renderer: Renderer) {
     use kurbo::{Affine, Rect};
     let red = ImageBrush::new(solid_pixel([255, 0, 0, 255]));
     let blue = ImageBrush::new(solid_pixel([0, 0, 255, 255]));
@@ -156,9 +151,8 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
         (&red).into(),
         Affine::translate((24., 0.)) * Affine::scale(8.),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for frame in 0..3 {
-        let pixels = render_full(&mut renderer, &scene, [32, 8]);
+        let pixels = renderer.render_full(&scene, [32, 8]);
         for y in 0..8 {
             for x in 0..32 {
                 let expected = if (8..16).contains(&x) {
@@ -181,12 +175,12 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
         assert_eq!(stats.draw_calls, if cold { 5 } else { 4 });
     }
     renderer.trim_layer_pool();
-    render_full(&mut renderer, &scene, [32, 8]);
+    renderer.render_full(&scene, [32, 8]);
     assert_eq!(renderer.batch_stats().draw_calls, 5);
 }
 
 #[plico_test::gpu]
-fn small_masks_share_one_binding_and_keep_independent_coverage() {
+fn small_masks_share_one_binding_and_keep_independent_coverage(mut renderer: Renderer) {
     use plico_wgpu::mask::CoverageMask;
     let half = solid_pixel([128, 128, 128, 128]);
     let left = CoverageMask {
@@ -204,9 +198,7 @@ fn small_masks_share_one_binding_and_keep_independent_coverage() {
     let source = solid_pixel([255, 0, 0, 255]);
     let red = ImageQuad::new(Quad::new([0., 0., 4., 1.], [1.; 4]), source.clone());
     let last = ImageQuad::new(Quad::new([3., 0., 1., 1.], [1.; 4]), source);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_draws(
-        &mut renderer,
+    let pixels = renderer.render_draws(
         &[
             Draw::SetMask(&left),
             Draw::Image(&red),
@@ -228,11 +220,11 @@ fn small_masks_share_one_binding_and_keep_independent_coverage() {
     );
     assert_eq!(renderer.batch_stats().draw_calls, 2);
     assert_eq!(renderer.batch_stats().instances, 4);
-    assert_eq!(renderer.image_cache_stats().2, 2);
+    assert_eq!(renderer.image_uploads(), 2);
 }
 
 #[plico_test::gpu]
-fn transient_masks_do_not_displace_a_reused_clip() {
+fn transient_masks_do_not_displace_a_reused_clip(mut renderer: Renderer) {
     use plico_wgpu::mask::CoverageMask;
     let mask = |x: f32, alpha| CoverageMask {
         rect: [x, 0., 80., 80.],
@@ -245,10 +237,8 @@ fn transient_masks_do_not_displace_a_reused_clip() {
     };
     let stable = mask(0., 192);
     let fill = Quad::new([0., 0., 160., 80.], [1.; 4]);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let expired = mask(80., 64);
-    render_draws(
-        &mut renderer,
+    renderer.render_draws(
         &[
             Draw::SetMask(&expired),
             Draw::Quad(&fill),
@@ -258,9 +248,8 @@ fn transient_masks_do_not_displace_a_reused_clip() {
         [160, 80],
         [0.; 4],
     );
-    let uploads = renderer.image_cache_stats().2;
-    let pixels = render_draws(
-        &mut renderer,
+    let uploads = renderer.image_uploads();
+    let pixels = renderer.render_draws(
         &[
             Draw::SetMask(&stable),
             Draw::Quad(&fill),
@@ -270,13 +259,12 @@ fn transient_masks_do_not_displace_a_reused_clip() {
         [160, 80],
         [0.; 4],
     );
-    assert_eq!(renderer.image_cache_stats().2, uploads);
+    assert_eq!(renderer.image_uploads(), uploads);
     assert_eq!(&pixels[..4], &[192; 4]);
     assert_eq!(&pixels[80 * 4..81 * 4], &[64; 4]);
     for alpha in 1..=64 {
         let changing = mask(80., alpha);
-        let pixels = render_draws(
-            &mut renderer,
+        let pixels = renderer.render_draws(
             &[
                 Draw::SetMask(&stable),
                 Draw::Quad(&fill),
@@ -305,13 +293,11 @@ fn separate_damage_regions_do_not_replay_unrelated_image_batches() {
                     ImageBrush::new(solid_pixel([40 + frame * 20, 60 + i as u8 * 30, 180, 200]));
                 scene.draw_image(
                     (&brush).into(),
-                    kurbo::Affine::scale(scale)
-                        * kurbo::Affine::translate((x, 8.))
-                        * kurbo::Affine::scale(16.),
+                    Affine::scale(scale) * Affine::translate((x, 8.)) * Affine::scale(16.),
                 );
             }
-            let actual = render_on_white(&mut partial, &scene, size, true);
-            let expected = render_on_white(&mut full, &scene, size, false);
+            let actual = partial.render_on_white(&scene, size, true);
+            let expected = full.render_on_white(&scene, size, false);
             assert!(
                 actual == expected,
                 "batch replay mismatch: frame={frame}, scale={scale}"

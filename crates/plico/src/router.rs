@@ -22,20 +22,12 @@ pub enum RouterTransition {
     None,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, plico::Defaults)]
 struct RouterRuntime {
     page_ids: Arc<Vec<u64>>,
+    #[initial(1)]
     next_page_id: u64,
     direction: i8,
-}
-impl Default for RouterRuntime {
-    fn default() -> Self {
-        Self {
-            page_ids: Arc::default(),
-            next_page_id: 1,
-            direction: 0,
-        }
-    }
 }
 
 /// One owned declaration snapshot. It deliberately does not borrow the
@@ -277,10 +269,7 @@ mod tests {
     }
 
     fn key(name: &str, code: &str, modifiers: Modifiers) -> KeyEvent {
-        KeyEvent {
-            code: code.into(),
-            ..KeyEvent::logical(crate::KeyPhase::Down, name, modifiers)
-        }
+        KeyEvent::logical(crate::KeyPhase::Down, name, modifiers).with_code(code)
     }
     #[test]
     fn navigation_pushes_history_and_back_forward_moves_through_it() {

@@ -24,24 +24,13 @@ struct Item {
     live: bool,
 }
 
+#[derive(crate::Defaults)]
 pub struct ListState<K> {
     mounted: bool,
     items: HashMap<K, Item>,
     order: Vec<K>,
     next: Vec<K>,
     frames: Vec<ListItemFrame<K>>,
-}
-
-impl<K> Default for ListState<K> {
-    fn default() -> Self {
-        Self {
-            mounted: false,
-            items: HashMap::new(),
-            order: Vec::new(),
-            next: Vec::new(),
-            frames: Vec::new(),
-        }
-    }
 }
 
 impl<K: Copy + Eq + Hash> ListState<K> {
@@ -67,9 +56,9 @@ impl<K: Copy + Eq + Hash> ListState<K> {
                 "list item extent must be finite and nonnegative"
             );
             let item = self.items.entry(key).or_insert_with(|| Item {
-                offset: ValueChannel::new(offset, now),
-                extent: ValueChannel::new(if self.mounted { 0. } else { extent }, now),
-                presence: ValueChannel::new(if self.mounted { 0. } else { 1. }, now),
+                offset: ValueChannel::new(offset),
+                extent: ValueChannel::new(if self.mounted { 0. } else { extent }),
+                presence: ValueChannel::new(if self.mounted { 0. } else { 1. }),
                 target_offset: offset,
                 target_extent: extent,
                 live: false,

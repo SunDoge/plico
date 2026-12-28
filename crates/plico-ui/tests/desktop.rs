@@ -1,5 +1,4 @@
-use plico_renderer::SemanticRole;
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 use plico_ui::{ControlSize, SelectionState, TextRole, desktop_theme};
 
 #[derive(Default)]
@@ -14,24 +13,15 @@ impl TreeView for Demo {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().width(240.).show(ui, |ui| {
             let state = SelectionState::new(self.selected, false);
-            if plico_ui::sidebar_item("Books", state, 1)
-                .show_children(ui, |ui| {
-                    TextRole::Body.text("书籍 Books").show(ui);
-                })
-                .clicked()
-            {
-                self.selected = true;
-                ui.request_rebuild();
-            }
-            plico_ui::icon_button("Add", ControlSize::Regular)
-                .disabled(true)
-                .show_children(ui, |_| {});
+            plico_ui::sidebar_item("Books", state, 1).child(TextRole::Body.text("书籍 Books")).show(ui).response
+                .on_click(ui, || self.selected = true);
+            plico_ui::icon_button("Add", ControlSize::Regular).disabled(true).show_children(ui, |_| {});
             plico_ui::settings_group().show(ui, |ui| {
-                plico_ui::choice_row("Mode", &mut self.dark, &[("Light", false), ("Dark", true)])
-                    .show(ui);
+                plico_ui::choice_row("Mode", &mut self.dark, &[("Light", false), ("Dark", true)]).show(ui);
             });
         });
     }
@@ -112,12 +102,10 @@ impl TreeView for Field {
         desktop_theme(false)
     }
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(8.).gap(6.).show(ui, |ui| {
-            self.size
-                .field(text_input("Name", &mut self.value))
-                .width(160.)
-                .show(ui);
+            self.size.field(text_input("Name", &mut self.value)).width(160.).show(ui);
             self.size.button("Save").show(ui);
         });
     }
@@ -154,56 +142,49 @@ fn all_control_sizes_preserve_caret_and_keyboard_navigation() {
             "{size:?} {caret:?} {t}..{b}"
         );
         tree.press_key("Tab");
-        assert_eq!(
-            tree.semantics().focus,
-            Some(tree.node(SemanticRole::Button, "Save").id)
-        );
+        tree.assert_focused(tree.node(SemanticRole::Button, "Save").id);
     }
 }
 
 #[test]
 fn toolbar_material_is_scoped_and_respects_accessibility() {
     use plico_ui::SurfaceRole::{self, Content, OverGlass, Toolbar};
-    #[derive(Default)]
-    struct Roles(Vec<SurfaceRole>);
-    impl TreeView for Roles {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.0.clear();
-            row().show(ui, |ui| {
-                plico_ui::toolbar_surface(LiquidGlass::window()).show(ui, |ui| {
-                    plico_ui::nova::toolbar_button(ui, "Back").show(ui);
-                    plico_ui::nova::toolbar_button(ui, "Next").show(ui);
-                    self.0.push(SurfaceRole::current(ui));
-                    Content.show(ui, |ui| self.0.push(SurfaceRole::current(ui)));
-                    self.0.push(SurfaceRole::current(ui));
-                });
+    #[component]
+    fn show(roles: &mut Vec<SurfaceRole>, ui: &mut Ui<'_>) {
+        roles.clear();
+        row().show(ui, |ui| {
+            plico_ui::toolbar_surface(LiquidGlass::window()).show(ui, |ui| {
+                plico_ui::nova::toolbar_button(ui, "Back").show(ui);
+                plico_ui::nova::toolbar_button(ui, "Next").show(ui);
+                roles.push(SurfaceRole::current(ui));
+                Content.show(ui, |ui| roles.push(SurfaceRole::current(ui)));
+                roles.push(SurfaceRole::current(ui));
             });
-            self.0.push(SurfaceRole::current(ui));
-        }
+        });
+        roles.push(SurfaceRole::current(ui));
     }
-    let mut tree = TreeTester::new(Roles::default());
+    let mut tree = TreeTester::new(TestState::new(Default::default(), show));
     assert_ne!(
         tree.node(SemanticRole::Button, "Back").bounds,
         tree.node(SemanticRole::Button, "Next").bounds
     );
-    assert_eq!(tree.view().0, [OverGlass, Content, OverGlass, Content]);
-    let glass_faces = |tree: &TreeTester<Roles>| {
-        tree.scene.flattened().commands.iter().filter(|command| {
-            matches!(command, plico_renderer::PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
-        }).count()
+    assert_eq!(tree.view().model, [OverGlass, Content, OverGlass, Content]);
+    let glass_faces = |tree: &TreeTester<TestState<Vec<SurfaceRole>>>| {
+        tree.scene.count_commands(|command| {
+            matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
+        })
     };
     assert_eq!(glass_faces(&tree), 2);
     for reduce_transparency in [true, false] {
         tree.source
             .tree
-            .set_display_preferences(plico::DisplayPreferences {
+            .set_display_preferences(DisplayPreferences {
                 reduce_transparency,
                 high_contrast: !reduce_transparency,
                 ..Default::default()
             });
         tree.frame();
-        assert_eq!(tree.view().0, [Toolbar, Content, Toolbar, Content]);
+        assert_eq!(tree.view().model, [Toolbar, Content, Toolbar, Content]);
         assert_eq!(glass_faces(&tree), 0);
     }
     tree.source.tree.set_display_preferences(Default::default());
@@ -227,14 +208,14 @@ impl TreeView for Preferences {
 
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column().width_full().show(ui, |ui| {
-            plico_ui::choice_row(
+        column()
+            .width_full()
+            .child(plico_ui::choice_row(
                 "Language",
                 &mut self.language,
                 &[("System language", 0), ("English", 1), ("简体中文", 2)],
-            )
+            ))
             .show(ui);
-        });
     }
 }
 

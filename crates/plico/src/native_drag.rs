@@ -28,6 +28,22 @@ pub struct NativeDragOffer {
     pub proposed_action: Option<DropAction>,
 }
 
+impl NativeDragOffer {
+    /// A copy offer, with an optional position in logical window coordinates.
+    pub fn copy(
+        id: i64,
+        position: impl Into<Option<[f64; 2]>>,
+        formats: impl Into<Vec<DropFormat>>,
+    ) -> Self {
+        Self {
+            id,
+            position: position.into(),
+            formats: formats.into(),
+            proposed_action: Some(DropAction::Copy),
+        }
+    }
+}
+
 /// Negotiated formats and operations, both in recipient preference order.
 #[doc(hidden)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,6 +68,15 @@ pub struct NativeDrop {
     pub data: Vec<DropData>,
     /// The selected action, when the platform reports it.
     pub action: Option<DropAction>,
+}
+
+impl NativeDrop {
+    pub fn copy(data: impl Into<Vec<DropData>>) -> Self {
+        Self {
+            data: data.into(),
+            action: Some(DropAction::Copy),
+        }
+    }
 }
 
 /// Native data transfer transport for desktop hosts.

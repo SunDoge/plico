@@ -1,10 +1,7 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::prelude::*;
 
-use kurbo::{Affine, Rect};
 use peniko::{ImageAlphaType, ImageBrush};
-use plico_renderer::Scene;
-use plico_wgpu::{Draw, Renderer};
 
 fn image(pixels: Vec<u8>) -> ImageBrush {
     ImageBrush::new(rgba8_image(
@@ -35,7 +32,7 @@ fn hidden_bitmaps_skip_preparation_and_reappear_with_their_original_pixels() {
     let size = [64, 320];
     let source = image([199, 65, 37, 255].repeat(256));
     let tall = bitmap_list(&source, 8, Rect::new(0., 0., 64., 320.));
-    let reference = render_full(&mut full, &tall, size);
+    let reference = full.render_full(&tall, size);
 
     for (frame, y) in [0_u32, 120, 200, 0].into_iter().enumerate() {
         let scene = bitmap_list(
@@ -55,7 +52,7 @@ fn hidden_bitmaps_skip_preparation_and_reappear_with_their_original_pixels() {
         if frame == 0 {
             assert_eq!(partial.raster_cache_stats()[0].0, 1);
         }
-        let actual = render_incremental(&mut partial, &scene, size);
+        let actual = partial.render_incremental(&scene, size);
         for (row, pixels) in actual.as_chunks::<{ 64 * 4 }>().0.iter().enumerate() {
             let row_start = row * 64 * 4;
             if (y as usize..y as usize + 69).contains(&row) {

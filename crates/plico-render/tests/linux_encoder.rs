@@ -19,33 +19,15 @@ fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
         (Codec::Vp9, "webm", 72, true, "vp9"),
     ] {
         let path = dir.path().join(format!("sample ! 'quoted' .{ext}"));
-        let mut comp = Composition::new(width, 64, 6, |ui, f| {
-            if has_audio && f.index >= 2 {
-                f.audio(&sound, Default::default());
-            }
-            column()
-                .width_full()
-                .height_full()
-                .background(if f.index < 3 {
-                    Color::rgba(220, 5, 15, 255)
-                } else {
-                    Color::rgba(10, 20, 230, 255)
-                })
-                .show(ui, |_| {});
-        })
-        .fps(30000. / 1001.);
-        video(
-            &mut comp,
+        system::export(
             &path,
-            VideoOptions {
-                encoder: Encoder::System,
-                codec,
-                constant_rate: true,
-                ffmpeg: Some(dir.path().join("no-ffmpeg")),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+            codec,
+            true,
+            [width, 64],
+            6,
+            [Color::rgba(220, 5, 15, 255), Color::rgba(10, 20, 230, 255)],
+            has_audio.then_some((&sound, 2)),
+        );
         let probe = media::probe(
             &path,
             &["-count_frames"],
@@ -175,11 +157,10 @@ fn held_frames_preserve_real_presentation_times_and_trailing_duration() {
                 let time = f.exact();
                 let x = time.min(9.) + (time - 19.).clamp(0., 5.);
                 column()
-                    .width(16.)
-                    .height(16.)
+                    .square(16.)
                     .translate((4. * x) as f32, 0.)
                     .background(Color::rgba(0, 0, 255, 255))
-                    .show(ui, |_| {});
+                    .show_empty(ui);
             })
             .fps(30.)
             .motion_blur(plico_render::MotionBlur {

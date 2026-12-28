@@ -1,6 +1,6 @@
 use std::{hash::Hash, ops::Range};
 
-use super::{RowOptions, RowWindow, scroll, variable_rows, virtual_rows};
+use super::RowWindow;
 use crate::{
     NodeId, Ui,
     widgets::{VirtualListSnap, column},
@@ -75,11 +75,8 @@ fn draw_moving_row(
 pub struct Each<'a, S, F> {
     items: S,
     row_key: F,
-    window: RowWindow,
-    item_height: Option<f32>,
-    options: RowOptions<'a>,
+    window: RowWindow<'a>,
     animation: Option<RowMotion>,
-    standalone: bool,
 }
 
 /// Declare only visible items and overscan. Inside a vertical scroll, rows
@@ -101,15 +98,9 @@ pub fn each<'a, S: EachSource>(items: S) -> Each<'a, S, impl Fn(&S, usize) -> us
         row_key: |_: &S, i| i,
         window: RowWindow {
             reuse: true,
-            ..RowWindow::new(None)
-        },
-        item_height: None,
-        options: RowOptions {
-            estimate: 32.,
             ..Default::default()
         },
         animation: None,
-        standalone: false,
     }
 }
 
@@ -120,30 +111,14 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
             items: self.items,
             row_key: move |source: &S, index| key(source.item(index)),
             window: self.window,
-            item_height: self.item_height,
-            options: self.options,
             animation: self.animation,
-            standalone: self.standalone,
         }
-    }
-
-    /// Skip measurement and allocate exactly this height to each row.
-    pub fn item_height(mut self, height: f32) -> Self {
-        self.item_height = Some(height.max(1.));
-        self
     }
 
     /// Measure rows on demand, using this estimate for unseen rows (default 32).
     pub fn estimated_item_height(mut self, height: f32) -> Self {
-        self.item_height = None;
-        self.options.estimate = height.max(1.);
-        self
-    }
-
-    /// Override the estimate for sparse mixed-height rows such as group headers.
-    /// Actual measurements win. Change `generation` when the estimates change.
-    pub fn item_height_hints(mut self, hints: &'a [(usize, f32)]) -> Self {
-        self.options.estimates = hints;
+        self.window.item_height = None;
+        self.window.estimate = height.max(1.);
         self
     }
 
@@ -153,19 +128,24 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
         /// Extra rows on either side of the visible range (default 3).
         overscan(rows: usize) => window.overscan = rows;
         /// Invalidate measurements after reordering or editing mixed-height rows.
-        generation(generation: u64) => options.generation = generation;
+        generation(generation: u64) => window.generation = generation;
         /// Bring a row into view on this declaration. Out-of-range indices are ignored.
-        reveal(index: Option<usize>) => options.reveal = index;
+        reveal(index: Option<usize>) => window.reveal = index;
         /// Limit the reveal request to an interval relative to the row's top.
-        reveal_region(region: Option<[f32; 2]>) => options.reveal_region = region;
+        reveal_region(region: Option<[f32; 2]>) => window.reveal_region = region;
         /// Fill the parent as a separate scroll viewport even inside another scroll.
-        standalone() => standalone = true;
+        standalone() => window.standalone = true;
+        /// Skip measurement and allocate exactly this height to each row.
+        item_height(height: f32) => window.item_height = Some(height.max(1.));
+        /// Override the estimate for sparse mixed-height rows such as group headers.
+        /// Actual measurements win. Change `generation` when the estimates change.
+        item_height_hints(hints: &'a [(usize, f32)]) => window.estimates = hints;
     }
 
     /// Snap the independent viewport to row boundaries or selected targets.
     pub fn snap(mut self, snap: VirtualListSnap<'a>) -> Self {
-        self.standalone = true;
-        self.options.snap = snap;
+        self.window.standalone = true;
+        self.window.snap = snap;
         self
     }
 
@@ -180,22 +160,22 @@ impl<'a, S: EachSource, F> Each<'a, S, F> {
 
     /// Keep a row mounted during a gesture in an independent viewport.
     pub fn keep_row(mut self, index: Option<usize>) -> Self {
-        self.standalone = true;
+        self.window.standalone = true;
         self.window.keep_row = index;
         self
     }
 
     /// Move an independent viewport by a relative offset unless revealing a row.
     pub fn scroll_by(mut self, delta: f32) -> Self {
-        self.standalone = true;
-        self.options.scroll_by = delta;
+        self.window.standalone = true;
+        self.window.scroll_by = delta;
         self
     }
 
     /// Forward horizontal wheel movement to the independent list's owner.
     pub fn track_cross_scroll(mut self, track: bool) -> Self {
-        self.standalone = true;
-        self.options.track_cross_scroll = track;
+        self.window.standalone = true;
+        self.window.track_cross_scroll = track;
         self
     }
 }
@@ -231,40 +211,15 @@ impl<S: EachSource, K: Hash, F: Fn(&S, usize) -> K> Each<'_, S, F> {
     ) -> (NodeId, Range<usize>) {
         let count = self.items.count();
         let key = &|i| crate::Key::of((self.row_key)(&self.items, i));
+        let height = self.window.item_height;
         let render = &mut |ui: &mut Ui<'_>, i: usize| {
             let mut draw = |ui: &mut Ui<'_>| row(ui, i, self.items.item(i));
-            if let (Some(height), Some(motion)) = (self.item_height, &self.animation) {
+            if let (Some(height), Some(motion)) = (height, &self.animation) {
                 (motion.draw)(ui, i as f32 * height, motion.animation, &mut draw);
             } else {
                 draw(ui);
             }
         };
-        let opts = self.options;
-        if !self.standalone && self.window.height.is_none() && super::embedded::in_scroll(ui) {
-            return super::embedded::show(
-                ui,
-                count,
-                self.item_height,
-                self.window.overscan,
-                opts,
-                key,
-                render,
-            );
-        }
-        if let Some(height) = self.item_height {
-            let scroll = scroll()
-                .track_cross_scroll(opts.track_cross_scroll)
-                .virtual_snap(count, Some(height), opts.snap);
-            let scroll = if let Some(index) = opts.reveal.filter(|&i| i < count) {
-                let top = index as f32 * height;
-                let [a, b] = opts.reveal_region.unwrap_or([0., height]);
-                scroll.reveal_range(Some((top + a, top + b)))
-            } else {
-                scroll.scroll_by(opts.scroll_by)
-            };
-            virtual_rows(ui, scroll, count, height, self.window, key, render)
-        } else {
-            variable_rows(ui, count, self.window, key, opts, render)
-        }
+        self.window.show(ui, count, key, render)
     }
 }

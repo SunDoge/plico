@@ -4,7 +4,6 @@ use super::{
 };
 use plico::drawing::{Drawing, Point};
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Dust {
@@ -26,9 +25,9 @@ struct InputState {
 pub(crate) fn preview(ui: &mut Ui<'_>) {
     ui.local(InputState::default, |state, ui| {
         let now = ui.now();
-        let calm = ui.display_preferences().reduce_motion;
+        let calm = ui.reduced_motion();
         column().size(264., 218.).background(PAPER).radius(14.).show(ui, |ui| {
-            column().absolute(24., 96.).size(224., 50.).radius(14.).background(LAVENDER).show(ui, |_| {});
+            box_().absolute(24., 96.).size(224., 50.).radius(14.).background(LAVENDER).show(ui);
             let scale = age(ui, state.edited_at, 0.24)
                 .map_or(1., |t| 1. - 0.018 * (t * 31.).sin() * (-t * 9.).exp())
                 as f32;

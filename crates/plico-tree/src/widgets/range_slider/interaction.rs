@@ -1,17 +1,9 @@
-use std::time::Duration;
+use crate::widget::prelude::*;
+use plico::NumericRange;
 
-use plico::{Animated, Easing, NumericRange};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
-
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
-    WidgetSpec, key::Key,
-};
+use crate::widgets::slider_track::{ThumbMotion, paint_thumb};
 
 use super::{Pending, RangeWidget, Track};
-use crate::widgets::slider_track::paint_thumb;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Endpoint {
@@ -75,7 +67,7 @@ impl RangeWidget {
         if self.style.disabled {
             return EventResult::IGNORED;
         }
-        let track = Track::new(cx.rect(), false, self.range.tick_count());
+        let track = Track::new(cx.rect(), self.range);
         let axis = track.offset(ev.position.x, ev.position.y);
         let low = track.position(self.range.fraction());
         let high = track.position(self.range.fraction_of(Endpoint::High.value(self.range)));
@@ -105,8 +97,7 @@ impl RangeWidget {
                     Drag::Idle => EventResult::IGNORED,
                     Drag::Overlap { start, offset } => {
                         let candidate = self.range.snap_to_grid(
-                            self.range.min
-                                + track.fraction(axis - offset) * (self.range.max - self.range.min),
+                            self.range.value_at_fraction(track.fraction(axis - offset)),
                         );
                         let endpoint = if axis < start && candidate < self.range.value {
                             Some(Endpoint::Low)
@@ -149,7 +140,7 @@ impl RangeWidget {
         if let Some(thumbs) = self.thumbs {
             cx.focus_node(thumbs[endpoint as usize]);
         }
-        let raw = self.range.min + track.fraction(axis) * (self.range.max - self.range.min);
+        let raw = self.range.value_at_fraction(track.fraction(axis));
         let value = endpoint.constrained(self.range, raw);
         if value == endpoint.value(self.range) {
             return EventResult::HANDLED;
@@ -160,32 +151,12 @@ impl RangeWidget {
 }
 
 pub(super) struct ThumbSpec<'a> {
-    label: &'a str,
-    range: NumericRange,
-    pending: Pending,
-    endpoint: Endpoint,
-    disabled: bool,
-    held: (bool, Duration, bool),
-}
-
-impl<'a> ThumbSpec<'a> {
-    pub fn new(
-        label: &'a str,
-        range: NumericRange,
-        pending: Pending,
-        endpoint: Endpoint,
-        disabled: bool,
-        held: (bool, Duration, bool),
-    ) -> Self {
-        Self {
-            label,
-            range,
-            pending,
-            endpoint,
-            disabled,
-            held,
-        }
-    }
+    pub(super) label: &'a str,
+    pub(super) range: NumericRange,
+    pub(super) pending: Pending,
+    pub(super) endpoint: Endpoint,
+    pub(super) disabled: bool,
+    pub(super) held: bool,
 }
 
 pub(super) struct Thumb {
@@ -194,7 +165,8 @@ pub(super) struct Thumb {
     pending: Pending,
     endpoint: Endpoint,
     disabled: bool,
-    held: Animated,
+    held: bool,
+    motion: ThumbMotion,
 }
 
 impl Widget for Thumb {
@@ -208,11 +180,7 @@ impl Widget for Thumb {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        let now = cx.now();
-        let held = self.held.value(now);
-        if self.held.active(now) {
-            cx.repaint_next_frame();
-        }
+        let held = self.motion.sample(self.held, cx);
         paint_thumb(
             cx,
             scene,
@@ -229,10 +197,11 @@ impl Widget for Thumb {
         };
         node.role = SemanticRole::Slider;
         node.label = Some(format!("{} {suffix}", self.label));
-        node.min_numeric_value = Some(self.range.min);
-        node.max_numeric_value = Some(self.range.max);
-        node.numeric_value = Some(self.endpoint.value(self.range));
-        node.numeric_value_step = Some(self.range.increment());
+        node.set_numeric_range(
+            self.endpoint.value(self.range),
+            self.range.min..=self.range.max,
+            Some(self.range.increment()),
+        );
         node.disabled = self.disabled;
     }
 
@@ -258,20 +227,12 @@ impl Widget for Thumb {
         let UiEvent::Key(key) = event else {
             return EventResult::IGNORED;
         };
-        if !cx.focused() || key.phase != KeyPhase::Down || !key.modifiers.is_empty() {
+        if !cx.focused() || !key.is_plain_press() {
             return EventResult::IGNORED;
         }
-        let (lo, hi) = self.endpoint.limits(self.range);
-        match key.key.as_str() {
-            "ArrowLeft" | "ArrowDown" => self.step_numeric_value(false),
-            "ArrowRight" | "ArrowUp" => self.step_numeric_value(true),
-            "Home" => self.set_numeric_value(lo),
-            "End" => self.set_numeric_value(hi),
-            _ => EventResult::IGNORED,
-        }
+        // set_numeric_value clamps Home/End to the other thumb as well.
+        crate::widgets::discrete_control::adjust(&key.key, self.range, false, self)
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for ThumbSpec<'_> {
@@ -290,32 +251,21 @@ impl WidgetSpec for ThumbSpec<'_> {
                 pending: self.pending,
                 endpoint: self.endpoint,
                 disabled: self.disabled,
-                held: Animated::new(f64::from(self.held.0)),
+                held: self.held,
+                motion: ThumbMotion::default(),
             },
             (),
         )
     }
 
     fn update(self, thumb: &mut Thumb) -> (DirtyFlags, ()) {
-        thumb.range = self.range;
-        thumb.disabled = self.disabled;
-        if thumb.label != self.label {
-            self.label.clone_into(&mut thumb.label);
-        }
-        let (held, now, reduced) = self.held;
-        let before = thumb.held;
-        thumb.held.set_reduced(reduced);
-        thumb.held.retarget(
-            now,
-            f64::from(held),
-            Duration::from_millis(150),
-            Easing::EaseOut,
+        let mut dirty = update_fields!(thumb,self, ACCESS => range,disabled);
+        dirty |= update_fields!(thumb,self, PAINT => held);
+        dirty.update_text(
+            &mut thumb.label,
+            Cow::Borrowed(self.label),
+            DirtyFlags::ACCESS,
         );
-        let dirty = if thumb.held == before {
-            DirtyFlags::empty()
-        } else {
-            DirtyFlags::PAINT
-        };
         (dirty, ())
     }
 }

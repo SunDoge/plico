@@ -1,11 +1,10 @@
 //! Pointer and keyboard inspection for a retained plot area.
 
 use kurbo::Stroke;
-use plico_renderer::{KeyPhase, PointerPhase, SemanticNode, UiEvent};
+use plico_renderer::{PointerPhase, SemanticNode, UiEvent};
 
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
-    Widget, WidgetSpec,
+    AccessCx, DirtyFlags, EventCx, EventResult, PaintCx, Scene, Ui, Widget, WidgetSpec,
     widgets::{Flex, FlexWidget},
 };
 
@@ -34,20 +33,14 @@ impl Widget for Inspector {
         self.area.presentation()
     }
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.area.taffy_style()
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.area.layout(cx, constraints)
-    }
+    crate::widget::delegate_widget!(area: taffy_style, layout, clips_children);
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         self.area.paint(cx, scene);
         if self.keyboard && cx.focused() {
             scene.stroke_shape(
                 &Stroke::new(1.),
-                crate::style::resolve_color(cx.theme(), crate::Color::Accent),
+                cx.color(crate::Color::Accent),
                 &cx.rect().inflate(-0.5, -0.5),
             );
         }
@@ -57,10 +50,6 @@ impl Widget for Inspector {
         self.area.accessibility(cx, node);
         node.states.focusable_collection = self.keyboard;
         node.value.clone_from(&self.value);
-    }
-
-    fn clips_children(&self) -> bool {
-        self.area.clips_children()
     }
 
     fn focusable(&self) -> bool {
@@ -99,12 +88,7 @@ impl Widget for Inspector {
                 self.point = Some(point);
                 Inspection::Point(point)
             }
-            UiEvent::Key(key)
-                if self.keyboard
-                    && cx.focused()
-                    && key.phase == KeyPhase::Down
-                    && key.modifiers.is_empty() =>
-            {
+            UiEvent::Key(key) if self.keyboard && cx.focused() && key.is_plain_press() => {
                 match key.key.as_str() {
                     "ArrowLeft" => Inspection::Previous,
                     "ArrowRight" => Inspection::Next,
@@ -154,7 +138,7 @@ impl WidgetSpec for Spec {
         dirty.update(
             &mut widget.keyboard,
             self.keyboard,
-            DirtyFlags::PAINT | DirtyFlags::ACCESS,
+            DirtyFlags::PAINT_ACCESS,
         );
         dirty.update(&mut widget.value, self.value, DirtyFlags::ACCESS);
         (dirty, widget.event.take())

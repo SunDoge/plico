@@ -49,6 +49,10 @@ impl Renderer {
         (entries + pages, bytes + page_bytes, uploads, hits)
     }
 
+    /// Cumulative source texture uploads, excluding native paragraph atlases.
+    pub fn image_uploads(&self) -> u64 {
+        self.images.stats().2
+    }
     /// Cumulative image and coverage upload payload bytes, excluding staging
     /// row padding, native paragraph atlases, and GPU-generated mipmaps.
     pub fn image_upload_bytes(&self) -> u64 {

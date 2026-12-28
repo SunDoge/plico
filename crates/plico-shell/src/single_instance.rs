@@ -11,14 +11,10 @@ mod filesystem;
 mod receiver;
 
 use crate::wake_queue::WakeQueue;
-#[cfg(unix)]
-use std::io::Read;
 use std::io::{self, Write};
-use std::path::PathBuf;
-use std::sync::Arc;
-
 #[cfg(unix)]
-use std::path::Path;
+use std::{io::Read, path::Path};
+use std::{path::PathBuf, sync::Arc};
 
 use interprocess::local_socket::Stream as LocalStream;
 use interprocess::local_socket::traits::Stream as _;
@@ -342,13 +338,10 @@ fn endpoint_for(app_id: &str) -> Endpoint {
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_default();
     let hash = stable_hash(format!("{app_id}\n{user}").as_bytes());
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        Endpoint::Namespaced(format!("plico.{hash:016x}"))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    {
-        Endpoint::Path(std::env::temp_dir().join(format!("plico-{hash:016x}.sock")))
+    cfg_select! {
+        any(target_os = "linux", target_os = "windows") =>
+            Endpoint::Namespaced(format!("plico.{hash:016x}")),
+        _ => Endpoint::Path(std::env::temp_dir().join(format!("plico-{hash:016x}.sock"))),
     }
 }
 

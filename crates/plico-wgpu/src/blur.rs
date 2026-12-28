@@ -110,40 +110,26 @@ impl Blur {
                 constants,
             ))
         } else {
-            let render = crate::pipeline::shader_module(
+            let layout = bindings::fragment_layout(
+                device,
+                "Plico blur pass layout",
+                [
+                    bindings::TEXTURE_2D,
+                    bindings::uniform_slot(wgpu::BufferSize::new(16)),
+                ],
+            );
+
+            Pass::Render(crate::pipeline::fullscreen_color(
                 device,
                 "Plico Gaussian blur pass",
+                &[Some(&layout)],
                 concat!(
                     include_str!("fullscreen_vertex.wgsl"),
                     include_str!("blur_pass.wgsl"),
                     include_str!("blur_edge.wgsl")
                 )
                 .into(),
-            );
-            let layout = bindings::layout(
-                device,
-                Some("Plico blur pass layout"),
-                [
-                    (
-                        wgpu::ShaderStages::FRAGMENT,
-                        bindings::sampled(wgpu::TextureViewDimension::D2, false),
-                    ),
-                    (
-                        wgpu::ShaderStages::FRAGMENT,
-                        bindings::uniform_slot(wgpu::BufferSize::new(16)),
-                    ),
-                ],
-            );
-            let layout =
-                crate::pipeline::layout(device, Some("Plico blur pass pipeline"), &[Some(&layout)]);
-            Pass::Render(crate::pipeline::fullscreen_color(
-                device,
-                "Plico Gaussian blur pass",
-                &layout,
-                &render,
                 (wgpu::TextureFormat::Rgba8Unorm, None),
-                ("vs", "fs"),
-                &[],
             ))
         };
         Self { pass }
@@ -190,11 +176,10 @@ impl Blur {
             } else {
                 wgpu::TextureUsages::RENDER_ATTACHMENT
             };
-        crate::texture::create_2d(
+        crate::texture::single_level(
             device,
-            Some("Plico pooled blur intermediate"),
-            crate::texture::extent_2d([width, height]),
-            1,
+            "Plico pooled blur intermediate",
+            [width, height],
             wgpu::TextureFormat::Rgba8Unorm,
             usage,
         )
@@ -215,12 +200,7 @@ impl Blur {
             .cloned()
             .unwrap_or_else(|| self.allocate_intermediate(device, size));
         let uniforms = std::array::from_fn(|_| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Plico pooled blur parameters"),
-                size: 48,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+            bindings::uniform_buffer(device, Some("Plico pooled blur parameters"), 48)
         });
         let destinations = [
             temporary.create_view(&Default::default()),
@@ -272,12 +252,7 @@ impl Blur {
                     usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 }),
-                readback: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: None,
-                    size: 32,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
+                readback: bindings::readback_buffer(device, None, 32),
             });
         Workspace {
             temporary,

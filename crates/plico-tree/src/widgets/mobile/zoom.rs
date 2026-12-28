@@ -1,24 +1,16 @@
 //! Pinch-to-zoom, pan, and double-tap container for `plico-tree`
 //! following MyGO `ui/mobile/zoom.go` (MIT).
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
 
+use crate::widget::prelude::*;
 use kurbo::Rect as KurboRect;
 use plico::{Animated, SpringOptions};
-use plico_renderer::{
-    GestureEvent, GesturePhase, PointerButton, PointerPhase, PointerType, SemanticNode,
-    SemanticRole, UiEvent, platform::event::PointerId,
-};
+use plico_renderer::{GestureEvent, GesturePhase, PointerType, platform::event::PointerId};
 
 pub use plico::widgets::mobile::{ZoomOptions, ZoomState};
 
 use crate::style::FlexDirection;
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
-    Widget, WidgetSpec,
-};
 
 const DOUBLE_TAP_WINDOW: Duration = Duration::from_millis(400);
 const DOUBLE_TAP_DISTANCE: f32 = 24.;
@@ -33,6 +25,7 @@ fn scale_limits(options: ZoomOptions) -> [f32; 2] {
     [min, max]
 }
 
+#[derive(plico::Defaults)]
 struct ZoomInternal {
     state: ZoomState,
     pending: Option<ZoomState>,
@@ -42,23 +35,8 @@ struct ZoomInternal {
     pinch_distance: Option<f32>,
     last_tap: Option<(Duration, [f32; 2])>,
     down_pos: Option<(PointerId, [f32; 2])>,
+    #[initial([280., 180.])]
     size: [f32; 2],
-}
-
-impl Default for ZoomInternal {
-    fn default() -> Self {
-        Self {
-            state: ZoomState::default(),
-            pending: None,
-            motion: None,
-            last_pointer: None,
-            touches: Vec::new(),
-            pinch_distance: None,
-            last_tap: None,
-            down_pos: None,
-            size: [280., 180.],
-        }
-    }
 }
 
 impl ZoomInternal {
@@ -166,19 +144,16 @@ pub fn zoomable(
                 } else {
                     internal.state = *view;
                 }
-                internal.presentation(ui.now(), ui.display_preferences().reduce_motion)
+                internal.presentation(ui.now(), ui.reduced_motion())
             };
-            if active {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(active);
             let (owner, ()) = ui.widget(ZoomWidget {
                 label: label.to_owned(),
                 options,
                 internal: Rc::clone(internal_rc),
             });
             ui.with_parent(owner, |ui| {
-                crate::widgets::column().width_full().height_full().translate(x, y).scale(scale.max(f32::EPSILON))
-                    .show(ui, content);
+                crate::widgets::column().size_full().translate(x, y).scale(scale.max(f32::EPSILON)).show(ui, content);
             });
         },
     );
@@ -195,7 +170,7 @@ impl WidgetSpec for ZoomWidget {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::PAINT;
-        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(w, self, ACCESS => label);
         w.options = self.options;
         w.internal = self.internal;
         (dirty, ())
@@ -204,12 +179,7 @@ impl WidgetSpec for ZoomWidget {
 
 impl Widget for ZoomWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let style = crate::BoxStyle {
-            width: crate::Length::Percent(100.),
-            height: crate::Length::Percent(100.),
-            clip: true,
-            ..crate::BoxStyle::default()
-        };
+        let style = BoxStyle::default().size_full().clip(true);
         style.to_taffy_flex(FlexDirection::Column)
     }
 
@@ -378,7 +348,6 @@ impl Widget for ZoomWidget {
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Image;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Image, &self.label);
     }
 }

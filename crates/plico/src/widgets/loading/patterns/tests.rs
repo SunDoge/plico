@@ -11,7 +11,7 @@ fn geometry(
     let drawing = kind.drawing(
         100. * kind.aspect(),
         100.,
-        std::time::Duration::from_secs_f64(cycles * kind.cycle().as_secs_f64()),
+        Duration::from_secs_f64(cycles * kind.cycle().as_secs_f64()),
         still,
         options,
     );

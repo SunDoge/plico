@@ -1,9 +1,6 @@
-use std::time::Duration;
-
 use kurbo::Shape;
-use plico::{Direction, Easing};
-use plico_renderer::{PaintCommand, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
+
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Feedback {
@@ -13,22 +10,16 @@ struct Feedback {
 }
 
 impl TreeView for Feedback {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
-        column().align(Align::Start).show(ui, |ui| {
-            switch("Toggle", &mut self.checked)
-                .direction(self.direction)
-                .show(ui);
-        });
+        column().align(Align::Start).child(switch("Toggle", &mut self.checked).direction(self.direction)).show(ui);
     }
 }
 
 fn knob(test: &TreeTester<Feedback>) -> f64 {
     test.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
+        .find_command_map(|command| match command {
             PaintCommand::Fill {
                 transform,
                 shape,
@@ -54,7 +45,7 @@ fn toggle_thumb_moves_on_host_clock_and_reverses_without_a_jump() {
                 direction,
                 ..Default::default()
             },
-            Size::new(300., 100.),
+            (300., 100.),
         );
         let origin = knob(&test);
         click(&mut test);
@@ -84,7 +75,7 @@ fn toggle_thumb_moves_on_host_clock_and_reverses_without_a_jump() {
 
 #[test]
 fn reduced_motion_snaps_interaction_feedback_and_stops_clock_requests() {
-    let mut test = TreeTester::with_viewport(Feedback::default(), Size::new(300., 100.));
+    let mut test = TreeTester::with_viewport(Feedback::default(), (300., 100.));
     let origin = knob(&test);
     click(&mut test);
     test.advance(Duration::from_millis(70));

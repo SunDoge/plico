@@ -64,7 +64,7 @@ fn show_diff(
         && live.pending.is_some()
     {
         let delay = if live.comparisons.has_wake_callback() { 100 } else { 32 };
-        ui.request_rebuild_at(ui.now() + std::time::Duration::from_millis(delay));
+        ui.request_rebuild_at(ui.now() + Duration::from_millis(delay));
     }
     let caret = editor.and_then(|editor| editor.reveal(state));
     let annotations = Annotations::new(annotations);
@@ -166,15 +166,13 @@ fn show_diff(
         ui.request_rebuild();
     }
     response.selection_changed = gutter.apply(state);
-    if response.selection_changed {
-        ui.request_rebuild();
-    }
+    ui.request_rebuild_if(response.selection_changed);
     response
 }
 
 #[rustfmt::skip]
 fn review(ui: &mut Ui<'_>, state: &mut DiffState) -> Option<DiffReviewRequest> {
-    row().width_full().padding(6.).gap(6.).align(Align::Center).wrap(true).background(Color::Panel).show(ui, |ui| {
+    control_row(6.).width_full().padding(6.).wrap(true).background(Color::Panel).show(ui, |ui| {
         let count = state.document.hunks().len();
         let active = state.active_hunk();
         let previous = active.and_then(|i| i.checked_sub(1));
@@ -212,7 +210,7 @@ fn review(ui: &mut Ui<'_>, state: &mut DiffState) -> Option<DiffReviewRequest> {
 
 #[rustfmt::skip]
 fn gap(ui: &mut Ui<'_>, count: usize, first: bool, last: bool, step: usize) -> Option<Expand> {
-    row().width_full().height(32.).padding_x(6.).gap(4.).align(Align::Center).background(Color::Control).show(ui, |ui| {
+    control_row(4.).size(FULL, 32.).padding_x(6.).background(Color::Control).show(ui, |ui| {
         let mut expansion = None;
         if count > step {
             if !first && button("Expand down").ghost().show(ui).clicked() {
@@ -222,9 +220,7 @@ fn gap(ui: &mut Ui<'_>, count: usize, first: bool, last: bool, step: usize) -> O
                 expansion = Some(Expand::Before);
             }
         }
-        if button(format!("{count} unchanged lines")).ghost().show(ui).clicked() {
-            expansion = Some(Expand::All);
-        }
+        button(format!("{count} unchanged lines")).ghost().on_click(|| expansion = Some(Expand::All)).show(ui);
         expansion
     }).inner
 }
@@ -238,7 +234,7 @@ fn annotation_column<'a, 'b>(
 ) where
     'b: 'a,
 {
-    column().key(side).width(0.).grow(1.).gap(4.).show(ui, |ui| {
+    column().key(side).flex_width().gap(4.).show(ui, |ui| {
         for (_, note) in entries {
             column().key((note.side, note.key)).width_full().show(ui, |ui| annotation(ui, note));
         }
@@ -292,7 +288,7 @@ fn source_cell(
     let accent = if side == DiffSide::Old { Color::Danger } else { Color::Success };
     let tone = if theme.is_dark() { 0.20 } else { 0.12 };
     let bg = if changed { theme.blend(Color::Surface, accent, tone) } else { Color::Surface };
-    let cell = row().key(side).width(0.).grow(1.).clip(true).align(Align::Center);
+    let cell = row().key(side).flex_width().clip(true).align(Align::Center);
     match line {
         Line::Fill => {
             cell.background(Color::Panel).show(ui, |_| {});
@@ -322,21 +318,20 @@ fn source_cell(
                     if state.line_selection {
                         let side_label = if side == DiffSide::Old { "Old" } else { "New" };
                         let area = drag_area(format!("{side_label} line {}", index + 1)).activate_on_click()
-                            .width(super::gutter_width(state)).height_full().min_height(ROW_HEIGHT).align(Align::End)
+                            .size(super::gutter_width(state), FULL).min_height(ROW_HEIGHT).align(Align::End)
                             .justify(Justify::Center).padding_x(6.).shrink(0.);
                         gutter = Some(area.show(ui, |ui| {
                             let color = if selected { Color::Accent } else { Color::Muted };
                             text(number).font_size(12.).color(color).semantic_hidden().show(ui);
                         }));
                     } else {
-                        row().width(44.).shrink(0.).justify(Justify::End).padding_x(6.).show(ui, |ui| {
-                            text(number).color(Color::Muted).font_size(12.).show(ui);
-                        });
+                        row().width(44.).shrink(0.).justify(Justify::End).padding_x(6.)
+                            .child(text(number).color(Color::Muted).font_size(12.)).show(ui);
                     }
                 }
                 if changed && state.indicators != DiffIndicators::None {
                     if state.indicators == DiffIndicators::Bars {
-                        box_().width(3.).height(ROW_HEIGHT - 4.).shrink(0.).background(accent).show(ui);
+                        box_().size(3., ROW_HEIGHT - 4.).shrink(0.).background(accent).show(ui);
                     } else {
                         text(if side == DiffSide::Old { "−" } else { "+" }).font_size(12.).color(accent).show(ui);
                     }
@@ -345,17 +340,18 @@ fn source_cell(
                 let font = if source_cells.editable { f32::from(crate::projection::FONT) } else { 13. };
                 let pane = state.pane(pane);
                 let horizontal = if state.wrap { 0. } else { state.horizontal[pane].offset };
-                let (text_cell, content) = row().width(0.).grow(1.).clip(true).padding_x(7.).show_id(ui, |ui| {
-                    let label = text(source).font_family(CODE_FONT.clone()).font_size(font).spans(&spans);
-                    if !state.wrap {
-                        let (node, _) = row().shrink(0.).translate(-horizontal, 0.)
-                            .show_id(ui, |ui| label.wrap(false).show(ui));
-                        Some(node)
-                    } else {
-                        label.grow(1.).ellipsis(!state.wrap).show(ui);
-                        None
-                    }
-                });
+                let (text_cell, content) =
+                    row().flex_width().clip(true).padding_x(7.).show_id(ui, |ui| {
+                        let label = text(source).font_family(CODE_FONT.clone()).font_size(font).spans(&spans);
+                        if !state.wrap {
+                            let (node, _) = row().shrink(0.).translate(-horizontal, 0.)
+                                .show_id(ui, |ui| label.wrap(false).show(ui));
+                            Some(node)
+                        } else {
+                            label.grow(1.).ellipsis(!state.wrap).show(ui);
+                            None
+                        }
+                    });
                 if edit || !state.wrap {
                     source_cells.observed.push(inline::Cell {
                         node: text_cell,

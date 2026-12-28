@@ -22,7 +22,7 @@ const INDEX_MIN_TILES: usize = 48;
 const MAX_TILE_INSTANCES: usize = 1024;
 // Cover the intervening writes of a quarter-pixel phase cycle.
 const CONTENT_HISTORY_WRITES: u8 = 3;
-const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
+const INSTANCE_BYTES: u64 = size_of::<Instance>() as u64;
 
 #[derive(Default)]
 pub(super) struct LayerAtlas {
@@ -94,16 +94,15 @@ struct AtlasTarget {
     texture: wgpu::Texture,
     size: [u32; 2],
     view: wgpu::TextureView,
-    image: std::rc::Rc<crate::image::GpuImage>,
+    image: Rc<crate::image::GpuImage>,
 }
 
 impl AtlasTarget {
     fn new(renderer: &Renderer, size: [u32; 2]) -> Self {
-        let texture = crate::texture::create_2d(
+        let texture = crate::texture::single_level(
             &renderer.device,
-            Some("Plico isolated color atlas"),
-            crate::texture::extent_2d(size),
-            1,
+            "Plico isolated color atlas",
+            size,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -193,8 +192,8 @@ impl LayerAtlas {
             .iter()
             .map(PassScratch::instance_bytes)
             .sum::<usize>()
-            + self.runs.capacity() * std::mem::size_of::<RunFlush>()
-            + self.placements.capacity() * std::mem::size_of::<(usize, [u32; 4])>()
+            + self.runs.capacity() * size_of::<RunFlush>()
+            + self.placements.capacity() * size_of::<(usize, [u32; 4])>()
             + self.frames.as_ref().map_or(0, AtlasFrames::staging_bytes)
             + self.content_scratch.scratch_bytes()
             + self
@@ -343,7 +342,7 @@ impl Renderer {
             None
         };
         let Some(first) = first.filter(|_| !needs_second || second.is_some()) else {
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            #[cfg(linux_text)]
             self.prepare_layer_text(items, _size, &[])?;
             return Ok(AtlasLayers::default());
         };
@@ -395,7 +394,7 @@ impl Renderer {
         atlas.content_scratch = content;
         // Only confirmed hits are skipped. Dirty tiles still need their glyphs
         // whether they are packed into the atlas or drawn separately.
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         if let Err(error) = self.prepare_layer_text(items, _size, &atlas.placements) {
             self.layer_atlas = atlas.target.is_some().then_some(atlas);
             return Err(error);
@@ -491,7 +490,7 @@ impl Renderer {
             }
 
             let start = atlas.runs.len();
-            if !append_tile_runs(scratch, self.force_general, &mut atlas.runs) {
+            if !append_tile_runs(scratch, self.overrides.general_pipelines, &mut atlas.runs) {
                 scratch.clear_references();
                 continue;
             }
@@ -745,9 +744,6 @@ impl Renderer {
         self.layer_depth -= 1;
         let mut draws = 0;
         let mut classes = [0; PipelineClass::COUNT];
-        if atlas.runs.iter().any(|run| run.plus) {
-            self.ensure_plus_pipeline();
-        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Plico isolated color atlas"),
             timestamp_writes: stamp.as_ref().map(|s| s.render()),
@@ -775,7 +771,7 @@ impl Renderer {
             self.batch_stats.clears += tiles.len() as u64;
             self.batch_stats.clear_draw_calls += 1;
         }
-        let mut pass_state = super::encode::DrawPassState::default();
+        let mut pass_state = encode::DrawPassState::default();
         let tile_count = tiles.len();
         let instance_count = clear_start / INSTANCE_BYTES;
         if batches.end() > 0 {

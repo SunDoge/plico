@@ -1,7 +1,5 @@
 //! Route estimates and the line that changes from driving to walking and back.
 
-use std::time::Duration;
-
 use plico::drawing::{Drawing, Rect, Shape};
 use plico_tree::{
     prelude::*,
@@ -41,7 +39,7 @@ impl Commute {
     #[component]
     #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let duration = Animation::tween(Duration::from_millis(230), Easing::EaseOut);
         let mut highlighted = phase.map_or(self.mode, |p| {
             if p < WALK_TAB {
@@ -98,17 +96,16 @@ impl Commute {
                     ],
                 );
             });
-            row().width_full().height(70.).align(Align::End).gap(7.).show(ui, |ui| {
+            row().size(FULL, 70.).align(Align::End).gap(7.).show(ui, |ui| {
                 numeric_text(MINUTES[estimate], estimate != 2).font_size(64.).weight(400).animation(number)
                     .travel(0.30).show(ui);
-                row().grow(1.).height(24.).gap(9.).align(Align::Center).show(ui, |ui| {
+                control_row(9.).grow(1.).height(24.).show(ui, |ui| {
                     caption("min").show(ui);
                     if fastest > 0.005 {
                         column().height(20.).padding_x(7.).radius(5.).opacity(fastest)
                             .translate(3. * (1. - fastest), 0.).justify(Justify::Center)
-                            .background(Color::Rgba(0x7ca2ef30)).show(ui, |ui| {
-                                text("Fastest").font_size(10.).color(Color::Literal(0x385fa7)).show(ui);
-                            });
+                            .background(Color::Rgba(0x7ca2ef30)).child(
+                                text("Fastest").font_size(10.).color(Color::Literal(0x385fa7))).show(ui);
                     }
                 });
                 column().gap(4.).align(Align::End).show(ui, |ui| {
@@ -117,8 +114,8 @@ impl Commute {
                         .stagger_digits(Duration::from_millis(48)).travel(0.39).show(ui);
                 });
             });
-            canvas(solid, travel_line).width_full().height(26.).show(ui);
-            column().width_full().height(20.).position(Position::Relative).show(ui, |ui| {
+            canvas(solid, travel_line).size(FULL, 26.).show(ui);
+            column().size(FULL, 20.).position(Position::Relative).show(ui, |ui| {
                 for index in 0..TRANSPORT.len() {
                     let active = estimate == index;
                     let opacity = match phase.filter(|_| !reduced) {
@@ -134,25 +131,23 @@ impl Commute {
                         None => ui.animate_to_keyed(("route caption", index), f32::from(active), number),
                     };
                     if active || opacity > 0.005 {
-                        row().key(index).absolute(0., 0.).width_full().height_full().gap(5.)
-                            .opacity(opacity).show(ui, |ui| {
-                                let route = text(ROUTES[index]).font_size(12.).grow(1.);
-                                let detail = caption(DETAILS[index]);
-                                if active {
-                                    route.show(ui);
-                                    detail.show(ui);
-                                } else {
-                                    route.semantic_hidden().show(ui);
-                                    detail.semantic_hidden().show(ui);
-                                }
-                            });
+                        row().key(index).absolute_fill().gap(5.).opacity(opacity).show(ui, |ui| {
+                            let route = text(ROUTES[index]).font_size(12.).grow(1.);
+                            let detail = caption(DETAILS[index]);
+                            if active {
+                                route.show(ui);
+                                detail.show(ui);
+                            } else {
+                                route.semantic_hidden().show(ui);
+                                detail.semantic_hidden().show(ui);
+                            }
+                        });
                     }
                 }
             });
         });
-        if phase.is_none() && self.mode != highlighted {
-            self.mode = highlighted;
-            ui.request_rebuild();
+        if phase.is_none() {
+            ui.set_if_changed(&mut self.mode, highlighted);
         }
     }
 }

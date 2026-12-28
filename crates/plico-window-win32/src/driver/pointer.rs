@@ -16,22 +16,12 @@ impl Contacts {
         let Some(last) = self.0.borrow_mut().remove(&id) else {
             return false;
         };
-        inbox.push(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Cancel,
-            button: None,
-            buttons: 0,
-            ..last
-        }));
+        inbox.push(UiEvent::Pointer(last.cancelled()));
         true
     }
     pub fn clear(&self, inbox: &Inbox) {
         for (_, last) in self.0.borrow_mut().drain() {
-            inbox.push(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Cancel,
-                button: None,
-                buttons: 0,
-                ..last
-            }));
+            inbox.push(UiEvent::Pointer(last.cancelled()));
         }
     }
     pub fn message(&self, hwnd: HWND, inbox: &Inbox, msg: u32, id: u32) -> bool {
@@ -123,10 +113,7 @@ impl Contacts {
             let down = phase == PointerPhase::Down;
             let up = phase == PointerPhase::Up;
             let event = PointerEvent {
-                position: Point {
-                    x: pt.x as f64 / scale,
-                    y: pt.y as f64 / scale,
-                },
+                position: Point::new(pt.x as f64 / scale, pt.y as f64 / scale),
                 properties,
                 phase,
                 button: (down || up).then_some(button),

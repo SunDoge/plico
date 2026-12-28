@@ -87,7 +87,7 @@ pub(super) fn draw_cell_decorations(
     y: f32,
     cell_width: f32,
     line_height: f32,
-    style: rio_vt::crosswords::style::Style,
+    style: Style,
     foreground: Color,
     colors: &TermColors,
     theme_foreground: TerminalColor,
@@ -113,92 +113,40 @@ pub(super) fn draw_cell_decorations(
         decoration_override,
     );
     let x = column as f32 * cell_width;
-    let fill = |scene: &mut Scene, color: Color, x0: f32, y0: f32, x1: f32, y1: f32| {
+    let end = x + cell_width;
+    let mut line = |color, left: f32, right: f32, top: f32| {
         scene.fill_shape(
             color,
-            &Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64),
+            &Rect::new(left as f64, top as f64, right as f64, (top + 1.) as f64),
         );
     };
     if style.flags.contains(StyleFlags::STRIKEOUT) {
-        let strike_y = y + line_height * 0.52;
-        fill(
-            scene,
-            strike_color,
-            x,
-            strike_y,
-            x + cell_width,
-            strike_y + 1.0,
-        );
+        line(strike_color, x, end, y + line_height * 0.52);
     }
-    let underline_y = y + line_height - 2.0;
-    if style.flags.contains(StyleFlags::DOUBLE_UNDERLINE) {
-        fill(
-            scene,
-            underline_color,
-            x,
-            underline_y - 2.0,
-            x + cell_width,
-            underline_y - 1.0,
-        );
-        fill(
-            scene,
-            underline_color,
-            x,
-            underline_y,
-            x + cell_width,
-            underline_y + 1.0,
-        );
-    } else if style.flags.contains(StyleFlags::DOTTED_UNDERLINE) {
-        let mut dot_x = x;
-        while dot_x < x + cell_width {
-            fill(
-                scene,
-                underline_color,
-                dot_x,
-                underline_y,
-                (dot_x + 1.0).min(x + cell_width),
-                underline_y + 1.0,
-            );
-            dot_x += 2.0;
+
+    let bottom = y + line_height - 2.;
+    let mut pattern = |length: f32, advance: f32, curl: bool| {
+        let mut left = x;
+        let mut high = curl;
+        while left < end {
+            let top = if high { bottom - 1. } else { bottom };
+            line(underline_color, left, (left + length).min(end), top);
+            left += advance;
+            high = curl && !high;
         }
-    } else if style.flags.contains(StyleFlags::DASHED_UNDERLINE) {
-        let mut dash_x = x;
-        while dash_x < x + cell_width {
-            fill(
-                scene,
-                underline_color,
-                dash_x,
-                underline_y,
-                (dash_x + 3.0).min(x + cell_width),
-                underline_y + 1.0,
-            );
-            dash_x += 5.0;
-        }
-    } else if style.flags.contains(StyleFlags::UNDERCURL) {
-        let mut curl_x = x;
-        let mut high = true;
-        while curl_x < x + cell_width {
-            let curl_y = underline_y - if high { 1.0 } else { 0.0 };
-            fill(
-                scene,
-                underline_color,
-                curl_x,
-                curl_y,
-                (curl_x + 2.0).min(x + cell_width),
-                curl_y + 1.0,
-            );
-            curl_x += 2.0;
-            high = !high;
-        }
-    } else if style.flags.contains(StyleFlags::UNDERLINE) {
-        fill(
-            scene,
-            underline_color,
-            x,
-            underline_y,
-            x + cell_width,
-            underline_y + 1.0,
-        );
+    };
+    let flags = style.flags;
+    if flags.contains(StyleFlags::DOUBLE_UNDERLINE) {
+        line(underline_color, x, end, bottom - 2.);
+        line(underline_color, x, end, bottom);
+    } else if flags.contains(StyleFlags::DOTTED_UNDERLINE) {
+        pattern(1., 2., false);
+    } else if flags.contains(StyleFlags::DASHED_UNDERLINE) {
+        pattern(3., 5., false);
+    } else if flags.contains(StyleFlags::UNDERCURL) {
+        pattern(2., 2., true);
+    } else if flags.contains(StyleFlags::UNDERLINE) {
+        line(underline_color, x, end, bottom);
     }
 }
 

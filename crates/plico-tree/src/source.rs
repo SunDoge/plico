@@ -77,7 +77,7 @@ pub trait TreeView {
     }
 
     /// Handle a key that reached the application, using its host clock timestamp.
-    fn on_unhandled_key(&mut self, _key: &KeyEvent, _now: std::time::Duration) -> bool {
+    fn on_unhandled_key(&mut self, _key: &KeyEvent, _now: Duration) -> bool {
         false
     }
 
@@ -113,16 +113,16 @@ pub trait TreeView {
 /// Custom hosts support persistence by default. Extension-free hosts can
 /// construct a [transient source](Self::transient_with_clock) to keep the
 /// checkpoint codec out of their erased frame source.
+#[derive(plico::Defaults)]
+#[required(view, tree)]
 pub struct TreeSource<V: TreeView, const CHECKPOINTS: bool = true> {
     pub view: V,
     pub tree: Tree,
     effects: effects::Effects,
-    viewport: Size,
     background: Option<peniko::Color>,
     font_family: Option<Arc<str>>,
     theme_transition: Option<Box<plico_renderer::theme_transition::ThemeTransition>>,
     clock: Option<Box<dyn plico::Clock>>,
-    last_clock_now: std::time::Duration,
     initialized: bool,
     declaration_failed: bool,
     semantics_enabled: bool,
@@ -130,8 +130,21 @@ pub struct TreeSource<V: TreeView, const CHECKPOINTS: bool = true> {
 }
 
 impl<V: TreeView> TreeSource<V> {
+    /// Unclocked source for static frames. Use [Self::for_window] for live windows
+    /// or [Self::with_clock] to drive time explicitly.
     pub fn new(view: V) -> Self {
         Self::from_view(view)
+    }
+
+    /// Clocked native window without a checkpoint extension. Match the compositor's
+    /// alpha requirements so unpainted areas of transparent or blurred windows stay clear.
+    pub fn for_window(view: V, options: &plico_renderer::WindowOptions) -> TreeSource<V, false> {
+        let source = Self::transient_with_clock(view, plico::SystemClock::default());
+        if options.background.requires_alpha() {
+            source.with_transparent_background()
+        } else {
+            source
+        }
     }
 
     /// Drive the view with a host-provided clock and support checkpoint extensions.
@@ -158,31 +171,15 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
     fn from_view(view: V) -> Self {
         let mut tree = Tree::new();
         tree.set_theme(view.theme());
-        Self {
-            view,
-            tree,
-            effects: effects::Effects::default(),
-            viewport: Size::new(800., 600.),
-            background: None,
-            font_family: None,
-            theme_transition: None,
-            clock: None,
-            last_clock_now: std::time::Duration::ZERO,
-            initialized: false,
-            declaration_failed: false,
-            semantics_enabled: false,
-            last_semantics: None,
-        }
+        Self::with_defaults(view, tree)
     }
 
     fn from_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
         let mut source = Self::from_view(view);
         source.enable_theme_transition();
-        let now = clock.now();
-        source.last_clock_now = now;
         source.tree.set_time(crate::style::FrameTime {
-            now,
-            delta: std::time::Duration::ZERO,
+            now: clock.now(),
+            delta: Duration::ZERO,
         });
         source.clock = Some(Box::new(clock));
         source.tree.inner.animate_scroll = true;
@@ -213,25 +210,24 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
         }
     }
 
-    fn sync_clock_and_viewport(&mut self, viewport: Size) {
-        if viewport != self.viewport {
-            self.viewport = viewport;
-            self.tree.set_viewport(viewport);
-            self.tree.needs_rebuild = true;
-        } else {
-            self.tree.set_viewport(viewport);
-        }
+    fn prepare_view(
+        &mut self,
+        tcx: &mut TextContext,
+        viewport: Size,
+    ) -> Result<(), FrameSourceError> {
+        self.tree.set_viewport(viewport);
         if let Some(now) = self.clock.as_ref().map(|clock| clock.now()) {
             self.advance_clock(now);
         }
-        if self.tree.animation_requested() {
-            self.tree.needs_rebuild = true;
+        self.tree.needs_rebuild |= self.tree.animation_requested();
+        if !self.initialized || self.tree.needs_rebuild {
+            self.settle()?;
         }
+        self.layout_view(tcx)
     }
 
-    fn advance_clock(&mut self, now: std::time::Duration) {
-        let delta = now.saturating_sub(self.last_clock_now);
-        self.last_clock_now = now;
+    fn advance_clock(&mut self, now: Duration) {
+        let delta = now.saturating_sub(self.tree.time().now);
         self.tree.set_time(crate::style::FrameTime { now, delta });
         self.tree.needs_rebuild |= self.tree.rebuild_at().is_some_and(|due| now >= due);
     }
@@ -348,7 +344,10 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
         tcx.set_native_paragraph_scale(scale);
         tcx.set_default_font_family(self.font_family.as_ref());
         self.tree.set_device_scale(scale);
-        let viewport = Size::new(width as f32, height as f32);
+        self.paint_view(scene, tcx, Size::new(width as f32, height as f32), scale);
+    }
+
+    fn paint_view(&mut self, scene: &mut Scene, tcx: &mut TextContext, viewport: Size, scale: f64) {
         self.invalidate_due_hosted_frames();
         self.tree
             .paint_scene(scene, tcx, viewport, self.background.is_none());
@@ -365,7 +364,7 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
 
     fn settle_declaration(&mut self, mut input_follow_up: bool) -> Result<(), FrameSourceError> {
         const MAX_PASSES: usize = 8;
-        if self.clock.is_some() && self.tree.inner.event_time > self.last_clock_now {
+        if self.clock.is_some() && self.tree.inner.event_time > self.tree.time().now {
             self.advance_clock(self.tree.inner.event_time);
         }
         let urls_before = self.tree.inner.pending_urls.len();
@@ -511,7 +510,7 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
         // first learns its clip, then measures its rows. Give it one extra
         // pass only if the measured rows left visible space empty.
         for pass in 0..=2 {
-            self.tree.layout(tcx, self.viewport);
+            self.tree.layout(tcx, self.tree.inner.viewport);
             if !(self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility()) {
                 break;
             }
@@ -587,7 +586,7 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         false
     }
 
-    fn set_presentation_lead(&mut self, lead: std::time::Duration) {
+    fn set_presentation_lead(&mut self, lead: Duration) {
         self.tree.inner.presentation_lead = lead;
     }
 
@@ -636,17 +635,12 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         width: u32,
         height: u32,
     ) -> Result<(), FrameSourceError> {
-        self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
-        if !self.initialized || self.tree.needs_rebuild {
-            self.settle()?;
-        }
-        self.layout_view(tcx)?;
-        self.tree.inner.sync_embedded_views(self.viewport);
-        if self.semantics_enabled {
-            self.last_semantics = Some(self.tree.build_semantic_snapshot());
-        } else {
-            self.last_semantics = None;
-        }
+        let viewport = Size::new(width as f32, height as f32);
+        self.prepare_view(tcx, viewport)?;
+        self.tree.inner.sync_embedded_views(viewport);
+        self.last_semantics = self
+            .semantics_enabled
+            .then(|| self.tree.build_semantic_snapshot());
         Ok(())
     }
 
@@ -676,18 +670,12 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         tcx.set_native_paragraph_scale(scale);
         self.tree.set_device_scale(scale);
         let start_build = Instant::now();
-        self.sync_clock_and_viewport(Size::new(width, height));
-        if !self.initialized || self.tree.needs_rebuild {
-            self.settle()?;
-        }
-        self.layout_view(tcx)?;
+        let viewport = Size::new(width, height);
+        self.prepare_view(tcx, viewport)?;
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
-        self.invalidate_due_hosted_frames();
-        self.tree
-            .paint_scene(scene, tcx, self.viewport, self.background.is_none());
-        self.compose_theme_transition(scene, self.viewport, scale);
+        self.paint_view(scene, tcx, viewport, scale);
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 
         if self.semantics_enabled {
@@ -952,13 +940,7 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         self.tree.inner.set_focus_visible(false);
         let result = self.tree.inner.dispatch_to(
             id,
-            &UiEvent::mouse(
-                PointerPhase::Down,
-                position,
-                Some(PointerButton::Auxiliary),
-                2,
-                Modifiers::empty(),
-            ),
+            &PointerButton::Auxiliary.at(PointerPhase::Down, position),
         );
         if !result.handled || self.tree.focused() != Some(id) {
             return false;
@@ -977,25 +959,12 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
             return Some(ImeState {
                 client_id: id.raw(),
                 cursor_area: window_bounds(state.cursor_area, pod),
-                surrounding_text: state.surrounding_text,
-                surrounding_cursor: state.surrounding_cursor,
-                surrounding_anchor: state.surrounding_anchor,
-                selection_utf16: state.selection_utf16,
-                selection_reversed: state.selection_reversed,
-                marked_range_utf16: state.marked_range_utf16,
-                purpose: state.purpose,
-                multiline: state.multiline,
-                completion: state.completion,
-                spellcheck: state.spellcheck,
+                input: state.input,
             });
         }
         let text = widget.ime_text()?;
-        let utf16_len = text.encode_utf16().count();
         Some(ImeState {
-            surrounding_text: text.to_owned(),
-            surrounding_cursor: text.len(),
-            surrounding_anchor: text.len(),
-            selection_utf16: utf16_len..utf16_len,
+            input: plico::TextInputSnapshot::at_end(text),
             ..ImeState::new(id.raw(), [r.x0, r.y0, r.x1, r.y1])
         })
     }
@@ -1010,20 +979,14 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
         let result = pod
             .as_widget()?
             .ime_query_bounds(range.start.min(range.end)..range.start.max(range.end))?;
-        Some(plico::ImeRangeResult {
-            value: window_bounds(result.value, pod),
-            actual_range: result.actual_range,
-        })
+        Some(result.map(|rect| window_bounds(rect, pod)))
     }
 
     fn ime_character_index_for_point(&self, point: RendererPoint) -> Option<usize> {
         let pod = self.tree.inner.focused_widget()?;
         pod.as_widget()?.ime_character_index_for_point({
             let local = pod.world_to_local(point.into());
-            RendererPoint {
-                x: local.x,
-                y: local.y,
-            }
+            RendererPoint::new(local.x, local.y)
         })
     }
 
@@ -1141,10 +1104,10 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
                     self.tree.inner.display_preferences,
                 );
             self.tree.needs_rebuild |= handled;
-            return EventResponse {
-                handled,
-                request_redraw: handled,
-                ..EventResponse::IGNORED
+            return if handled {
+                EventResponse::handled()
+            } else {
+                EventResponse::IGNORED
             };
         }
         if let UiEvent::WindowMetrics(metrics) = &event {
@@ -1169,10 +1132,10 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
             let response = match event {
                 plico::NativeDragEvent::Finished { id, outcome } => {
                     let changed = self.tree.inner.finish_native_drag(id, outcome);
-                    EventResponse {
-                        handled: changed,
-                        request_redraw: changed,
-                        ..EventResponse::IGNORED
+                    if changed {
+                        EventResponse::handled()
+                    } else {
+                        EventResponse::IGNORED
                     }
                 }
                 event => self.tree.inner.handle_native_drop(event),
@@ -1198,10 +1161,8 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
             }));
             self.request_rebuild();
             return EventResponse {
-                handled: true,
-                request_redraw: true,
                 start_native_drag: Some(request),
-                ..EventResponse::IGNORED
+                ..EventResponse::handled()
             };
         }
         let focused = self.tree.focused();
@@ -1218,38 +1179,28 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
                     .is_none_or(|widget| !widget.as_any().is::<crate::widgets::TextWidget>())
             });
         }
-        if let UiEvent::RelativeMotion(motion) = &event
-            && self.pointer_constraint() == plico::PointerConstraint::Locked
-            && self.view.on_relative_motion(*motion)
-        {
-            r.handled = true;
-            r.request_rebuild = true;
-            r.request_paint = true;
-        }
-        if let UiEvent::TabletPad(event) = event {
-            let blocked = self.application_overlay_blocks_input();
-            let event = if blocked {
-                event.through_modal()
-            } else {
-                Some(event)
-            };
-            if event.is_some_and(|event| self.view.on_tablet_pad(event)) {
-                r.handled = true;
-                r.request_rebuild = true;
-                r.request_paint = true;
-            }
-            r.handled |= blocked;
-        }
         let application_changed = match &event {
+            UiEvent::RelativeMotion(motion) => {
+                self.pointer_constraint() == plico::PointerConstraint::Locked
+                    && self.view.on_relative_motion(*motion)
+            }
+            UiEvent::TabletPad(event) => {
+                let blocked = self.application_overlay_blocks_input();
+                r.handled |= blocked;
+                let event = if blocked {
+                    event.through_modal()
+                } else {
+                    Some(*event)
+                };
+                event.is_some_and(|event| self.view.on_tablet_pad(event))
+            }
             UiEvent::AppLifecycle(event) => self.view.on_app_lifecycle(*event),
             UiEvent::Reopen { visible } => self.view.on_reopen(*visible),
             UiEvent::OpenUrls(urls) => self.view.on_open_urls(urls),
             _ => false,
         };
         if application_changed {
-            r.handled = true;
-            r.request_rebuild = true;
-            r.request_paint = true;
+            r.merge(crate::EventResult::REBUILD);
         }
 
         if !r.handled
@@ -1257,10 +1208,7 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
             && self.allows_app_shortcut(key)
             && self.view.on_unhandled_key(key, self.tree.inner.event_time)
         {
-            r.handled = true;
-            r.consume_key_text = true;
-            r.request_rebuild = true;
-            r.request_paint = true;
+            r.merge(crate::EventResult::REBUILD.consuming_key_text());
         }
         // A wheel event can change the virtual window on every row boundary.
         // The next frame or prepare_for_event will declare it before hit testing.

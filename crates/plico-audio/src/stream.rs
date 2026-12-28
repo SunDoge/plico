@@ -17,6 +17,7 @@ struct Loop {
     end: Option<u64>,
 }
 
+#[derive(Default)]
 struct Buffer {
     samples: VecDeque<f32>,
     frame: u64,
@@ -51,47 +52,30 @@ impl Stream {
         let sample_rate = decoder.sample_rate();
         let frame_count = decoder.frame_count();
         if channels == 0 || sample_rate == 0 {
-            return Err(Error::Invalid {
-                reason: "empty audio format",
-            });
+            return Err(Error::invalid("empty audio format"));
         }
         let keep = channels.min(2);
         let limit = (sample_rate as usize)
             .max(4 * BATCH)
             .checked_mul(keep)
-            .ok_or(Error::Invalid {
-                reason: "stream buffer too large",
-            })?;
+            .ok_or(Error::invalid("stream buffer too large"))?;
         let batch_samples = BATCH * channels;
         if limit.saturating_add(batch_samples) > MAX_BUFFER_BYTES / size_of::<f32>() {
-            return Err(Error::Invalid {
-                reason: "stream buffers exceed 64 MiB",
-            });
+            return Err(Error::invalid("stream buffers exceed 64 MiB"));
         }
         let mut decoded = Vec::new();
         decoded
             .try_reserve_exact(batch_samples)
-            .map_err(|_| Error::Invalid {
-                reason: "cannot allocate stream decode buffer",
-            })?;
+            .map_err(|_| Error::invalid("cannot allocate stream decode buffer"))?;
         decoded.resize(batch_samples, 0.);
         let mut samples = VecDeque::new();
         samples
             .try_reserve_exact(limit)
-            .map_err(|_| Error::Invalid {
-                reason: "stream buffer too large",
-            })?;
+            .map_err(|_| Error::invalid("stream buffer too large"))?;
         let shared = Arc::new(Shared {
             buffer: Mutex::new(Buffer {
                 samples,
-                frame: 0,
-                generation: 0,
-                seek: None,
-                looping: None,
-                wrap: false,
-                eof: false,
-                full: false,
-                closed: false,
+                ..Default::default()
             }),
             wake: Condvar::new(),
             limit,

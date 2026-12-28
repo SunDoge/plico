@@ -6,8 +6,7 @@
 //! bytes. This is also independent of fonts installed on the host machine.
 
 use crate::glyph_raster::{
-    MAX_RASTER_BYTES, RasterCache, RasterKey, position_glyphs, raster_origin, translated_bounds,
-    unsupported,
+    MAX_RASTER_BYTES, RasterCache, RasterGlyph, RasterKey, Run, translated_bounds,
 };
 use crate::{Error, Result};
 use kurbo::Rect;
@@ -20,54 +19,35 @@ use swash::{
     zeno::{Format, Transform, Vector},
 };
 
-#[cfg(any(
-    test,
-    all(
-        feature = "system-text",
-        any(target_os = "macos", target_os = "windows")
-    ),
-    all(feature = "web", target_arch = "wasm32"),
-))]
+#[cfg(any(web_text, system_glyphs, test))]
 #[path = "portable_glyphs/ink.rs"]
 mod ink;
 #[cfg(test)]
 #[path = "portable_glyphs/tests.rs"]
 mod tests;
 
-type Key<'a> = RasterKey<'a, f32, f32, Glyph>;
-
-pub(crate) struct GlyphCache {
-    context: ScaleContext,
-    rasters: RasterCache<Key<'static>>,
-    glyph_scratch: Vec<Glyph>,
-    #[cfg(any(
-        test,
-        all(
-            feature = "system-text",
-            any(target_os = "macos", target_os = "windows")
-        ),
-        all(feature = "web", target_arch = "wasm32"),
-    ))]
-    ink: ink::InkCache,
-}
-
-impl Default for GlyphCache {
-    fn default() -> Self {
+impl RasterGlyph for Glyph {
+    const NATIVE: bool = false;
+    fn positioned(id: u32, x: f64, y: f64) -> Self {
         Self {
-            context: ScaleContext::new(),
-            rasters: RasterCache::sparse(crate::POSITIONED_GLYPH_RASTERS),
-            glyph_scratch: Vec::new(),
-            #[cfg(any(
-                test,
-                all(
-                    feature = "system-text",
-                    any(target_os = "macos", target_os = "windows")
-                ),
-                all(feature = "web", target_arch = "wasm32"),
-            ))]
-            ink: ink::InkCache::default(),
+            id,
+            x: x as f32,
+            y: y as f32,
         }
     }
+}
+
+type Key<'a> = RasterKey<'a, f32, f32, Glyph>;
+
+#[derive(plico_renderer::Defaults)]
+pub(crate) struct GlyphCache {
+    #[initial(ScaleContext::new())]
+    context: ScaleContext,
+    #[initial(RasterCache::sparse(crate::POSITIONED_GLYPH_RASTERS))]
+    rasters: RasterCache<Key<'static>>,
+    glyph_scratch: Vec<Glyph>,
+    #[cfg(any(web_text, system_glyphs, test))]
+    ink: ink::InkCache,
 }
 
 fn byte(value: f32) -> u8 {
@@ -84,14 +64,7 @@ fn over(dst: &mut [u8], src: [u8; 4]) {
 }
 
 impl GlyphCache {
-    #[cfg(any(
-        test,
-        all(
-            feature = "system-text",
-            any(target_os = "macos", target_os = "windows")
-        ),
-        all(feature = "web", target_arch = "wasm32"),
-    ))]
+    #[cfg(any(web_text, system_glyphs, test))]
     pub(crate) fn measure_ink(&mut self, command: &PaintCommand) -> Option<Rect> {
         self.ink.measure(&mut self.context, command)
     }
@@ -106,92 +79,19 @@ impl GlyphCache {
         command: &PaintCommand,
         clip: Rect,
     ) -> Result<Option<(Option<ImageData>, Rect)>> {
-        let PaintCommand::GlyphRun {
-            font,
-            font_size,
-            hint,
-            normalized_coords,
-            embolden,
-            style,
-            brush,
-            brush_alpha,
-            transform,
-            glyph_transform,
-            glyphs,
-            offset,
-        } = command
-        else {
-            return Err(unsupported("expected positioned glyphs"));
-        };
-        if glyphs.is_empty() {
+        let Some(run) = Run::prepare(command, &mut self.glyph_scratch)? else {
             return Ok(None);
-        }
-        if glyphs.len() > 100_000
-            || font.data.len() > 1024 * 1024 * 1024
-            || normalized_coords.len() > 64
-            || glyphs.iter().any(|glyph| {
-                glyph.id > u32::from(u16::MAX) || !glyph.x.is_finite() || !glyph.y.is_finite()
-            })
-        {
-            return Err(Error::InvalidInput {
-                reason: "positioned glyph resource limit exceeded".into(),
-            });
-        }
-        if !matches!(style, peniko::Style::Fill(_)) {
-            return Err(unsupported("positioned glyph stroke"));
-        }
-        let peniko::Brush::Solid(color) = brush else {
-            return Err(unsupported("non-solid positioned glyph brush"));
         };
-        let [a, b, c, d, x, y] = transform.as_coeffs();
-        let scale = crate::glyph_transform::glyph_scale(a, b);
-        if ![a, b, c, d, x, y, scale, *brush_alpha as f64]
-            .iter()
-            .all(|value| value.is_finite())
-            || scale <= f64::EPSILON
-            || !(0. ..=1.).contains(brush_alpha)
-            || !font_size.is_finite()
-            || *font_size <= 0.
-            || !embolden.x.is_finite()
-            || !embolden.y.is_finite()
-            || embolden.x < 0.
-            || embolden.y < 0.
-            || color.components.iter().any(|value| !value.is_finite())
-        {
-            return Err(Error::InvalidInput {
-                reason: "invalid positioned glyph transform or alpha".into(),
-            });
-        }
-        let shift = raster_origin([a, b, c, d, x, y], glyphs.first(), *offset);
-        let [ra, rb, rc, rd, re, rf] = crate::glyph_transform::normalized_glyph_transform(
-            [a, b, c, d],
-            scale,
-            *glyph_transform,
-        );
-        let mut color = color.components;
-        color[3] *= brush_alpha;
-        position_glyphs(
-            &mut self.glyph_scratch,
-            glyphs,
-            [a, b, c, d, x, y],
-            shift,
-            |id, x, y| Glyph {
-                id,
-                x: x as f32,
-                y: y as f32,
-            },
-        );
+        let (font, shift) = (run.font, run.shift);
         let key = Key {
             font: font.data.id(),
             index: font.index,
-            size: *font_size * scale as f32,
-            coordinates: Cow::Borrowed(normalized_coords),
-            glyph_transform: [
-                ra as f32, rb as f32, rc as f32, rd as f32, re as f32, rf as f32,
-            ],
-            embolden: ((embolden.x + embolden.y) * 0.5 * scale) as f32,
-            hint: *hint,
-            color,
+            size: run.font_size * run.scale as f32,
+            coordinates: Cow::Borrowed(run.coordinates),
+            glyph_transform: run.matrix.map(|v| v as f32),
+            embolden: ((run.embolden.x + run.embolden.y) * 0.5 * run.scale) as f32,
+            hint: run.hint,
+            color: run.color,
             glyphs: Cow::Borrowed(&self.glyph_scratch),
         };
         let id = key.cache_id(
@@ -209,7 +109,7 @@ impl GlyphCache {
         }
 
         let font_ref = FontRef::from_index(font.data.as_ref(), font.index as usize)
-            .ok_or_else(|| unsupported("invalid positioned glyph font"))?;
+            .ok_or_else(|| Error::unsupported(0, "invalid positioned glyph font"))?;
         let mut scaler = self
             .context
             .builder(font_ref)
@@ -261,9 +161,7 @@ impl GlyphCache {
         let height = (bounds_i[3] - bounds_i[1]) as u32;
         let bytes = width as usize * height as usize * 4;
         if width > 16_384 || height > 16_384 || bytes > MAX_RASTER_BYTES {
-            return Err(Error::InvalidInput {
-                reason: "positioned glyph raster exceeds 64 MiB".into(),
-            });
+            return Err(Error::invalid("positioned glyph raster exceeds 64 MiB"));
         }
         let origin = [bounds_i[0], bounds_i[1]];
         let ink = translated_bounds(shift, origin, [width, height]);

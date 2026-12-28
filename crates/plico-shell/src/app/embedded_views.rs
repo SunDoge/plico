@@ -5,34 +5,12 @@ use plico_renderer::{
     platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement},
 };
 
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
-use kurbo::Shape;
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
-use kurbo::{Point, Rect};
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
+#[cfg(any(test, native_webview))]
+use kurbo::{Point, Rect, Shape};
+#[cfg(any(test, native_webview))]
 use plico_renderer::{PaintShape, corner_shape::corner_shape, style::CornerRadii};
 
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
+#[cfg(any(test, native_webview))]
 pub(super) fn accepts_pointer(
     placement: &EmbeddedViewPlacement,
     outline: &PaintShape,
@@ -50,12 +28,7 @@ pub(super) fn accepts_pointer(
     outline.contains(layout_point(placement, p))
 }
 
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
+#[cfg(any(test, native_webview))]
 pub(super) fn layout_point(placement: &EmbeddedViewPlacement, p: Point) -> Point {
     let [x0, y0, x1, y1] = placement.frame;
     Point::new(
@@ -64,12 +37,7 @@ pub(super) fn layout_point(placement: &EmbeddedViewPlacement, p: Point) -> Point
     )
 }
 
-#[cfg(any(
-    test,
-    all(target_os = "macos", feature = "macos-webview"),
-    all(target_os = "linux", feature = "linux-webview"),
-    all(target_os = "windows", feature = "windows-webview")
-))]
+#[cfg(any(test, native_webview))]
 pub(super) fn view_outline(placement: &EmbeddedViewPlacement) -> PaintShape {
     let [width, height] = placement.layout_size;
     let [top_left, top_right, bottom_right, bottom_left] = placement.radii.map(|r| r as f32);
@@ -93,10 +61,7 @@ pub trait EmbeddedViewHost {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey>;
 
     /// Composited views paint into the scene and need no alpha-capable surface.
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     fn composited(&self) -> bool {
         false
     }
@@ -188,23 +153,20 @@ pub trait EmbeddedViewHost {
     }
 }
 
+#[derive(plico_renderer::Defaults)]
+#[required(host)]
 pub(super) struct EmbeddedViews {
     host: Box<dyn EmbeddedViewHost>,
     registered: Vec<EmbeddedViewKey>,
     submitted: Vec<EmbeddedViewPlacement>,
     tab_stops: Vec<EmbeddedViewKey>,
+    #[initial(1.)]
     scale: f64,
 }
 
 impl EmbeddedViews {
     pub(super) fn new(host: Box<dyn EmbeddedViewHost>) -> Self {
-        Self {
-            host,
-            registered: Vec::new(),
-            submitted: Vec::new(),
-            tab_stops: Vec::new(),
-            scale: 1.,
-        }
+        Self::with_defaults(host)
     }
 
     pub(super) fn sync_registration(&mut self, source: &mut dyn FrameSource) -> bool {
@@ -335,10 +297,7 @@ impl EmbeddedViews {
         self.host.cursor()
     }
 
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     pub(super) fn surface_bound(&self) -> bool {
         !self.host.composited()
     }
@@ -379,8 +338,7 @@ impl super::App {
         let exits = self
             .embedded_views
             .as_mut()
-            .map(EmbeddedViews::take_tab_exits)
-            .unwrap_or_default();
+            .map_or_default(EmbeddedViews::take_tab_exits);
         for exit in exits {
             self.dispatch_event(plico_renderer::UiEvent::EmbeddedViewTabExit(exit));
         }

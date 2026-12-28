@@ -1,7 +1,5 @@
 //! A keyed file list that folds a deletion into its own undo control.
 
-use std::time::Duration;
-
 use plico_tree::{
     prelude::*,
     widgets::interaction::{UndoRemoval, interaction_card},
@@ -27,11 +25,7 @@ const STRIP: f32 = 60.;
 pub(super) const EXPANDED_HEIGHT: f32 = 13. * 2. + 30. + 6. + ROW * ITEMS.len() as f32;
 const DELETE_AT: f32 = 0.108;
 const UNDO_AT: f32 = 1.263;
-const FOLD_SPRING: SpringOptions = SpringOptions {
-    duration: Duration::from_millis(430),
-    bounce: 0.34,
-    ..SpringOptions::SMOOTH
-};
+const FOLD_SPRING: SpringOptions = SpringOptions::perceptual(Duration::from_millis(430), 0.34);
 
 #[derive(Clone, Copy)]
 struct BeforeDelete {
@@ -58,7 +52,7 @@ impl Files {
         if let Some(undo) = &self.undo {
             ui.request_rebuild_at(undo.expires());
         }
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let demo = phase.is_some() && recent;
         let demo_deleted = phase.is_some_and(|age| recent && (DELETE_AT..UNDO_AT).contains(&age));
         let batch = if demo { DEMO_BATCH } else { self.batch };
@@ -87,22 +81,20 @@ impl Files {
                 (current, current)
             }
         } else {
-            let animation = Animation {
-                spring: FOLD_SPRING,
-                ..Animation::SMOOTH
-            };
+            let animation = Animation::spring(FOLD_SPRING);
             (
                 ui.animate_to_keyed("file fold", f32::from(batch & removed != 0), animation),
                 ui.animate_to_keyed("undo strip", f32::from(strip_available), animation),
             )
         };
-        let strip_ink = if let Some(age) = phase.filter(|_| demo && !reduced) {
-            let enter = Easing::cubic_bezier(0.09, 0.61, 0.28, 1.);
-            enter.sample(f64::from((age - DELETE_AT) / 0.21)) as f32
-                * (1. - beat(age, UNDO_AT + 0.012, 0.24))
-        } else {
-            strip.clamp(0., 1.)
-        };
+        let strip_ink = phase.filter(|_| demo && !reduced).map_or_else(
+            || strip.clamp(0., 1.),
+            |age| {
+                let enter = Easing::cubic_bezier(0.09, 0.61, 0.28, 1.);
+                enter.sample(f64::from((age - DELETE_AT) / 0.21)) as f32
+                    * (1. - beat(age, UNDO_AT + 0.012, 0.24))
+            },
+        );
         let layer_progress = fold.clamp(0., 1.);
         let motion_accent = 4. * layer_progress * (1. - layer_progress);
         let earlier = removed & !batch;
@@ -114,17 +106,17 @@ impl Files {
         let folder_header = demo_deleted || phase.is_none() && recent && selected_count == 0;
         let mut restore = false;
         interaction_card(382.).padding(13.).gap(6.).radius(13.).show(ui, |ui| {
-            row().width_full().height(30.).gap(7.).align(Align::Center).show(ui, |ui| {
+            control_row(7.).size(FULL, 30.).show(ui, |ui| {
                 if folder_header {
                     let remaining_count = (ALL & !removed).count_ones();
-                    row().grow(1.).gap(6.).align(Align::Center).show(ui, |ui| {
+                    control_row(6.).grow(1.).show(ui, |ui| {
                         heading("Recent files").font_size(14.).show(ui);
                         fmt!("{remaining_count}").font_size(13.).color(Color::Muted).show(ui);
                     });
                     if demo {
                         caption("View all").font_size(10.).show(ui);
-                    } else if action("Restore all").height(26.).font_size(11.).disabled(!strip_available)
-                        .show(ui).clicked()
+                    } else if action("Restore all").height(26.).font_size(11.).disabled(!strip_available).show(ui)
+                        .clicked()
                     {
                         restore = true;
                     }
@@ -144,8 +136,8 @@ impl Files {
                     };
                     if button_base("Delete").height(26.).padding_x(10.).radius(8.).background(delete_bg)
                         .disabled(selected_count == 0).show_children(ui, |ui| {
-                            row().gap(4.).align(Align::Center).show(ui, |ui| {
-                                icon(&crate::icons::TRASH).size(11., 11.).color(Color::Danger).show(ui);
+                            control_row(4.).show(ui, |ui| {
+                                icon(&crate::icons::TRASH).square(11.).color(Color::Danger).show(ui);
                                 text("Delete").font_size(11.).weight(550).color(Color::Danger).semantic_hidden()
                                     .show(ui);
                             });
@@ -168,7 +160,7 @@ impl Files {
                 }
             });
 
-            column().width_full().height(body_height).position(Position::Relative).clip(true).show(ui, |ui| {
+            column().size(FULL, body_height).position(Position::Relative).clip(true).show(ui, |ui| {
                 let mut open_index = 0.;
                 let mut parked_index = 0.;
                 let mut stack_index = 0.;
@@ -202,9 +194,10 @@ impl Files {
                         + (parked_y - open_y) * fold
                         + if member { 0. } else { STRIP * strip };
                     let row_checked = selected & bit != 0 || member && hidden;
-                    column().key(index).absolute(Length::Percent(inset), y).width(Length::Percent(width))
-                        .height(52. + if member { 6. * layer_progress } else { 0. })
-                        .radius(8. + 5. * layer_progress).clip(true).opacity(opacity).background(
+                    column().key(index).absolute(Length::Percent(inset), y).size(
+                        Length::Percent(width),
+                        52. + if member { 6. * layer_progress } else { 0. },
+                    ).radius(8. + 5. * layer_progress).clip(true).opacity(opacity).background(
                         if member && demo && ui.theme().surface != Theme::dark().surface {
                             Color::Literal(0xedeeec)
                         } else if row_checked { Color::Surface } else { Color::Panel },
@@ -214,20 +207,15 @@ impl Files {
                             interactive: phase.is_none() && !hidden,
                             ink: if member && demo { 1. - 0.54 * motion_accent } else { 1. },
                         };
-                        if component_view(|ui| {
-                            file_row(ui, name, detail, kind, color, pose)
-                        }).show(ui)
-                        {
+                        if file_row(ui, name, detail, kind, color, pose) {
                             self.selected ^= bit;
                             ui.request_rebuild();
                         }
                     });
                 }
                 if strip_available || strip_ink > 0.005 {
-                    restore |= component_view(|ui| {
-                        undo_strip(ui, batch.count_ones(), layer_progress, strip_ink,
-                            phase.is_none() && strip_available, &mut self.undo)
-                    }).show(ui);
+                    restore |= undo_strip(ui, batch.count_ones(), layer_progress, strip_ink,
+                        phase.is_none() && strip_available, &mut self.undo);
                 }
             });
         });
@@ -260,20 +248,19 @@ fn file_row(
     }: FileRowPose,
 ) -> bool {
     let mut changed = false;
-    row().size_full().align(Align::Center).gap(8.).padding_x(7.).opacity(ink).show(ui, |ui| {
+    control_row(8.).size_full().padding_x(7.).opacity(ink).show(ui, |ui| {
         if interactive {
             changed = checkbox(name, &mut checked).indicator_only().show(ui).changed();
         } else {
-            column().size(20., 20.).radius(5.).border(1., Color::Border).center()
+            column().square(20.).radius(5.).border(1., Color::Border).center()
                 .background(if checked { Color::Foreground } else { Color::Panel }).show(ui, |ui| {
                     if checked {
                         text("✓").font_size(11.).color(Color::Panel).semantic_hidden().show(ui);
                     }
                 });
         }
-        column().size(32., 30.).radius(7.).background(Color::Literal(color)).center().show(ui, |ui| {
-            text(kind).font_size(9.).weight(650).color(Color::Literal(0x30333d)).show(ui);
-        });
+        column().size(32., 30.).radius(7.).background(Color::Literal(color)).center().child(
+            text(kind).font_size(9.).weight(650).color(Color::Literal(0x30333d))).show(ui);
         column().grow(1.).gap(2.).show(ui, |ui| {
             text(name).font_size(13.).weight(600).show(ui);
             caption(detail).font_size(11.).show(ui);
@@ -294,12 +281,12 @@ fn undo_strip(
 ) -> bool {
     let separation = 3. + 77. * fold * (1. - fold);
     for (depth, inset) in [(2, 5.), (1, 2.5)] {
-        column().key(depth).absolute(Length::Percent(inset), depth as f32 * separation)
-            .width(Length::Percent(100. - 2. * inset)).height(57.).radius(14.).background(Color::Literal(0x2c2d29))
-            .opacity(opacity * (0.49 - depth as f32 * 0.09)).show(ui, |_| {});
+        box_().key(depth).absolute(Length::Percent(inset), depth as f32 * separation)
+            .size(Length::Percent(100. - 2. * inset), 57.).radius(14.).background(Color::Literal(0x2c2d29))
+            .opacity(opacity * (0.49 - depth as f32 * 0.09)).show(ui);
     }
-    row().absolute(0., 0.).width_full().height(57.).padding(10.).radius(13.).gap(7.).align(Align::Center)
-        .background(Color::Literal(0x1c1d1b)).opacity(opacity).show(ui, |ui| {
+    control_row(7.).absolute(0., 0.).size(FULL, 57.).padding(10.).radius(13.).background(Color::Literal(0x1c1d1b))
+        .opacity(opacity).show(ui, |ui| {
             fmt!("{count} file{} deleted", if count == 1 { "" } else { "s" }).font_size(13.)
                 .color(Color::Literal(0xffffff)).grow(1.).show(ui);
             let restore = action("Undo").background(Color::Literal(0xf3f3ef)).text_color(Color::Literal(0x191a18))

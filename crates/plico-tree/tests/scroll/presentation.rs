@@ -1,14 +1,7 @@
 use crate::{line_or_pixel_wheel, vertical_offset};
-use plico_tree::testing::TestView;
+use plico_tree::testing::prelude::*;
 
-use std::time::Duration;
-
-use plico::VirtualClock;
-use plico_renderer::{
-    EventResponse, FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
-    UiEvent, WheelDeltaMode,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::EventResponse;
 
 #[derive(Default)]
 struct Demo {
@@ -24,6 +17,7 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         self.feedback = None;
@@ -34,28 +28,18 @@ impl TreeView for Demo {
             column().width(300.).show(ui, |ui| {
                 if self.virtualized {
                     let mut first = None;
-                    each(0..10_000)
-                        .item_height(24.)
-                        .height(240.)
-                        .show(ui, |ui, index| {
-                            first.get_or_insert(index);
-                            text(format!("Row {index}")).show(ui);
-                        });
+                    each(0..10_000).item_height(24.).height(240.).show(ui, |ui, index| {
+                        first.get_or_insert(index);
+                        text(format!("Row {index}")).show(ui);
+                    });
                     self.first = first.unwrap();
                 } else if self.observe {
-                    scroll()
-                        .key("port")
-                        .height(240.)
-                        .track_offset()
-                        .show_with_viewport(ui, |ui, offset, max, _| {
-                            self.feedback = Some((offset, max));
-                            self.rows(ui);
-                        });
+                    scroll().key("port").height(240.).track_offset().show_with_viewport(ui, |ui, port| {
+                        self.feedback = Some((port.offset, port.max));
+                        self.rows(ui);
+                    });
                 } else {
-                    scroll()
-                        .key("port")
-                        .height(240.)
-                        .show(ui, |ui| self.rows(ui));
+                    scroll().key("port").height(240.).show(ui, |ui| self.rows(ui));
                 }
             });
         });
@@ -63,18 +47,12 @@ impl TreeView for Demo {
 }
 
 impl Demo {
+    #[rustfmt::skip]
     fn rows(&mut self, ui: &mut Ui<'_>) {
         for index in 0..1000 {
             if self.passive {
-                box_().key(index).width_full().height(24.).show(ui);
-            } else if button(format!("Row {index}"))
-                .key(index)
-                .width_full()
-                .height(24.)
-                .min_height(24.)
-                .show(ui)
-                .clicked()
-            {
+                box_().key(index).size(FULL, 24.).show(ui);
+            } else if button(format!("Row {index}")).key(index).size(FULL, 24.).min_height(24.).show(ui).clicked() {
                 self.clicks += 1;
                 self.last_clicked = Some(index);
             }
@@ -103,18 +81,12 @@ fn advance(ui: &mut TreeTester<Demo>, clock: &VirtualClock, millis: u64) {
 
 fn wheel(ui: &mut TreeTester<Demo>, delta: f64) {
     let event = line_or_pixel_wheel(delta, WheelDeltaMode::Line);
-    assert!(ui.source.handle_event(event).handled);
+    ui.handle_event(event).assert_handled();
 }
 
 fn pointer(ui: &mut TreeTester<Demo>, phase: PointerPhase, position: Point) -> EventResponse {
     ui.source.prepare_for_event(&mut ui.text).unwrap();
-    ui.source.handle_event(UiEvent::mouse(
-        phase,
-        position,
-        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
-        u32::from(phase == PointerPhase::Down),
-        Modifiers::empty(),
-    ))
+    ui.handle_event(PointerButton::Primary.at(phase, position))
 }
 
 fn click_row_20(ui: &mut TreeTester<Demo>) {
@@ -253,8 +225,7 @@ fn reading_scroll_geometry_invalidates_and_stops_when_no_longer_read() {
     advance(&mut test, &clock, 80);
     assert_eq!(test.view().calls, calls + 1);
     assert_eq!(test.view().feedback, Some((420., 23_760.)));
-    test.source.update(|view| view.observe = false);
-    test.frame();
+    test.update(|view| view.observe = false);
     let calls = test.view().calls;
     advance(&mut test, &clock, 80);
     assert_eq!(test.view().calls, calls);
@@ -287,7 +258,7 @@ fn final_scroll_position_is_presented_even_when_an_event_hits_nothing() {
     assert_eq!(vertical_offset(&test), 480.);
     assert_eq!(test.source.tree.last_layout_runs(), 0);
     assert!(!test.source.has_anim());
-    let response = pointer(&mut test, PointerPhase::Move, Point { x: 550., y: 350. });
+    let response = pointer(&mut test, PointerPhase::Move, Point::new(550., 350.));
     assert!(!response.handled);
     assert!(response.request_redraw);
     test.frame();
@@ -327,8 +298,7 @@ fn scrollbar_holds_without_frames_then_fades_without_layout_or_declaration() {
     wheel(&mut test, 100.);
     advance(&mut test, &clock, 160);
     assert!(test.source.animation_deadline().is_some());
-    test.source.update(|view| view.omit_port = true);
-    test.frame();
+    test.update(|view| view.omit_port = true);
     assert_eq!(test.source.animation_deadline(), None);
     assert!(!test.source.has_anim());
 }
@@ -339,8 +309,8 @@ fn leaving_scroll_content_does_not_restart_a_fading_or_hidden_bar() {
         passive: true,
         ..Demo::default()
     });
-    let inside = Point { x: 50., y: 50. };
-    let outside = Point { x: 550., y: 350. };
+    let inside = Point::new(50., 50.);
+    let outside = Point::new(550., 350.);
     for age in [900, 1000] {
         pointer(&mut test, PointerPhase::Move, inside);
         test.frame();
@@ -359,7 +329,7 @@ fn leaving_scroll_content_does_not_restart_a_fading_or_hidden_bar() {
 #[test]
 fn hidden_bar_passes_presses_through_and_visible_track_pins_before_fading() {
     let (mut test, clock) = setup(false, false);
-    let edge = Point { x: 294., y: 12. };
+    let edge = Point::new(294., 12.);
     assert_eq!(bar_alpha(&test), None);
     assert!(pointer(&mut test, PointerPhase::Down, edge).handled);
     assert!(pointer(&mut test, PointerPhase::Up, edge).handled);
@@ -375,7 +345,7 @@ fn hidden_bar_passes_presses_through_and_visible_track_pins_before_fading() {
     assert_eq!(bar_alpha(&test), Some(0.5));
     assert_eq!(test.source.animation_deadline(), None);
     pointer(&mut test, PointerPhase::Up, edge);
-    pointer(&mut test, PointerPhase::Leave, Point { x: 550., y: 350. });
+    pointer(&mut test, PointerPhase::Leave, Point::new(550., 350.));
     test.frame();
     advance(&mut test, &clock, 1_000);
     assert_eq!(test.view().clicks, 1);
@@ -383,7 +353,7 @@ fn hidden_bar_passes_presses_through_and_visible_track_pins_before_fading() {
     assert!(!test.source.has_anim());
 
     reduce_motion(&mut test);
-    pointer(&mut test, PointerPhase::Move, Point { x: 50., y: 50. });
+    pointer(&mut test, PointerPhase::Move, Point::new(50., 50.));
     test.frame();
     assert_eq!(bar_alpha(&test), Some(0.5));
     advance(&mut test, &clock, 800);
@@ -401,29 +371,28 @@ fn scroll_feedback_observes_the_first_layout_and_stays_local_to_the_watched_port
     impl TreeView for Ports {
         fn show(&mut self, ui: &mut Ui<'_>) {
             row().gap(12.).show(ui, |ui| {
-                scroll().size(140., 120.).track_offset().show_with_viewport(
-                    ui,
-                    |ui, offset, max, _| {
-                        self.reads.push((offset, max));
+                scroll()
+                    .size(140., 120.)
+                    .track_offset()
+                    .show_with_viewport(ui, |ui, port| {
+                        self.reads.push((port.offset, port.max));
                         box_().height(320. + self.extra).show(ui);
-                    },
-                );
-                scroll().size(140., 120.).show(ui, |ui| {
-                    box_().height(320.).show(ui);
-                });
+                    });
+                scroll()
+                    .size(140., 120.)
+                    .child(box_().height(320.))
+                    .show(ui);
             });
         }
     }
-    let mut ui =
-        plico_tree::TreeTester::with_viewport(Ports::default(), plico_tree::Size::new(320., 240.));
+    let mut ui = TreeTester::with_viewport(Ports::default(), (320., 240.));
     assert_eq!(ui.view().reads, [(0., 0.), (0., 200.)]);
-    let wheel = UiEvent::scroll(Point { x: 160., y: 20. }, [0., 12.], WheelDeltaMode::Pixel);
-    assert!(ui.source.dispatch(&mut ui.text, wheel).handled);
+    let wheel = UiEvent::scroll_pixels(Point::new(160., 20.), [0., 12.]);
+    ui.dispatch_without_frame(wheel).assert_handled();
     ui.frame();
     assert_eq!(ui.view().reads, [(0., 0.), (0., 200.)]);
 
-    ui.source.update(|ports| ports.extra = 80.);
-    ui.frame();
+    ui.update(|ports| ports.extra = 80.);
     assert_eq!(ui.view().reads.last(), Some(&(0., 280.)));
     assert!(!ui.frame_pending());
 }
@@ -438,35 +407,26 @@ fn retained_scroll_blocks_match_fresh_paint_after_edits_and_motion() {
     }
 
     impl TreeView for Rows {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             scroll().size(240., 180.).show(ui, |ui| {
                 for slot in 0..320 {
                     let i = if self.reverse { 319 - slot } else { slot };
-                    row()
-                        .key(i)
-                        .size(160., 20.)
-                        .translate(if i == 65 { self.shift } else { 0. }, 0.)
-                        .show(ui, |ui| {
-                            let color = if self.active == i {
-                                Color::Accent
-                            } else {
-                                Color::Panel
-                            };
-                            box_().size_full().background(color).show(ui);
-                        });
+                    row().key(i).size(160., 20.).translate(if i == 65 { self.shift } else { 0. }, 0.).show(ui, |ui| {
+                        let color = if self.active == i { Color::Accent } else { Color::Panel };
+                        box_().size_full().background(color).show(ui);
+                    });
                 }
             });
         }
     }
 
-    fn blocks(scene: &plico_renderer::Scene, out: &mut Vec<plico_renderer::Scene>) {
-        for command in &scene.commands {
-            if let plico_renderer::PaintCommand::Fragment { scene, .. } = command {
-                if scene.commands.len() == 64 {
-                    out.push(scene.clone());
-                } else {
-                    blocks(scene, out);
-                }
+    fn blocks(scene: &Scene, out: &mut Vec<Scene>) {
+        for scene in scene.fragments() {
+            if scene.commands.len() == 64 {
+                out.push(scene.clone());
+            } else {
+                blocks(scene, out);
             }
         }
     }
@@ -482,14 +442,13 @@ fn retained_scroll_blocks_match_fresh_paint_after_edits_and_motion() {
         (256, 12., true),
         (1, 0., true),
     ] {
-        ui.source.update(|rows| {
+        ui.update(|rows| {
             *rows = Rows {
                 active,
                 shift,
                 reverse,
             }
         });
-        ui.frame();
         let fresh = TreeTester::new(ui.view().clone());
         assert!(
             ui.scene.flattened() == fresh.scene.flattened(),
@@ -515,7 +474,7 @@ fn retained_scroll_blocks_match_fresh_paint_after_edits_and_motion() {
     let mut fresh = TreeTester::new(ui.view().clone());
     for port in [&mut ui, &mut fresh] {
         let event = line_or_pixel_wheel(100., WheelDeltaMode::Pixel);
-        assert!(port.source.dispatch(&mut port.text, event).handled);
+        port.dispatch_without_frame(event).assert_handled();
         port.frame();
         assert_eq!(vertical_offset(port), 100.);
     }
@@ -524,36 +483,28 @@ fn retained_scroll_blocks_match_fresh_paint_after_edits_and_motion() {
 
 #[test]
 fn clipped_flow_paints_newly_exposed_rows_and_falls_back_for_overflow() {
-    #[derive(Clone)]
-    struct Clipped(bool);
-    impl TreeView for Clipped {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            scroll().size(240., 180.).show(ui, |ui| {
-                for i in 0..320 {
-                    row()
-                        .key(i)
-                        .clip(i != 222 || self.0)
-                        .size(160., 20.)
-                        .background(if i < 100 { Color::Panel } else { Color::Accent })
-                        .show(ui, |_| {});
-                }
-            });
-        }
+    #[rustfmt::skip]
+    fn draw_rows(clip: &mut bool, ui: &mut Ui<'_>) {
+        scroll().size(240., 180.).show(ui, |ui| {
+            for i in 0..320 {
+                row().key(i).clip(i != 222 || *clip).size(160., 20.)
+                    .background(if i < 100 { Color::Panel } else { Color::Accent }).show_empty(ui);
+            }
+        });
     }
-    let mut ui = TreeTester::new(Clipped(true));
+    let mut ui = TreeTester::render_with((800., 600.), true, draw_rows);
     ui.resize(240, 180);
     ui.frame();
     let first = ui.scene.flattened();
     assert!(first.commands.len() < 60, "count {}", first.commands.len());
     let event = line_or_pixel_wheel(3200., WheelDeltaMode::Pixel);
-    assert!(ui.source.dispatch(&mut ui.text, event).handled);
+    ui.dispatch_without_frame(event).assert_handled();
     ui.frame();
     assert_eq!(vertical_offset(&ui), 3200.);
     let moved = ui.scene.flattened();
     assert!(moved.commands.len() < 60 && moved.commands.len() > 10);
     assert!(moved != first);
-    ui.source.update(|v| v.0 = false);
-    ui.frame();
+    ui.set_model(false);
     assert!(ui.scene.flattened().commands.len() > 320);
 }
 
@@ -565,6 +516,7 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
         declared: usize,
     }
     impl TreeView for Rows {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.hovered = None;
             self.declared = 0;
@@ -573,24 +525,12 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
                     column().width(200.).clip(true).show(ui, |ui| {
                         for i in 0..200 {
                             self.declared += 1;
-                            let row = row()
-                                .key(i)
-                                .track_hover()
-                                .size(200., 20.)
-                                .shrink(0.)
-                                .background(Color::Panel)
-                                .show(ui, |ui| {
-                                    box_()
-                                        .size(10. + i as f32, 5.)
-                                        .background(Color::Accent)
-                                        .show(ui);
+                            let row = row().key(i).track_hover().size(200., 20.).shrink(0.)
+                                .background(Color::Panel).show(ui, |ui| {
+                                    box_().size(10. + i as f32, 5.).background(Color::Accent).show(ui);
                                     if i == 150 {
                                         // Offscreen row with ink reaching into row 50.
-                                        box_()
-                                            .absolute(0., -2000.)
-                                            .size(7., 7.)
-                                            .background(Color::Accent)
-                                            .show(ui);
+                                        box_().absolute(0., -2000.).square(7.).background(Color::Accent).show(ui);
                                     }
                                 });
                             if row.hovered() {
@@ -620,7 +560,7 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
         assert!(flat.len() < 60, "{}", flat.len());
         let has_fill = |width: f64| {
             flat.iter_from(0).any(|command| {
-                let plico_renderer::PaintCommand::Fill {
+                let PaintCommand::Fill {
                     shape, transform, ..
                 } = command
                 else {
@@ -634,10 +574,8 @@ fn nested_rows_replay_only_visible_ink_and_keep_hit_geometry() {
         if expected == 50 {
             assert!(has_fill(7.));
         }
-        ui.source
-            .dispatch(&mut ui.text, UiEvent::mouse_move(Point { x: 20., y: 10. }));
-        ui.source.update(|_| {});
-        ui.frame();
+        ui.dispatch_without_frame(UiEvent::mouse_move(Point::new(20., 10.)));
+        ui.update(|_| {});
         assert_eq!(ui.view().hovered, Some(expected));
         assert_eq!(ui.view().declared, 200);
     }
@@ -649,34 +587,27 @@ fn fading_scrollbar_reuses_contents_until_a_child_timer_fires() {
     let view = TestView(|ui| {
         column().align(Align::Start).show(ui, |ui| {
             scroll().size(240., 180.).show(ui, |ui| {
-                spinner_with(ui, "Working", 24., Color::Accent);
+                spinner(24.).label("Working").color(Color::Accent).show(ui);
                 box_().height(400.).show(ui);
             });
         });
     });
 
     fn body(scene: &Scene) -> Option<&Scene> {
-        scene.commands.iter().find_map(|command| {
-            let PaintCommand::Fragment { scene, .. } = command else {
-                return None;
-            };
-            if scene
+        scene.fragments().find_map(|child| {
+            if child
                 .commands
-                .iter()
-                .any(|c| matches!(c, PaintCommand::PushClip { .. }))
+                .any_command(|c| matches!(c, PaintCommand::PushClip { .. }))
             {
-                scene.commands.iter().find_map(|c| match c {
-                    PaintCommand::Fragment { scene, .. } => Some(scene),
-                    _ => None,
-                })
+                child.fragments().next()
             } else {
-                body(scene)
+                body(child)
             }
         })
     }
 
-    let mut ui = TreeTester::with_viewport(view, Size::new(300., 200.));
-    ui.send_event(UiEvent::mouse_move(Point { x: 50., y: 50. }));
+    let mut ui = TreeTester::with_viewport(view, (300., 200.));
+    ui.send_event(UiEvent::mouse_move(Point::new(50., 50.)));
     ui.advance(Duration::from_millis(800));
     let initial = body(&ui.scene).unwrap().clone();
     assert!(!initial.commands.is_empty());

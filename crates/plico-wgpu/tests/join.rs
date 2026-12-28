@@ -2,9 +2,9 @@
 //! below the join area, merge into one general-pipeline call. Large runs
 //! keep their specialized shader, and texture boundaries never join.
 use crate::image_fixture::solid_pixel;
-use crate::render_fixture::render_draws;
+use crate::prelude::*;
 
-use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
+use plico_wgpu::image::ImageQuad;
 
 #[plico_test::gpu]
 fn interleaved_small_classes_join_into_one_call_without_pixel_changes(mut renderer: Renderer) {
@@ -29,7 +29,7 @@ fn interleaved_small_classes_join_into_one_call_without_pixel_changes(mut render
     );
     // Joining draws through the general pipeline; force-general must give
     // the exact same bytes (it also joins, as class is not the boundary).
-    renderer.force_general_pipelines(true);
+    renderer.override_paths(|o| o.general_pipelines = true);
     let general = renderer.render(&quads, size, [0.; 4], 0.).unwrap();
     assert_eq!(pixels, general);
 }
@@ -55,7 +55,7 @@ fn large_runs_keep_their_class_instead_of_joining(mut renderer: Renderer) {
         stats.plain_draw_calls, 1,
         "the large plain run stays specialized"
     );
-    let inside = &pixels[(70 * 256 + 80) * 4..(70 * 256 + 80) * 4 + 4];
+    let inside = pixel_at(&pixels, 256, 80, 70);
     for (actual, expected) in inside.iter().zip([230u8, 235, 243, 255]) {
         assert!(actual.abs_diff(expected) <= 1);
     }
@@ -82,8 +82,7 @@ fn texture_boundaries_never_join(mut renderer: Renderer) {
     let right = Quad::new([44., 0., 12., 12.], [0., 0., 0., 1.]);
     let a = ImageQuad::new(Quad::new([16., 0., 10., 10.], [1.; 4]), red);
     let b = ImageQuad::new(Quad::new([28., 0., 10., 10.], [1.; 4]), blue);
-    let pixels = render_draws(
-        &mut renderer,
+    let pixels = renderer.render_draws(
         &[
             Draw::Quad(&left),
             Draw::Image(&a),

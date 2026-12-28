@@ -1,17 +1,28 @@
 use super::*;
+use FrameWork::{Animate, Timer};
+use Presentation::{Hidden, Pending, Ready, Retry};
 
 #[test]
 fn frame_wake_unifies_animation_and_deadline_scheduling() {
     let now = Instant::now();
     let future = now + std::time::Duration::from_secs(1);
 
-    assert_eq!(frame_wake(true, Some(future), now), FrameWake::Redraw);
-    assert_eq!(frame_wake(false, Some(now), now), FrameWake::Redraw);
     assert_eq!(
-        frame_wake(false, Some(future), now),
+        FrameWork::new(true, None, || Some(future)).wake(Ready, now, &mut None),
+        FrameWake::Redraw
+    );
+    assert_eq!(
+        FrameWork::new(false, None, || Some(now)).wake(Ready, now, &mut None),
+        FrameWake::Redraw
+    );
+    assert_eq!(
+        FrameWork::new(false, None, || Some(future)).wake(Ready, now, &mut None),
         FrameWake::Deadline(future)
     );
-    assert_eq!(frame_wake(false, None, now), FrameWake::Idle);
+    assert_eq!(
+        FrameWork::new(false, None, || None).wake(Ready, now, &mut None),
+        FrameWake::Idle
+    );
 }
 
 #[test]
@@ -20,22 +31,14 @@ fn frame_scheduler_preserves_a_deadline_when_the_source_reports_now_relative_tim
     let first = now + std::time::Duration::from_millis(16);
     let mut scheduled = None;
     assert_eq!(
-        scheduled_frame_wake(true, false, None, Some(first), &mut scheduled, now, false),
+        Timer(Some(first)).wake(Ready, now, &mut scheduled),
         FrameWake::Deadline(first)
     );
 
     let wake_time = first + std::time::Duration::from_millis(1);
     let moving_deadline = wake_time + std::time::Duration::from_millis(16);
     assert_eq!(
-        scheduled_frame_wake(
-            true,
-            false,
-            None,
-            Some(moving_deadline),
-            &mut scheduled,
-            wake_time,
-            false
-        ),
+        Timer(Some(moving_deadline)).wake(Ready, wake_time, &mut scheduled),
         FrameWake::Redraw
     );
     assert_eq!(scheduled, None);
@@ -265,16 +268,12 @@ fn ime_snapshot_maps_backend_neutral_purpose_and_hints_to_winit() {
     let state = crate::ImeState {
         client_id: 7,
         cursor_area: [0.0, 0.0, 1.0, 16.0],
-        surrounding_text: "hello".into(),
-        surrounding_cursor: 5,
-        surrounding_anchor: 5,
-        selection_utf16: 5..5,
-        selection_reversed: false,
-        marked_range_utf16: None,
-        purpose: plico_renderer::WidgetImePurpose::Terminal,
-        multiline: true,
-        completion: true,
-        spellcheck: false,
+        input: plico_renderer::TextInputSnapshot {
+            purpose: plico_renderer::WidgetImePurpose::Terminal,
+            multiline: true,
+            completion: true,
+            ..plico_renderer::TextInputSnapshot::at_end("hello")
+        },
     };
 
     let (hint, purpose) = ime_hint_and_purpose(Some(&state));
@@ -287,8 +286,11 @@ fn ime_snapshot_maps_backend_neutral_purpose_and_hints_to_winit() {
 #[test]
 fn ime_session_restarts_only_when_focus_moves_between_distinct_text_clients() {
     let state = |client_id| crate::ImeState {
-        completion: true,
-        spellcheck: true,
+        input: plico_renderer::TextInputSnapshot {
+            completion: true,
+            spellcheck: true,
+            ..Default::default()
+        },
         ..crate::ImeState::new(client_id, [0.0, 0.0, 1.0, 16.0])
     };
     let first = state(7);
@@ -339,22 +341,16 @@ fn animation_requests_follow_redraws_without_a_second_refresh_deadline() {
         // presented again even an early tick must be allowed through.
         let retry = now + interval;
         assert_eq!(
-            scheduled_frame_wake(true, true, Some(retry), None, &mut scheduled, now, false),
+            Animate.wake(Retry(retry), now, &mut scheduled),
             FrameWake::Deadline(retry)
         );
         now = retry;
         for elapsed in [interval / 2, interval, interval * 2] {
             now += elapsed;
-            assert_eq!(
-                scheduled_frame_wake(true, true, None, None, &mut scheduled, now, false),
-                FrameWake::Redraw
-            );
+            assert_eq!(Animate.wake(Ready, now, &mut scheduled), FrameWake::Redraw);
             assert_eq!(scheduled, None);
         }
-        assert_eq!(
-            scheduled_frame_wake(false, true, None, None, &mut scheduled, now, false),
-            FrameWake::Idle
-        );
+        assert_eq!(Animate.wake(Hidden, now, &mut scheduled), FrameWake::Idle);
     }
 }
 
@@ -365,32 +361,16 @@ fn skipped_present_keeps_animation_paced_without_polling() {
     let mut scheduled = None;
     for _ in 0..3 {
         assert_eq!(
-            scheduled_frame_wake(true, true, Some(deadline), None, &mut scheduled, now, false),
+            Animate.wake(Retry(deadline), now, &mut scheduled),
             FrameWake::Deadline(deadline)
         );
     }
     assert_eq!(
-        scheduled_frame_wake(
-            true,
-            true,
-            Some(deadline),
-            None,
-            &mut scheduled,
-            deadline,
-            false
-        ),
+        Animate.wake(Retry(deadline), deadline, &mut scheduled),
         FrameWake::Redraw
     );
     assert_eq!(
-        scheduled_frame_wake(
-            true,
-            false,
-            Some(deadline),
-            None,
-            &mut scheduled,
-            now,
-            false
-        ),
+        Timer(None).wake(Retry(deadline), now, &mut scheduled),
         FrameWake::Idle
     );
 }
@@ -415,31 +395,17 @@ fn invisible_windows_stop_frame_timers_and_resume_with_one_fresh_frame() {
     let now = Instant::now();
     let future = now + std::time::Duration::from_secs(1);
     let mut scheduled = Some(future);
-    for (animation, deadline) in [(true, None), (false, Some(now)), (false, Some(future))] {
-        assert_eq!(
-            scheduled_frame_wake(false, animation, None, deadline, &mut scheduled, now, false),
-            FrameWake::Idle
-        );
+    for work in [Animate, Timer(Some(now)), Timer(Some(future))] {
+        assert_eq!(work.wake(Hidden, now, &mut scheduled), FrameWake::Idle);
         assert_eq!(scheduled, None);
     }
+    assert_eq!(Animate.wake(Ready, now, &mut scheduled), FrameWake::Redraw);
     assert_eq!(
-        scheduled_frame_wake(true, true, None, None, &mut scheduled, now, false),
-        FrameWake::Redraw
-    );
-    assert_eq!(
-        scheduled_frame_wake(true, false, None, Some(future), &mut scheduled, now, false),
+        Timer(Some(future)).wake(Ready, now, &mut scheduled),
         FrameWake::Deadline(future)
     );
     assert_eq!(
-        scheduled_frame_wake(
-            true,
-            false,
-            None,
-            Some(future),
-            &mut scheduled,
-            future,
-            false
-        ),
+        Timer(Some(future)).wake(Ready, future, &mut scheduled),
         FrameWake::Redraw
     );
 }
@@ -498,14 +464,10 @@ fn drawable_wait_suspends_only_continuous_animation_and_preserves_timer_work() {
     let mut scheduled = Some(deadline);
     for elapsed in 0..4 {
         assert_eq!(
-            scheduled_frame_wake(
-                true,
-                true,
-                None,
-                None,
-                &mut scheduled,
+            Animate.wake(
+                Pending,
                 now + std::time::Duration::from_millis(elapsed * 16),
-                true
+                &mut scheduled
             ),
             FrameWake::Idle,
             "display ticks must not keep rebuilding while a drawable is pending"
@@ -514,29 +476,18 @@ fn drawable_wait_suspends_only_continuous_animation_and_preserves_timer_work() {
     }
     // The worker's proxy wake requests the recovery redraw independently. Once
     // it presents, normal animation scheduling becomes eligible again.
-    assert_eq!(
-        scheduled_frame_wake(true, true, None, None, &mut scheduled, now, false),
-        FrameWake::Redraw
-    );
+    assert_eq!(Animate.wake(Ready, now, &mut scheduled), FrameWake::Redraw);
     // A one-shot source timer is semantic work, not a paced animation loop.
     assert_eq!(
-        scheduled_frame_wake(true, false, None, Some(deadline), &mut scheduled, now, true),
+        Timer(Some(deadline)).wake(Pending, now, &mut scheduled),
         FrameWake::Deadline(deadline)
     );
     assert_eq!(
-        scheduled_frame_wake(
-            true,
-            false,
-            None,
-            Some(deadline),
-            &mut scheduled,
-            deadline,
-            true
-        ),
+        Timer(Some(deadline)).wake(Pending, deadline, &mut scheduled),
         FrameWake::Redraw
     );
     assert_eq!(
-        scheduled_frame_wake(false, true, None, None, &mut scheduled, deadline, true),
+        Animate.wake(Hidden, deadline, &mut scheduled),
         FrameWake::Idle
     );
 }

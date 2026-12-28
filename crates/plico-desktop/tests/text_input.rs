@@ -1,12 +1,6 @@
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
 use plico::TextBuffer;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext,
-    UiEvent, WidgetImePurpose,
-};
-use plico_tree::prelude::*;
+use plico_renderer::WidgetImePurpose;
+use plico_tree::testing::prelude::*;
 #[derive(Default)]
 struct Form {
     ordinary: String,
@@ -24,9 +18,7 @@ impl TreeView for Form {
         });
     }
 }
-fn key(value: &str, modifiers: Modifiers) -> UiEvent {
-    key_events::press(value, modifiers)
-}
+use plico_renderer::testing::key_press as key;
 fn focus(s: &mut TreeSource<Form>, label: &str) {
     let id = s.semantics().expect_node(SemanticRole::TextInput, label).id;
     assert!(s.handle_semantic_action(SemanticAction::Focus { target: id }));
@@ -34,19 +26,16 @@ fn focus(s: &mut TreeSource<Form>, label: &str) {
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
 #[plico_test::gpu("requires a working wgpu adapter and the Linux system text provider")]
-fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
+fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text(
+    mut renderer: plico_wgpu::Renderer,
+) {
     struct Note(String);
     impl TreeView for Note {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                text_area("Note", &mut self.0)
-                    .width(112.)
-                    .height(72.)
-                    .show(ui);
-            });
+            column().align(Align::Start).child(text_area("Note", &mut self.0).width(112.).height(72.)).show(ui);
         }
     }
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut source = TreeSource::new(Note("abc שלום alpha beta gamma delta epsilon".into()));
@@ -77,13 +66,14 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     let mut tcx = TextContext::new();
     s.prepare_layout(&mut tcx, 400, 300).unwrap();
     focus(&mut s, "Password");
-    assert!(
-        s.handle_event(UiEvent::TextInput("🌱synthetic-input".into()))
-            .handled
-    );
+    s.handle_event(UiEvent::TextInput("🌱synthetic-input".into()))
+        .assert_handled();
     s.prepare_layout(&mut tcx, 400, 300).unwrap();
-    assert_eq!(s.ime_state().unwrap().purpose, WidgetImePurpose::Password);
-    assert_eq!(s.ime_state().unwrap().surrounding_text, "");
+    assert_eq!(
+        s.ime_state().unwrap().input.purpose,
+        WidgetImePurpose::Password
+    );
+    assert_eq!(s.ime_state().unwrap().input.surrounding_text, "");
     let mut scene = Scene::new();
     draw_frame(&mut s, &mut scene, &mut tcx, (400, 300), 1.);
     let masked = s.view().secret.as_ref().unwrap().presentation().text;
@@ -92,8 +82,7 @@ fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     let password = semantic.expect_node(SemanticRole::TextInput, "Password");
     assert!(password.value.is_none());
     assert!(!semantic.input_text.contains_key(&password.id));
-    let [x0, y0, x1, y1] = password.bounds.map(f64::from);
-    let bounds = kurbo::Rect::new(x0, y0, x1, y1);
+    let bounds = password.rect();
     let flattened = scene.flattened();
     let mut masked_glyphs = Vec::new();
     for command in &flattened.commands {

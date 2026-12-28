@@ -58,7 +58,7 @@ impl Hooks {
 
 impl DesktopServices {
     /// Publish the semantic tree and handle assistive technology actions.
-    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    #[cfg(native_system_services)]
     pub fn accessibility(mut self) -> Self {
         self.native.access = Some(|driver, app| {
             Box::new(crate::accessibility::AccessibilityState::attach(
@@ -76,7 +76,7 @@ impl DesktopServices {
     }
     /// Follow native theme, contrast and motion changes. Windows reports
     /// these as part of window metrics without an extra subscription.
-    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    #[cfg(native_system_services)]
     pub fn system_preferences(self) -> Self {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
@@ -109,7 +109,7 @@ impl DesktopServices {
         self
     }
     /// Allow the Linux portal fallback when the compositor has no idle inhibitor.
-    #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+    #[cfg(native_system_services)]
     pub fn display_idle(self) -> Self {
         #[cfg(target_os = "linux")]
         {
@@ -130,7 +130,7 @@ pub(super) trait Access {
     fn prepare(&mut self) -> (bool, Vec<SemanticAction>);
     fn publish(&mut self, source: &mut dyn FrameSource, metrics: WindowMetrics, announce: bool);
 }
-#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+#[cfg(native_system_services)]
 impl Access for crate::accessibility::AccessibilityState {
     fn title(&mut self, title: &str, metrics: WindowMetrics) {
         self.set_title(title);

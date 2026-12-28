@@ -23,22 +23,18 @@ fn seek(player: &mut FramePlayer<Bitmap>, wake: &Receiver<()>, time: Duration) {
     assert!(player.error().is_none(), "{:?}", player.error());
 }
 
+#[rustfmt::skip]
 fn scene(cx: &mut Ui<'_>, f: Frame) {
     // Drawing depends on the retained predecessor state, so a cold random-access
     // render cannot accidentally pass by painting the requested index alone.
-    cx.local(
-        || (-1_i64, 0_u8),
-        |(last, count), cx| {
-            if *last != f.index {
-                assert_eq!(f.index, *last + 1);
-                *last = f.index;
-                *count += 1;
-            }
-            layer()
-                .background(Color::rgba(*count, 0, 255 - *count, 255))
-                .show(cx, |_| {});
-        },
-    );
+    cx.local_value((-1_i64, 0_u8), |(last, count), cx| {
+        if *last != f.index {
+            assert_eq!(f.index, *last + 1);
+            *last = f.index;
+            *count += 1;
+        }
+        layer().background(Color::rgba(*count, 0, 255 - *count, 255)).show(cx, |_| {});
+    });
 }
 
 #[test]
@@ -195,10 +191,9 @@ fn zero_scale_uses_one_physical_pixel_per_dip() {
     let build = |scale| {
         Composition::new(90, 60, 1, |cx, _| {
             column()
-                .width(20.)
-                .height(10.)
+                .size(20., 10.)
                 .background(Color::Literal(0xff0000))
-                .show(cx, |_| {});
+                .show_empty(cx);
         })
         .scale(scale)
     };

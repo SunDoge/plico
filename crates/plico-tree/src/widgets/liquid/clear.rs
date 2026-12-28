@@ -1,13 +1,14 @@
 //! A single spring path for real input and scripted clear-button pulses.
 
+use plico::materials::GlassFace;
 use std::time::Duration;
 
 use plico::SvgAsset;
 
 use super::{ClearButtonResponse, PRESS_SPRING, spring};
 use crate::{
-    Align, Justify, LiquidGlass, Ui,
-    widgets::{button_base, glass_surface::paint_glass, icon, row, text},
+    LiquidGlass, Ui,
+    widgets::{button_base, control_row, glass_surface::paint_glass, icon, row, text},
 };
 
 const HEIGHT: f32 = 64.;
@@ -28,7 +29,7 @@ pub fn clear_button_with_pulse(
     row().height(HEIGHT).show(ui, |ui| {
         ui.local(ClearInteraction::default, |interaction, ui| {
             let now = ui.now();
-            let reduced = ui.display_preferences().reduce_motion;
+            let reduced = ui.reduced_motion();
             if token != interaction.token {
                 interaction.token = token;
                 interaction.release =
@@ -42,8 +43,8 @@ pub fn clear_button_with_pulse(
                 ui.request_rebuild_at(deadline);
             }
             let pulse = interaction.release.is_some();
-            let response = button_base(label).height(HEIGHT).radius(32.).padding_x(32.).align(Align::Center)
-                .justify(Justify::Center).track_hover().track_press().show_children(ui, |ui| {
+            let response = button_base(label).height(HEIGHT).radius(32.).padding_x(32.).center().track_hover()
+                .track_press().show_children(ui, |ui| {
                     let width = ui.tree.rect_of(ui.parent).map_or(128., |bounds| bounds.width() as f32);
                     let max_growth = 12. / width.max(1.);
                     let hover = !reduced && (pulse || ui.tree.hovered == Some(ui.parent));
@@ -60,11 +61,14 @@ pub fn clear_button_with_pulse(
                         width * press_growth + hover_growth * x,
                         HEIGHT * press_growth + hover_growth * y,
                     ];
-                    paint_glass(ui, LiquidGlass::regular(), 32., 0., |ui, glass| {
-                        glass.clear_button_shader_surface(ui.theme(), 32., growth, press)
-                    }).expect("valid clear button shader");
-                    row().gap(10.).align(Align::Center).scale(scale).show(ui, |ui| {
-                        icon(glyph).size(20., 20.).show(ui);
+                    paint_glass(
+                        ui,
+                        LiquidGlass::regular(),
+                        32.,
+                        GlassFace::ClearButton { growth, press },
+                    ).expect("valid clear button shader");
+                    control_row(10.).scale(scale).show(ui, |ui| {
+                        icon(glyph).square(20.).show(ui);
                         text(label).wrap(false).font_size(18.).weight(600).semantic_hidden().show(ui);
                     });
                 }).response;

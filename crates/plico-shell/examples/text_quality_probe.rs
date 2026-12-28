@@ -7,16 +7,13 @@ mod hint_probe;
 #[path = "support/window_probe.rs"]
 mod window_probe;
 
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::{fmt::Write as _, fs};
+use std::{path::PathBuf, sync::Arc};
 
 use kurbo::Affine;
 use parley::PositionedLayoutItem;
 use peniko::Color;
-use plico_renderer::style::TextAlign;
-use plico_renderer::text::{TextRun, layout_text_styled};
-use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
+use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext, text::ParagraphRequest};
 use plico_shell::renderer;
 use serde::Deserialize;
 use skrifa::{FontRef, MetadataProvider, string::StringId};
@@ -106,7 +103,7 @@ fn main() {
     );
     let output = options.output;
     let manifest = options.cases;
-    let cases: Cases = serde_json::from_slice(&std::fs::read(&manifest).unwrap_or_else(|error| {
+    let cases: Cases = serde_json::from_slice(&fs::read(&manifest).unwrap_or_else(|error| {
         panic!("read text quality manifest {}: {error}", manifest.display())
     }))
     .expect("parse text quality manifest");
@@ -114,7 +111,7 @@ fn main() {
         !options.window || cases.scales.len() == 1,
         "window probe requires one scale"
     );
-    std::fs::create_dir_all(&output).expect("create output directory");
+    fs::create_dir_all(&output).expect("create output directory");
 
     let fonts = cases
         .font_files
@@ -131,23 +128,16 @@ fn main() {
         }
         let foreground = rgba(&cases.foreground);
         let family: Option<Arc<str>> = cases.font_family.as_deref().map(Arc::from);
+        text.set_default_font_family(family.as_ref());
         let layouts = cases
             .rows
             .iter()
             .map(|row| {
-                layout_text_styled(
-                    &mut text,
-                    Arc::from(row.text.as_str()),
-                    row.size,
-                    row.weight,
-                    false,
-                    None,
-                    TextAlign::Start,
-                    foreground,
-                    Arc::<[TextRun]>::from([]),
-                    family.as_ref(),
-                    None,
-                )
+                text.layout_portable(ParagraphRequest {
+                    font_weight: row.weight,
+                    color: foreground,
+                    ..text.text_request(row.text.as_str().into(), row.size)
+                })
             })
             .collect::<Vec<_>>();
         let mut report = format!(
@@ -187,8 +177,7 @@ fn main() {
                 let name = |id| {
                     face.localized_strings(id)
                         .english_or_first()
-                        .map(|value| value.to_string())
-                        .unwrap_or_default()
+                        .map_or_default(|value| value.to_string())
                 };
                 writeln!(
                     report,
@@ -320,7 +309,7 @@ fn main() {
                             && glyph_transform.is_none(),
                         "snap probe requires physical translation only"
                     );
-                    for glyph in std::sync::Arc::make_mut(glyphs) {
+                    for glyph in Arc::make_mut(glyphs) {
                         if let Some(steps) = options.x_steps {
                             assert!(steps > 0, "positive X quantization steps");
                             let steps = f64::from(steps);
@@ -353,7 +342,7 @@ fn main() {
                         flattened.push(element)
                     });
                     *shape = flattened.into();
-                    *transform = kurbo::Affine::IDENTITY;
+                    *transform = Affine::IDENTITY;
                 }
             }
         }

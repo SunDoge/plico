@@ -28,9 +28,9 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 nova::switch("Notifications", &mut draft.notify).show(ui);
                 let changed = draft.name != saved.name || draft.notify != saved.notify;
                 row().gap(8.).justify(Justify::End).show(ui, |ui| {
-                    nova::button("Reset").ghost().disabled(!changed).show(ui).on_click(ui, || draft.clone_from(saved));
-                    nova::button("Save changes").primary().disabled(draft.name.trim().is_empty()).show(ui)
-                        .on_click(ui, || saved.clone_from(draft));
+                    nova::button("Reset").ghost().disabled(!changed).on_click(|| draft.clone_from(saved)).show(ui);
+                    nova::button("Save changes").primary().disabled(draft.name.trim().is_empty())
+                        .on_click(|| saved.clone_from(draft)).show(ui);
                 });
             });
         },

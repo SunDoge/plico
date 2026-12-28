@@ -24,7 +24,7 @@ plico icons check
 
 默认生成并提交以下文件：
 
-- `src/icons.rs`：每个图标一个 SvgAsset 常量。生成器把重复的 SVG 外层标记提取到模块内，
+- `src/icons.rs`：每个图标一个 SvgAsset 常量。生成器用 `svg_asset! { lucide; ... }` 引用共享的 Lucide 外层标记，
   由 Rust 在编译时拼接，保留完整的上游 SVG 字节。
 - `src/icons.rs.json`：来源版本、所选图标及内容哈希、Rust 文件哈希。
 - `src/icons.rs.LICENSE`：上游完整许可证。
@@ -41,8 +41,8 @@ SHA-256 校验会拒绝与固定来源不符的下载内容。生成器拒绝覆
 mod icons;
 
 // 组件内部：
-icon(cx, &icons::SEARCH).color(Color::Muted);
-button(cx).icon(&icons::SAVE).text("Save").primary();
+icon(&icons::SEARCH).color(Color::Muted).show(ui);
+button("Save").icon(&icons::SAVE).primary().show(ui);
 ```
 
 `--output path/to/icons.rs` 可以生成多个独立模块；`--rust-crate NAME` 指定提供

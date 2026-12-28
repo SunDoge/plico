@@ -1,6 +1,6 @@
 //! Retained controls and shader composition for the optical studies.
 
-use plico::{SpringOptions, ValueChannel};
+use plico::ValueChannel;
 use plico_tree::prelude::*;
 
 use super::{ART_GLASS, Playground, SEARCH_ICON, STUDIES, description, lens_values};
@@ -36,42 +36,36 @@ impl PlaygroundPage {
                 }
             }
         });
-        scroll().height(0.).min_height(0.).grow(1.).show_content(
-            ui,
-            crate::page::body(16.),
-            |ui| {
-                self.controls(ui);
-                column().position(Position::Relative).width_full().height(400.).shrink(0.).radius(24.).clip(true)
-                    .background(Color::Literal(0x050609)).show(ui, |ui| self.study(ui));
-                text(description(&self.settings.study)).color(Color::Muted).font_size(13.).show(ui);
-            },
-        );
+        scroll().flex_height().min_height(0.).show_content(ui, crate::page::body(16.), |ui| {
+            self.controls(ui);
+            column().position(Position::Relative).size(FULL, 400.).shrink(0.).radius(24.).clip(true)
+                .background(Color::Literal(0x050609)).show(ui, |ui| self.study(ui));
+            text(description(&self.settings.study)).color(Color::Muted).font_size(13.).show(ui);
+        });
     }
 
     #[rustfmt::skip]
     fn controls(&mut self, ui: &mut Ui<'_>) {
         let settings = &mut self.settings;
-        row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
-            button(if settings.paused { "Play" } else { "Pause" }).show(ui)
-                .toggle_on_click(ui, &mut settings.paused);
+        control_row(12.).wrap(true).show(ui, |ui| {
+            button(if settings.paused { "Play" } else { "Pause" }).toggle_on_click(&mut settings.paused).show(ui);
             if matches!(settings.study.as_str(), "wave" | "edge") {
                 text("Intensity").color(Color::Muted).show(ui);
                 slider("Effect intensity", &mut settings.energy, 0.0..=1.0).width(160.).show(ui);
             }
             if matches!(settings.study.as_str(), "lens" | "search") {
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
+                control_row(8.).show(ui, |ui| {
                     text("Refraction").color(Color::Muted).show(ui);
                     slider("Lens refraction", &mut settings.refraction, 0.0..=60.0).width(130.).show(ui);
                 });
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
+                control_row(8.).show(ui, |ui| {
                     text("Frost").color(Color::Muted).show(ui);
                     slider("Lens frost", &mut settings.blur, 0.0..=24.0).width(130.).show(ui);
                 });
             }
             if settings.study == "search" {
-                button(if settings.drop < 0.5 { "Release drop" } else { "Attach drop" }).show(ui).on_click(ui, || {
-                    settings.drop = if settings.drop < 0.5 { 1. } else { 0. }
-                });
+                button(if settings.drop < 0.5 { "Release drop" } else { "Attach drop" })
+                    .on_click(|| settings.drop = if settings.drop < 0.5 { 1. } else { 0. }).show(ui);
                 slider("Drop progress", &mut settings.drop, 0.0..=1.0).width(130.).show(ui);
             }
         });
@@ -88,7 +82,7 @@ impl PlaygroundPage {
                 return;
             }
             "edge" => {
-                column().size_full().align(Align::Center).justify(Justify::Center).gap(10.).show(ui, |ui| {
+                column().size_full().center().gap(10.).show(ui, |ui| {
                     text("How can I help?").font_size(30.).weight(550).color(Color::Literal(0xf6f6fc)).show(ui);
                     text("Procedural light · continuous-curvature corners").font_size(13.)
                         .color(Color::Literal(0xaab3c8)).show(ui);
@@ -103,7 +97,7 @@ impl PlaygroundPage {
                 &[self.settings.energy as f32],
             ),
         };
-        shader(asset).absolute(0., 0.).size_full().values(values).animated(true).paused(paused).show(ui)
+        shader(asset).absolute_fill().values(values).animated(true).paused(paused).show(ui)
             .expect("valid playground shader");
     }
 
@@ -113,38 +107,32 @@ impl PlaygroundPage {
         let (drop, active) = if searching { self.drop_progress(ui) } else { (0., false) };
         optical_backdrop(ui);
         let values = lens_values(searching, drop, self.settings.refraction as f32, self.settings.blur as f32);
-        shader(&plico::effects::liquid_lens()).absolute(0., 0.).size_full().values(&values).animated(!searching)
+        shader(&plico::effects::liquid_lens()).absolute_fill().values(&values).animated(!searching)
             .paused(self.settings.paused).show(ui).expect("valid liquid lens shader");
         if searching && drop >= 0.99 && !active {
             column().absolute(0., 244.).width_full().align(Align::Center).show(ui, |ui| {
-                row().width_percent(65.).height(52.).radius(26.).padding_x(18.).gap(10.)
-                    .align(Align::Center).show(ui, |ui| {
-                        svg(&SEARCH_ICON).size(18., 18.).color(Color::Literal(0xc8d2e3)).show(ui);
-                        text_input("Search", &mut self.settings.query).borderless()
-                            .background(Color::rgba(0, 0, 0, 0)).padding_zero().color(Color::Literal(0xf5f8ff))
-                            .placeholder("Search anything").width(0.).grow(1.).height(44.).show(ui);
-                    });
+                control_row(10.).size(percent(65.), 52.).radius(26.).padding_x(18.).show(ui, |ui| {
+                    svg(&SEARCH_ICON).square(18.).color(Color::Literal(0xc8d2e3)).show(ui);
+                    text_input("Search", &mut self.settings.query).borderless()
+                        .background(Color::rgba(0, 0, 0, 0)).padding(0.).color(Color::Literal(0xf5f8ff))
+                        .placeholder("Search anything").flex_width().height(44.).show(ui);
+                });
             });
         }
     }
 
+    #[rustfmt::skip]
     fn drop_progress(&mut self, ui: &mut Ui<'_>) -> (f32, bool) {
-        let response = drag_area("Pull liquid drop")
-            .absolute(0., 0.)
-            .width_full()
-            .height(90.)
-            .show(ui, |_| {});
+        let response = drag_area("Pull liquid drop").absolute(0., 0.).size(FULL, 90.).show(ui, |_| {});
         let drop = &mut self.settings.drop;
         let now = ui.now();
-        let channel = self
-            .drop_channel
-            .get_or_insert_with(|| ValueChannel::new(*drop as f32, now));
+        let channel = self.drop_channel.get_or_insert_with(|| ValueChannel::new(*drop as f32));
         if response.pressed || response.ended.is_some() {
             let (start, delta) = self.drag.get_or_insert((*drop, 0.));
             *delta += response.delta.1;
             let start = *start;
             *drop = (start + *delta / 256.).clamp(0., 1.);
-            *channel = ValueChannel::new(*drop as f32, now);
+            *channel = ValueChannel::new(*drop as f32);
             if let Some(end) = response.ended {
                 self.drag = None;
                 *drop = match end {
@@ -154,34 +142,21 @@ impl PlaygroundPage {
                 };
             }
         }
-        let (value, active) = channel.sample(
-            now,
-            *drop as f32,
-            Animation {
-                spring: SpringOptions {
-                    stiffness: 200.,
-                    damping: 22.,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            self.settings.paused || ui.display_preferences().reduce_motion,
-        );
-        if active {
-            ui.request_animation_frame();
-        }
+        let (value, active) = channel.sample(now, *drop as f32, Animation::spring(SpringOptions::physical(200., 22.)),
+            self.settings.paused || ui.reduced_motion());
+        ui.request_animation_frame_if(active);
         (value.clamp(0., 1.03), active)
     }
 }
 
 #[rustfmt::skip]
 fn optical_backdrop(ui: &mut Ui<'_>) {
-    column().absolute(0., 0.).size_full().background(Color::Literal(0xd8e6ea)).padding(28.).gap(20.).show(ui, |ui| {
+    column().absolute_fill().background(Color::Literal(0xd8e6ea)).padding(28.).gap(20.).show(ui, |ui| {
         text("Plico / Optical studies").font_size(14.).weight(600).color(Color::Literal(0x244750)).show(ui);
         text("A different\npoint of view.").font_size(42.).weight(650).color(Color::Literal(0x183d48)).show(ui);
         row().gap(20.).show(ui, |ui| {
             for color in [0xff754d, 0x2578a0, 0xf5cc66, 0x4c9381] {
-                box_().key(color).size(90., 90.).radius(45.).background(Color::Literal(color)).show(ui);
+                box_().key(color).square(90.).radius(45.).background(Color::Literal(color)).show(ui);
             }
         });
         text("REAL BACKDROP · sharp type outside, refracted detail inside").font_size(12.)

@@ -91,7 +91,7 @@ impl super::Toplevel {
         &mut self,
         qh: &QueueHandle<State>,
         c: &WindowConfigure,
-        shm: &crate::sctk::shm::Shm,
+        shm: &Shm,
         compositor: &std::sync::Arc<crate::CompositorState>,
         sub: Option<&std::sync::Arc<crate::sctk::subcompositor::SubcompositorState>>,
     ) {

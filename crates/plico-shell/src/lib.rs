@@ -13,26 +13,26 @@ extern crate self as plico_shell;
 
 // Shell implementation vocabulary. Keep this private: applications consume
 // these contracts from plico-renderer instead of a second facade.
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 use plico_renderer::PaintContext;
-#[cfg(all(test, any(not(target_os = "linux"), feature = "linux-dbus")))]
+#[cfg(all(test, native_system_services))]
 use plico_renderer::SemanticStates;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(fallback_host)]
 use plico_renderer::{ColorScheme, ImeState, WHEEL_LINE_DELTA};
+#[cfg(not(target_arch = "wasm32"))]
 use plico_renderer::{
     SemanticAction, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
     SemanticToggleState,
 };
 
-#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+#[cfg(native_system_services)]
 use plico_renderer::{SemanticCurrent, SemanticSortDirection};
 
 #[cfg(all(feature = "profiling", not(target_arch = "wasm32")))]
 mod frame_recorder;
 pub mod telemetry;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+#[cfg(native_system_services)]
 pub mod accessibility;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod app;
@@ -40,8 +40,6 @@ pub mod app;
 pub mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod error;
-mod persisted_state;
-pub use persisted_state::PersistedStatePersistence;
 #[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
 mod file_watch;
 #[cfg(all(target_os = "linux", feature = "linux-dbus"))]
@@ -55,9 +53,10 @@ mod macos_window_frame;
 #[cfg(not(target_arch = "wasm32"))]
 mod performance_hud;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod renderer;
+mod persisted_state;
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub mod renderer;
+#[cfg(fallback_host)]
 pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "single-instance"))]
 mod single_instance;
@@ -72,13 +71,11 @@ mod titlebar_action;
 mod wake_queue;
 #[cfg(all(not(target_arch = "wasm32"), feature = "file-watch"))]
 pub mod watch;
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(all(target_os = "macos", feature = "wgpu"))]
 mod window_backdrop;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(fallback_host)]
 mod window_renderer;
 #[cfg(not(target_arch = "wasm32"))]
 mod window_state;
@@ -89,6 +86,8 @@ pub use single_instance::{
     AppActivation, SingleInstance, SingleInstanceError, SingleInstanceOutcome,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use self::{persisted_state::PersistedStatePersistence, window_state::WindowStatePersistence};
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::{
     DesktopServices, EmbeddedViewHost, EventLoopOptions, ExtensionContext, FrameSourceFactory,
@@ -110,17 +109,11 @@ pub use plico_platform::app_dirs::{self, AppDirectories, AppDirectoryConfig};
 pub use plico_platform::effect;
 #[cfg(not(target_arch = "wasm32"))]
 pub use raw_window_handle;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(fallback_host)]
 pub use shell::Shell;
-#[cfg(not(target_arch = "wasm32"))]
-pub use window_state::WindowStatePersistence;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window_frame;
 
-#[cfg(all(
-    feature = "global-hotkeys",
-    any(target_os = "linux", target_os = "windows", target_os = "macos")
-))]
+#[cfg(all(desktop_target, feature = "global-hotkeys"))]
 pub mod hotkeys;

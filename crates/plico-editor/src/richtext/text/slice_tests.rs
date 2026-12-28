@@ -53,8 +53,8 @@ fn copy_slice(text: &Text, range: Range<usize>) -> Text {
 fn reading_ranges_matches_attributed_slices_across_runs_and_separators() {
     use crate::richtext::{Attachment, OBJECT_REPLACEMENT};
 
-    let long = Paragraph {
-        runs: (0..226)
+    let long = Paragraph::from_runs(
+        (0..226)
             .map(|i| {
                 Run::new(
                     "café 日本語 e\u{301} العربية",
@@ -65,32 +65,28 @@ fn reading_ranges_matches_attributed_slices_across_runs_and_separators() {
                 )
             })
             .collect(),
-        ..Default::default()
-    };
-    let object = Paragraph {
-        runs: vec![Run::new(
-            OBJECT_REPLACEMENT,
-            Attributes {
-                attachment: Some(Attachment {
-                    image: None,
-                    width: 12.,
-                    height: 14.,
-                    name: "image".into(),
-                    url: "local".into(),
-                }),
-                ..Default::default()
-            },
-        )],
-        ..Default::default()
-    };
+    );
+    let object = Paragraph::from_runs(vec![Run::new(
+        OBJECT_REPLACEMENT,
+        Attributes {
+            attachment: Some(Attachment {
+                image: None,
+                width: 12.,
+                height: 14.,
+                name: "image".into(),
+                url: "local".into(),
+            }),
+            ..Default::default()
+        },
+    )]);
     let text = Text::from_paragraphs([
         Paragraph::default(),
         long,
         object,
-        Paragraph {
-            runs: vec![Run::new("plain ASCII ".repeat(60), Attributes::default())],
-            ..Default::default()
-        },
+        Paragraph::from_runs(vec![Run::new(
+            "plain ASCII ".repeat(60),
+            Attributes::default(),
+        )]),
         Paragraph::default(),
     ]);
     for step in 0..768 {
@@ -123,15 +119,14 @@ fn reading_ranges_matches_attributed_slices_across_runs_and_separators() {
 
 #[test]
 fn large_attributed_slices_match_copies_and_reuse_interior_paragraphs() {
-    let text = Text::from_paragraphs((0..8_192).map(|i| Paragraph {
-        runs: vec![Run::new(
+    let text = Text::from_paragraphs((0..8_192).map(|i| {
+        Paragraph::from_runs(vec![Run::new(
             "café 日本語 🙂 ".repeat(6),
             Attributes {
                 italic: i % 2 == 0,
                 ..Default::default()
             },
-        )],
-        ..Default::default()
+        )])
     }));
     for first in [14, 14 + 39 * 31, 14 + 39 * 71] {
         let range = text.leaf_at(first).0 + 5..text.leaf_at(first + 4_095).0 + 52;

@@ -1,6 +1,5 @@
 use plico_tree::widgets::{column, row};
-use plico_tui::TerminalUi;
-use plico_tui::text;
+use plico_tui::{TerminalUi, text};
 use ratatui::{
     Terminal,
     backend::TestBackend,

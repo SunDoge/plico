@@ -1,21 +1,12 @@
 //! MyGO ui/mobile/zoom.go (MIT, 2b2ff53d).
 
 /// Target scale and translation in logical pixels, relative to the unzoomed content.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, plico::Defaults)]
 pub struct ZoomState {
+    #[initial(1.)]
     pub scale: f32,
     pub x: f32,
     pub y: f32,
-}
-
-impl Default for ZoomState {
-    fn default() -> Self {
-        Self {
-            scale: 1.,
-            x: 0.,
-            y: 0.,
-        }
-    }
 }
 
 impl ZoomState {

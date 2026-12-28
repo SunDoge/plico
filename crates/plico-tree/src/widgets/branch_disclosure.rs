@@ -1,15 +1,11 @@
 //! Branch disclosure for trees, sidebar sections and collection-backed outlines.
 use std::{cell::RefCell, rc::Rc};
 
+use crate::widget::prelude::*;
 use plico::{Direction, icons};
-use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
 use super::{BoundIcon, data_table::CollectionController};
-use crate::{
-    AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, Justify, LayoutCx, Length,
-    NodeId, Size, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
-};
+use crate::style::FlexDirection;
 
 /// Bind the arrow when a caller supplies an expansion state. The current
 /// direction and state are still sampled when the row is declared.
@@ -32,7 +28,7 @@ impl<'a> Branch<'a> {
 pub(super) fn arrow(open: bool, direction: Direction) -> BoundIcon {
     BoundIcon::new(if open {
         &icons::CHEVRON_DOWN
-    } else if direction == Direction::Rtl {
+    } else if direction.is_rtl() {
         &icons::CHEVRON_LEFT
     } else {
         &icons::CHEVRON_RIGHT
@@ -54,6 +50,8 @@ pub(super) struct Disclosure {
     pub target: Target,
 }
 
+#[derive(plico::Defaults)]
+#[required(spec)]
 pub(super) struct DisclosureWidget {
     spec: Disclosure,
     pressed: bool,
@@ -62,22 +60,12 @@ pub(super) struct DisclosureWidget {
 
 impl Widget for DisclosureWidget {
     fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: Length::Px(self.spec.size),
-            height: Length::Px(self.spec.size),
-            shrink: 0.,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
+        BoxStyle::default()
+            .square(self.spec.size)
+            .center()
+            .shrink(0.)
+            .to_taffy_flex(FlexDirection::Row)
     }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        cx.layout_children(self.taffy_style(), constraints)
-    }
-
-    crate::widget::impl_paint_children!();
 
     crate::widget::capabilities!(interactive = true);
 
@@ -90,10 +78,7 @@ impl Widget for DisclosureWidget {
             PointerPhase::Down if pointer.button == Some(PointerButton::Primary) => {
                 self.pressed = true;
                 cx.focus_node(self.spec.owner);
-                EventResult {
-                    request_rebuild: plain_tree,
-                    ..EventResult::HANDLED
-                }
+                EventResult::HANDLED.with_rebuild(plain_tree)
             }
             PointerPhase::Up if self.pressed && pointer.button == Some(PointerButton::Primary) => {
                 self.pressed = false;
@@ -106,10 +91,7 @@ impl Widget for DisclosureWidget {
                 match &self.spec.target {
                     Target::TreeRow => {
                         self.toggled = true;
-                        EventResult {
-                            request_rebuild: true,
-                            ..EventResult::HANDLED
-                        }
+                        EventResult::HANDLED.with_rebuild(true)
                     }
                     Target::Collection { controller, index } => {
                         controller.borrow_mut().toggle_disclosure(*index);
@@ -136,21 +118,12 @@ impl WidgetSpec for Disclosure {
     type Response = bool;
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            DisclosureWidget {
-                spec: self,
-                pressed: false,
-                toggled: false,
-            },
-            false,
-        )
+        (DisclosureWidget::with_defaults(self), false)
     }
 
     fn update(mut self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.spec.label != self.label {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::ACCESS.only_if(widget.spec.label != self.label);
         if (widget.spec.size - self.size).abs() > f32::EPSILON {
             dirty |= DirtyFlags::LAYOUT;
         } else {

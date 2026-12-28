@@ -1,248 +1,185 @@
 //! Vertically virtualized grid with keyboard navigation and type-to-select,
 //! following MyGO ui/gridview.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
 
-use std::hash::Hash;
-
-use plico::{KeyEvent, Track, widgets::PrefixSearch};
-use plico_renderer::SemanticRole;
-
-use crate::{
-    Align, Color, Length, Ui,
-    style::BoxStyle,
-    widgets::{button_base, grid, scroll},
-};
+use crate::widget::prelude::*;
+use plico::{KeyEvent, widgets::PrefixSearch};
 
 use super::collection_surface::{CollectionNavigation, CollectionSurface};
-use super::virtual_list::{fixed_row_spacer, fixed_row_window};
+use super::{EachSource, button_base, each, grid};
+
+enum Navigation {
+    Step(isize),
+    Home,
+    End,
+    Type(char, Duration),
+}
 
 #[derive(Default)]
 struct GridNavState {
-    count: usize,
     columns: usize,
-    cursor: Option<usize>,
-    labels: Vec<String>,
-    pending_select: Option<usize>,
+    pending: Vec<Navigation>,
     search: PrefixSearch,
 }
 
+impl CollectionNavigation for GridNavState {
+    fn key_down(&mut self, event: &KeyEvent, now: Duration) -> bool {
+        if self.columns == 0 {
+            return false;
+        }
+        let command = match event.key.as_str() {
+            "ArrowRight" => Navigation::Step(1),
+            "ArrowLeft" => Navigation::Step(-1),
+            "ArrowDown" => Navigation::Step(self.columns as isize),
+            "ArrowUp" => Navigation::Step(-(self.columns as isize)),
+            "Home" => Navigation::Home,
+            "End" => Navigation::End,
+            _ => match PrefixSearch::character(&event.key) {
+                Some(ch) => Navigation::Type(ch, now),
+                None => return false,
+            },
+        };
+        self.pending.push(command);
+        true
+    }
+}
+
 impl GridNavState {
-    fn handle_key(&mut self, key: &str, now: std::time::Duration) -> Option<usize> {
-        if self.count == 0 {
+    // Resolve keyboard input in declaration order while the borrowed source is
+    // available. Ordinary frames only need labels for the visible window.
+    fn navigate(
+        &mut self,
+        count: usize,
+        columns: usize,
+        mut cursor: Option<usize>,
+        label: impl Fn(usize) -> String,
+    ) -> Option<usize> {
+        self.columns = if count == 0 { 0 } else { columns };
+        if count == 0 {
+            self.pending.clear();
             return None;
         }
-        let cols = self.columns.max(1);
-        let last = self.count - 1;
-        let next = match key {
-            "ArrowRight" => self.cursor.map_or(0, |i| (i + 1).min(last)),
-            "ArrowLeft" => self.cursor.map_or(0, |i| i.saturating_sub(1)),
-            "ArrowDown" => self.cursor.map_or(0, |i| (i + cols).min(last)),
-            "ArrowUp" => self.cursor.map_or(0, |i| i.saturating_sub(cols)),
-            "Home" => 0,
-            "End" => last,
-            typed => {
-                self.search
-                    .find(typed, now, self.cursor, self.labels.len(), |i, prefix| {
-                        self.labels[i].to_ascii_lowercase().starts_with(prefix)
-                    })?
-            }
-        };
-        self.cursor = Some(next);
-        self.pending_select = Some(next);
-        Some(next)
+        for command in self.pending.drain(..) {
+            cursor = match command {
+                Navigation::Step(n) => {
+                    Some(cursor.map_or(0, |i| i.saturating_add_signed(n).min(count - 1)))
+                }
+                Navigation::Home => Some(0),
+                Navigation::End => Some(count - 1),
+                Navigation::Type(ch, at) => self
+                    .search
+                    .find(ch, at, cursor, count, |i| Some(label(i)))
+                    .or(cursor),
+            };
+        }
+        cursor
     }
 }
 
-impl CollectionNavigation for GridNavState {
-    fn key_down(&mut self, event: &KeyEvent, now: std::time::Duration) -> bool {
-        self.handle_key(&event.key, now).is_some()
-    }
-}
-
-/// Owned vertically virtualized grid builder with keyboard navigation and type-to-select.
-#[must_use = "call .cells_labeled(...) to render"]
-pub struct VirtualGridView<'s> {
-    count: usize,
+/// A selectable, type-searchable grid over the same sources as [each].
+#[must_use = "call .show(ui, |ui, item| { ... }) to render"]
+pub struct VirtualGridView<'a, S, K, L> {
+    items: S,
+    key: K,
+    label: L,
     min_width: f32,
     cell_height: f32,
     width: Length,
-    viewport_height: f32,
-    gap: f32,
+    height: f32,
     aria_label: String,
-    selected: Option<&'s mut Option<usize>>,
+    selected: Option<&'a mut Option<usize>>,
 }
 
-/// Declare a vertically virtualized grid with minimum cell width and fixed cell height.
-pub fn virtual_grid_view(
-    count: usize,
-    min_width: f32,
-    cell_height: f32,
-) -> VirtualGridView<'static> {
-    assert!(min_width.is_finite() && min_width > 0.);
-    assert!(cell_height.is_finite() && cell_height > 0.);
+/// Labels support accessibility and prefix search. Compute them on demand,
+/// including during keyboard navigation to offscreen items.
+pub fn virtual_grid_view<
+    'a,
+    S: EachSource,
+    I: Hash,
+    K: Fn(S::Item) -> I,
+    L: Fn(S::Item) -> String,
+>(
+    items: S,
+    key: K,
+    label: L,
+) -> VirtualGridView<'a, S, K, L> {
     VirtualGridView {
-        count,
-        min_width,
-        cell_height,
-        width: Length::Percent(100.),
-        viewport_height: 240.,
-        gap: 8.,
+        items,
+        key,
+        label,
+        min_width: 96.,
+        cell_height: 48.,
+        width: FULL,
+        height: 240.,
         aria_label: "Grid".into(),
         selected: None,
     }
 }
 
-impl VirtualGridView<'static> {
-    pub fn select<'s>(self, selected: &'s mut Option<usize>) -> VirtualGridView<'s> {
-        VirtualGridView {
-            count: self.count,
-            min_width: self.min_width,
-            cell_height: self.cell_height,
-            width: self.width,
-            viewport_height: self.viewport_height,
-            gap: self.gap,
-            aria_label: self.aria_label,
-            selected: Some(selected),
-        }
-    }
-}
-
-impl VirtualGridView<'_> {
-    pub fn width(mut self, width: impl Into<Length>) -> Self {
-        self.width = width.into();
-        self
+impl<'a, S: EachSource, K, L> VirtualGridView<'a, S, K, L> {
+    plico::builder_setters! {
+        width(width: impl Into<Length>) => width = width.into();
+        aria_label(label: impl Into<String>) => aria_label = label.into();
+        select(selected: &'a mut Option<usize>) => selected = Some(selected);
     }
 
     pub fn height(mut self, height: f32) -> Self {
         assert!(height.is_finite() && height > 0.);
-        self.viewport_height = height;
+        self.height = height;
         self
     }
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = label.into();
+    pub fn cell_size(mut self, min_width: f32, height: f32) -> Self {
+        assert!(min_width.is_finite() && min_width > 0. && height.is_finite() && height > 0.);
+        self.min_width = min_width;
+        self.cell_height = height;
         self
     }
 
-    pub fn cells_labeled<K: Hash>(
-        mut self,
-        ui: &mut Ui<'_>,
-        key_fn: impl Fn(usize) -> K,
-        label_fn: impl Fn(usize) -> String,
-        mut cell_fn: impl FnMut(&mut Ui<'_>, usize),
-    ) {
-        let gap = self.gap;
-        let style = BoxStyle {
-            width: self.width,
-            height: Length::Px(self.viewport_height),
-            ..BoxStyle::default()
-        };
-        let (owner, nav_state) = ui.widget(CollectionSurface::<GridNavState>::new(
+    #[rustfmt::skip]
+    pub fn show<I: Hash>(self, ui: &mut Ui<'_>, mut cell: impl FnMut(&mut Ui<'_>, S::Item))
+    where
+        K: Fn(S::Item) -> I,
+        L: Fn(S::Item) -> String,
+        S::Item: Copy,
+    {
+        const GAP: f32 = 8.;
+        let style = BoxStyle::default().size(self.width, self.height);
+        let (owner, nav) = ui.widget(CollectionSurface::<GridNavState>::new(
             SemanticRole::List,
             self.aria_label,
             style,
         ));
-
-        let viewport_w = ui
-            .rect_of(owner)
-            .map_or(ui.viewport_width(), |r| r.width() as f32)
-            .max(self.min_width);
-        let columns = (((viewport_w + gap) / (self.min_width + gap)).floor() as usize).max(1);
-        let row_count = self.count.div_ceil(columns);
-        let row_stride = self.cell_height + gap;
-
-        {
-            let mut s = nav_state.borrow_mut();
-            if let Some(pending) = s.pending_select.take()
-                && let Some(sel) = self.selected.as_deref_mut()
-            {
-                *sel = Some(pending);
-                ui.request_rebuild();
-            }
-            s.count = self.count;
-            s.columns = columns;
-            s.cursor = self.selected.as_deref().copied().flatten();
-            s.labels.clear();
-            for i in 0..self.count {
-                s.labels.push(label_fn(i));
-            }
-        }
-
-        let current_selected = self.selected.as_deref().copied().flatten();
-        let reveal_row = current_selected.map(|i| i / columns);
-        let mut clicked_index = None;
-
+        let width = ui.rect_of(owner).map_or(ui.viewport_width(), |r| r.width() as f32);
+        let columns = (((width + GAP) / (self.min_width + GAP)) as usize).max(1);
+        let count = self.items.count();
+        let cursor = self.selected.as_deref().copied().flatten().filter(|&i| i < count);
+        let next = nav.borrow_mut().navigate(count, columns, cursor, |i| (self.label)(self.items.item(i)));
+        let selected = self.selected.as_ref().and(next);
+        let mut update = selected;
         ui.with_parent(owner, |ui| {
-            const OVERSCAN: usize = 2;
-            let window_rows = (self.viewport_height / row_stride).ceil() as usize;
-            scroll()
-                .reveal_item(reveal_row, row_stride)
-                .width_full()
-                .height(self.viewport_height)
-                .show_virtual(ui, row_stride, None, |ui, first_visible, _| {
-                    let window = fixed_row_window(first_visible, window_rows, row_count, OVERSCAN);
-                    fixed_row_spacer(ui, window.start, row_stride);
-                    for r in window.clone() {
-                        grid()
-                            .key(("row", r))
-                            .width_full()
-                            .height(self.cell_height)
-                            .grid_columns(std::iter::repeat_n(Track::Fr(1.), columns))
-                            .gap(gap)
-                            .padding_bottom(gap)
-                            .show(ui, |ui| {
-                                for c in 0..columns {
-                                    let index = r * columns + c;
-                                    if index >= self.count {
-                                        break;
-                                    }
-                                    let is_selected = current_selected == Some(index);
-                                    let label = label_fn(index);
-                                    let resp = button_base(label)
-                                        .key(key_fn(index))
-                                        .choice(SemanticRole::ListItem)
-                                        .selected(is_selected)
-                                        .width_full()
-                                        .height(self.cell_height)
-                                        .radius(8.)
-                                        .align(Align::Center)
-                                        .padding_x(8.)
-                                        .background(if is_selected {
-                                            Color::Selection
-                                        } else {
-                                            Color::Panel
-                                        })
-                                        .hover_background(if is_selected {
-                                            Color::Selection
-                                        } else {
-                                            Color::ControlHover
-                                        })
-                                        .border(
-                                            1.,
-                                            if is_selected {
-                                                Color::Accent
-                                            } else {
-                                                Color::Border
-                                            },
-                                        )
-                                        .show_children(ui, |ui| {
-                                            cell_fn(ui, index);
-                                        });
-                                    if resp.clicked() {
-                                        clicked_index = Some(index);
-                                    }
-                                }
-                            });
+            each(0..count.div_ceil(columns)).item_height(self.cell_height + GAP).overscan(2).height(self.height)
+                .reveal(selected.map(|i| i / columns)).show(ui, |ui, row| {
+                grid().size(FULL, self.cell_height).equal_columns(columns).gap(GAP).show(ui, |ui| {
+                    let start = row * columns;
+                    for i in start..start.saturating_add(columns).min(count) {
+                        let item = self.items.item(i);
+                        let active = selected == Some(i);
+                        let response = button_base((self.label)(item)).key((self.key)(item))
+                            .choice(SemanticRole::ListItem).selected(active).size(FULL, self.cell_height)
+                            .radius(8.).align(Align::Center).padding_x(8.)
+                            .background(if active { Color::Selection } else { Color::Panel })
+                            .hover_background(if active { Color::Selection } else { Color::ControlHover })
+                            .border(1., if active { Color::Accent } else { Color::Border })
+                            .show_children(ui, |ui| cell(ui, item));
+                        if response.clicked() {
+                            update = Some(i);
+                        }
                     }
-                    fixed_row_spacer(ui, row_count - window.end, row_stride);
                 });
+            });
         });
-
-        if let Some(index) = clicked_index
-            && let Some(sel) = self.selected
-        {
-            *sel = Some(index);
-            nav_state.borrow_mut().cursor = Some(index);
-            ui.request_rebuild();
+        if let Some(selection) = self.selected {
+            ui.set_if_changed(selection, update);
         }
     }
 }

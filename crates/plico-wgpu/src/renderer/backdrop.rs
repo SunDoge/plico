@@ -156,7 +156,10 @@ impl Renderer {
         }
         let mut requests = Vec::new();
         for (index, i) in instances.iter().enumerate() {
-            if i.color[3] != 2. || effect_output_scissor(*i, origin, size).is_none() {
+            let Some(slot) = i.backdrop_slot() else {
+                continue;
+            };
+            if effect_output_scissor(*i, origin, size).is_none() {
                 continue;
             }
             let [x, y, w, h] = i.rect;
@@ -168,9 +171,10 @@ impl Renderer {
             {
                 continue;
             }
-            let effect = &self.pass_scratch.backdrops[i.config[3] as usize];
+            let effect = &self.pass_scratch.backdrops[slot];
             let (sampling, region, read) = self.backdrop_sampling(effect, i.rect, origin, size);
-            let gaussian = sampling.fixed_plan(&self.device, region, self.force_generic_backdrop);
+            let gaussian =
+                sampling.fixed_plan(&self.device, region, self.overrides.generic_backdrop);
             if gaussian.is_none() && sampling.gaussian.is_some() {
                 continue;
             }
@@ -211,7 +215,7 @@ impl Renderer {
 fn backdrop_write_bounds(i: Instance, origin: [f32; 2], size: [u32; 2]) -> Option<kurbo::Rect> {
     let [x, y, w, h] = i.rect;
     let [cx, cy, cw, ch] = i.clip;
-    if i.color[3] == 2. {
+    if i.backdrop_slot().is_some() {
         // The fused shader draws strictly inside this integer scissor,
         // so its writes have no additional vertex coverage fringe.
         effect_output_scissor(i, origin, size).map(|[x, y, w, h]| {

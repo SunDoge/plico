@@ -1,5 +1,4 @@
-use plico_renderer::FrameSource;
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 struct InputsApp {
     query: String,
@@ -60,7 +59,7 @@ impl TreeView for InputsApp {
 
 #[test]
 fn all_input_family_controls_work() {
-    let mut t = TreeTester::with_viewport(InputsApp::default(), Size::new(800., 1200.));
+    let mut t = TreeTester::with_viewport(InputsApp::default(), (800., 1200.));
 
     // Clear search
     t.click("Clear search");
@@ -107,70 +106,52 @@ fn all_input_family_controls_work() {
 
 #[test]
 fn transparent_text_input_keeps_focus_and_ime_without_painting() {
-    #[derive(Default)]
-    struct Input {
-        value: String,
-    }
-
-    impl TreeView for Input {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            text_input("Code", &mut self.value)
+    let mut tester =
+        TreeTester::render_with((240., 60.), Default::default(), |value: &mut String, ui| {
+            text_input("Code", value)
                 .placeholder("Six digits")
                 .validation_error("Invalid code")
                 .opacity(0.)
                 .show(ui);
-        }
-    }
-
-    let mut tester = TreeTester::with_viewport(Input::default(), Size::new(240., 60.));
+        });
     tester.focus_input("Code");
-    assert!(matches!(
+    std::assert_matches!(
         tester.scene.flattened().commands.as_slice(),
-        [plico_renderer::PaintCommand::Fill { .. }]
-    ));
+        [PaintCommand::Fill { .. }]
+    );
     tester.type_text("204");
-    assert_eq!(tester.view().value, "204");
+    assert_eq!(tester.view().model, "204");
     assert!(tester.source.ime_state().is_some());
     let commands = tester.scene.flattened().commands;
     assert!(
-        matches!(
-            commands.as_slice(),
-            [plico_renderer::PaintCommand::Fill { .. }]
-        ),
+        matches!(commands.as_slice(), [PaintCommand::Fill { .. }]),
         "expected only the viewport background, got {commands:?}"
     );
 }
 
 #[test]
 fn range_picker_commits_sorted_endpoints_and_discards_partial_selection() {
-    struct App(Option<DateRange>);
-    impl TreeView for App {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            date_range_input(
-                "Dates",
-                &mut self.0,
-                plico::CalendarDate::new(2026, 1, 1).unwrap(),
-            )
-            .show(ui);
-        }
+    #[component]
+    fn show(range: &mut Option<DateRange>, ui: &mut Ui<'_>) {
+        date_range_input(
+            "Dates",
+            range,
+            plico::CalendarDate::new(2026, 1, 1).unwrap(),
+        )
+        .show(ui);
     }
-    let mut t = TreeTester::with_viewport(App(None), Size::new(850., 540.));
+    let mut t = TreeTester::render_with((850., 540.), None, show);
     t.click_button("Dates");
-    t.press_key("ArrowRight");
-    t.press_key("Enter");
-    assert_eq!(t.view().0, None);
-    t.press_key("ArrowLeft");
-    t.press_key("Enter");
-    let range = t.view().0.unwrap();
+    t.press_keys(&["ArrowRight", "Enter"]);
+    assert_eq!(t.view().model, None);
+    t.press_keys(&["ArrowLeft", "Enter"]);
+    let range = t.view().model.unwrap();
     assert_eq!(range.start().day(), 1);
     assert_eq!(range.end().day(), 2);
     assert!(range.contains(range.end()));
     t.click_button("Dates");
-    t.press_key("ArrowRight");
-    t.press_key("Enter");
-    t.press_key("Escape");
-    assert_eq!(t.view().0, Some(range));
+    t.press_keys(&["ArrowRight", "Enter", "Escape"]);
+    assert_eq!(t.view().model, Some(range));
 }
 
 #[test]

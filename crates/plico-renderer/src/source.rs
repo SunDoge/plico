@@ -7,14 +7,10 @@
 
 use peniko::Color;
 
-use std::any::Any;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::{any::Any, path::PathBuf, sync::Arc};
 use web_time::Instant;
 
-use crate::Scene;
-use crate::style::CursorStyle;
-use crate::text::TextContext;
+use crate::{Scene, style::CursorStyle, text::TextContext};
 
 /// Cloneable renderer-owned context offered to framework media widgets.
 ///
@@ -57,7 +53,7 @@ impl std::fmt::Debug for GpuContext {
 }
 
 /// Platform-facing IME snapshot produced by a focused text widget.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImeState {
     /// Stable identity of the focused text client for the lifetime of its host node.
     ///
@@ -67,26 +63,8 @@ pub struct ImeState {
     pub client_id: u64,
     /// Candidate exclusion area as [left, top, right, bottom] in window-logical coordinates.
     pub cursor_area: [f64; 4],
-    /// Committed text around the caret, excluding active preedit text.
-    pub surrounding_text: String,
-    /// Caret byte offset within `surrounding_text`.
-    pub surrounding_cursor: usize,
-    /// Selection anchor byte offset within `surrounding_text`.
-    pub surrounding_anchor: usize,
-    /// Selection range in UTF-16 code units.
-    pub selection_utf16: std::ops::Range<usize>,
-    /// Whether the moving end precedes the fixed end.
-    pub selection_reversed: bool,
-    /// Active preedit range in UTF-16 code units.
-    pub marked_range_utf16: Option<std::ops::Range<usize>>,
-    /// Semantic input purpose used by the platform keyboard/IME.
-    pub purpose: crate::WidgetImePurpose,
-    /// Whether the editor accepts line breaks.
-    pub multiline: bool,
-    /// Whether completion suggestions are desirable.
-    pub completion: bool,
-    /// Whether spelling corrections are desirable.
-    pub spellcheck: bool,
+    /// Input snapshot moved unchanged from the focused widget.
+    pub input: plico::TextInputSnapshot,
 }
 
 impl ImeState {
@@ -95,16 +73,7 @@ impl ImeState {
         Self {
             client_id,
             cursor_area,
-            surrounding_text: String::new(),
-            surrounding_cursor: 0,
-            surrounding_anchor: 0,
-            selection_utf16: 0..0,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: crate::WidgetImePurpose::Normal,
-            multiline: false,
-            completion: false,
-            spellcheck: false,
+            ..Default::default()
         }
     }
 }
@@ -339,19 +308,7 @@ pub trait FrameSource {
         None
     }
 
-    /// Return focused-editor text for a UTF-16 range.
-    fn ime_text_for_range(&self, range_utf16: std::ops::Range<usize>) -> Option<String> {
-        self.ime_query_text(range_utf16).map(|result| result.value)
-    }
-
-    /// Return focused-editor range bounds in window-logical coordinates.
-    fn ime_bounds_for_range(&self, range_utf16: std::ops::Range<usize>) -> Option<[f64; 4]> {
-        self.ime_query_bounds(range_utf16)
-            .map(|result| result.value)
-    }
-
     /// Query text together with the UTF-16 range actually represented.
-    /// Override this method to supply both the ranged and value-only queries.
     fn ime_query_text(
         &self,
         _range: std::ops::Range<usize>,
@@ -359,8 +316,7 @@ pub trait FrameSource {
         None
     }
 
-    /// Query geometry together with the UTF-16 range actually represented.
-    /// Override this method to supply both the ranged and value-only queries.
+    /// Query window-logical bounds together with the UTF-16 range actually represented.
     fn ime_query_bounds(
         &self,
         _range: std::ops::Range<usize>,
@@ -388,8 +344,11 @@ pub trait FrameSource {
         CursorStyle::Default
     }
 
-    /// Viewport background color.
-    fn base_color(&self) -> Color;
+    /// Viewport background color. Bare frame sources clear to opaque black.
+    /// Views with a theme or a transparent surface supply their own color.
+    fn base_color(&self) -> Color {
+        Color::BLACK
+    }
 
     /// Whether to keep redrawing every vsync. Default `false` (static); a
     /// reactive source overrides to return true while it has pending rAF work.
@@ -433,15 +392,9 @@ pub trait FrameSource {
     /// An unhandled action lets the host return to the previous system task.
     fn system_back(&mut self) -> bool {
         for key in ["Escape", "BrowserBack"] {
-            let event = |phase| {
-                UiEvent::Key(crate::KeyEvent::logical(
-                    phase,
-                    key,
-                    crate::Modifiers::empty(),
-                ))
-            };
-            let handled = self.handle_event(event(crate::KeyPhase::Down)).handled;
-            self.handle_event(event(crate::KeyPhase::Up));
+            let event = |phase| UiEvent::Key(KeyEvent::logical(phase, key, Modifiers::empty()));
+            let handled = self.handle_event(event(KeyPhase::Down)).handled;
+            self.handle_event(event(KeyPhase::Up));
             if handled {
                 // A handler may consume Back without navigating. Release any preview;
                 // a router that did navigate will continue from the release position.
@@ -524,9 +477,7 @@ mod tests {
 
     #[test]
     fn window_options_distinguish_requested_size_from_live_metrics() {
-        let options = WindowOptions::new()
-            .title("Inspector")
-            .initial_inner_size(1440, 900)
+        let options = WindowOptions::titled("Inspector", 1440, 900)
             .min_inner_size(960, 600)
             .resizable(false)
             .decorations(false)

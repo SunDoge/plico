@@ -21,7 +21,7 @@ fn document(count: usize) -> Text {
             },
         ));
         if index % 2 == 0 {
-            runs.push(Run::new(" / ", Attributes::default()));
+            runs.push(Run::plain(" / "));
         }
     })
 }

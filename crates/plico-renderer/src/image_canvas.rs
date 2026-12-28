@@ -42,43 +42,31 @@ pub enum CanvasEvent {
     /// Delete requested; the host decides whether to remove it.
     Delete(u64),
 }
+#[derive(crate::Defaults)]
 struct Shared {
     image: Option<Arc<RasterImage>>,
     overlay: Option<Arc<Scene>>,
     regions: Vec<CanvasRegion>,
     selected: Option<u64>,
+    #[initial(CanvasTool::Draw)]
     tool: CanvasTool,
+    #[initial(true)]
     fit_to_viewport: bool,
+    #[initial(1.)]
     zoom: f64,
     pan: [f64; 2],
     size: [f32; 2],
+    #[initial(1)]
     revision: u64,
     document: u64,
     events: VecDeque<CanvasEvent>,
+    #[initial(Arc::new(|| {}))]
     wake: WakeCallback,
 }
 /// Retained resource handle. Reuse image identities; no encode/decode during paint.
-#[derive(Clone)]
+#[derive(Default, Clone)]
 pub struct ImageCanvasState(Arc<Mutex<Shared>>);
-impl Default for ImageCanvasState {
-    fn default() -> Self {
-        Self(Arc::new(Mutex::new(Shared {
-            image: None,
-            overlay: None,
-            regions: vec![],
-            selected: None,
-            tool: CanvasTool::Draw,
-            fit_to_viewport: true,
-            zoom: 1.,
-            pan: [0.; 2],
-            size: [0.; 2],
-            revision: 1,
-            document: 0,
-            events: VecDeque::new(),
-            wake: Arc::new(|| {}),
-        })))
-    }
-}
+
 impl ImageCanvasState {
     /// Whether this build supports retained scene overlays on the canvas.
     pub const fn supports_scene_overlay() -> bool {
@@ -223,7 +211,7 @@ impl ImageCanvasState {
     }
 }
 fn fit_scale(s: &Shared) -> f64 {
-    let size = s.image.as_ref().map(|i| i.size()).unwrap_or([1.; 2]);
+    let size = s.image.as_ref().map_or([1.; 2], |i| i.size());
     (s.size[0] as f64 / size[0] as f64)
         .min(s.size[1] as f64 / size[1] as f64)
         .max(0.00001)
@@ -233,7 +221,7 @@ fn image_scale(s: &Shared) -> f64 {
     base * s.zoom
 }
 fn transform(s: &Shared) -> (f64, [f64; 2]) {
-    let size = s.image.as_ref().map(|i| i.size()).unwrap_or([1.; 2]);
+    let size = s.image.as_ref().map_or([1.; 2], |i| i.size());
     let scale = image_scale(s);
     (
         scale,
@@ -297,6 +285,8 @@ struct Drag {
     document: u64,
 }
 /// Framework widget suitable for a `SurfaceSource` layout slot.
+#[derive(plico::Defaults)]
+#[required(state)]
 pub struct ImageCanvas {
     state: ImageCanvasState,
     revision: u64,
@@ -305,11 +295,7 @@ pub struct ImageCanvas {
 impl ImageCanvas {
     /// Bind the host's retained canvas resource.
     pub fn new(state: ImageCanvasState) -> Self {
-        Self {
-            state,
-            revision: 0,
-            drag: None,
-        }
+        Self::with_defaults(state)
     }
     fn pending(s: &Shared, drag: Drag) -> Option<CanvasRegion> {
         let a = image_point(s, drag.start);
@@ -551,11 +537,10 @@ impl Widget for ImageCanvas {
             } else {
                 Color::from_rgb8(37, 99, 235)
             };
-            scene.stroke(
+            scene.stroke_transformed(
                 &Stroke::new(2. / scale),
                 transform,
                 color,
-                None,
                 &Rect::new(r[0], r[1], r[2], r[3]),
             );
             if selected {
@@ -575,7 +560,7 @@ impl Widget for ImageCanvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Point, PointerEvent, PointerProperties};
+    use crate::Point;
     fn fixture() -> (ImageCanvasState, ImageCanvas) {
         let state = ImageCanvasState::default();
         state.set_document(
@@ -594,14 +579,13 @@ mod tests {
         (state, widget)
     }
     fn pointer(widget: &mut ImageCanvas, phase: PointerPhase, x: f64, y: f64) {
-        widget.handle_event(&UiEvent::Pointer(PointerEvent {
+        widget.handle_event(&UiEvent::mouse(
             phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Primary),
-            buttons: 1,
-            modifiers: Default::default(),
-            properties: PointerProperties::default(),
-        }));
+            Point { x, y },
+            Some(PointerButton::Primary),
+            1,
+            Default::default(),
+        ));
     }
     #[test]
     fn scene_overlay_uses_the_image_transform_and_clears_on_document_change() {

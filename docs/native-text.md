@@ -293,7 +293,7 @@ corrected RGBA tint. Changing base text color reuses native coverage rather than
 calling DirectWrite rasterization again; returning to an older tint recolorizes
 the coverage instead of retaining every animation color. The raster byte budget
 includes both R8 coverage and RGBA output. Live prepared scenes can still retain
-previous images until released. `Renderer::windows_text_cache_stats` exposes
+previous images until released. `Renderer::paragraph_cache_stats` exposes
 native rasterization and CPU colorization counts separately from layout/image
 cache payloads; counters survive explicit cache trimming. These counters and
 the recoloring identity tests are cross-compiled, not Windows runtime evidence.
@@ -354,7 +354,7 @@ copying has a memory cost. No total-RSS bound or zero-copy claim is made.
 
 The wgpu provider deduplicates identical asset/family registrations and clears
 derived layout/raster caches after registration. Explicit cache trimming retains
-registered fonts. `windows_text_cache_stats` reports registered files and native
+registered fonts. `paragraph_cache_stats` reports registered files and native
 font-copy payload separately. Tests cover private aliases, context isolation,
 old layouts surviving context replacement/drop, invalid-candidate rollback and
 deduplication/trim. These Windows-only tests have been cross-compiled, not run
@@ -680,7 +680,7 @@ clip; CPU output bounds round outward.
 
 Layouts/raster entries have 512/1024 count limits and independent 64 MiB accounted
 Rust-payload budgets; a frame also caps total returned RGBA at 64 MiB.
-`macos_text_cache_stats`, CoreText tracing spans and frame resource tracing expose
+`paragraph_cache_stats`, CoreText tracing spans and frame resource tracing expose
 retention and native raster counts. Native object allocations, GPU images and
 externally retained references are not process-RSS-accounted. Trim clears derived
 caches and invalidates prepared scenes/damage, while live native layouts remain

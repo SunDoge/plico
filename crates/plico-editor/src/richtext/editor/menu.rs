@@ -14,24 +14,15 @@ struct Pending {
     stamp: (u64, [usize; 2]),
 }
 
+#[derive(plico::Defaults)]
 pub(super) struct EditMenu {
+    #[initial([1., 0., 0., 1., 0., 0.])]
     pub local_to_window: [f64; 6],
+    #[initial(WidgetChanges::empty())]
     pub changes: WidgetChanges,
     pub labels: TextEditMenuLabels,
     pub right_to_left: bool,
     pending: Option<Pending>,
-}
-
-impl Default for EditMenu {
-    fn default() -> Self {
-        Self {
-            local_to_window: [1., 0., 0., 1., 0., 0.],
-            changes: WidgetChanges::empty(),
-            labels: TextEditMenuLabels::default(),
-            right_to_left: false,
-            pending: None,
-        }
-    }
 }
 
 // Platform item order follows MyGO ui/menu.go and ui/richtext/input.go.
@@ -75,10 +66,10 @@ impl RichTextEditor {
                 let [x, y] = padding(self.theme);
                 [x, y, x, y]
             });
-            Point {
-                x: f64::from(x.clamp(0., self.size[0])),
-                y: f64::from(y.max(bottom).clamp(0., self.size[1])),
-            }
+            Point::new(
+                f64::from(x.clamp(0., self.size[0])),
+                f64::from(y.max(bottom).clamp(0., self.size[1])),
+            )
         });
         let [a, b, c, d, x, y] = self.menu.local_to_window;
         let id = self

@@ -1,5 +1,4 @@
-use super::in_flight::InFlight;
-use super::{ImageOutcome, Notify, RECENT, RETRY};
+use super::{ImageOutcome, Notify, RECENT, RETRY, in_flight::InFlight};
 use crate::preload::Preload;
 use std::{collections::HashMap, hash::Hash, sync::Arc, time::Duration};
 

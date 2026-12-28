@@ -2,9 +2,9 @@ use plico_editor::{
     CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState,
     retained_diff::diff_view,
 };
-use plico_renderer::{KeyEvent, KeyPhase, Modifiers, Point, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use plico_renderer::KeyEvent;
+use plico_tree::testing::prelude::*;
+use std::{cell::RefCell, rc::Rc};
 
 #[test]
 fn review_restores_one_range_and_preserves_caret_and_undo_history() {
@@ -99,15 +99,12 @@ struct EditorView {
 }
 
 impl TreeView for EditorView {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().show(ui, |ui| {
             diff_view(ui, &mut self.diff, 330.);
             if let Some(editor) = &self.editor {
-                hosted(editor)
-                    .aria_label("Editor")
-                    .width_full()
-                    .height(140.)
-                    .show(ui);
+                hosted(editor).aria_label("Editor").size(FULL, 140.).show(ui);
             }
         });
     }
@@ -126,7 +123,7 @@ fn a_new_earlier_hunk_preserves_the_revealed_context_of_a_separate_gap() {
             diff: DiffState::from_editor(old, editor.clone()),
             editor: None,
         },
-        Size::new(620., 500.),
+        (620., 500.),
     );
     assert!(ui.settle_for(60, Duration::from_millis(16)));
     assert!(ui.find("line 11").is_none());
@@ -151,14 +148,11 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
             diff: DiffState::from_editor("a\n", editor.clone()),
             editor: Some(Rc::new(RefCell::new(CodeEditor::new(editor.clone())))),
         },
-        Size::new(620., 500.),
+        (620., 500.),
     );
     let [x, y, ..] = ui.node_bounds(SemanticRole::TextInput, "Editor");
-    for event in UiEvent::click(Point {
-        x: f64::from(x) + 60.,
-        y: f64::from(y) + 12.,
-    }) {
-        ui.source.dispatch(&mut ui.text, event);
+    for event in UiEvent::click(Point::new(f64::from(x) + 60., f64::from(y) + 12.)) {
+        ui.dispatch_without_frame(event);
     }
     ui.dispatch_event(UiEvent::ime_preedit("更", None));
     assert!(ui.view().diff.document().hunks().is_empty());
@@ -166,10 +160,9 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
     ui.dispatch_event(UiEvent::ime_commit("更新"));
     assert_eq!(ui.view().diff.document().new_text(), "更新a\n");
 
-    ui.dispatch_event(UiEvent::Key(KeyEvent {
-        code: "KeyZ".into(),
-        ..KeyEvent::logical(KeyPhase::Down, "z", Modifiers::PRIMARY)
-    }));
+    ui.dispatch_event(UiEvent::Key(
+        KeyEvent::logical(KeyPhase::Down, "z", Modifiers::PRIMARY).with_code("KeyZ"),
+    ));
     assert_eq!(editor.text(), "a\n");
     assert!(ui.view().diff.document().hunks().is_empty());
 }

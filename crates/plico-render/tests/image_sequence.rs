@@ -46,11 +46,7 @@ fn capture_sequence_decodes_with_requested_format_alpha_and_frame_numbers() {
         } else {
             Color::rgba(20, 100, 220, 128)
         };
-        column()
-            .width(16.)
-            .height(16.)
-            .background(color)
-            .show(cx, |_| {});
+        column().square(16.).background(color).show_empty(cx);
     })
     .transparent(true);
     for ext in ["PNG", "JpEg"] {

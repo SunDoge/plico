@@ -48,31 +48,24 @@ impl Counter {
                             let wave = ((self.time_ms as f32 * 0.0035 + index as f32 * 0.55).sin()
                                 + 1.)
                                 * 0.5;
-                            column().key(index).width(24).height(20. + wave * 108.).radius(10.)
-                                .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff }))
-                                .show(ui, |_| {});
+                            box_().key(index).size(24, 20. + wave * 108.).radius(10.)
+                                .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff })).show(ui);
                         }
                     });
                     text("PACKET FLOW").color(Color::Literal(0xa8bfd5)).show(ui);
-                    row().width(400).height(14).radius(7.).background(Color::Literal(0x233e58)).show(ui, |ui| {
+                    row().size(400, 14).radius(7.).background(Color::Literal(0x233e58)).show(ui, |ui| {
                         let pulse = ((self.time_ms as f32 * 0.0017).sin() + 1.) * 0.5;
-                        column().width(20. + pulse * 380.).height(14).radius(7.)
-                            .background(Color::Literal(0x62aaff)).show(ui, |_| {});
+                        box_().size(20. + pulse * 380., 14).radius(7.).background(Color::Literal(0x62aaff))
+                            .show(ui);
                     });
                 });
-            if button(if self.paused { "Resume animation" } else { "Pause animation" }).height(56).padding_x(16.)
-                .show(ui).clicked()
-            {
-                self.paused = !self.paused;
-            }
+            button(if self.paused { "Resume animation" } else { "Pause animation" }).height(56).padding_x(16.)
+                .toggle_on_click(&mut self.paused).show(ui);
             fmt!("Count: {}", self.count).font_size(24.).show(ui);
             row().gap(12.).show(ui, |ui| {
-                if button("Increment").height(64).padding_x(16.).primary().show(ui).clicked() {
-                    self.count = self.count.saturating_add(1);
-                }
-                if button("Toggle details").height(64).padding_x(16.).show(ui).clicked() {
-                    self.extra = !self.extra;
-                }
+                button("Increment").height(64).padding_x(16.).primary()
+                    .on_click(|| self.count = self.count.saturating_add(1)).show(ui);
+                button("Toggle details").height(64).padding_x(16.).toggle_on_click(&mut self.extra).show(ui);
             });
             if self.extra {
                 text("Rust std + ESP-IDF + native LVGL").show(ui);

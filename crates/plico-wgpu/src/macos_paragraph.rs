@@ -1,24 +1,12 @@
-use crate::Renderer;
-pub use plico_text::MacosTextCacheStats;
-use plico_text::TextSystem;
-impl Renderer {
-    /// Inspect the native layout and raster cache.
-    pub fn macos_text_cache_stats(&self) -> MacosTextCacheStats {
-        self.paragraphs
-            .as_ref()
-            .map_or_else(Default::default, TextSystem::cache_stats)
-    }
-}
-#[cfg(test)]
 mod gpu_tests {
-    use crate::render_fixture::render_on_white;
+    use crate::render_fixture::RenderFixture;
     use plico_renderer::TextContext;
 
-    use super::*;
+    use crate::Renderer;
     use plico_text::ParagraphRequest;
     use std::sync::Arc;
     fn metal_renderer() -> Renderer {
-        let renderer = pollster::block_on(Renderer::new()).unwrap();
+        let renderer = crate::render_fixture::fresh_renderer();
         assert_eq!(renderer.adapter_info().backend, wgpu::Backend::Metal);
         eprintln!("native Metal adapter: {:?}", renderer.adapter_info());
         renderer
@@ -41,16 +29,16 @@ mod gpu_tests {
                 transform: kurbo::Affine::IDENTITY,
                 clip: PaintShape::record(&kurbo::Rect::new(10., 10., 90., 40.), 0.1),
             });
-            scene.commands.push(PaintCommand::Paragraph {
-                request: request.clone(),
-                transform: kurbo::Affine::translate((12.25, 12. - f64::from(offset))),
-            });
+            scene.draw_paragraph(
+                request.clone(),
+                kurbo::Affine::translate((12.25, 12. - f64::from(offset))),
+            );
             scene.commands.push(PaintCommand::PopLayer);
-            let pixels = render_on_white(&mut renderer, &scene, [128, 64], false);
+            let pixels = renderer.render_on_white(&scene, [128, 64], false);
             assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] < 200));
             let current = (
-                renderer.macos_text_cache_stats().rasterizations,
-                renderer.image_cache_stats().2,
+                renderer.paragraph_cache_stats().rasterizations,
+                renderer.image_uploads(),
             );
             if let Some(first) = calls {
                 assert_eq!(
@@ -80,13 +68,8 @@ mod gpu_tests {
         };
         let transform = kurbo::Affine::new([1.25, 0., 0., 1.25, 20.25, 10.]);
         let mut limited = plico_renderer::Scene::new();
-        limited
-            .commands
-            .push(plico_renderer::PaintCommand::Paragraph {
-                request: make("SSSS\nhidden", 1),
-                transform,
-            });
-        let pixels = render_on_white(&mut renderer, &limited, [360, 100], false);
+        limited.draw_paragraph(make("SSSS\nhidden", 1), transform);
+        let pixels = renderer.render_on_white(&limited, [360, 100], false);
         let mut reference = plico_renderer::Scene::new();
         reference
             .commands
@@ -97,20 +80,13 @@ mod gpu_tests {
                     0.1,
                 ),
             });
-        reference
-            .commands
-            .push(plico_renderer::PaintCommand::Paragraph {
-                request: make("SSSS", 0),
-                transform,
-            });
+        reference.draw_paragraph(make("SSSS", 0), transform);
         reference
             .commands
             .push(plico_renderer::PaintCommand::PopLayer);
         assert_eq!(
             pixels,
-            renderer
-                .render_scene(&reference, [360, 100], [1.; 4], false)
-                .unwrap()
+            renderer.render_on_white(&reference, [360, 100], false)
         );
     }
     #[test]
@@ -128,13 +104,11 @@ mod gpu_tests {
             ..ParagraphRequest::new("CoreText S 中文 日本語🙂", 20.)
         });
         let mut scene = plico_renderer::Scene::new();
-        scene
-            .commands
-            .push(plico_renderer::PaintCommand::Paragraph {
-                request,
-                transform: kurbo::Affine::new([1.25, 0., 0., 1.25, 20.25, 15.]),
-            });
-        let first = render_on_white(&mut renderer, &scene, [360, 150], false);
+        scene.draw_paragraph(
+            request,
+            kurbo::Affine::new([1.25, 0., 0., 1.25, 20.25, 15.]),
+        );
+        let first = renderer.render_on_white(&scene, [360, 150], false);
         assert!(
             first
                 .as_chunks::<4>()
@@ -142,23 +116,13 @@ mod gpu_tests {
                 .iter()
                 .any(|p| p[0] < 200 && p[1] < 200 && p[2] < 200)
         );
-        let calls = renderer.macos_text_cache_stats().rasterizations;
+        let calls = renderer.paragraph_cache_stats().rasterizations;
         assert!(calls > 0);
-        assert_eq!(
-            renderer
-                .render_scene(&scene, [360, 150], [1.; 4], true)
-                .unwrap(),
-            first
-        );
-        assert_eq!(renderer.macos_text_cache_stats().rasterizations, calls);
+        assert_eq!(renderer.render_on_white(&scene, [360, 150], true), first);
+        assert_eq!(renderer.paragraph_cache_stats().rasterizations, calls);
         renderer.trim_text_cache();
-        assert_eq!(renderer.macos_text_cache_stats().rasters, 0);
-        assert_eq!(
-            renderer
-                .render_scene(&scene, [360, 150], [1.; 4], true)
-                .unwrap(),
-            first
-        );
-        assert!(renderer.macos_text_cache_stats().rasterizations > calls);
+        assert_eq!(renderer.paragraph_cache_stats().rasters, 0);
+        assert_eq!(renderer.render_on_white(&scene, [360, 150], true), first);
+        assert!(renderer.paragraph_cache_stats().rasterizations > calls);
     }
 }

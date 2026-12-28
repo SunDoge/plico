@@ -35,9 +35,7 @@ fn run() -> Result<std::process::ExitCode, Error> {
         let _ = subscriber.try_init();
         plico_desktop::run_tree_with_services(
             backend_settings::ImmediateSettings::default(),
-            plico_desktop::WindowOptions::new()
-                .title("Plico settings — wgpu")
-                .initial_inner_size(1100, 820),
+            plico_desktop::WindowOptions::titled("Plico settings — wgpu", 1100, 820),
             plico_desktop::DesktopServices::interactive().clipboard(),
         )
         .context(WgpuSnafu)?;

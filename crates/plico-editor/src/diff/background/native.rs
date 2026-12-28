@@ -158,11 +158,8 @@ mod tests {
         let worker = HeldWorker::new();
         let old = "baseline\n".repeat(SYNC_LINES);
         let editor = CodeEditorState::new(&format!("new\n{old}"));
-        let mut diff = DiffState::from_editor_with_service(
-            old.clone().into(),
-            editor.clone(),
-            worker.service.clone(),
-        );
+        let mut diff =
+            DiffState::from_editor_with_service(old.into(), editor.clone(), worker.service.clone());
         worker.started.recv_timeout(TIMEOUT).unwrap();
         let widget = inline_editor(&mut diff).unwrap();
         diff.hunk_actions = true;
@@ -203,10 +200,7 @@ mod tests {
         assert!(!diff.comparing());
         assert_eq!(diff.document().new_text(), editor.text());
         assert_eq!(diff.document().hunks()[0].new, 0..2);
-        assert!(matches!(
-            worker.started.try_recv(),
-            Err(mpsc::TryRecvError::Empty)
-        ));
+        std::assert_matches!(worker.started.try_recv(), Err(mpsc::TryRecvError::Empty));
     }
 
     #[test]

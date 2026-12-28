@@ -95,11 +95,7 @@ pub(super) fn write(text: &Text) -> String {
 }
 
 fn quote(style: &ParagraphStyle) -> u8 {
-    if style.quote {
-        style.quote_depth.max(1)
-    } else {
-        0
-    }
+    style.effective_quote_depth()
 }
 
 fn plain(paragraph: &Paragraph) -> String {

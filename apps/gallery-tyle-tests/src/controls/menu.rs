@@ -1,12 +1,12 @@
 //! Drive drawn and native menus through the same script methods.
 
-use plico_renderer::testing::{native_menu_choice, native_menu_labels};
 use plico_renderer::{
     EffectRequest, FrameSource, SemanticAction, SemanticNode, SemanticRole, SemanticSnapshot,
     platform::{EffectPayload, EffectResult},
+    testing::{native_menu_choice, native_menu_labels},
 };
 
-use super::{CLIPBOARD, Fixture, RefCell, TestClipboard, TreeTester, UI};
+use super::{CLIPBOARD, Fixture, RefCell, TestClipboard, TreeTester};
 type Result<T> = std::result::Result<T, String>;
 thread_local! {
     pub(super) static MENU: RefCell<Option<EffectRequest>> = const { RefCell::new(None) };
@@ -17,11 +17,11 @@ struct Menus<'a> {
     native_menu: &'a mut Option<EffectRequest>,
 }
 fn with_menu<R>(run: impl FnOnce(&mut Menus<'_>) -> R) -> R {
-    UI.with_borrow_mut(|ui| {
+    super::with_ui_mut(|ui| {
         CLIPBOARD.with_borrow_mut(|clipboard| {
             MENU.with_borrow_mut(|native_menu| {
                 run(&mut Menus {
-                    tester: ui.as_mut().unwrap(),
+                    tester: ui,
                     clipboard,
                     native_menu,
                 })
@@ -52,17 +52,15 @@ pub fn choose_menu(path: Vec<String>) -> bool {
 }
 #[tyle::export]
 pub fn close_menu() {
-    let count = UI.with_borrow(|ui| {
-        ui.as_ref()
-            .unwrap()
-            .semantics()
+    let count = super::with_ui(|ui| {
+        ui.semantics()
             .nodes
             .iter()
             .filter(|node| node.role == SemanticRole::Menu)
             .count()
     });
     for _ in 0..count {
-        if UI.with_borrow(|ui| root_menu(&ui.as_ref().unwrap().semantics()).is_none()) {
+        if super::with_ui(|ui| root_menu(&ui.semantics()).is_none()) {
             break;
         }
         super::key("Escape".into());
@@ -78,18 +76,13 @@ fn menu_item(role: SemanticRole) -> bool {
 }
 
 fn root_menu(snapshot: &SemanticSnapshot) -> Option<&SemanticNode> {
-    snapshot
-        .exposed_node_indices()
-        .filter_map(|i| {
-            let menu = &snapshot.nodes[i];
-            (menu.role == SemanticRole::Menu
-                && !snapshot
-                    .nodes
-                    .iter()
-                    .any(|row| menu_item(row.role) && row.controls.contains(&menu.id)))
-            .then_some(menu)
-        })
-        .last()
+    snapshot.exposed().rfind(|menu| {
+        menu.role == SemanticRole::Menu
+            && !snapshot
+                .nodes
+                .iter()
+                .any(|row| menu_item(row.role) && row.controls.contains(&menu.id))
+    })
 }
 
 fn menu_rows<'a>(
@@ -161,8 +154,7 @@ impl Menus<'_> {
             if leaf || row.controls.is_empty() {
                 if !self
                     .tester
-                    .source
-                    .handle_semantic_action(SemanticAction::Click { target: row.id })
+                    .handle_action(SemanticAction::Click { target: row.id })
                 {
                     return Err(format!("could not activate {label:?}"));
                 }

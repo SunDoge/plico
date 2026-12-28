@@ -7,9 +7,8 @@ static RIBBONS: ShaderAsset = plico::shader_asset!("../../../assets/shaders/card
 
 #[rustfmt::skip]
 pub(super) fn grid_backdrop(ui: &mut Ui<'_>, dark: bool) {
-    column().absolute(0., 0.).size_full().clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-        svg(&GRID).size(520., 280.).color(Color::Literal(if dark { 0xffffff } else { 0x000000 })).show(ui);
-    });
+    column().absolute_fill().clip(true).center()
+        .child(svg(&GRID).size(520., 280.).color(Color::Literal(if dark { 0xffffff } else { 0x000000 }))).show(ui);
 }
 
 pub(super) fn play(ui: &mut Ui<'_>, demo: &mut Showcase, pulse: Option<u64>) {
@@ -27,21 +26,19 @@ pub(super) fn play(ui: &mut Ui<'_>, demo: &mut Showcase, pulse: Option<u64>) {
 
 #[rustfmt::skip]
 pub(super) fn weather(ui: &mut Ui<'_>, width: f32, height: f32, demo: &mut Showcase) {
-    row().size(width, height).gap(20.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-        let animated = !ui.display_preferences().reduce_motion;
+    row().size(width, height).gap(20.).center().show(ui, |ui| {
+        let animated = !ui.reduced_motion();
         let _ = shader(&RIBBONS).absolute(0., 0.).size(width, height).animated(animated).show(ui);
         liquid::frosted_card(ui, 176., 176., 16., |ui| {
             column().gap(2.).show(ui, |ui| {
-                row().gap(4.).align(Align::Center).show(ui, |ui| {
+                control_row(4.).show(ui, |ui| {
                     text("Istanbul").font_size(13.).weight(600).show(ui);
-                    svg(&crate::icons::NAVIGATION).size(10., 10.).show(ui);
+                    svg(&crate::icons::NAVIGATION).square(10.).show(ui);
                 });
                 text("16°").font_size(44.).weight(300).show(ui);
             });
             column().gap(2.).show(ui, |ui| {
-                row().size(16., 16.).show(ui, |ui| {
-                    svg(&crate::icons::CLOUD).size(16., 16.).show(ui);
-                });
+                row().square(16.).child(svg(&crate::icons::CLOUD).square(16.)).show(ui);
                 text("Cloudy").font_size(12.).weight(600).show(ui);
                 text("H:19° L:15°").font_size(12.).weight(600).color(Color::Muted).show(ui);
             });
@@ -107,19 +104,15 @@ pub(super) fn reflection(ui: &mut Ui<'_>, palette: &mut bool) {
     } else {
         [0xb44573, 0xcf7040, 0xdb9949, 0x427f76, 0x345aa8]
     };
-    row().absolute(0., 0.).size_full().radius(28.).clip(true).show(ui, |ui| {
+    row().absolute_fill().radius(28.).clip(true).show(ui, |ui| {
         for (index, color) in colors.into_iter().enumerate() {
-            box_().key(index).width(0.).grow(1.).height_full().background(Color::Literal(color)).show(ui);
+            box_().key(index).flex_width().height_full().background(Color::Literal(color)).show(ui);
         }
     });
-    if button("Change backdrop").height(48.).radius(24.).text_color(Color::Literal(0xffffff)).material(LiquidGlass {
+    button("Change backdrop").height(48.).radius(24.).text_color(Color::Literal(0xffffff)).material(LiquidGlass {
         tint: Color::Literal(0x111218),
         tint_opacity: 0.68,
         fallback: Color::Literal(0x22242b),
         ..LiquidGlass::reflection()
-    }).show(ui).clicked()
-    {
-        *palette = !*palette;
-        ui.request_rebuild();
-    }
+    }).toggle_on_click(palette).show(ui);
 }

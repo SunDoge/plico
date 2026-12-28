@@ -142,7 +142,7 @@ pub(super) static GOGO: ImageAsset =
 pub(super) static DON: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/don.webp"));
 
 pub(super) fn age(ui: &mut Ui<'_>, start: Option<Duration>, length: f64) -> Option<f64> {
-    if ui.display_preferences().reduce_motion {
+    if ui.reduced_motion() {
         return None;
     }
     let age = ui.now().saturating_sub(start?).as_secs_f64();

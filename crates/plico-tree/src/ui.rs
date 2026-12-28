@@ -4,8 +4,7 @@
 //! no 14 hardcoded widget fields). All built-in and custom widgets are standalone owned
 //! builders that submit via `.show(ui)` / `.show(ui, |ui| { ... })`.
 
-use std::any::TypeId;
-use std::hash::Hash;
+use std::{any::TypeId, hash::Hash};
 
 use crate::{
     key::{ChildIdentity, Key, NodeId},
@@ -91,41 +90,30 @@ impl<'t> Ui<'t> {
         result
     }
 
-    /// Accessibility settings supplied by the current window or browser.
-    pub fn display_preferences(&self) -> plico::DisplayPreferences {
-        self.tree.display_preferences
+    plico::field_getters! {
+        (&self);
+        /// Accessibility settings supplied by the current window or browser.
+        display_preferences: plico::DisplayPreferences => self.tree.display_preferences,
+        /// Direction in the nearest inherited scope, defaulting to left-to-right.
+        direction: plico::Direction => self.env::<plico::Direction>().copied().unwrap_or_default(),
+        /// Whether to suppress spatial motion for this frame.
+        reduced_motion: bool => self.display_preferences().reduce_motion,
     }
 
-    /// Native window state, independent of application zoom.
-    pub fn window_maximized(&self) -> bool {
-        self.tree.window_maximized
-    }
-
-    /// True while the native window is in full-screen mode.
-    pub fn window_fullscreen(&self) -> bool {
-        self.tree.window_fullscreen
-    }
-
-    /// Whether the host has hidden or occluded the current window.
-    pub fn window_occluded(&self) -> bool {
-        self.tree.window_occluded
-    }
-
-    /// Logical insets covered by system bars, cutouts, or the keyboard.
-    pub fn safe_area(&self) -> plico::Edges<f32> {
-        self.tree.safe_area
-    }
-
-    /// Injected deterministic frame clock.
-    #[inline]
-    pub fn time(&self) -> FrameTime {
-        self.time
-    }
-
-    /// Current elapsed frame time from the injected clock.
-    #[inline]
-    pub fn now(&self) -> std::time::Duration {
-        self.time.now
+    plico::field_getters! {
+        (&self);
+        /// Native window state, independent of application zoom.
+        window_maximized: bool => self.tree.window_maximized,
+        /// True while the native window is in full-screen mode.
+        window_fullscreen: bool => self.tree.window_fullscreen,
+        /// Whether the host has hidden or occluded the current window.
+        window_occluded: bool => self.tree.window_occluded,
+        /// Logical insets covered by system bars, cutouts, or the keyboard.
+        safe_area: plico::Edges<f32> => self.tree.safe_area,
+        /// Injected deterministic frame clock.
+        time: FrameTime,
+        /// Current elapsed frame time from the injected clock.
+        now: std::time::Duration => self.time.now,
     }
 
     /// Current logical viewport size `[width, height]`.
@@ -147,10 +135,8 @@ impl<'t> Ui<'t> {
             && let Some(scroll) = self.current_widget_mut::<crate::widgets::ScrollWidget>()
         {
             scroll.request_offset(offset);
-            self.tree.mark_dirty(
-                self.parent,
-                crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
-            );
+            self.tree
+                .mark_dirty(self.parent, crate::DirtyFlags::LAYOUT_PAINT);
         }
     }
 
@@ -220,6 +206,33 @@ impl<'t> Ui<'t> {
         self.tree.declaration_requested = true;
     }
 
+    /// Schedule a declaration only when a component's state changed.
+    /// A clean component cannot cancel another component's pending work.
+    #[inline]
+    pub fn request_rebuild_if(&mut self, changed: bool) {
+        if changed {
+            self.request_rebuild();
+        }
+    }
+
+    /// Commit a changed value and request a new declaration. Equal values
+    /// retain their allocation and leave any pending rebuild untouched.
+    /// Returns whether the new value was applied.
+    #[inline]
+    pub fn set_if_changed<T: PartialEq>(&mut self, current: &mut T, next: T) -> bool {
+        let changed = crate::widget::replace_if_changed(current, next);
+        self.request_rebuild_if(changed);
+        changed
+    }
+
+    /// Keep this component on the animation clock while its motion is active.
+    #[inline]
+    pub fn request_animation_frame_if(&mut self, active: bool) {
+        if active {
+            self.request_animation_frame();
+        }
+    }
+
     /// Request another animation frame from the host.
     #[inline]
     pub fn request_animation_frame(&mut self) {
@@ -245,19 +258,18 @@ impl<'t> Ui<'t> {
     /// Request a rebuild at or after the given monotonic timestamp.
     #[inline]
     pub fn request_rebuild_at(&mut self, at: std::time::Duration) {
-        self.tree.rebuild_at = Some(match self.tree.rebuild_at {
-            Some(existing) => existing.min(at),
-            None => at,
-        });
+        self.tree.rebuild_at = Some(self.tree.rebuild_at.map_or(at, |existing| existing.min(at)));
     }
 
     /// Resolve the inherited catalog, with English as the default.
     pub fn localizer(&self) -> &dyn plico::Localizer {
-        if let Some(localizer) = self.env::<std::rc::Rc<dyn plico::Localizer>>() {
-            localizer.as_ref()
-        } else {
-            plico::english()
-        }
+        self.env::<std::rc::Rc<dyn plico::Localizer>>()
+            .map_or(plico::english(), std::rc::Rc::as_ref)
+    }
+
+    /// Keep the inherited catalog across child declarations that mutably borrow the UI.
+    pub(crate) fn inherited_localizer(&self) -> Option<std::rc::Rc<dyn plico::Localizer>> {
+        self.env::<std::rc::Rc<dyn plico::Localizer>>().cloned()
     }
 
     /// Resolve an application string in the current locale.
@@ -306,14 +318,14 @@ impl<'t> Ui<'t> {
     /// Create an isolated identity scope.
     pub fn scope<R>(&mut self, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let key = self.next_implicit_key();
-        let id = self.reconcile_passthrough(key, PassThroughWidget::scope);
+        let id = self.reconcile_scope(key);
         self.with_parent(id, body)
     }
 
     /// Create an explicitly keyed identity scope for dynamic lists.
     pub fn keyed<R>(&mut self, key: impl Hash, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let key = Key::of(key);
-        let id = self.reconcile_passthrough(key, PassThroughWidget::scope);
+        let id = self.reconcile_scope(key);
         self.with_parent(id, body)
     }
 
@@ -322,9 +334,7 @@ impl<'t> Ui<'t> {
     /// any retained descendant is visited.
     pub fn memo<D: PartialEq + 'static>(&mut self, dep: D, body: impl FnOnce(&mut Ui<'_>)) {
         let key = self.next_implicit_key();
-        let id = self.next_child(key, TypeId::of::<PassThroughWidget>(), || {
-            Box::new(PassThroughWidget::scope())
-        });
+        let id = self.reconcile_scope(key);
         let generation = self.tree.memo_generation;
         let hit = self
             .tree
@@ -426,6 +436,17 @@ impl<'t> Ui<'t> {
         result
     }
 
+    /// Retain a small value at the current declaration site. The initial value
+    /// is used only on mount. Use [`Self::local`] for lazy initialization.
+    #[inline]
+    pub fn local_value<L: Copy + 'static, R>(
+        &mut self,
+        initial: L,
+        body: impl FnOnce(&mut L, &mut Ui<'_>) -> R,
+    ) -> R {
+        self.local(|| initial, body)
+    }
+
     /// Mount component-local state with a handle for background notifications.
     /// The handle stops requesting frames when this call site unmounts.
     pub fn local_async<L: 'static, R>(
@@ -462,6 +483,7 @@ impl<'t> Ui<'t> {
     }
 
     /// Mount or update an open leaf [`WidgetSpec`] using its explicit or implicit key.
+    #[inline]
     pub fn widget<S: WidgetSpec>(&mut self, spec: S) -> (NodeId, S::Response) {
         let key = spec
             .explicit_key()
@@ -498,6 +520,7 @@ impl<'t> Ui<'t> {
 
     /// Attach a tooltip that sizes itself to the supplied content.
     /// The closure runs only while the tooltip is visible.
+    #[rustfmt::skip]
     pub fn tooltip_content(
         &mut self,
         anchor: NodeId,
@@ -727,9 +750,7 @@ impl<'t> Ui<'t> {
         let reduced = self.display_preferences().reduce_motion;
         self.local(plico::ListState::<K>::default, |state, ui| {
             let (extent, active) = state.sample(targets, now, animation, reduced);
-            if active {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(active);
             build(ui, extent, state.frames())
         })
     }
@@ -761,9 +782,7 @@ impl<'t> Ui<'t> {
         self.local(plico::TimelinePlayhead::default, |playhead, ui| {
             let mut pass = playhead.begin(options, now, reduced);
             let result = build(ui, &mut pass);
-            if pass.needs_animation_frame() {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(pass.needs_animation_frame());
             result
         })
     }
@@ -777,18 +796,13 @@ impl<'t> Ui<'t> {
         self.tree.format_buf.as_str()
     }
 
-    #[inline]
-    fn reconcile_passthrough(
-        &mut self,
-        key: Key,
-        make: impl FnOnce() -> PassThroughWidget,
-    ) -> NodeId {
+    fn reconcile_scope(&mut self, key: Key) -> NodeId {
         let identity = ChildIdentity::new(key, self.component);
         let ty = TypeId::of::<PassThroughWidget>();
         if let Some(id) = self.prepare_slot(identity, ty) {
             id
         } else {
-            self.commit_new_slot(identity, ty, Box::new(make()))
+            self.commit_new_slot(identity, ty, Box::<PassThroughWidget>::default())
         }
     }
 
@@ -808,21 +822,11 @@ impl<'t> Ui<'t> {
                 self.tree.bind_layout_motion(id, layout);
             }
             let animation = spec.style_animation();
-            let previous = if animation.is_some() {
-                self.tree.begin_style_update(id)
-            } else {
-                if self.tree.pod(id).style_motion_active {
-                    self.tree.style_motions.remove(&id);
-                    self.tree.pod_mut(id).style_motion_active = false;
-                }
-                None
-            };
-            let pod = self.tree.pod_mut(id);
-            let widget = pod
-                .as_widget_mut()
-                .expect("valid widget")
-                .as_any_mut()
-                .downcast_mut::<S::Widget>()
+            let previous = self.tree.begin_style_update(id, animation.is_some());
+            let widget = self
+                .tree
+                .pod_mut(id)
+                .widget_mut::<S::Widget>()
                 .expect("widget type matches");
             let (mut dirty, response) = spec.update(widget);
             if let Some((previous, animation)) = previous.zip(animation) {
@@ -944,26 +948,9 @@ impl<'t> Ui<'t> {
             .tree
             .alloc_pod(Some(self.parent), identity, target_type, widget);
         self.new_children.push((identity.key, id));
-        self.tree.mark_dirty(
-            self.parent,
-            crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
-        );
+        self.tree
+            .mark_dirty(self.parent, crate::DirtyFlags::LAYOUT_PAINT);
         id
-    }
-
-    #[inline]
-    fn next_child(
-        &mut self,
-        key: Key,
-        target_type: TypeId,
-        make: impl FnOnce() -> Box<dyn Widget>,
-    ) -> NodeId {
-        let identity = ChildIdentity::new(key, self.component);
-        if let Some(id) = self.prepare_slot(identity, target_type) {
-            id
-        } else {
-            self.commit_new_slot(identity, target_type, make())
-        }
     }
 
     /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
@@ -1016,10 +1003,8 @@ impl<'t> Ui<'t> {
                 for (_, id) in tail {
                     self.tree.remove_subtree(id);
                 }
-                self.tree.mark_dirty(
-                    self.parent,
-                    crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
-                );
+                self.tree
+                    .mark_dirty(self.parent, crate::DirtyFlags::LAYOUT_PAINT);
             }
         } else {
             let old_tail = {
@@ -1029,10 +1014,8 @@ impl<'t> Ui<'t> {
             for (_, id) in old_tail {
                 self.tree.remove_subtree(id);
             }
-            self.tree.mark_dirty(
-                self.parent,
-                crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
-            );
+            self.tree
+                .mark_dirty(self.parent, crate::DirtyFlags::LAYOUT_PAINT);
         }
     }
 }
@@ -1043,10 +1026,7 @@ struct AnimateChannelWidget {
 
 impl Widget for AnimateChannelWidget {
     fn taffy_style(&self) -> taffy::Style {
-        taffy::Style {
-            display: taffy::Display::None,
-            ..taffy::Style::DEFAULT
-        }
+        crate::style::hidden()
     }
 
     fn layout(&mut self, _: &mut crate::LayoutCx<'_>, _: crate::BoxConstraints) -> crate::Size {
@@ -1054,8 +1034,6 @@ impl Widget for AnimateChannelWidget {
     }
 
     fn paint(&self, _: &mut crate::PaintCx<'_>, _: &mut crate::Scene) {}
-
-    crate::impl_widget_any!();
 }
 
 struct AnimateChannelSpec {
@@ -1070,7 +1048,7 @@ impl WidgetSpec for AnimateChannelSpec {
     crate::widget::keyed_spec!(AnimateChannelWidget => (f32, bool));
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let mut channel = plico::ValueChannel::new(self.target, self.now);
+        let mut channel = plico::ValueChannel::new(self.target);
         let sample = channel.sample(self.now, self.target, self.animation, self.reduced);
         (AnimateChannelWidget { channel }, sample)
     }

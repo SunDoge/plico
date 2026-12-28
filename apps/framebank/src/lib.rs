@@ -339,9 +339,7 @@ pub fn run(design: Design) -> Result<(), Error> {
         return Ok(());
     }
 
-    let options = WindowOptions::new()
-        .title(format!("{} · Media Library", design.name()))
-        .initial_inner_size(1280, 850)
+    let options = WindowOptions::titled(format!("{} · Media Library", design.name()), 1280, 850)
         .min_inner_size(830, 600)
         .centered(true);
     let mut desktop = Desktop::new(Library::new(assets, cfg!(feature = "video"), design));

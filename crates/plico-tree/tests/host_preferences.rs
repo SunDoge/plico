@@ -1,8 +1,4 @@
-use std::time::Duration;
-
-use plico::DisplayPreferences;
-use plico_renderer::{FrameSource, PaintCommand, UiEvent, WindowMetrics};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 const FALLBACK: u32 = 0x754abc;
 const SHADER: plico::ShaderAsset = plico::ShaderAsset::new(
@@ -17,27 +13,19 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.preferences = ui.display_preferences();
         self.insets = ui.safe_area();
         self.applied_theme = Some(*ui.theme());
 
         row().size_full().show(ui, |ui| {
-            box_()
-                .width(40.)
-                .height(28.)
-                .material(LiquidGlass {
-                    fallback: Color::Literal(FALLBACK),
-                    ..LiquidGlass::default()
-                })
-                .show(ui);
-            shader(&SHADER)
-                .width(40.)
-                .height(28.)
-                .animated(true)
-                .show(ui)
-                .unwrap();
-            spinner(ui, 24.);
+            box_().size(40., 28.).material(LiquidGlass {
+                fallback: Color::Literal(FALLBACK),
+                ..LiquidGlass::default()
+            }).show(ui);
+            shader(&SHADER).size(40., 28.).animated(true).show(ui).unwrap();
+            spinner(24.).show(ui);
         });
     }
 }
@@ -45,7 +33,7 @@ impl TreeView for Demo {
 fn is_opaque_fallback(tester: &TreeTester<Demo>) -> bool {
     let fallback =
         plico_tree::style::resolve_color(tester.source.tree.theme(), Color::Literal(FALLBACK));
-    tester.scene.flattened().commands.iter().any(|command| {
+    tester.scene.any_command(|command| {
         matches!(command, PaintCommand::Fill { brush: peniko::Brush::Solid(color), .. } if *color == fallback)
     })
 }
@@ -53,10 +41,7 @@ fn is_opaque_fallback(tester: &TreeTester<Demo>) -> bool {
 fn shader_seconds(tester: &TreeTester<Demo>) -> f32 {
     tester
         .scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
+        .find_command_map(|command| match command {
             PaintCommand::Shader { effect, .. } if !effect.reads_backdrop() => {
                 Some(effect.uniform_words()[2])
             }
@@ -66,7 +51,7 @@ fn shader_seconds(tester: &TreeTester<Demo>) -> f32 {
 }
 
 fn has_backdrop_material(tester: &TreeTester<Demo>) -> bool {
-    tester.scene.flattened().commands.iter().any(
+    tester.scene.any_command(
         |command| matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop()),
     )
 }
@@ -89,7 +74,7 @@ fn window_metrics_reach_the_retained_view_and_update_cached_materials() {
         safe_area: insets,
         ..WindowMetrics::default()
     };
-    let result = tester.source.handle_event(UiEvent::WindowMetrics(metrics));
+    let result = tester.handle_event(UiEvent::WindowMetrics(metrics));
     assert!(result.handled && result.request_redraw);
 
     tester.frame();
@@ -105,12 +90,10 @@ fn window_metrics_reach_the_retained_view_and_update_cached_materials() {
 
     tester.advance(Duration::from_secs(3));
     assert_eq!(shader_seconds(&tester), 1.);
-    let result = tester.source.handle_event(UiEvent::WindowMetrics(metrics));
+    let result = tester.handle_event(UiEvent::WindowMetrics(metrics));
     assert!(!result.request_redraw);
 
-    let result = tester
-        .source
-        .handle_event(UiEvent::WindowMetrics(WindowMetrics::default()));
+    let result = tester.handle_event(UiEvent::WindowMetrics(WindowMetrics::default()));
     assert!(result.request_redraw);
     tester.frame();
     assert_eq!(tester.view().applied_theme, Some(theme));

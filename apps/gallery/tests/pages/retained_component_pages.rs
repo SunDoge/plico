@@ -49,7 +49,7 @@ fn cui_calendar_uses_a_round_selected_day() {
     use plico::drawing::Rect;
     use plico_renderer::{PaintCommand, PrimitiveShape};
     let bounds = Rect::new(left.into(), top.into(), right.into(), bottom.into());
-    assert!(tester.scene.flattened().commands.iter().any(|command| {
+    assert!(tester.scene.any_command(|command| {
         matches!(command, PaintCommand::Fill { transform, shape, .. }
             if matches!(shape.primitive(), Some(PrimitiveShape::RoundedRect(rect))
                 if rect.radii().as_single_radius() == Some(14.)

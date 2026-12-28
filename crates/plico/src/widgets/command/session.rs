@@ -12,16 +12,11 @@ pub struct CommandSearch {
 }
 
 impl CommandSearch {
-    pub fn matches(&self) -> &[usize] {
-        &self.matches
-    }
-
-    pub fn selected(&self) -> Option<usize> {
-        self.selected
-    }
-
-    pub fn last_query(&self) -> &str {
-        &self.last_query
+    crate::field_getters! {
+        (&self);
+        matches: &[usize] => &self.matches,
+        selected: Option<usize>,
+        last_query: &str => &self.last_query,
     }
 
     pub fn refresh(&mut self, items: &[CommandItem], query: &str, opening: bool) -> bool {

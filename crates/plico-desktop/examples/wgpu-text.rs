@@ -16,19 +16,16 @@ impl TreeView for TextFixture {
         column().size_full().padding(20.).gap(12.).background(Color::Surface).show(ui, |ui| {
             text("System text / wgpu").font_size(26.).weight(600).show(ui);
             text("Scroll / resize / edit / move between displays.").font_size(14.).color(Color::Muted).show(ui);
-            row().gap(12.).align(Align::Center).show(ui, |ui| {
-                if button(if self.large { "Normal type" } else { "Large type" }).show(ui).clicked() {
-                    self.large = !self.large;
-                }
-                if button("Update one row").primary().show(ui).clicked() {
-                    self.revision += 1;
-                }
+            control_row(12.).show(ui, |ui| {
+                button(if self.large { "Normal type" } else { "Large type" }).toggle_on_click(&mut self.large)
+                    .show(ui);
+                button("Update one row").primary().on_click(|| self.revision += 1).show(ui);
             });
             text_input("Native editing", &mut self.input).width_full()
                 .placeholder("Type / paste / select: Latin, 中文, 日本語, العربية").show(ui);
             text("System fonts: Latin / Chinese / Japanese / Arabic / Hebrew.").font_size(13.).color(Color::Muted)
                 .show(ui);
-            scroll().width_full().height(0.).grow(1.).gap(8.).padding(12.).background(Color::Panel)
+            scroll().width_full().flex_height().gap(8.).padding(12.).background(Color::Panel)
                 .radius(8.).show(ui, |ui| {
                     for index in 0..120 {
                         column().key(index).width_full().gap(3.).padding(8.).border(1., Color::Border).radius(4.)
@@ -54,12 +51,9 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init();
-    plico_desktop::run_source(
-        TreeSource::with_clock(TextFixture::default(), plico::SystemClock::default()),
-        WindowOptions::new()
-            .title("Plico — native text acceptance")
-            .initial_inner_size(780, 680)
-            .min_inner_size(540, 400),
+    plico_desktop::run_tree(
+        TextFixture::default(),
+        WindowOptions::titled("Plico — native text acceptance", 780, 680).min_inner_size(540, 400),
     )
 }
 
@@ -71,20 +65,15 @@ mod tests {
 
     #[test]
     fn applies_ime_input_and_preserves_unchanged_rows_during_updates() {
-        let mut tester = TreeTester::with_viewport(TextFixture::default(), Size::new(780., 680.));
+        let mut tester = TreeTester::with_viewport(TextFixture::default(), (780., 680.));
         let samples = ["Row 1 / revision 0", "Row 2 / revision 0"];
         let unchanged = tester.find(samples[0]).unwrap();
         let modified = tester.find(samples[1]).unwrap();
 
         tester.focus_input("Native editing");
-        tester
-            .source
-            .dispatch(&mut tester.text, UiEvent::ime_preedit("に", None));
+        tester.dispatch_without_frame(UiEvent::ime_preedit("に", None));
         assert!(tester.view().input.is_empty());
-        tester
-            .source
-            .dispatch(&mut tester.text, UiEvent::ime_commit("日本語"));
-        tester.frame();
+        tester.dispatch_event(UiEvent::ime_commit("日本語"));
         let snapshot = tester.semantics();
         let input = snapshot
             .node_by_role(SemanticRole::TextInput, "Native editing", None)
@@ -93,11 +82,11 @@ mod tests {
 
         tester.click_button("Update one row");
         assert_eq!(tester.find(samples[0]).unwrap().id, unchanged.id);
-        assert_eq!(tester.find("Row 2 / revision 1").unwrap().id, modified.id);
+        assert_eq!(tester.expect("Row 2 / revision 1").id, modified.id);
         let latin = "Hamburgefontsiv · ffi fl · 0123456789 · café";
-        let small = tester.find(latin).unwrap().bounds;
+        let small = tester.expect(latin).bounds;
         tester.click_button("Large type");
-        let large = tester.find(latin).unwrap().bounds;
+        let large = tester.expect(latin).bounds;
         assert!(large[3] - large[1] > small[3] - small[1]);
     }
 }

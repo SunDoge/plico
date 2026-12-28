@@ -24,6 +24,7 @@ struct Appearance {
     fallback: Option<&'static str>,
 }
 
+#[derive(Default)]
 struct SymbolWidget {
     name: String,
     side: f32,
@@ -33,13 +34,10 @@ struct SymbolWidget {
 
 impl Widget for SymbolWidget {
     fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: plico_tree::px(self.side),
-            height: plico_tree::px(self.side),
-            shrink: 0.,
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Column)
+        BoxStyle::default()
+            .square(self.side)
+            .shrink(0.)
+            .to_taffy_flex(FlexDirection::Column)
     }
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -91,8 +89,6 @@ impl Widget for SymbolWidget {
         node.role = SemanticRole::Image;
         node.label = Some(self.name.clone());
     }
-
-    plico_tree::impl_widget_any!();
 }
 
 impl WidgetSpec for Symbol<'_> {
@@ -100,12 +96,7 @@ impl WidgetSpec for Symbol<'_> {
     type Response = ();
 
     fn mount(self) -> (Self::Widget, ()) {
-        let mut widget = SymbolWidget {
-            name: String::new(),
-            side: 0.,
-            appearance: Appearance::default(),
-            parsed: RefCell::default(),
-        };
+        let mut widget = SymbolWidget::default();
         self.update(&mut widget);
         (widget, ())
     }

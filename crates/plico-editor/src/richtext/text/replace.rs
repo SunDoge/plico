@@ -9,11 +9,8 @@ impl Text {
         attributes: Attributes,
     ) -> Self {
         let style = self.paragraph_style_at(range.start.min(range.end)).clone();
-        let fragment = Self::from_paragraphs([Paragraph {
-            style,
-            runs: vec![Run::new(text, attributes)],
-            end_attributes: None,
-        }]);
+        let fragment =
+            Self::from_paragraphs([Paragraph::new(style, vec![Run::new(text, attributes)])]);
         self.replace(range, &fragment)
     }
 

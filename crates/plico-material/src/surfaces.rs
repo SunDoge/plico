@@ -22,15 +22,13 @@ pub fn menu<'a, A: Copy + Hash + 'a>(
             .trigger(button_base(label).circle(44.).clip(true).center())
             .show_with_trigger(ui, items, |ui| {
                 crate::ripple(ui);
-                icon(asset)
-                    .size(24., 24.)
-                    .color(p.on_surface_variant)
-                    .show(ui);
+                icon(asset).square(24.).color(p.on_surface_variant).show(ui);
             })
     })
 }
 
 /// Dismiss with the scrim, Back, a swipe, or `close_panel(ui)` in the body.
+#[rustfmt::skip]
 pub fn drawer<'a>(
     title: &'a str,
     open: &'a mut bool,
@@ -62,6 +60,7 @@ pub fn drawer<'a>(
 pub use mobile::close_modal as close_panel;
 
 /// Draggable modal sheet. Detents are fractions of the viewport height.
+#[rustfmt::skip]
 pub fn bottom_sheet<'a>(
     title: &'a str,
     open: &'a mut bool,
@@ -95,6 +94,7 @@ pub fn bottom_sheet<'a>(
 }
 
 /// A confirmation dialog. The body may render inputs. Returns true only on confirmation.
+#[rustfmt::skip]
 pub fn dialog<'a>(
     title: &'a str,
     open: &'a mut bool,
@@ -211,6 +211,7 @@ impl Snackbar {
     }
 
     /// Bottom inset leaves room for navigation. Returns true on action.
+    #[rustfmt::skip]
     pub fn show(&mut self, ui: &mut Ui, bottom: f32, action: Option<&str>) -> bool {
         let Some((message, deadline)) = &self.pending else {
             return false;
@@ -221,43 +222,17 @@ impl Snackbar {
         }
         ui.request_rebuild_at(*deadline);
         let p = Palette::of(ui);
-        let clicked = row()
-            .absolute_bottom_right(0., bottom)
-            .width_full()
-            .padding_x(16.)
-            .center()
-            .show(ui, |ui| {
-                row()
-                    .width_full()
-                    .max_width(568.)
-                    .min_height(48.)
-                    .padding_x(16.)
-                    .padding_y(4.)
-                    .gap(8.)
-                    .align(Align::Center)
-                    .aria_alert(message.as_str())
-                    .background(p.on_surface)
-                    .radius(4.)
-                    .show(ui, |ui| {
-                        BodyMedium
-                            .text(message.as_str())
-                            .grow(1.)
-                            .color(p.surface)
-                            .show(ui);
-                        if let Some(label) = action {
-                            return button_base(label)
-                                .height(44.)
-                                .center()
-                                .show_children(ui, |ui| {
-                                    LabelLarge.control_label(label, p.surface).show(ui);
-                                })
-                                .clicked();
-                        }
-                        false
-                    })
-                    .inner
-            })
-            .inner;
+        let clicked = row().absolute_bottom_right(0., bottom).width_full().padding_x(16.).center().show(ui, |ui| {
+            control_row(8.).width_full().max_width(568.).min_height(48.).padding([4., 16.])
+                .aria_alert(message.as_str()).background(p.on_surface).radius(4.).show(ui, |ui| {
+                    BodyMedium.text(message.as_str()).grow(1.).color(p.surface).show(ui);
+                    if let Some(label) = action {
+                        return button_base(label).height(44.).center()
+                            .child(LabelLarge.control_label(label, p.surface)).show(ui).clicked();
+                    }
+                    false
+                }).inner
+        }).inner;
         if clicked {
             self.pending = None;
             ui.request_rebuild();

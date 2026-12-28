@@ -14,6 +14,9 @@ CASES = {
     "label": 'text("Label").show(ui);',
     "formatted": 'text_fmt(format_args!("Label {}", 1)).show(ui);',
     "button": 'button("Test").show(ui);',
+    "slider": 'slider("Level", &mut 0.5, 0. ..=1.).show(ui);',
+    "pages": 'plico_tree::widgets::page_control("Page", &mut 0, 5).show(ui);',
+    "channels": 'color_picker(&mut Color::rgba(255, 0, 0, 255)).show(ui);',
     "links": """
         let link = plico::InlineLink::web(0..5, "https://example.org", "Open").unwrap();
         text("Label").inline_links(&[link]).show_with_links(ui);
@@ -39,9 +42,9 @@ CASES = {
         });
     """,
     "table": """
-        data_table().rows(
+        data_table(0..8, plico::Key::from, |i| i.to_string()).show(
             ui, &mut Default::default(), &[plico::widgets::TableColumnSpec::new("Name")],
-            8, plico::Key::from, |i| i.to_string(), |ui, _, _| text("Value").show(ui),
+            |ui, _, _| text("Value").show(ui),
         );
     """,
     "tabs": """
@@ -126,7 +129,9 @@ CASES = {
 
 # Declaration-only probes miss code reached through layout, painting and
 # frame-source hooks. Keep the renderer CPU-only so wgpu's own WGSL frontend
-# cannot hide a shader leak from the tree.
+# cannot hide a shader leak from the tree. TreeTester also exercises the shared
+# draw_frame helper. Erasing the source there pulls in persisted_snapshot even
+# for text_frame, which must never link rmp_serde.
 FRAMES = {
     "text_frame": 'text("Label").show(ui);',
     "matched_frame": 'row().matched_geometry(7).show(ui, |_| {});',
@@ -212,11 +217,15 @@ def main():
             stretch = re.search(r"::popup::glass::GlassPopup>?::paint\b", symbols) is not None
             links = "::text::inline_target::declare" in symbols
             storage = "rmp_serde::" in symbols
+            dots = re.search(r"::slider::pages::Dots>?::paint\b", symbols) is not None
+            channels = "::color_picker::paint::channel" in symbols
             subprocess.run(["strip", binary], check=True)
             results[name] = dict(svg=svg, webp=raster, animation=animation,
                                  wgsl=wgsl, panel=panel, stretch=stretch, links=links, storage=storage,
-                                 stripped_bytes=binary.stat().st_size)
+                                 dots=dots, channels=channels, stripped_bytes=binary.stat().st_size)
             print(name, results[name])
+            if dots != (name == "pages") or channels != (name == "channels"):
+                raise SystemExit(f"Unexpected slider painter linkage in {name}")
             if svg != (name in SVG_CASES) or raster != (name == "photo"):
                 raise SystemExit(f"Unexpected decoder linkage in {name}")
             if wgsl != (name in WGSL_CASES):

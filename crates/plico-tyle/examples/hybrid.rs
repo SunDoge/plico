@@ -35,11 +35,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Counter { count: 0 },
         fixture::components()?,
     )?;
-    desktop::run_source(
-        TreeSource::new(Window(script)),
-        desktop::WindowOptions::new()
-            .title("Rust + Tyle")
-            .initial_inner_size(420, 230),
+    desktop::run_tree(
+        Window(script),
+        desktop::WindowOptions::titled("Rust + Tyle", 420, 230),
     )?;
     Ok(())
 }

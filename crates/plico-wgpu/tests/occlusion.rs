@@ -1,7 +1,6 @@
 use crate::image_fixture::solid_pixel;
-use crate::render_fixture::{render_draws, render_full};
-use plico_renderer::Scene;
-use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
+use crate::prelude::*;
+use plico_wgpu::image::ImageQuad;
 
 fn image() -> ImageQuad {
     ImageQuad::new(
@@ -11,7 +10,9 @@ fn image() -> ImageQuad {
 }
 
 #[plico_test::gpu]
-fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels() {
+fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pixels(
+    mut renderer: Renderer,
+) {
     let hidden = Quad::new([24., 24., 120., 80.], [0.2, 0.7, 0.3, 0.5]);
     let hidden_image = image();
     let cover = Quad::new([0., 0., 192., 144.], [0.1, 0.2, 0.8, 1.]);
@@ -20,19 +21,17 @@ fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pix
         Draw::Image(&hidden_image),
         Draw::Quad(&cover),
     ];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-
-    let culled = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
+    let culled = renderer.render_draws(&draws, [192, 144], [0.; 4]);
     let stats = renderer.batch_stats();
     assert_eq!(stats.occlusion_culled_draws, 2);
     assert_eq!(stats.instances, 1);
-    assert_eq!(renderer.image_cache_stats().2, 0, "hidden image uploaded");
+    assert_eq!(renderer.image_uploads(), 0, "hidden image uploaded");
 
-    renderer.force_no_occlusion_culling(true);
-    let complete = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
+    renderer.override_paths(|o| o.no_occlusion_culling = true);
+    let complete = renderer.render_draws(&draws, [192, 144], [0.; 4]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 0);
     assert_eq!(renderer.batch_stats().instances, 3);
-    assert_eq!(renderer.image_cache_stats().2, 1);
+    assert_eq!(renderer.image_uploads(), 1);
     assert_eq!(culled, complete);
 
     let mut invalid = image();
@@ -60,43 +59,38 @@ fn rounded_cover_culls_its_interior_and_keeps_visible_corners(mut renderer: Rend
     cover.clip_antialias = true;
     let draws = [Draw::Quad(&hidden), Draw::Quad(&corner), Draw::Quad(&cover)];
 
-    let culled = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
+    let culled = renderer.render_draws(&draws, [192, 144], [0.; 4]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
     assert_eq!(&culled[4 * (4 * 192 + 3)..][..4], &[255, 0, 0, 255]);
 
-    renderer.force_no_occlusion_culling(true);
-    let complete = render_draws(&mut renderer, &draws, [192, 144], [0.; 4]);
+    renderer.override_paths(|o| o.no_occlusion_culling = true);
+    let complete = renderer.render_draws(&draws, [192, 144], [0.; 4]);
     assert_eq!(culled, complete);
 }
 
 #[plico_test::gpu]
-fn hidden_isolated_layer_allocates_no_offscreen_target() {
+fn hidden_isolated_layer_allocates_no_offscreen_target(mut renderer: Renderer) {
     use kurbo::Rect;
-    use peniko::Color;
 
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.6, &Rect::new(20., 20., 140., 110.));
-    scene.fill_shape(
-        Color::from_rgb8(240, 40, 80),
-        &Rect::new(20., 20., 140., 110.),
-    );
+    scene.fill_rgb([240, 40, 80], [20., 20., 140., 110.]);
     scene.pop_layer();
-    scene.fill_shape(Color::from_rgb8(20, 30, 50), &Rect::new(0., 0., 192., 144.));
+    scene.fill_rgb([20, 30, 50], [0., 0., 192., 144.]);
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let culled = render_full(&mut renderer, &scene, [192, 144]);
+    let culled = renderer.render_full(&scene, [192, 144]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
     assert_eq!(renderer.layer_frame_bytes(), 0);
 
-    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
-    oracle.force_no_occlusion_culling(true);
-    let complete = render_full(&mut oracle, &scene, [192, 144]);
+    let mut oracle = crate::render_fixture::fresh_renderer();
+    oracle.override_paths(|o| o.no_occlusion_culling = true);
+    let complete = oracle.render_full(&scene, [192, 144]);
     assert!(oracle.layer_frame_bytes() > 0);
     assert_eq!(culled, complete);
 }
 
 #[plico_test::gpu]
-fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
+fn opaque_panel_culls_the_stack_inside_its_rounded_edges(mut renderer: Renderer) {
     let size = [1920, 1080];
     let mut quads = (0..12)
         .map(|index| Quad::new([8., 8., 1904., 1064.], [index as f32 / 24., 0.2, 0.5, 0.75]))
@@ -108,10 +102,9 @@ fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
     cover.radii = [6.; 4];
     quads.push(cover);
     let draws = quads.iter().map(Draw::Quad).collect::<Vec<_>>();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for disabled in [true, false] {
-        renderer.force_no_occlusion_culling(disabled);
-        render_draws(&mut renderer, &draws, size, [0.; 4]);
+        renderer.override_paths(|o| o.no_occlusion_culling = disabled);
+        renderer.render_draws(&draws, size, [0.; 4]);
         let stats = renderer.batch_stats();
         if disabled {
             assert_eq!(stats.occlusion_culled_draws, 0);
@@ -126,7 +119,6 @@ fn opaque_panel_culls_the_stack_inside_its_rounded_edges() {
 #[plico_test::gpu]
 fn clipped_image_keeps_uv_alpha_and_source_when_opaque_covers_move(mut renderer: Renderer) {
     use crate::image_fixture::sample_image;
-    use crate::render_fixture::assert_pixels_within;
 
     let mut photo = ImageQuad::new(
         Quad::new([-13.25, -5.5, 870., 623.], [1.; 4]),
@@ -141,16 +133,16 @@ fn clipped_image_keeps_uv_alpha_and_source_when_opaque_covers_move(mut renderer:
         cover.radii = [15.; 4];
         cover.shadow_smoothing = 1.;
         let draws = [Draw::Image(&photo), Draw::Quad(&cover)];
-        renderer.force_no_occlusion_culling(true);
-        let reference = render_draws(&mut renderer, &draws, size, background);
-        let uploads = renderer.image_cache_stats().2;
-        renderer.force_no_occlusion_culling(false);
-        let actual = render_draws(&mut renderer, &draws, size, background);
+        renderer.override_paths(|o| o.no_occlusion_culling = true);
+        let reference = renderer.render_draws(&draws, size, background);
+        let uploads = renderer.image_uploads();
+        renderer.override_paths(|o| o.no_occlusion_culling = false);
+        let actual = renderer.render_draws(&draws, size, background);
         let stats = renderer.batch_stats();
         assert_eq!(stats.occlusion_clipped_draws, u64::from(index != 3));
         assert_eq!(stats.instances, 2);
-        assert_eq!(renderer.image_cache_stats().2, uploads);
-        assert_pixels_within(&actual, &reference, 0, format_args!("moving cover {x}"));
+        assert_eq!(renderer.image_uploads(), uploads);
+        assert_pixels!(actual, reference, 0, "moving cover {x}");
     }
 }
 
@@ -163,50 +155,42 @@ fn combined_opaque_cores_can_remove_a_whole_image_before_upload(mut renderer: Re
     let left = Quad::new([0., 0., 345., 480.], [0.9, 0.2, 0.1, 1.]);
     let right = Quad::new([280., 0., 330., 480.], [0.1, 0.8, 0.2, 1.]);
     let draws = [Draw::Image(&photo), Draw::Quad(&left), Draw::Quad(&right)];
-    let got = render_draws(&mut renderer, &draws, [640, 480], [0.; 4]);
+    let got = renderer.render_draws(&draws, [640, 480], [0.; 4]);
     assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
-    assert_eq!(renderer.image_cache_stats().2, 0);
-    renderer.force_no_occlusion_culling(true);
-    let expected = render_draws(&mut renderer, &draws, [640, 480], [0.; 4]);
+    assert_eq!(renderer.image_uploads(), 0);
+    renderer.override_paths(|o| o.no_occlusion_culling = true);
+    let expected = renderer.render_draws(&draws, [640, 480], [0.; 4]);
     assert!(got == expected);
 }
 
 #[plico_test::gpu]
 fn partial_occlusion_stops_at_backdrop_reads_and_keeps_layer_plans_local(mut renderer: Renderer) {
-    use crate::render_fixture::assert_pixels_within;
-    use crate::scene_fixture::{fill_rgb, fill_rgba, shader_scene};
-    use kurbo::{Affine, Rect};
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
+    use crate::scene_fixture::shader_scene;
+    use kurbo::Rect;
+    use plico_renderer::ShaderEffectId;
 
     let mut scene = Scene::new();
-    fill_rgba(&mut scene, [25, 30, 50, 203], [2., 3., 714., 508.]);
+    scene.fill_rgba([25, 30, 50, 203], [2., 3., 714., 508.]);
     // Mirror the area behind the later panel into an uncovered part of the frame.
-    let mirror = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(vec2f(1. - uv.x, uv.y)); }",
-        true,
-    )
-    .unwrap();
-    scene.append_scene(
-        shader_scene(
-            &mut TextContext::new(),
-            ShaderEffectId::new(),
-            mirror,
-            [720., 512.],
-            1.,
-            0.,
-            &[],
-        ),
-        Affine::IDENTITY,
-    );
-    fill_rgba(&mut scene, [220, 85, 152, 128], [0., 0., 720., 512.]);
+    let mirror =
+        crate::render_fixture::backdrop_shader("return plico_backdrop_at(vec2f(1. - uv.x, uv.y));");
+    scene.append(shader_scene(
+        ShaderEffectId::new(),
+        mirror,
+        [720., 512.],
+        1.,
+        0.,
+        &[],
+    ));
+    scene.fill_rgba([220, 85, 152, 128], [0., 0., 720., 512.]);
     scene.push_clipped_layer(0.7, &Rect::new(24., 40., 510., 475.));
-    fill_rgb(&mut scene, [100, 30, 80], [30., 48., 498., 460.]);
-    fill_rgb(&mut scene, [6, 44, 30], [50., 85., 375., 430.]);
+    scene.fill_rgb([100, 30, 80], [30., 48., 498., 460.]);
+    scene.fill_rgb([6, 44, 30], [50., 85., 375., 430.]);
     scene.pop_layer();
-    fill_rgb(&mut scene, [25, 100, 95], [360., 4., 715., 510.]);
-    let actual = render_full(&mut renderer, &scene, [720, 512]);
+    scene.fill_rgb([25, 100, 95], [360., 4., 715., 510.]);
+    let actual = renderer.render_full(&scene, [720, 512]);
     assert_eq!(renderer.batch_stats().occlusion_clipped_draws, 1);
-    renderer.force_no_occlusion_culling(true);
-    let expected = render_full(&mut renderer, &scene, [720, 512]);
-    assert_pixels_within(&actual, &expected, 0, format_args!("backdrop read"));
+    renderer.override_paths(|o| o.no_occlusion_culling = true);
+    let expected = renderer.render_full(&scene, [720, 512]);
+    assert_pixels!(actual, expected, 0, "backdrop read");
 }

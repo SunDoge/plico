@@ -6,10 +6,7 @@ use plico_tree::{Theme, TreeTester};
 
 fn pill(ui: &TreeTester<PreviewView>) -> (f64, f64) {
     ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| {
+        .find_command_map(|command| {
             let PaintCommand::Fill {
                 shape, transform, ..
             } = command
@@ -51,10 +48,9 @@ fn streak_tabs_retarget_without_a_jump_and_paint_without_layout() {
     assert_ne!(pill(&ui), in_flight);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
 
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert_eq!(pill(&ui), (before.0 + 148., 76.));
     assert!(!ui.frame_pending());
 }

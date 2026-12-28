@@ -1,11 +1,10 @@
 //! Single-pass aspect-ratio container widget (eliminates manual window-pixel
 //! subtraction such as Framebank's `height - 239. - footer`).
 
-use crate::{
-    ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, Point, Size, Widget, WidgetSpec},
-};
+use crate::widget::Point;
+use crate::widget::prelude::*;
 
+#[derive(Default)]
 pub struct AspectFitWidget {
     pub aspect_ratio: f32,
     pub grow: f32,
@@ -52,10 +51,6 @@ impl Widget for AspectFitWidget {
         }
         constraints.constrain(Size::new(avail_w, avail_h))
     }
-
-    crate::widget::impl_paint_children!();
-
-    crate::impl_widget_any!();
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
@@ -70,33 +65,17 @@ impl AspectFit {
         self
     }
 
+    child_component!(C::Response);
+
     pub fn show<R>(self, ui: &mut Ui<'_>, child: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.container(self, child).2
     }
 }
 
 impl WidgetSpec for AspectFit {
-    type Widget = AspectFitWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            AspectFitWidget {
-                aspect_ratio: self.aspect_ratio,
-                grow: self.grow,
-                fitted_size: Size::ZERO,
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if crate::widget::update_fields!(widget, self, aspect_ratio, grow) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        (dirty, ())
-    }
+    retain_fields!(AspectFitWidget {
+        LAYOUT_PAINT => aspect_ratio, grow;
+    });
 }
 
 /// Declare a single-pass aspect-fit stage container (`width / height`).

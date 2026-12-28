@@ -1,7 +1,5 @@
 //! Multi-select browser tabs and a retained group above the material board.
 
-use std::time::Duration;
-
 use plico_tree::prelude::*;
 
 use super::{action, phase_time, seek_timeline};
@@ -34,7 +32,7 @@ impl Board {
             } else if p < 1.09 { 0b00110 } else { 0b01110 };
             if p < 1.55 { (selected, 0) } else { (0, selected) }
         });
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let moving_group = phase.map_or(self.morphing_group, |_| group);
         let (morph, group_alpha, selection_alpha) = if let Some(p) = phase {
             if reduced {
@@ -57,16 +55,8 @@ impl Board {
                 )
             }
         } else {
-            let morph = ui.animate_to(
-                f32::from(group != 0),
-                Animation {
-                    spring: SpringOptions {
-                        duration: Duration::from_millis(285),
-                        ..SpringOptions::SMOOTH
-                    },
-                    ..Animation::SMOOTH
-                },
-            ).clamp(0., 1.);
+            let morph = ui.animate_to(f32::from(group != 0),
+                Animation::spring(SpringOptions::perceptual(Duration::from_millis(285), 0.))).clamp(0., 1.);
             (
                 morph,
                 ((morph - 0.25) / 0.75).clamp(0., 1.),
@@ -80,7 +70,7 @@ impl Board {
         column().width_full().max_width(if presentation { ui.viewport_width() } else { 574. })
             .height(if presentation { ui.viewport_size()[1] * 0.73 + 1. } else { 382. })
             .radius(if presentation { 0. } else { 12. }).clip(true).background(DARK).show(ui, |ui| {
-                row().width_full().height(34.).padding_x(5.).align(Align::Center)
+                row().size(FULL, 34.).padding_x(5.).align(Align::Center)
                     .background(Color::Literal(0x16171b)).show(ui, |ui| {
                         tab_chip("Q4 mood", "◈  Q4 mood", 103., false, 0x282a30).show(ui);
                         spacer().width(5.).show(ui);
@@ -88,18 +78,17 @@ impl Board {
                         for (i, (name, icon, tint)) in SITES.into_iter().enumerate() {
                             let bit = 1 << i;
                             if morph > 0. && moving_group.trailing_zeros() as usize == i {
-                                column().width(93. * morph).height(23.).padding_left(5. * morph)
-                                    .clip(true).show(ui, |ui| {
-                                        let clicked = tab_chip(
-                                            "Ungroup tabs",
-                                            "⌄  Q4 launch",
-                                            88.,
-                                            true,
-                                            0x235445,
-                                        ).opacity(group_alpha).disabled(group == 0 || group_alpha < 0.25).show(ui)
-                                            .clicked();
-                                        ungroup = group != 0 && clicked;
-                                    });
+                                column().size(93. * morph, 23.).padding_left(5. * morph).clip(true).show(ui, |ui| {
+                                    let clicked = tab_chip(
+                                        "Ungroup tabs",
+                                        "⌄  Q4 launch",
+                                        88.,
+                                        true,
+                                        0x235445,
+                                    ).opacity(group_alpha).disabled(group == 0 || group_alpha < 0.25).show(ui)
+                                        .clicked();
+                                    ungroup = group != 0 && clicked;
+                                });
                             }
                             spacer().key(("tab gap", i)).width(5.).show(ui);
                             let marked = (selected | group) & bit != 0;
@@ -115,24 +104,21 @@ impl Board {
                         spacer().width(5.).show(ui);
                         action("＋").height(24.).width(24.).padding(0.).text_color(MUTED).show(ui);
                     });
-                row().width_full().height(31.).gap(6.).padding_x(8.).align(Align::Center)
-                    .background(Color::Literal(0x232429)).show(ui, |ui| {
-                        text("‹   ↻").font_size(11.).color(MUTED).show(ui);
-                        column().height(22.).grow(1.).padding_x(10.).radius(8.).justify(Justify::Center)
-                            .background(Color::Literal(0x191a1d)).show(ui, |ui| {
-                                text("◇  moodboard.app/q4").font_size(10.).color(MUTED).show(ui);
-                            });
-                        box_().size(18., 18.).radius(9.).border(1., DARK).background(Color::Literal(0xd7e7f6)).show(ui);
-                    });
-                row().width_full().height(44.).gap(8.).padding_x(8.).align(Align::Center).show(ui, |ui| {
+                control_row(6.).size(FULL, 31.).padding_x(8.).background(Color::Literal(0x232429)).show(ui, |ui| {
+                    text("‹   ↻").font_size(11.).color(MUTED).show(ui);
+                    column().height(22.).grow(1.).padding_x(10.).radius(8.).justify(Justify::Center)
+                        .background(Color::Literal(0x191a1d))
+                        .child(text("◇  moodboard.app/q4").font_size(10.).color(MUTED)).show(ui);
+                    box_().square(18.).radius(9.).border(1., DARK).background(Color::Literal(0xd7e7f6)).show(ui);
+                });
+                control_row(8.).size(FULL, 44.).padding_x(8.).show(ui, |ui| {
                     column().width(118.).gap(3.).show(ui, |ui| {
                         text("Moodboard").font_size(15.).weight(650).color(WHITE).show(ui);
                         text("Light and colour · 24 references").font_size(8.).color(MUTED).show(ui);
                     });
                     if count > 0 && selection_alpha > 0. {
-                        row().height(29.).padding_x(7.).gap(6.).align(Align::Center).radius(8.)
-                            .border(1., Color::Literal(0x36373b)).background(Color::Literal(0x2b2c30))
-                            .opacity(selection_alpha).show(ui, |ui| {
+                        control_row(6.).height(29.).padding_x(7.).radius(8.).border(1., Color::Literal(0x36373b))
+                            .background(Color::Literal(0x2b2c30)).opacity(selection_alpha).show(ui, |ui| {
                                 let count_label = [
                                     "",
                                     "1 tab selected",
@@ -208,15 +194,11 @@ fn tab_chip<'a>(
 }
 
 #[component]
+#[rustfmt::skip]
 fn avatar_stack(ui: &mut Ui<'_>) {
-    row().gap(1.).align(Align::Center).show(ui, |ui| {
+    control_row(1.).show(ui, |ui| {
         for tint in [0xcbe3dd, 0xdcd6ef, 0xefcfbd] {
-            box_()
-                .key(tint)
-                .size(16., 16.)
-                .radius(8.)
-                .background(Color::Literal(tint))
-                .show(ui);
+            box_().key(tint).square(16.).radius(8.).background(Color::Literal(tint)).show(ui);
         }
     });
 }
@@ -237,8 +219,8 @@ fn material_grid(ui: &mut Ui<'_>) {
                     let height = if samples.len() == 1 {
                         255.
                     } else if position == 0 { 112. } else { 137. };
-                    column().key(position).width_full().height(height).radius(8.).clip(true)
-                        .background(Color::Literal([0xd8d3c8, 0xca874b, 0xd8d6cf, 0xc1c7a6][index])).show(ui, |ui| {
+                    column().key(position).size(FULL, height).radius(8.).clip(true).background(Color::Literal(
+                        [0xd8d3c8, 0xca874b, 0xd8d6cf, 0xc1c7a6][index])).show(ui, |ui| {
                             #[cfg(not(target_arch = "wasm32"))]
                             let _ = shader(&plico::shader_asset!(
                             "../../assets/shaders/interaction/swatches.wgsl"

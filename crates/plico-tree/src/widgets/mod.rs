@@ -3,6 +3,135 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
+// All leaf builders can cross the same component boundary as a user's view.
+// Forward to the inherent method to keep one mount implementation, including
+// its response type, without requiring a trait import at existing leaf sites.
+macro_rules! leaf_component {
+    // A plain styled leaf needs no custom declaration logic.
+    (styled $ty:ty $(where $($bounds:tt)*)?) => {
+        impl $(<$($bounds)*>)? $ty {
+            $crate::impl_box_style_methods!(style);
+
+            pub fn show(self, ui: &mut $crate::Ui<'_>) {
+                ui.widget(self);
+            }
+        }
+        leaf_component!($ty => () $(where $($bounds)*)?);
+    };
+    ($ty:ty => $response:ty $(where $($bounds:tt)*)?) => {
+        impl $(<$($bounds)*>)? $crate::Component for $ty {
+            type Response = $response;
+
+            #[inline]
+            #[deny(unconditional_recursion)]
+            fn show(self, ui: &mut $crate::Ui<'_>) -> Self::Response {
+                Self::show(self, ui)
+            }
+        }
+    };
+}
+
+// A component is consumed once, at the same point as a normal child closure.
+// Keep the container's result shape (including Option and InnerResponse).
+macro_rules! child_component {
+    // Standard containers expose their own response alongside the child result.
+    (container) => {
+        child_component!($crate::InnerResponse<C::Response>);
+
+        pub fn show<R>(
+            self,
+            ui: &mut $crate::Ui<'_>,
+            children: impl FnOnce(&mut $crate::Ui<'_>) -> R,
+        ) -> $crate::InnerResponse<R> {
+            let (_, response, inner) = ui.container(self, children);
+            $crate::InnerResponse { inner, response }
+        }
+    };
+    ($output:ty) => {
+        child_component!(show => $output);
+    };
+    ($mount:ident => $output:ty) => {
+        /// Compose a child without borrowing the UI until the resulting component is shown.
+        /// Use a child closure for multiple children or access to the child context.
+        #[inline]
+        pub fn child<C: $crate::Component>(
+            self,
+            child: C,
+        ) -> impl $crate::Component<Response = $output> {
+            $crate::component_view(move |ui| self.$mount(ui, |ui| child.show(ui)))
+        }
+    };
+}
+
+/// Separate declaration identity from retained data. Rows and drag sources
+/// share this mount contract, but choose their own field invalidation rules.
+struct Keyed<W> {
+    key: Option<crate::Key>,
+    widget: W,
+}
+
+macro_rules! mount_keyed {
+    ($widget:ty) => {
+        $crate::widget::keyed_spec!($widget => ());
+
+        fn mount(self) -> (Self::Widget, ()) {
+            (self.widget, ())
+        }
+    };
+}
+
+// Compare a group in declaration order. On the first difference replace
+// the whole group, preserving the allocation of every field on a clean frame.
+macro_rules! update_fields {
+    ($current:ident, $next:ident, STYLE => $style:ident) => {
+        $current.$style.update($next.$style)
+    };
+    ($current:ident, $next:ident, SYNC => $($field:ident),+) => {{
+        $($current.$field = $next.$field;)+
+        $crate::DirtyFlags::empty()
+    }};
+    ($current:ident, $next:ident, $flags:ident => $($field:ident),+ $(,)?) => {
+        $crate::DirtyFlags::$flags.only_if(update_fields!($current, $next, $($field),+))
+    };
+    ($current:ident, $next:ident, $($field:ident),+ $(,)?) => {
+        if $($current.$field != $next.$field)||+ {
+            $($current.$field = $next.$field;)+
+            true
+        } else {
+            false
+        }
+    };
+}
+
+// Partition every input by the work it invalidates. STYLE delegates to
+// BoxStyle, SYNC refreshes event data without invalidating any caches.
+// A distinct widget can keep additional state that is initialized only once.
+macro_rules! retain_fields {
+    ($widget:ident { $($flags:ident => $($field:ident),+;)+ }) => {
+        retain_fields!(@mount $widget { $($($field,)+)+ });
+
+        fn update(self, widget: &mut Self::Widget) -> ($crate::DirtyFlags, ()) {
+            // No ".." here: adding a field requires choosing its invalidation.
+            let Self { $($($field: _,)+)+ } = &self;
+            let dirty = $crate::DirtyFlags::empty()
+                $(| update_fields!(widget, self, $flags => $($field),+))+;
+            (dirty, ())
+        }
+    };
+    (@mount Self { $($field:ident,)+ }) => {
+        $crate::widget::mount_self!();
+    };
+    (@mount $widget:ident { $($field:ident,)+ }) => {
+        type Widget = $widget;
+        type Response = ();
+
+        fn mount(self) -> (Self::Widget, ()) {
+            ($widget { $($field: self.$field,)+ ..Default::default() }, ())
+        }
+    };
+}
+
+mod axis;
 pub(crate) mod click_sequence;
 mod cloth;
 mod control_motion;
@@ -118,10 +247,8 @@ pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use choice::{Choice, choice};
 pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
 pub use context_menu::{ContextMenu, context_menu};
-pub use data::{
-    RubyText, grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
-};
-pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outline_table};
+pub use data::{RubyText, grid_view, link, pagination, ruby_text, settings_row, settings_section};
+pub use data_table::{DataTable, Outline, data_table, outline};
 mod date_range;
 pub use date_input::{DateInput, date_input};
 pub use date_range::{DateRange, DateRangeInput, RangeCalendar, date_range_input, range_calendar};
@@ -136,7 +263,7 @@ pub use drag::{
     drop_target_for,
 };
 pub use feedback::{Tone, alert, badge, notification};
-pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
+pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, control_row, divider, row, spacer};
 pub use form::{
     Field, FieldWidget, Fieldset, Form, FormWidget, PropertyField, field, fieldset, form,
     property_field,
@@ -150,9 +277,8 @@ pub use image::{
 };
 pub use image_flight::SharedImage;
 pub use indicator::{
-    Gauge, MeterLevels, MeterOptions, ProgressOptions, gauge, meter, meter_with, progress,
-    progress_bar, progress_ring, progress_ring_named, progress_ring_sized, progress_with, spinner,
-    spinner_with,
+    Gauge, MeterLevels, MeterOptions, ProgressBar, ProgressOptions, ProgressRing, Spinner, gauge,
+    progress_bar, progress_ring, spinner,
 };
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, password_input, text_area,
@@ -164,7 +290,8 @@ pub use intrinsic_table::{
     IntrinsicTable, IntrinsicTableCells, IntrinsicTableRows, intrinsic_table,
 };
 pub use kit::{
-    TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,
+    Panel, TableColumn, TableRow, Tag, chip, empty_state, panel, skeleton, stat, table_header,
+    table_row, tag, toast,
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use menu::{Menu, MenuItem, menu};
@@ -178,12 +305,14 @@ pub use navigation::{
 pub use number_input::{NumberInput, number_input};
 pub use numeric_text::{NumericText, numeric_text};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
+pub use overlays::{ToastViewport, ToggleButton, toast_host, toast_viewport, toggle_button};
 pub use panel_glass::BoundGlass;
 pub use popup::{AnchoredPopover, anchored_popover, popover_at};
 pub use range_slider::{RangeSlider, range_slider};
 pub use reveal::{Reveal, reveal};
-pub use scroll::{Scroll, ScrollAxis, ScrollWidget, VirtualListSnap, VirtualSnapTargets, scroll};
+pub use scroll::{
+    Scroll, ScrollAxis, ScrollViewport, ScrollWidget, VirtualListSnap, VirtualSnapTargets, scroll,
+};
 pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, radio_group, segment_button, segment_track, segmented, tabs};

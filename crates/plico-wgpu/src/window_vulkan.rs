@@ -169,34 +169,19 @@ impl Swap {
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST;
             #[cfg(test)]
             let image_usage = image_usage | wgpu::TextureUsages::COPY_SRC;
-            let desc = wgpu::TextureDescriptor {
-                label: Some("Plico preserved Vulkan image"),
+            let desc = crate::texture::descriptor_2d(
+                Some("Plico preserved Vulkan image"),
                 size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: cfg.format,
-                usage: image_usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            };
+                1,
+                cfg.format,
+                image_usage,
+            );
             let hal_usage = wgpu::TextureUses::COLOR_TARGET
                 | wgpu::TextureUses::PRESENT
                 | wgpu::TextureUses::COPY_DST;
             #[cfg(test)]
             let hal_usage = hal_usage | wgpu::TextureUses::COPY_SRC;
-            let haldesc = wgpu::hal::TextureDescriptor {
-                label: desc.label,
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: desc.dimension,
-                format: desc.format,
-                usage: hal_usage,
-                memory_flags: wgpu::hal::MemoryFlags::empty(),
-                texture_binding_view_dimension: None,
-                view_formats: Vec::new(),
-            };
+            let haldesc = crate::texture::hal_descriptor(&desc, hal_usage);
             let incremental_present = d
                 .enabled_device_extensions()
                 .contains(&ash::khr::incremental_present::NAME);

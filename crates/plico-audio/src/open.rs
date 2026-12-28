@@ -66,9 +66,9 @@ fn compressed(mut reader: impl AudioReader + 'static) -> Result<Box<dyn Decoder 
     let start = reader.stream_position()?;
     let end = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(start))?;
-    let length = end.checked_sub(start).ok_or(Error::Invalid {
-        reason: "invalid audio span",
-    })?;
+    let length = end
+        .checked_sub(start)
+        .ok_or(Error::invalid("invalid audio span"))?;
     let source = MediaSlice {
         reader,
         start,

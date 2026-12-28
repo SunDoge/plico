@@ -67,30 +67,25 @@ impl ImagesPage {
         });
         row().gap(8.).wrap(true).show(ui, |ui| {
             for (kind, label) in [(Format::WebP, "WebP"), (Format::Gif, "GIF")] {
-                if button(label).key(label).background(if format == kind { Color::Selection } else { Color::Control })
-                    .show(ui).clicked()
-                {
+                button(label).key(label).background(if format == kind { Color::Selection } else { Color::Control })
+                    .on_click(|| {
                     images.request(kind, false);
-                    ui.request_rebuild();
-                }
+                }).show(ui);
             }
             box_().grow(1.).show(ui);
             let paused = images.surface.paused();
             let playback = if paused { l.text("play", "Play") } else { l.text("pause", "Pause") };
-            if button(playback).disabled(!ready).show(ui).clicked() {
+            button(playback).disabled(!ready).on_click(|| {
                 images.surface.set_paused(!paused);
-                ui.request_rebuild();
-            }
-            if button(l.text("replay", "Replay")).disabled(!ready).show(ui).clicked() {
+            }).show(ui);
+            button(l.text("replay", "Replay")).disabled(!ready).on_click(|| {
                 images.surface.restart();
-                ui.request_rebuild();
-            }
-            if button(l.text("reload-from-network", "Reload from network")).show(ui).clicked() {
+            }).show(ui);
+            button(l.text("reload-from-network", "Reload from network")).on_click(|| {
                 images.request(format, true);
-                ui.request_rebuild();
-            }
+            }).show(ui);
         });
-        column().width_full().height(340.).clip(true).radius(14.).background(Color::Panel).center().show(ui, |ui| {
+        column().size(FULL, 340.).clip(true).radius(14.).background(Color::Panel).center().show(ui, |ui| {
             match &status {
                 ImageLoadStatus::Loading => {
                     text(l.text("downloading-and-decoding", "Downloading and decoding…")).color(Color::Muted)

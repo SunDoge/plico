@@ -1,7 +1,6 @@
 //! Opt-in diagnostic recording of retained native window frames.
 
-use plico_wgpu::RetainedFrameReadback;
-use plico_wgpu::WgpuWindow;
+use plico_wgpu::{RetainedFrameReadback, WgpuWindow};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -240,8 +239,10 @@ fn new_directory(root: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("could not reserve a recording directory"))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, plico_renderer::Defaults)]
+#[required(width, height)]
 struct Manifest {
+    #[initial(1)]
     version: u32,
     width: u32,
     height: u32,
@@ -258,15 +259,7 @@ fn write_recording(
     pending: Receiver<Job>,
     completed: mpsc::Sender<Option<RetainedFrameReadback>>,
 ) -> io::Result<()> {
-    let mut manifest = Manifest {
-        version: 1,
-        width,
-        height,
-        duration_us: 0,
-        dropped_busy: 0,
-        failed_readbacks: 0,
-        frames: Vec::new(),
-    };
+    let mut manifest = Manifest::with_defaults(width, height);
     for job in pending {
         match job {
             Job::Frame(sample, readback) => match readback.read() {
@@ -349,22 +342,11 @@ fn encode_mp4(directory: &Path, manifest: &Manifest) -> io::Result<()> {
             "0",
             "-i",
             "timeline.ffconcat",
-            "-vf",
-            "pad=ceil(iw/2)*2:ceil(ih/2)*2",
             "-fps_mode",
             "vfr",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "18",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-            "recording.tmp.mp4",
         ])
+        .args(crate::renderer::RECORDING_MP4_ARGS)
+        .arg("recording.tmp.mp4")
         .stdin(Stdio::null())
         .spawn()?
         .wait()?;

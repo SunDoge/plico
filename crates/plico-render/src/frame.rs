@@ -41,18 +41,13 @@ impl Frame<'_> {
         }
     }
 
-    pub fn exact(self) -> f64 {
-        self.index as f64 + self.subframe
-    }
-
-    /// Nonnegative elapsed time for the Plico clock. Use [`Self::seconds`]
-    /// to obtain signed time before a shifted sequence starts.
-    pub fn time(self) -> Duration {
-        Duration::from_secs_f64(self.seconds().max(0.))
-    }
-
-    pub fn seconds(self) -> f64 {
-        self.exact() / self.fps
+    plico::field_getters! {
+        (self);
+        exact: f64 => self.index as f64 + self.subframe,
+        /// Nonnegative elapsed time for the Plico clock. Use [`Self::seconds`]
+        /// to obtain signed time before a shifted sequence starts.
+        time: Duration => Duration::from_secs_f64(self.seconds().max(0.)),
+        seconds: f64 => self.exact() / self.fps,
     }
 
     pub fn progress(self) -> f64 {
@@ -149,7 +144,7 @@ impl Frame<'_> {
 
 /// A full-size composition layer stacked above earlier siblings.
 pub fn layer() -> Flex {
-    column().absolute(0., 0.).size_full()
+    column().absolute_fill()
 }
 
 #[cfg(test)]

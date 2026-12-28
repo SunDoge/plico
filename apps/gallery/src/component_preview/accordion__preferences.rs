@@ -7,17 +7,14 @@ use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || ([false, true, false, false], [false; 2]),
+    ui.local_value(([false, true, false, false], [false; 2]),
         |([advanced, general, privacy, keyboard], [verbose, share]), ui| {
             column().width_full().max_width(480.).gap(12.).show(ui, |ui| {
                 collapsible("Advanced options", advanced).show(ui, |ui| {
                     checkbox("Verbose logging", verbose).show(ui);
                 });
                 accordion().show(ui, |ui| {
-                    accordion_item("General", general).show(ui, |ui| {
-                        text("Startup, appearance and updates.").show(ui);
-                    });
+                    accordion_item("General", general).child(text("Startup, appearance and updates.")).show(ui);
                     accordion_item("Privacy", privacy).show(ui, |ui| {
                         checkbox("Share usage data", share).show(ui);
                     });

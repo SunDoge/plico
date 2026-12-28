@@ -204,9 +204,7 @@ impl WindowDevice {
         if self.is_available() {
             Ok(())
         } else {
-            Err(Error::Surface {
-                message: "window GPU device was lost".into(),
-            })
+            Err(Error::surface("window GPU device was lost"))
         }
     }
 }

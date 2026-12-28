@@ -28,22 +28,13 @@ impl Default for LivePose {
     }
 }
 
+#[derive(plico::Defaults)]
 pub(crate) struct LiveEffects {
     pub pose: LivePose,
+    #[initial(Animated::new(1.))]
     pub opacity: Animated,
     base: Presentation,
     sampled: Presentation,
-}
-
-impl Default for LiveEffects {
-    fn default() -> Self {
-        Self {
-            pose: LivePose::default(),
-            opacity: Animated::new(1.),
-            base: Presentation::default(),
-            sampled: Presentation::default(),
-        }
-    }
 }
 
 impl LiveEffects {

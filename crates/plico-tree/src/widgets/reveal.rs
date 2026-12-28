@@ -1,16 +1,12 @@
 //! Time-triggered reveal that reuses the child layout and paint fragments.
 
-use std::time::Duration;
+use crate::widget::prelude::*;
+use kurbo::Point;
 
-use kurbo::{Affine, Point};
-use plico_renderer::Scene;
-
-use crate::{
-    BoxConstraints, BoxStyle, Color, DirtyFlags, FlexDirection, LayoutCx, PaintCx, Size, Ui,
-    Widget, WidgetSpec, impl_box_style_methods,
-};
+use crate::FlexDirection;
 
 #[must_use = "call .show(ui, ...) to declare the content"]
+#[derive(Default)]
 pub struct Reveal {
     style: BoxStyle,
     timing: Option<(Duration, Duration)>,
@@ -23,11 +19,7 @@ pub struct RevealWidget {
 
 /// Keep one layout box while an optional entrance animates the content at paint time.
 pub fn reveal() -> Reveal {
-    Reveal {
-        style: BoxStyle::default(),
-        timing: None,
-        placeholder: None,
-    }
+    Reveal::default()
 }
 
 impl Reveal {
@@ -48,10 +40,6 @@ impl Reveal {
 impl Widget for RevealWidget {
     fn taffy_style(&self) -> taffy::Style {
         self.settings.style.to_taffy_flex(FlexDirection::Column)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        cx.layout_children(self.taffy_style(), constraints)
     }
 
     fn clips_children(&self) -> bool {
@@ -100,8 +88,6 @@ impl Widget for RevealWidget {
             }
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Reveal {

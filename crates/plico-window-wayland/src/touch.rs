@@ -1,10 +1,7 @@
 use super::*;
 use decor::{DecorationPress, DirectClick};
 mod frame;
-use plico_renderer::{
-    Point, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
-    TouchGeometry,
-};
+use plico_renderer::{Point, PointerEvent, PointerId, PointerPhase, TouchGeometry};
 use wayland_client::{
     Dispatch, Proxy, QueueHandle,
     protocol::{
@@ -58,31 +55,18 @@ impl Devices {
         if c.decoration.is_none()
             && let Some(w) = windows.get_mut(&c.key)
         {
-            let buttons = u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move));
+            let pointer = PointerId {
+                lo: id as u32,
+                hi: (1 << 29) | self.id,
+            };
+            let mut event =
+                PointerEvent::touch(phase, Point::new(c.pos.0, c.pos.1), pointer, c.primary);
+            event.properties.touch_geometry = c.geometry;
+            event.modifiers = self.input.modifiers;
             let press = self.input.press_serial(c.key, input::Origin::Touch(id));
             w.input_from(self.id)
                 .with_press_serial(press)
-                .push(UiEvent::Pointer(PointerEvent {
-                    phase,
-                    button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                        .then_some(PointerButton::Primary),
-                    buttons,
-                    position: Point {
-                        x: c.pos.0,
-                        y: c.pos.1,
-                    },
-                    modifiers: self.input.modifiers,
-                    properties: PointerProperties {
-                        id: PointerId {
-                            lo: id as u32,
-                            hi: (1 << 29) | self.id,
-                        },
-                        primary: c.primary,
-                        pointer_type: PointerType::Touch,
-                        touch_geometry: c.geometry,
-                        ..Default::default()
-                    },
-                }));
+                .push(UiEvent::Pointer(event));
         }
         if matches!(phase, PointerPhase::Cancel | PointerPhase::Up) {
             if c.primary {

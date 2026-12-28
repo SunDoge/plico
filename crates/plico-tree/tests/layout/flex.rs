@@ -1,95 +1,53 @@
-use std::time::Duration;
-
 use peniko::Brush;
-use plico::{Animation, BoxSizing, Easing, Edges, percent};
-use plico_renderer::PaintCommand;
-use plico_renderer::testing::draw_frame;
-use plico_tree::{Length, Size, TreeTester, prelude::*};
+use plico::{BoxSizing, Edges, percent};
 
-struct FlexDemo(fn(&mut Ui<'_>, bool), bool);
-
-impl TreeView for FlexDemo {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .align(Align::Start)
-            .show(ui, |ui| (self.0)(ui, self.1));
-    }
-}
-
-fn fixture(show: fn(&mut Ui<'_>, bool)) -> TreeTester<FlexDemo> {
-    TreeTester::with_viewport(FlexDemo(show, false), Size::new(400., 300.))
-}
-
-fn bounds(ui: &TreeTester<FlexDemo>, label: &str) -> [f32; 4] {
-    ui.find(label).unwrap().bounds
-}
+use super::*;
 
 #[test]
 fn flex_basis_auto_margin_self_alignment_and_four_edge_padding() {
-    let ui = fixture(|ui, _| {
-        row()
-            .width(400.)
-            .height(120.)
-            .align(Align::Start)
-            .padding_edges(Edges::new(10., 20., 30., 40.))
-            .gap(20.)
-            .show(ui, |ui| {
-                column()
-                    .flex_basis(80.)
-                    .height(20.)
-                    .group("First")
-                    .show(ui, |_| {});
-                column()
-                    .flex_basis(60.)
-                    .height(20.)
-                    .margin_left(Length::Auto)
-                    .align_self(Align::End)
-                    .group("Last")
-                    .show(ui, |_| {});
-            });
-    });
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, _: bool) {
+        row().size(400., 120.).align(Align::Start).padding([10., 20., 30., 40.]).gap(20.).show(ui, |ui| {
+            column().flex_basis(80.).height(20.).group("First").show_empty(ui);
+            column().flex_basis(60.).height(20.).margin_left(Length::Auto).align_self(Align::End).group("Last")
+                .show_empty(ui);
+        });
+    }
+
+    let ui = fixture(layout);
     assert_eq!(bounds(&ui, "First"), [40., 10., 120., 30.]);
     assert_eq!(bounds(&ui, "Last"), [320., 70., 380., 90.]);
 }
 
 #[test]
 fn positioned_children_land_flush_after_a_fractional_start() {
-    let mut ui = fixture(|ui, moved| {
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, moved: bool) {
         column().size(200., 100.).show(ui, |ui| {
             for (label, x, y) in [("Start", 0., 0.), ("End", 150.5, 74.5)] {
                 let (x, y) = if moved { (x, y) } else { (55.25, 20.75) };
-                column()
-                    .key(label)
-                    .absolute(x, y)
-                    .size(49.5, 25.5)
-                    .group(label)
-                    .show(ui, |_| {});
+                column().key(label).absolute(x, y).size(49.5, 25.5).group(label).show_empty(ui);
             }
         });
-    });
-    ui.source.update(|view| view.1 = true);
-    ui.frame();
+    }
+
+    let mut ui = fixture(layout);
+    ui.update(|view| view.changed = true);
     assert_eq!(bounds(&ui, "Start")[..2], [0., 0.]);
     assert_eq!(bounds(&ui, "End")[2..], [200., 100.]);
 }
 
 #[test]
 fn right_bottom_insets_and_aspect_ratio() {
-    let ui = fixture(|ui, _| {
-        column().width(400.).height(200.).show(ui, |ui| {
-            column()
-                .absolute_bottom_right(10., 20.)
-                .width(40.)
-                .height(30.)
-                .group("Pinned")
-                .show(ui, |_| {});
-            column()
-                .width(percent(50.))
-                .aspect_ratio(2.)
-                .group("Ratio")
-                .show(ui, |_| {});
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, _: bool) {
+        column().size(400., 200.).show(ui, |ui| {
+            column().absolute_bottom_right(10., 20.).size(40., 30.).group("Pinned").show_empty(ui);
+            column().width(percent(50.)).aspect_ratio(2.).group("Ratio").show_empty(ui);
         });
-    });
+    }
+
+    let ui = fixture(layout);
     assert_eq!(bounds(&ui, "Pinned"), [350., 150., 390., 180.]);
     assert_eq!(bounds(&ui, "Ratio"), [0., 0., 200., 100.]);
 }
@@ -98,16 +56,8 @@ fn right_bottom_insets_and_aspect_ratio() {
 fn reversed_row_preserves_physical_order() {
     let ui = fixture(|ui, _| {
         row().width(200.).reverse(true).gap(10.).show(ui, |ui| {
-            column()
-                .width(40.)
-                .height(30.)
-                .group("Right")
-                .show(ui, |_| {});
-            column()
-                .width(40.)
-                .height(30.)
-                .group("Left")
-                .show(ui, |_| {});
+            column().size(40., 30.).group("Right").show_empty(ui);
+            column().size(40., 30.).group("Left").show_empty(ui);
         });
     });
     assert!(bounds(&ui, "Right")[0] > bounds(&ui, "Left")[0]);
@@ -115,70 +65,54 @@ fn reversed_row_preserves_physical_order() {
 
 #[test]
 fn content_box_width_excludes_padding_and_border() {
-    let ui = fixture(|ui, _| {
-        column()
-            .width(100.)
-            .padding(10.)
-            .border(2., Color::Border)
-            .box_sizing(BoxSizing::ContentBox)
-            .group("Content box")
-            .show(ui, |ui| {
-                column()
-                    .width_full()
-                    .height(20.)
-                    .group("Inner width")
-                    .show(ui, |_| {});
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, _: bool) {
+        column().width(100.).padding(10.).border(2., Color::Border).box_sizing(BoxSizing::ContentBox)
+            .group("Content box").show(ui, |ui| {
+                column().size(FULL, 20.).group("Inner width").show_empty(ui);
             });
-    });
+    }
+
+    let ui = fixture(layout);
     assert_eq!(bounds(&ui, "Content box")[2], 124.);
     assert_eq!(bounds(&ui, "Inner width"), [12., 12., 112., 32.]);
 }
 
 #[test]
 fn percentage_bounds_and_conditional_removal() {
-    let mut ui = fixture(|ui, hidden| {
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, hidden: bool) {
         row().width(400.).show(ui, |ui| {
-            column()
-                .width(percent(90.))
-                .max_width(percent(60.))
-                .height(30.)
-                .group("Bounded")
-                .show(ui, |_| {});
+            column().width(percent(90.)).max_width(percent(60.)).height(30.).group("Bounded").show_empty(ui);
             if !hidden {
-                column()
-                    .width(30.)
-                    .height(30.)
-                    .group("Hidden")
-                    .show(ui, |_| {});
+                column().square(30.).group("Hidden").show_empty(ui);
             }
         });
-    });
+    }
+
+    let mut ui = fixture(layout);
     assert_eq!(bounds(&ui, "Bounded")[2], 240.);
     assert!(ui.find("Hidden").is_some());
-    ui.source.update(|view| view.1 = true);
-    ui.frame();
+    ui.update(|view| view.changed = true);
     assert!(ui.find("Hidden").is_none());
     assert_eq!(bounds(&ui, "Bounded")[2], 240.);
 }
 
 #[test]
 fn typed_percentage_and_edge_motion_use_virtual_clock() {
-    let mut ui = fixture(|ui, expanded| {
-        column().width(400.).height(160.).show(ui, |ui| {
-            column()
-                .width(percent(if expanded { 75. } else { 25. }))
-                .height(100.)
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, expanded: bool) {
+        column().size(400., 160.).show(ui, |ui| {
+            column().size(percent(if expanded { 75. } else { 25. }), 100.)
                 .padding_edges(Edges::all(if expanded { 30. } else { 10. }))
-                .animate_style(Animation::tween(Duration::from_millis(240), Easing::Linear))
-                .group("Animated")
-                .show(ui, |ui| {
-                    text("Content").show(ui);
-                });
+                .animate_style(Animation::tween(Duration::from_millis(240), Easing::Linear)).group("Animated")
+                .child(text("Content")).show(ui);
         });
-    });
+    }
+
+    let mut ui = fixture(layout);
     assert_eq!(bounds(&ui, "Animated")[2], 100.);
-    ui.source.update(|view| view.1 = true);
-    ui.frame();
+    ui.update(|view| view.changed = true);
     ui.advance(Duration::from_millis(120));
     assert_eq!(bounds(&ui, "Animated")[2], 200.);
     assert_eq!(bounds(&ui, "Content")[0], 20.);
@@ -189,25 +123,15 @@ fn typed_percentage_and_edge_motion_use_virtual_clock() {
 
 #[test]
 fn shaped_text_baselines_align_across_sizes_and_padding() {
-    let mut ui = fixture(|ui, _| {
-        row()
-            .width(400.)
-            .height(80.)
-            .align(Align::Baseline)
-            .gap(12.)
-            .show(ui, |ui| {
-                column().padding_top(5.).show(ui, |ui| {
-                    text("Small")
-                        .font_size(12.)
-                        .color(Color::Literal(0xff0000))
-                        .show(ui);
-                });
-                text("Large")
-                    .font_size(28.)
-                    .color(Color::Literal(0x0000ff))
-                    .show(ui);
-            });
-    });
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, _: bool) {
+        row().size(400., 80.).align(Align::Baseline).gap(12.).show(ui, |ui| {
+            column().padding_top(5.).child(text("Small").font_size(12.).color(Color::Literal(0xff0000))).show(ui);
+            text("Large").font_size(28.).color(Color::Literal(0x0000ff)).show(ui);
+        });
+    }
+
+    let mut ui = fixture(layout);
     let scene = ui.scene.flattened();
     let baseline = |channel| {
         scene
@@ -235,39 +159,27 @@ fn shaped_text_baselines_align_across_sizes_and_padding() {
 
 #[test]
 fn nested_grid_and_flex_relayout_after_style_edit_and_resize() {
-    let mut ui = fixture(|ui, grown| {
-        grid()
-            .width_full()
-            .grid_columns([fr(1.); 2])
-            .show(ui, |ui| {
-                row().width_full().height(80.).show(ui, |ui| {
-                    column()
-                        .width(if grown { 60. } else { 20. })
-                        .height_full()
-                        .show(ui, |ui| {
-                            if !grown {
-                                column()
-                                    .absolute_bottom_right(4., 4.)
-                                    .width(8.)
-                                    .height(8.)
-                                    .group("Absolute child")
-                                    .show(ui, |_| {});
-                            }
-                        });
-                    column()
-                        .grow(1.)
-                        .height(20.)
-                        .group("Remaining width")
-                        .show(ui, |_| {});
+    #[rustfmt::skip]
+    fn layout(ui: &mut Ui<'_>, grown: bool) {
+        grid().width_full().grid_columns([fr(1.); 2]).show(ui, |ui| {
+            row().size(FULL, 80.).show(ui, |ui| {
+                column().size(if grown { 60. } else { 20. }, FULL).show(ui, |ui| {
+                    if !grown {
+                        column().absolute_bottom_right(4., 4.).square(8.).group("Absolute child")
+                            .show_empty(ui);
+                    }
                 });
-                column().height(10.).group("Second track").show(ui, |_| {});
+                column().grow(1.).height(20.).group("Remaining width").show_empty(ui);
             });
-    });
+            column().height(10.).group("Second track").show_empty(ui);
+        });
+    }
+
+    let mut ui = fixture(layout);
 
     assert_eq!(bounds(&ui, "Remaining width"), [20., 0., 200., 20.]);
     assert_eq!(bounds(&ui, "Absolute child"), [8., 68., 16., 76.]);
-    ui.source.update(|view| view.1 = true);
-    ui.frame();
+    ui.update(|view| view.changed = true);
     assert!(ui.find("Absolute child").is_none());
     assert_eq!(bounds(&ui, "Remaining width"), [60., 0., 200., 20.]);
     ui.resize(500, 300);
@@ -281,11 +193,7 @@ fn nested_grid_and_flex_relayout_after_style_edit_and_resize() {
 fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
     let mut ui = fixture(|ui, _| {
         row().height(44.).align(Align::Center).show(ui, |ui| {
-            column()
-                .width(20.)
-                .height(17.)
-                .group("Centered")
-                .show(ui, |_| {});
+            column().size(20., 17.).group("Centered").show_empty(ui);
         });
     });
     let at_one_x = bounds(&ui, "Centered");
@@ -297,20 +205,14 @@ fn hidpi_normal_layout_still_rounds_to_logical_pixels() {
 #[test]
 fn resizing_flexes_matches_fresh_layout_after_width_and_style_changes() {
     const LABEL: &str = "A responsive label with several words that can wrap";
+    #[rustfmt::skip]
     fn show(ui: &mut Ui<'_>, wide: bool) {
         row().width_full().align(Align::Start).show(ui, |ui| {
-            column()
-                .width(if wide { percent(72.) } else { percent(42.) })
-                .group("Panel")
-                .show(ui, |ui| {
-                    text(LABEL).font_size(if wide { 18. } else { 14. }).show(ui);
-                    box_()
-                        .width_full()
-                        .height(3.)
-                        .background(Color::Accent)
-                        .show(ui);
-                });
-            row().grow(1.).height(24.).group("Rest").show(ui, |_| {});
+            column().width(if wide { percent(72.) } else { percent(42.) }).group("Panel").show(ui, |ui| {
+                text(LABEL).font_size(if wide { 18. } else { 14. }).show(ui);
+                box_().size(FULL, 3.).background(Color::Accent).show(ui);
+            });
+            row().grow(1.).height(24.).group("Rest").show_empty(ui);
         });
     }
     let mut ui = fixture(show);
@@ -321,10 +223,16 @@ fn resizing_flexes_matches_fresh_layout_after_width_and_style_changes() {
         (240, true),
         (400, false),
     ] {
-        ui.source.update(|view| view.1 = wide);
+        ui.source.update(|view| view.changed = wide);
         ui.resize(width, 300);
         ui.frame();
-        let fresh = TreeTester::with_viewport(FlexDemo(show, wide), Size::new(width as f32, 300.));
+        let fresh = TreeTester::with_viewport(
+            Layout {
+                content: show,
+                changed: wide,
+            },
+            (width as f32, 300.),
+        );
         for label in ["Panel", LABEL, "Rest"] {
             assert_eq!(
                 bounds(&ui, label),
@@ -425,5 +333,39 @@ fn fitting_labels_reuse_natural_width_but_keep_width_sensitive_probes() {
         }
         let (_, calls) = measure(natural.0.width / 2.);
         assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+#[rustfmt::skip]
+fn explicit_zero_overrides_themed_spacing_without_changing_unset_defaults() {
+    use plico_tree::widgets::{ButtonWidget, ModalWidget, TextInputWidget};
+    let mut ui = fixture(|ui, zero| {
+        let mut value = String::new();
+        let action = button("Apply");
+        let field = text_input("Filter", &mut value);
+        let panel = modal("Confirm", true);
+        if zero {
+            action.padding(0.).radius(0.).show(ui);
+            field.padding_x(0.).radius(0.).border(0., Color::Border).show(ui);
+            panel.padding(0.).radius(0.).gap(0.).show(ui, |_| {});
+        } else {
+            action.show(ui);
+            field.show(ui);
+            panel.show(ui, |_| {});
+        }
+    });
+    for zero in [false, true, false] {
+        ui.update(|view| view.changed = zero);
+        let tree = &ui.source.tree;
+        let action = tree.widgets::<ButtonWidget>().next().unwrap().1;
+        let field = tree.widgets::<TextInputWidget>().next().unwrap().1;
+        let panel = tree.widgets::<ModalWidget>().next().unwrap().1;
+        for style in [action.style, field.style, panel.style] {
+            assert_eq!(style.padding == Edges::all(0.), zero);
+            assert_eq!(style.radius == 0., zero);
+        }
+        assert_eq!(field.style.border_width == 0., zero);
+        assert_eq!(panel.style.gap == 0., zero);
     }
 }

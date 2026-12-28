@@ -1,4 +1,4 @@
-use super::{Fixture as View, UI};
+use super::Fixture as View;
 use plico::{CalendarDate, CalendarState, Direction, WeekStart};
 use plico_tree::{Size, prelude::*};
 
@@ -30,6 +30,7 @@ pub(super) enum Fixture {
 }
 
 impl Fixture {
+    #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
         match self {
             Self::Keyboard { state, direction } => {
@@ -39,9 +40,7 @@ impl Fixture {
                 button("After calendar").show(ui);
             }
             Self::Date { day } => {
-                date_input("Birthday", day)
-                    .width(Length::Percent(100.))
-                    .show(ui);
+                date_input("Birthday", day).width(Length::Percent(100.)).show(ui);
             }
             Self::Browse {
                 state,
@@ -57,10 +56,7 @@ impl Fixture {
             }
             Self::TwoCards { single, range } => {
                 row().gap(24.).show(ui, |ui| {
-                    calendar(single)
-                        .browse(true)
-                        .week_start(WeekStart::Sunday)
-                        .show(ui);
+                    calendar(single).browse(true).week_start(WeekStart::Sunday).show(ui);
                     calendar(range).week_start(WeekStart::Monday).show(ui);
                 });
             }
@@ -78,7 +74,7 @@ pub fn mount_calendar_keyboard(day: u32, rtl: bool) {
     let selected = date(day);
     Fixture::Keyboard {
         state: CalendarState::new(selected).with_selected(selected),
-        direction: if rtl { Direction::Rtl } else { Direction::Ltr },
+        direction: Direction::from_rtl(rtl),
     }
     .mount(400, 330)
 }
@@ -142,7 +138,7 @@ impl From<&CalendarState> for CalendarCardState {
 }
 
 fn read<T>(get: impl FnOnce(&Fixture) -> T) -> T {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    super::with_ui(|ui| match ui.view() {
         View::Calendar(f) => get(f),
         _ => panic!("mount calendar first"),
     })

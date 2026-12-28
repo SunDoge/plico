@@ -62,60 +62,37 @@ impl Targets {
     }
 }
 
+#[rustfmt::skip]
 pub fn show(
     ui: &mut Ui<'_>,
     state: ReaderState,
     selected: &mut bool,
     #[cfg(feature = "reader-service")] services: &mut super::service::ReaderServices,
 ) -> Targets {
-    let marker = if TREE_REVISION % 2 == 0 {
-        0xcc2233
-    } else {
-        0x22cc55
-    };
-    let mark = row()
-        .gap(8.)
-        .height(32.)
-        .align(Align::Center)
-        .show(ui, |ui| {
-            column()
-                .size(32., 32.)
-                .background(Color::Literal(marker))
-                .show(ui, |_| {});
-            #[cfg(feature = "reader-service")]
-            text_fmt(format_args!("Page {} · zoom {}%", state.page, state.zoom)).show(ui);
-            #[cfg(not(feature = "reader-service"))]
-            text_fmt(format_args!(
-                "Page {} · zoom {}% · OCR {}%",
-                state.page, state.zoom, state.progress
-            ))
-            .show(ui);
-            let (mark, response) = button(if *selected { "Marked" } else { "Mark" }).show_id(ui);
-            if response.clicked() {
-                *selected = !*selected;
-            }
-            mark
-        })
-        .inner;
+    let marker = if TREE_REVISION % 2 == 0 { 0xcc2233 } else { 0x22cc55 };
+    let mark = control_row(8.).height(32.).show(ui, |ui| {
+        box_().square(32.).background(Color::Literal(marker)).show(ui);
+        #[cfg(feature = "reader-service")]
+        text_fmt(format_args!("Page {} · zoom {}%", state.page, state.zoom)).show(ui);
+        #[cfg(not(feature = "reader-service"))]
+        text_fmt(format_args!(
+            "Page {} · zoom {}% · OCR {}%",
+            state.page, state.zoom, state.progress
+        )).show(ui);
+        let (mark, response) = button(if *selected { "Marked" } else { "Mark" }).show_id(ui);
+        if response.clicked() {
+            *selected = !*selected;
+        }
+        mark
+    }).inner;
     #[cfg(feature = "reader-service")]
-    let analyze = row()
-        .gap(8.)
-        .align(Align::Center)
-        .show(ui, |ui| super::service::show(ui, state.image, services))
-        .inner;
-    column()
-        .position(Position::Relative)
-        .size(376., 480.)
-        .show(ui, |ui| {
-            for index in 0..state.regions {
-                column()
-                    .key(index)
-                    .absolute((index * 47 % 320) as f32, (index * 59 % 450) as f32)
-                    .size(24., 14.)
-                    .border(1., Color::Literal(0x2c83e4))
-                    .show(ui, |_| {});
-            }
-        });
+    let analyze = control_row(8.).show(ui, |ui| super::service::show(ui, state.image, services)).inner;
+    column().position(Position::Relative).size(376., 480.).show(ui, |ui| {
+        for index in 0..state.regions {
+            box_().key(index).absolute((index * 47 % 320) as f32, (index * 59 % 450) as f32).size(24., 14.)
+                .border(1., Color::Literal(0x2c83e4)).show(ui);
+        }
+    });
     Targets {
         mark: Some(mark),
         #[cfg(feature = "reader-service")]

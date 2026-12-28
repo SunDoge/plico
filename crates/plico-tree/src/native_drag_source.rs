@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use kurbo::{Point, Rect};
+use kurbo::Point;
 use plico::{
     DragImage, DropAction, NativeDragOptions, NativeDragOutcome, NativeDragPreview,
     NativeDragRequest, transfer::Data,
@@ -212,12 +212,7 @@ impl TreeInner {
     }
 
     fn drag_preview(&self, id: NodeId, grab: Point) -> Option<NativeDragPreview> {
-        let mut bounds = self.rect_of(id)?.intersect(Rect::new(
-            0.,
-            0.,
-            f64::from(self.viewport.width),
-            f64::from(self.viewport.height),
-        ));
+        let mut bounds = self.rect_of(id)?.intersect(self.viewport.to_rect());
         let mut parent = self.get_pod(id)?.parent;
         while let Some(id) = parent {
             let pod = self.get_pod(id)?;

@@ -1,8 +1,5 @@
-use std::time::Duration;
-
 use plico::{ImageAsset, SvgAsset};
-use plico_renderer::{FrameSource, PaintCommand, SemanticRole, UiEvent, WindowMetrics};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 static SHORE: ImageAsset =
     ImageAsset::new(include_bytes!("../../../apps/framebank/assets/shore.jpg"));
@@ -22,6 +19,7 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
         let (photo, symbol, label) = if self.changed {
@@ -30,57 +28,35 @@ impl TreeView for Demo {
             (&SHORE, &SQUARE, "Square")
         };
         column().align(Align::Center).show(ui, |ui| {
-            image(photo)
-                .size(64., 64.)
-                .cover(true)
-                .radius(8.)
-                .content_transition()
-                .show(ui);
-            icon(symbol)
-                .size(40., 40.)
-                .aria_label(label)
-                .content_transition()
-                .show(ui);
+            image(photo).square(64.).cover(true).radius(8.).content_transition().show(ui);
+            icon(symbol).square(40.).aria_label(label).content_transition().show(ui);
         });
     }
 }
 
 fn photo_alphas(tester: &TreeTester<Demo>) -> Vec<f32> {
-    tester
-        .scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Fill {
-                brush: peniko::Brush::Image(brush),
-                ..
-            } => Some(brush.sampler.alpha),
-            _ => None,
-        })
-        .collect()
+    tester.scene.collect_commands(|command| match command {
+        PaintCommand::Fill {
+            brush: peniko::Brush::Image(brush),
+            ..
+        } => Some(brush.sampler.alpha),
+        _ => None,
+    })
 }
 
 fn icon_scales(tester: &TreeTester<Demo>) -> Vec<f64> {
-    tester
-        .scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::FilteredPicture {
-                source: plico_renderer::PictureSource::Svg(_),
-                transform,
-                ..
-            } => Some(transform.as_coeffs()[0]),
-            _ => None,
-        })
-        .collect()
+    tester.scene.collect_commands(|command| match command {
+        PaintCommand::FilteredPicture {
+            source: plico_renderer::PictureSource::Svg(_),
+            transform,
+            ..
+        } => Some(transform.as_coeffs()[0]),
+        _ => None,
+    })
 }
 
 fn change(tester: &mut TreeTester<Demo>) {
-    tester.source.update(|view| view.changed = true);
-    tester.frame();
+    tester.update(|view| view.changed = true);
     assert!(tester.frame_pending());
 }
 
@@ -122,10 +98,9 @@ fn replacements_sample_in_paint_and_clear_after_settling() {
 #[test]
 fn reduced_motion_preserves_the_fade_at_full_icon_size() {
     let mut tester = TreeTester::new(Demo::default());
-    tester.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    tester.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     change(&mut tester);
     tester.advance(Duration::from_millis(60));
     assert_eq!(icon_scales(&tester), [4., 4.]);
@@ -148,6 +123,7 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
     }
 
     impl TreeView for Route {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.declarations += 1;
             column().size_full().show(ui, |ui| {
@@ -155,16 +131,9 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
                 if self.detail {
                     picture.absolute(250., 100.).size(360., 240.).show(ui);
                 } else {
-                    picture
-                        .absolute(20. + self.shift, 40.)
-                        .size(120., 90.)
-                        .show(ui);
+                    picture.absolute(20. + self.shift, 40.).size(120., 90.).show(ui);
                 }
-                box_()
-                    .absolute(135., 40.)
-                    .size(120., 90.)
-                    .background(Color::Accent)
-                    .show(ui);
+                box_().absolute(135., 40.).size(120., 90.).background(Color::Accent).show(ui);
             });
         }
     }
@@ -172,10 +141,7 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
     fn clip_bounds(t: &TreeTester<Route>) -> kurbo::Rect {
         use kurbo::Shape;
         t.scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| match command {
+            .find_command_map(|command| match command {
                 PaintCommand::PushClip { clip, transform } => {
                     Some(transform.transform_rect_bbox(clip.bounding_box()))
                 }
@@ -185,15 +151,13 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
     }
 
     let mut t = TreeTester::new(Route::default());
-    t.source.update(|view| view.shift = 18.);
-    t.frame();
+    t.update(|view| view.shift = 18.);
     let thumbnail = clip_bounds(&t);
     assert_eq!(thumbnail.x0, 38.);
-    t.source.update(|view| {
+    t.update(|view| {
         view.shared.retarget(SpringOptions::SMOOTH);
         view.detail = true;
     });
-    t.frame();
     assert_eq!(clip_bounds(&t), thumbnail);
     assert!(t.frame_pending());
     let declarations = t.view().declarations;
@@ -222,25 +186,22 @@ fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
     assert!(clip > sibling, "the flight paints above ordinary siblings");
     assert_eq!(t.view().declarations, declarations);
 
-    t.source.update(|view| {
+    t.update(|view| {
         view.shared.retarget(SpringOptions::SMOOTH);
         view.detail = false;
     });
-    t.frame();
     assert!((clip_bounds(&t).x0 - moving.x0).abs() < 0.01);
     assert!(t.frame_pending());
     assert!(t.settle_for(120, Duration::from_millis(16)));
     assert_eq!(clip_bounds(&t), thumbnail);
 
-    t.source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
-    t.source.update(|view| {
+    t.handle_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
+    t.update(|view| {
         view.shared.retarget(SpringOptions::SMOOTH);
         view.detail = true;
     });
-    t.frame();
     assert_eq!(clip_bounds(&t), kurbo::Rect::new(250., 100., 610., 340.));
     assert!(!t.frame_pending());
 }
@@ -252,21 +213,15 @@ fn svg_spin_uses_the_paint_clock_across_redeclarations() {
         declarations: usize,
     }
     impl TreeView for Spinner {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.declarations += 1;
-            icon(&SQUARE)
-                .size(24., 24.)
-                .rotate(30.)
-                .spin(self.period)
-                .show(ui);
+            icon(&SQUARE).square(24.).rotate(30.).spin(self.period).show(ui);
         }
     }
     fn ticks(t: &TreeTester<Spinner>) -> u16 {
         t.scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|cmd| match cmd {
+            .find_command_map(|cmd| match cmd {
                 PaintCommand::FilteredPicture {
                     source:
                         plico_renderer::PictureSource::SpinningSvg(_, ticks)
@@ -288,20 +243,16 @@ fn svg_spin_uses_the_paint_clock_across_redeclarations() {
     assert_eq!(ticks(&t), 120 * 16);
     assert_eq!(t.view().declarations, initial);
     assert_eq!(t.source.tree.last_layout_runs(), 0);
-    t.source.update(|_| {});
-    t.frame();
+    t.update(|_| {});
     assert_eq!(ticks(&t), 120 * 16);
     t.advance(Duration::from_millis(750));
     assert_eq!(ticks(&t), 30 * 16);
-    t.source.update(|view| view.period = Duration::ZERO);
-    t.frame();
+    t.update(|view| view.period = Duration::ZERO);
     assert!(!t.frame_pending());
-    t.source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
-    t.source.update(|view| view.period = Duration::from_secs(1));
-    t.frame();
+    t.handle_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
+    t.update(|view| view.period = Duration::from_secs(1));
     assert_eq!(ticks(&t), 30 * 16);
     assert!(!t.frame_pending());
 }

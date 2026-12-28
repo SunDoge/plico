@@ -42,12 +42,13 @@ fn hosted_editor_focus_routes_key_and_exposes_current_value() {
         assert_eq!(host.handle_event(event).text_input, Some(true));
     }
     let primary = Modifiers::PRIMARY;
-    assert!(host.handle_event(key("b", primary)).handled);
+    host.handle_event(key("b", primary)).assert_handled();
     assert_eq!(
         document.formatting().inline(InlineFormat::Bold),
         plico_editor::richtext::FormatState::On
     );
-    assert!(host.handle_event(UiEvent::TextInput("编辑".into())).handled);
+    host.handle_event(UiEvent::TextInput("编辑".into()))
+        .assert_handled();
     frames.draw(&mut host);
     let snapshot = host.semantic_snapshot().unwrap();
     assert_eq!(snapshot.focus, Some(note_id));
@@ -78,18 +79,14 @@ fn tab_follows_window_order_and_list_indentation_stays_in_the_editor() {
         frames.draw(&mut host);
         let snapshot = host.semantic_snapshot().unwrap();
         let focus = snapshot.focus.unwrap();
-        let node = snapshot
-            .exposed_nodes()
-            .into_iter()
-            .find(|node| node.id == focus)
-            .unwrap();
+        let node = snapshot.exposed().find(|node| node.id == focus).unwrap();
         assert_eq!(node.label.as_deref(), Some(label));
     }
     document.toggle_list(ListKind::Bullets);
     let response = host.handle_event(key("Tab", Modifiers::empty()));
     assert!(response.handled && response.text_input == Some(true));
     assert_eq!(document.text().paragraph(0).unwrap().style.indent, 1);
-    assert_eq!(host.ime_state().unwrap().surrounding_text, "Note");
+    assert_eq!(host.ime_state().unwrap().input.surrounding_text, "Note");
 }
 
 #[test]

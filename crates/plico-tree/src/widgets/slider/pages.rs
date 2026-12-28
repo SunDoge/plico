@@ -1,6 +1,6 @@
 use super::slider;
-use crate::{Color, PaintCx, Scene, Ui, style::resolve_color};
-use kurbo::{Circle, Rect, RoundedRect, Stroke};
+use crate::{Color, PaintCx, Scene, Ui};
+use kurbo::{Circle, Rect, RoundedRect};
 
 /// Zero-based binding with a one-based accessible range. Hide the indicator
 /// when there is no alternative page. The host owns the collection.
@@ -16,21 +16,20 @@ pub struct PageControl<'a> {
 }
 
 impl PageControl<'_> {
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui) -> bool {
         if self.count < 2 {
             return false;
         }
         let dots = Dots {
             count: self.count,
-            rtl: ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl),
+            rtl: ui.direction().is_rtl(),
         };
         let current = (*self.page).min(self.count - 1);
         let mut value = (current + 1) as f64;
-        let mut control = slider(self.label, &mut value, 1. ..=self.count as f64)
-            .step(1.)
-            .width(dots.visible() as f32 * 14.)
-            .height(24.);
-        control.pages = Some(dots);
+        let mut control = slider(self.label, &mut value, 1. ..=self.count as f64).step(1.)
+            .width(dots.visible() as f32 * 14.).height(24.);
+        control.face = super::Face::Pages(dots, Dots::paint);
         control.show(ui);
         let next = (value as usize).saturating_sub(1).min(self.count - 1);
         if next == current {
@@ -41,6 +40,8 @@ impl PageControl<'_> {
         true
     }
 }
+
+leaf_component!(PageControl<'_> => bool);
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Dots {
@@ -81,28 +82,21 @@ impl Dots {
                 rect.x0 + offset
             };
             let ink = if active {
-                resolve_color(cx.theme(), Color::Foreground)
+                cx.color(Color::Foreground)
             } else {
-                resolve_color(cx.theme(), Color::Muted).multiply_alpha(
-                    if cx.display_preferences().high_contrast {
+                cx.color(Color::Muted)
+                    .multiply_alpha(if cx.display_preferences().high_contrast {
                         0.8
                     } else {
                         0.42
-                    },
-                )
+                    })
             };
             scene.fill_shape(
                 ink,
                 &Circle::new((x, rect.center().y), radius.min(pitch * 0.45)),
             );
         }
-        if cx.focus_visible() {
-            scene.stroke_shape(
-                &Stroke::new(2.),
-                resolve_color(cx.theme(), Color::Focus),
-                &RoundedRect::from_rect(rect.inset(-1.), 11.),
-            );
-        }
+        cx.paint_focus_outline(scene, &RoundedRect::from_rect(rect.inset(-1.), 11.), 2.);
     }
 }
 

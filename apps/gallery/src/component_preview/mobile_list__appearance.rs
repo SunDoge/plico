@@ -4,31 +4,23 @@
 use plico_tree::prelude::*;
 use plico_tree::widgets::mobile::{self, Look, RowOptions};
 
+#[derive(plico::Defaults)]
 struct State {
     appearance: usize,
+    #[initial(true)]
     online: bool,
     privacy: bool,
-}
-
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            appearance: 0,
-            online: true,
-            privacy: false,
-        }
-    }
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
-        column().width_percent(100.).gap(12.).show(ui, |ui| {
+        column().width_full().gap(12.).show(ui, |ui| {
             segmented(&mut state.appearance, &["System", "Cupertino", "Material"]).aria_label("Appearance").show(ui);
             let look = [Look::Automatic, Look::Cupertino, Look::Material][state.appearance];
             mobile::with_look(ui, look, |ui| {
-                row().align(Align::Center).gap(8.).show(ui, |ui| {
+                control_row(8.).show(ui, |ui| {
                     text("Notifications").show(ui);
                     mobile::mobile_switch("Allow notifications", &mut state.online, Look::Automatic).show(ui);
                 });

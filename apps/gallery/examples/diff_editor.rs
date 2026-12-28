@@ -19,7 +19,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
         fn show(&mut self, ui: &mut Ui<'_>) {
             let height = (ui.viewport_size()[1] - 135.).max(120.);
             column().width_full().padding(16.).gap(12.).show(ui, |ui| {
-                row().gap(10.).align(Align::Center).show(ui, |ui| {
+                control_row(10.).show(ui, |ui| {
                     segmented(&mut self.layout, &["Split", "Unified"]).show(ui);
                     checkbox("Wrap lines", &mut self.diff.wrap).show(ui);
                 });
@@ -52,9 +52,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
         .clipboard()
         .run_source(
             source,
-            WindowOptions::new()
-                .title("Plico · Editable diff")
-                .initial_inner_size(1000, 600),
+            WindowOptions::titled("Plico · Editable diff", 1000, 600),
         )
 }
 

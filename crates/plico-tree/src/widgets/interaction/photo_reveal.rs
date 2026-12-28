@@ -1,5 +1,6 @@
 //! Draw an expanding, bowed photo inside a fixed cover surface.
 
+use crate::Component;
 use plico::{ImageAsset, ImageFit};
 
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
 /// Paint a photo reveal inside a bounded container. Both parameters range from
 /// zero to one, and the settled pose uses ordinary image rendering.
 #[component]
+#[rustfmt::skip]
 pub fn photo_reveal(
     ui: &mut Ui<'_>,
     photo: &ImageAsset,
@@ -26,30 +28,16 @@ pub fn photo_reveal(
         const REVEAL: plico::ShaderAsset =
             plico::shader_asset!("photo_reveal.wgsl").read_backdrop();
         let [r, g, b, _] = resolve_color(ui.theme(), matte).components;
-        column()
-            .size_full()
-            .position(Position::Relative)
-            .background(matte)
-            .show(ui, |ui| {
-                image(photo).size_full().fit(ImageFit::Cover).show(ui);
-                let _ = shader(&REVEAL)
-                    .absolute(0., 0.)
-                    .size_full()
-                    .values(&[extent, saturation, r, g, b])
-                    .show(ui);
-            });
+        column().size_full().position(Position::Relative).background(matte).show(ui, |ui| {
+            image(photo).size_full().fit(ImageFit::Cover).show(ui);
+            let _ = shader(&REVEAL).absolute_fill().values(&[extent, saturation, r, g, b]).show(ui);
+        });
         return;
     }
-    column()
-        .size_full()
-        .center()
-        .background(matte)
-        .show(ui, |ui| {
-            image(photo)
-                .width(Length::Percent(22. + 78. * extent))
-                .height(Length::Percent(24. + 76. * extent))
-                .fit(ImageFit::Cover)
-                .grayscale(saturation < 0.5)
-                .show(ui);
-        });
+    column().size_full().center().background(matte).child(
+        image(photo).size(
+            Length::Percent(22. + 78. * extent),
+            Length::Percent(24. + 76. * extent),
+        ).fit(ImageFit::Cover).grayscale(saturation < 0.5),
+    ).show(ui);
 }

@@ -1,5 +1,7 @@
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
+use plico_renderer::{
+    FrameSource, Scene, SemanticAction, SemanticRole, TextContext, testing::draw_frame,
+};
 use plico_tree::TreeSource;
 use std::time::Duration;
 
@@ -44,9 +46,13 @@ fn check(page: Page) {
 
         split.prepare_layout(&mut split_text, 640, 740).unwrap();
         split.paint_scene(&mut left, &mut split_text, (640, 740), 1.);
-        let (count, ..) = combined
-            .render_frame(&mut right, &mut combined_text, (640, 740), 1.)
-            .unwrap();
+        let (count, ..) = draw_frame(
+            &mut combined,
+            &mut right,
+            &mut combined_text,
+            (640, 740),
+            1.,
+        );
         assert!(count > 0, "combined frame must report retained nodes");
 
         let left_pixels =

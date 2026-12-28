@@ -2,16 +2,17 @@
 //! at e577a4d7 (MIT, third_party/mygo-LICENSE).
 
 mod sidebar;
+use crate::Component;
 pub use sidebar::{
     Sidebar, SidebarChoice, SidebarEntry, SidebarSection, sidebar, sidebar_choice, sidebar_entry,
     sidebar_section,
 };
 
-use plico::{Direction, Localizer, icons};
+use plico::icons;
 use plico_renderer::SemanticRole;
-use std::{borrow::Cow, rc::Rc};
+use std::borrow::Cow;
 
-use super::{Button, button_base, icon, row, text};
+use super::{Button, button_base, control_row, icon, row, text};
 use crate::{Align, Color, Length, Ui};
 
 #[must_use = "call .show(ui) to render"]
@@ -31,87 +32,44 @@ impl<'a> Breadcrumbs<'a> {
     }
 
     /// Returns the ancestor the user activated, including repeated activations.
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> Option<usize> {
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-        let locale = ui.env::<Rc<dyn Localizer>>().cloned();
+        let direction = ui.direction();
+        let locale = ui.inherited_localizer();
         let label = self.label.unwrap_or_else(|| {
             let locale = locale.as_deref().unwrap_or_else(|| plico::english());
-            locale
-                .text("breadcrumbs", "Breadcrumbs")
-                .into_owned()
-                .into()
+            locale.text("breadcrumbs", "Breadcrumbs").into_owned().into()
         });
         let metrics = ui.theme().metrics;
         let half = f32::from(metrics.spacing) * 0.5;
-        let chevron = if direction == Direction::Rtl {
-            &icons::CHEVRON_LEFT
-        } else {
-            &icons::CHEVRON_RIGHT
-        };
-        row()
-            .max_width(Length::Percent(100.))
-            .min_width(0.)
-            .gap(half)
-            .align(Align::Center)
-            .direction(direction)
-            .named_semantics(SemanticRole::Navigation, label.into_owned())
-            .show(ui, |ui| {
+        let chevron = if direction.is_rtl() { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT };
+        control_row(half).max_width(Length::Percent(100.)).min_width(0.).direction(direction)
+            .named_semantics(SemanticRole::Navigation, label.into_owned()).show(ui, |ui| {
                 let mut choice = None;
                 for (index, &item) in self.items.iter().enumerate() {
                     if index > 0 {
-                        row()
-                            .key(("separator", index))
-                            .size(half * 6., half * 6.)
-                            .shrink(0.)
-                            .align(Align::Center)
-                            .show(ui, |ui| {
-                                icon(chevron)
-                                    .size(half * 6., half * 6.)
-                                    .color(Color::Muted)
-                                    .show(ui);
-                            });
+                        row().key(("separator", index)).size(half * 6., half * 6.).shrink(0.).align(Align::Center)
+                            .child(icon(chevron).size(half * 6., half * 6.).color(Color::Muted)).show(ui);
                     }
                     if index + 1 == self.items.len() {
-                        row()
-                            .key(index)
-                            .min_width(half * 12.)
-                            .padding_x(half * 3.)
-                            .padding_y(half)
-                            .shrink(0.5)
-                            .show(ui, |ui| {
-                                text(item)
-                                    .weight(500)
-                                    .ellipsis(true)
-                                    .current_page()
-                                    .show(ui);
-                            });
+                        row().key(index).min_width(half * 12.).padding([half, half * 3.]).shrink(0.5)
+                            .child(text(item).weight(500).ellipsis(true).current_page()).show(ui);
                     } else {
-                        let response = button_base(item)
-                            .key(index)
-                            .choice(SemanticRole::Link)
-                            .padding_x(half * 3.)
-                            .padding_y(half)
-                            .radius(f32::from(metrics.radius))
-                            .min_width(half * 12.)
-                            .shrink(1.)
-                            .hover_background(Color::ControlHover)
-                            .show_children(ui, |ui| {
-                                text(item)
-                                    .color(Color::Muted)
-                                    .ellipsis(true)
-                                    .semantic_hidden()
-                                    .show(ui);
-                            });
+                        let response = button_base(item).key(index).choice(SemanticRole::Link)
+                            .padding([half, half * 3.]).radius(f32::from(metrics.radius)).min_width(half * 12.)
+                            .shrink(1.).hover_background(Color::ControlHover).child(
+                                text(item).color(Color::Muted).ellipsis(true).semantic_hidden()).show(ui);
                         if response.clicked() {
                             choice = Some(index);
                         }
                     }
                 }
                 choice
-            })
-            .inner
+            }).inner
     }
 }
+
+leaf_component!(Breadcrumbs<'_> => Option<usize>);
 
 /// Base face for a navigation item. Add its label, icon and optional badge as children.
 pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> Button<'a> {
@@ -121,8 +79,7 @@ pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> B
         .shrink(0.)
         .selected(selected)
         .navigation_selection()
-        .padding_x(8.)
-        .padding_y(6.)
+        .padding([6., 8.])
         .gap(8.)
         .radius(8.)
         .align(Align::Center);
@@ -151,86 +108,46 @@ pub fn forward_button<R: Copy + Eq>(
     history_button(ui, router, true)
 }
 
+#[rustfmt::skip]
 fn history_button<R: Copy + Eq>(
     ui: &mut Ui<'_>,
     router: &mut plico::Router<R>,
     forward: bool,
 ) -> crate::Response {
     let metrics = ui.theme().metrics;
-    let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-    let rtl = direction == Direction::Rtl;
-    let (label, enabled) = if forward {
-        ("Forward", router.can_forward())
-    } else {
-        ("Back", router.can_back())
-    };
+    let direction = ui.direction();
+    let rtl = direction.is_rtl();
+    let (label, enabled) = if forward { ("Forward", router.can_forward()) } else { ("Back", router.can_back()) };
     let size = f32::from(metrics.space(4));
-    let chevron = if forward != rtl {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_LEFT
-    };
-    let response = button_base(label)
-        .aria_label(label)
-        .disabled(!enabled)
-        .padding_x(f32::from(metrics.space(2)))
-        .padding_y(f32::from(metrics.spacing) * 1.5)
-        .radius(f32::from(metrics.radius))
-        .background(Color::Control)
-        .hover_background(Color::ControlHover)
-        .pressed_background(Color::ControlPressed)
-        .border(1., Color::Border)
-        .show_children(ui, |ui| {
-            icon(chevron)
-                .size(size, size)
-                .color(if enabled {
-                    Color::Foreground
-                } else {
-                    Color::Muted
-                })
-                .show(ui);
-        });
-    if response.response.clicked() {
+    let chevron = if forward != rtl { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_LEFT };
+    let response = button_base(label).aria_label(label).disabled(!enabled).padding_x(f32::from(metrics.space(2)))
+        .padding_y(f32::from(metrics.spacing) * 1.5).radius(f32::from(metrics.radius)).background(Color::Control)
+        .hover_background(Color::ControlHover).pressed_background(Color::ControlPressed).border(1., Color::Border)
+        .child(icon(chevron).square(size).color(if enabled { Color::Foreground } else { Color::Muted })).show(ui);
+    response.on_click(ui, || {
         if forward {
             router.forward();
         } else {
             router.back();
         }
-        ui.request_rebuild();
-    }
+    });
     response.response
 }
 
 /// Render selectable navigation buttons for all routes registered in `router`.
+#[rustfmt::skip]
 pub fn nav_menu<R: plico::Route + Copy + Eq>(ui: &mut Ui<'_>, router: &mut plico::Router<R>) {
-    let locale = ui.env::<Rc<dyn Localizer>>().cloned();
     let current = router.current();
     let mut next = current;
     for &route in router.targets() {
-        let label = locale
-            .as_deref()
-            .unwrap_or_else(|| plico::english())
-            .text(route.id(), route.label())
-            .into_owned();
+        let label = ui.tr(route.id(), route.label()).into_owned();
         let selected = current == route;
-        let response = navigation_entry(label.as_str(), selected)
-            .key(route.id())
-            .width(Length::Auto)
-            .show_children(ui, |ui| {
+        let response = navigation_entry(label.as_str(), selected).key(route.id())
+            .width(Length::Auto).show_children(ui, |ui| {
                 if let Some(glyph) = route.icon() {
-                    icon(glyph)
-                        .size(16., 16.)
-                        .color(if selected {
-                            Color::Foreground
-                        } else {
-                            Color::Muted
-                        })
-                        .show(ui);
+                    icon(glyph).square(16.).color(if selected { Color::Foreground } else { Color::Muted }).show(ui);
                 }
-                text(label.as_str())
-                    .weight(if selected { 600 } else { 400 })
-                    .semantic_hidden()
-                    .show(ui);
+                text(label.as_str()).weight(if selected { 600 } else { 400 }).semantic_hidden().show(ui);
             });
         if response.clicked() {
             next = route;

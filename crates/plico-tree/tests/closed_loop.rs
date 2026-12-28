@@ -5,43 +5,21 @@
 //! - Single-pass open custom `Widget::layout` (`form`, `aspect_fit`)
 //! - Scoped `ui.provide` / `ui.env` & `ui.local` lifecycle
 
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{
-    FrameSource, Modifiers, Point as RendererPoint, PointerButton, PointerPhase, TextContext,
-    UiEvent,
-};
+use plico_renderer::Point as RendererPoint;
+use plico_tree::testing::prelude::*;
 use plico_tree::{
-    Size, Tree, TreeSource, TreeView, Ui,
-    prelude::*,
-    widgets::{AspectFitWidget, ButtonWidget, FormWidget, TextInputWidget, ToggleWidget},
+    Tree,
+    widgets::{AspectFitWidget, ButtonWidget, FormWidget},
 };
 
-fn pointer_event(phase: PointerPhase, x: f32, y: f32, button: Option<PointerButton>) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        RendererPoint {
-            x: f64::from(x),
-            y: f64::from(y),
-        },
-        button,
-        if button.is_some() && phase == PointerPhase::Down {
-            1
-        } else {
-            0
-        },
-        Modifiers::empty(),
-    )
-}
-
-fn click_at(source: &mut TreeSource<impl TreeView>, tcx: &mut TextContext, x: f32, y: f32) {
-    source.dispatch(
-        tcx,
-        pointer_event(PointerPhase::Down, x, y, Some(PointerButton::Primary)),
-    );
-    source.dispatch(
-        tcx,
-        pointer_event(PointerPhase::Up, x, y, Some(PointerButton::Primary)),
-    );
+fn click_at(
+    source: &mut TreeSource<impl TreeView>,
+    tcx: &mut TextContext,
+    position: RendererPoint,
+) {
+    for event in UiEvent::click(position) {
+        source.dispatch(tcx, event);
+    }
 }
 
 fn counter_card<'a>(title: &'a str, count: &'a mut i32) -> impl Component<Response = ()> + 'a {
@@ -57,15 +35,9 @@ fn counter_card<'a>(title: &'a str, count: &'a mut i32) -> impl Component<Respon
                 fmt!("{count}").font_size(36.).show(ui);
                 divider().show(ui);
                 row().gap(8.).show(ui, |ui| {
-                    if button("−").ghost().show(ui).clicked() {
-                        *count -= 1;
-                    }
-                    if button("+").primary().show(ui).clicked() {
-                        *count += 1;
-                    }
-                    if button("Reset").show(ui).clicked() {
-                        *count = 0;
-                    }
+                    button("−").ghost().on_click(|| *count -= 1).show(ui);
+                    button("+").primary().on_click(|| *count += 1).show(ui);
+                    button("Reset").on_click(|| *count = 0).show(ui);
                 });
             });
     })
@@ -136,73 +108,35 @@ struct InteractiveApp {
 }
 
 impl TreeView for InteractiveApp {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(20.).gap(12.).show(ui, |ui| {
             fmt!("Count: {}", self.count).font_size(20.).show(ui);
-            if button("Increment").primary().show(ui).clicked() {
-                self.count += 1;
-            }
+            button("Increment").primary().on_click(|| self.count += 1).show(ui);
             switch("Notifications", &mut self.notifications).show(ui);
-            text_input("Search", &mut self.query)
-                .placeholder("Type here")
-                .show(ui);
+            text_input("Search", &mut self.query).placeholder("Type here").show(ui);
         });
     }
 }
 
 #[test]
 fn button_switch_and_text_input_closed_loop() {
-    let mut tcx = TextContext::new();
-    let mut source = TreeSource::new(InteractiveApp::default());
-    source.prepare_for_event(&mut tcx).unwrap();
-    source.tree.layout(&mut tcx, Size::new(640., 480.));
+    let mut ui = TreeTester::with_viewport(InteractiveApp::default(), (640., 480.));
 
     // 1. Click Increment button
-    let btn_id = source
-        .tree
-        .find_widget::<ButtonWidget>(|b| b.label == "Increment")
-        .unwrap();
-    let btn_rect = source.tree.rect_of(btn_id).expect("laid-out widget");
-    click_at(
-        &mut source,
-        &mut tcx,
-        btn_rect.center().x as f32,
-        btn_rect.center().y as f32,
-    );
-    assert_eq!(source.view.count, 1);
+    ui.click_button("Increment");
+    assert_eq!(ui.view().count, 1);
 
     // 2. Click Notifications switch
-    let sw_id = source
-        .tree
-        .find_widget::<ToggleWidget>(|t| t.label == "Notifications")
-        .unwrap();
-    let sw_rect = source.tree.rect_of(sw_id).expect("laid-out widget");
-    click_at(
-        &mut source,
-        &mut tcx,
-        sw_rect.center().x as f32,
-        sw_rect.center().y as f32,
-    );
-    assert!(source.view.notifications);
+    ui.click_toggle("Notifications");
+    assert!(ui.view().notifications);
 
     // 3. Focus TextInput and type "hi" + Backspace
-    let input_id = source
-        .tree
-        .find_widget::<TextInputWidget>(|t| t.label == "Search")
-        .unwrap();
-    let input_rect = source.tree.rect_of(input_id).expect("laid-out widget");
-    click_at(
-        &mut source,
-        &mut tcx,
-        input_rect.center().x as f32,
-        input_rect.center().y as f32,
-    );
-    for key in ["h", "i"] {
-        source.dispatch(&mut tcx, UiEvent::key_down(key, Modifiers::empty()));
-    }
-    assert_eq!(source.view.query, "hi");
-    source.dispatch(&mut tcx, UiEvent::key_down("Backspace", Modifiers::empty()));
-    assert_eq!(source.view.query, "h");
+    ui.focus_input("Search");
+    ui.press_keys(&["h", "i"]);
+    assert_eq!(ui.view().query, "hi");
+    ui.press_key("Backspace");
+    assert_eq!(ui.view().query, "h");
 }
 
 #[test]
@@ -215,16 +149,16 @@ fn single_pass_form_label_column_and_aspect_fit() {
     tree.declare(|ui| {
         column().size_full().padding(16.).gap(16.).show(ui, |ui| {
             form().show(ui, |ui| {
-                field("Email").show(ui, |ui| {
-                    text_input("Email", &mut email).show(ui);
-                });
-                field("Notifications").show(ui, |ui| {
-                    switch("Enable", &mut notify).show(ui);
-                });
+                field("Email")
+                    .child(text_input("Email", &mut email))
+                    .show(ui);
+                field("Notifications")
+                    .child(switch("Enable", &mut notify))
+                    .show(ui);
             });
-            aspect_fit(16. / 9.).show(ui, |ui| {
-                box_().size_full().background(Color::Panel).show(ui);
-            });
+            aspect_fit(16. / 9.)
+                .child(box_().size_full().background(Color::Panel))
+                .show(ui);
         });
     });
 
@@ -252,13 +186,10 @@ fn scoped_provide_env_and_local_state_lifecycle() {
         seen.push(ui.env::<AccentTag>().copied());
         ui.provide(AccentTag("gold"), |ui| {
             seen.push(ui.env::<AccentTag>().copied());
-            ui.local(
-                || 41_u32,
-                |n, _ui| {
-                    *n += 1;
-                    *local_val = *n;
-                },
-            );
+            ui.local_value(41_u32, |n, _ui| {
+                *n += 1;
+                *local_val = *n;
+            });
         });
         seen.push(ui.env::<AccentTag>().copied());
     }
@@ -274,7 +205,6 @@ fn scoped_provide_env_and_local_state_lifecycle() {
 
 #[test]
 fn grid_slider_and_scroll_without_rebuild() {
-    use plico_renderer::WheelDeltaMode;
     use plico_tree::widgets::{ScrollWidget, SliderWidget};
 
     struct GridScrollApp {
@@ -283,26 +213,17 @@ fn grid_slider_and_scroll_without_rebuild() {
     }
 
     impl TreeView for GridScrollApp {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.show_runs += 1;
-            grid()
-                .size_full()
-                .padding(16.)
-                .gap(12.)
-                .grid_columns([fr(1.), fr(1.)])
-                .grid_rows([fr(1.)])
-                .show(ui, |ui| {
-                    column().gap(8.).show(ui, |ui| {
-                        slider("Volume", &mut self.volume, 0.0..=100.0)
-                            .step(5.)
-                            .show(ui);
-                    });
-                    scroll().height(120.).width_full().gap(4.).show(ui, |ui| {
-                        for i in 0..30 {
-                            text("Scroll item").key(i).show(ui);
-                        }
-                    });
+            grid().size_full().padding(16.).gap(12.).grid_columns([fr(1.), fr(1.)]).grid_rows([fr(1.)]).show(ui, |ui| {
+                column().gap(8.).child(slider("Volume", &mut self.volume, 0.0..=100.0).step(5.)).show(ui);
+                scroll().size(FULL, 120.).gap(4.).show(ui, |ui| {
+                    for i in 0..30 {
+                        text("Scroll item").key(i).show(ui);
+                    }
                 });
+            });
         }
     }
 
@@ -320,11 +241,7 @@ fn grid_slider_and_scroll_without_rebuild() {
     let scroll_rect = source.tree.rect_of(scroll_id).expect("laid-out widget");
     source.dispatch(
         &mut tcx,
-        UiEvent::scroll(
-            RendererPoint::from(scroll_rect.center()),
-            [0., 48.],
-            WheelDeltaMode::Pixel,
-        ),
+        UiEvent::scroll_pixels(RendererPoint::from(scroll_rect.center()), [0., 48.]),
     );
     assert_eq!(
         source.view.show_runs, runs_after_init,
@@ -334,12 +251,7 @@ fn grid_slider_and_scroll_without_rebuild() {
     // 2. Focus slider & press ArrowRight to step by +5
     let slider_id = source.tree.find_widget::<SliderWidget>(|_| true).unwrap();
     let slider_rect = source.tree.rect_of(slider_id).expect("laid-out widget");
-    click_at(
-        &mut source,
-        &mut tcx,
-        slider_rect.center().x as f32,
-        slider_rect.center().y as f32,
-    );
+    click_at(&mut source, &mut tcx, slider_rect.center().into());
     let after_click = source.view.volume;
     source.dispatch(
         &mut tcx,
@@ -397,12 +309,7 @@ fn duplicate_key_diagnostics_and_clean_frame_layout_paint_cache() {
         .find_widget::<ButtonWidget>(|b| b.label == "Target")
         .unwrap();
     let btn_rect = tree.rect_of(btn_id).expect("laid-out widget");
-    tree.handle_event(&pointer_event(
-        PointerPhase::Move,
-        btn_rect.center().x as f32,
-        btn_rect.center().y as f32,
-        None,
-    ));
+    tree.handle_event(&UiEvent::mouse_move(btn_rect.center().into()));
     tree.layout(&mut tcx, viewport);
     tree.paint(&mut scene, &mut tcx, viewport);
     assert_eq!(tree.last_layout_runs(), 0, "hover must not trigger layout");
@@ -418,6 +325,7 @@ fn duplicate_key_diagnostics_and_clean_frame_layout_paint_cache() {
 fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
     use plico_renderer::SemanticRole;
 
+    #[derive(Default)]
     struct ModalApp {
         open: bool,
         bg_clicks: usize,
@@ -425,20 +333,17 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
     }
 
     impl TreeView for ModalApp {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             scroll().size_full().padding(20.).gap(12.).show(ui, |ui| {
-                if button("Background Action").show(ui).clicked() {
-                    self.bg_clicks += 1;
-                }
-                if modal("Confirm Delete", self.open)
-                    .show(ui, |ui| {
-                        text("Are you sure?").show(ui);
-                        if button("Confirm").primary().show(ui).clicked() {
-                            self.confirm_clicks += 1;
-                            self.open = false;
-                        }
-                    })
-                    .dismissed()
+                button("Background Action").on_click(|| self.bg_clicks += 1).show(ui);
+                if modal("Confirm Delete", self.open).show(ui, |ui| {
+                    text("Are you sure?").show(ui);
+                    if button("Confirm").primary().show(ui).clicked() {
+                        self.confirm_clicks += 1;
+                        self.open = false;
+                    }
+                }).dismissed()
                 {
                     self.open = false;
                 }
@@ -449,12 +354,11 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
     let mut tcx = TextContext::new();
     let mut source = TreeSource::new(ModalApp {
         open: true,
-        bg_clicks: 0,
-        confirm_clicks: 0,
+        ..Default::default()
     });
     source.set_semantics_enabled(true);
     source.prepare_for_event(&mut tcx).unwrap();
-    let mut scene = plico_renderer::Scene::new();
+    let mut scene = Scene::new();
     draw_frame(&mut source, &mut scene, &mut tcx, (600, 400), 1.);
 
     let modal_root = source.semantic_snapshot().unwrap().modal_root;
@@ -478,12 +382,7 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
         .find_widget::<ButtonWidget>(|b| b.label == "Background Action")
         .unwrap();
     let bg_rect = source.tree.rect_of(bg_id).expect("laid-out widget");
-    click_at(
-        &mut source,
-        &mut tcx,
-        bg_rect.center().x as f32,
-        bg_rect.center().y as f32,
-    );
+    click_at(&mut source, &mut tcx, bg_rect.center().into());
     assert_eq!(
         source.view.bg_clicks, 0,
         "modal must block background clicks"
@@ -501,23 +400,17 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
 fn host_schedules_tree_animations_and_deferred_rebuilds() {
     use std::time::Duration;
 
-    struct Scheduled {
-        ticks: usize,
-    }
-
-    impl TreeView for Scheduled {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.ticks += 1;
-            if ui.now() < Duration::from_secs(2) {
-                ui.request_rebuild_at(Duration::from_secs(2));
-            } else if ui.now() < Duration::from_secs(3) {
-                ui.request_animation_frame();
-            }
+    fn schedule(ticks: &mut usize, ui: &mut Ui<'_>) {
+        *ticks += 1;
+        if ui.now() < Duration::from_secs(2) {
+            ui.request_rebuild_at(Duration::from_secs(2));
+        } else if ui.now() < Duration::from_secs(3) {
+            ui.request_animation_frame();
         }
     }
 
-    let clock = plico::VirtualClock::default();
-    let mut source = TreeSource::with_clock(Scheduled { ticks: 0 }, clock.clone());
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(TestState::new(0, schedule), clock.clone());
     let mut text = TextContext::new();
     source.prepare_layout(&mut text, 320, 200).unwrap();
     assert!(!source.has_anim());
@@ -525,17 +418,17 @@ fn host_schedules_tree_animations_and_deferred_rebuilds() {
 
     clock.set(Duration::from_secs(1)).unwrap();
     source.prepare_layout(&mut text, 320, 200).unwrap();
-    assert_eq!(source.view().ticks, 1);
+    assert_eq!(source.view().model, 1);
 
     clock.set(Duration::from_secs(2)).unwrap();
     source.prepare_layout(&mut text, 320, 200).unwrap();
-    assert_eq!(source.view().ticks, 2);
+    assert_eq!(source.view().model, 2);
     assert!(source.animation_deadline().is_none());
     assert!(source.has_anim());
 
     clock.set(Duration::from_secs(3)).unwrap();
     source.prepare_layout(&mut text, 320, 200).unwrap();
-    assert_eq!(source.view().ticks, 3);
+    assert_eq!(source.view().model, 3);
     assert!(source.animation_deadline().is_none());
     assert!(!source.has_anim());
 }
@@ -545,39 +438,24 @@ fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
     use plico_renderer::{PaintCommand, Scene};
     use std::time::Duration;
 
-    struct ShaderApp {
-        paused: bool,
-    }
-
-    impl TreeView for ShaderApp {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            let asset = plico::ShaderAsset::new(
-                "fn plico_effect(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0., 1.); }",
-            );
-            shader(&asset)
-                .size_full()
-                .values(&[0.25])
-                .animated(true)
-                .paused(self.paused)
-                .show(ui)
-                .unwrap();
-        }
+    #[rustfmt::skip]
+    fn shader_view(paused: &mut bool, ui: &mut Ui<'_>) {
+        let asset = plico::ShaderAsset::new(
+            "fn plico_effect(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0., 1.); }");
+        shader(&asset).size_full().values(&[0.25]).animated(true).paused(*paused).show(ui).unwrap();
     }
 
     fn effect(scene: &Scene) -> plico_renderer::ShaderEffect {
         scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| match command {
+            .find_command_map(|command| match command {
                 PaintCommand::Shader { effect, .. } => Some(effect.clone()),
                 _ => None,
             })
             .expect("the tree should paint a shader effect")
     }
 
-    let clock = plico::VirtualClock::default();
-    let mut source = TreeSource::with_clock(ShaderApp { paused: false }, clock.clone());
+    let clock = VirtualClock::default();
+    let mut source = TreeSource::with_clock(TestState::new(false, shader_view), clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     draw_frame(&mut source, &mut scene, &mut text, (120, 80), 1.);
@@ -585,7 +463,7 @@ fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
     assert!(source.has_anim());
 
     clock.set(Duration::from_secs(1)).unwrap();
-    source.update(|view| view.paused = true);
+    source.update(|view| view.model = true);
     draw_frame(&mut source, &mut scene, &mut text, (120, 80), 1.);
     assert!(!source.has_anim());
     assert_eq!(effect(&scene).uniform_words()[2], 1.);
@@ -596,7 +474,7 @@ fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
     assert_eq!(paused.id(), id);
     assert_eq!(paused.uniform_words()[..5], [240., 160., 1., 2., 0.25]);
 
-    source.update(|view| view.paused = false);
+    source.update(|view| view.model = false);
     draw_frame(&mut source, &mut scene, &mut text, (120, 80), 2.);
     assert!(source.has_anim());
     clock.set(Duration::from_secs(5)).unwrap();
@@ -622,7 +500,7 @@ fn remounted_widgets_reject_stale_and_foreign_handles() {
         }
     }
 
-    let mut tester = plico_tree::TreeTester::new(Demo {
+    let mut tester = TreeTester::new(Demo {
         visible: true,
         ..Demo::default()
     });
@@ -631,19 +509,17 @@ fn remounted_widgets_reject_stale_and_foreign_handles() {
             .expect("retained Count button")
     };
     let original = widget(&tester.source.tree);
-    let original_semantics = tester.find("Count").unwrap().id;
+    let original_semantics = tester.expect("Count").id;
     tester.source.request_rebuild();
     tester.frame();
     assert_eq!(widget(&tester.source.tree), original);
 
-    tester.source.update(|view| view.visible = false);
-    tester.frame();
+    tester.update(|view| view.visible = false);
     assert_eq!(tester.source.tree.rect_of(original), None);
-    tester.source.update(|view| view.visible = true);
-    tester.frame();
+    tester.update(|view| view.visible = true);
 
     let current = widget(&tester.source.tree);
-    let current_semantics = tester.find("Count").unwrap().id;
+    let current_semantics = tester.expect("Count").id;
     assert_ne!(current, original);
     // Low bits deliberately identify the reused arena slot.
     assert_eq!(current.raw() as u32, original.raw() as u32);
@@ -660,22 +536,18 @@ fn remounted_widgets_reject_stale_and_foreign_handles() {
     assert_eq!(other.rect_of(current), None);
     assert_eq!(tester.source.tree.rect_of(widget(&other)), None);
 
-    assert!(
-        !tester.source.handle_semantic_action(SemanticAction::Click {
-            target: original_semantics,
-        })
-    );
-    assert!(
-        !tester.source.handle_semantic_action(SemanticAction::Focus {
-            target: original_semantics,
-        })
-    );
+    assert!(!tester.handle_action(SemanticAction::Click {
+        target: original_semantics,
+    }));
+    assert!(!tester.handle_action(SemanticAction::Focus {
+        target: original_semantics,
+    }));
     assert_eq!(tester.view().clicks, 0);
-    assert!(tester.source.handle_semantic_action(SemanticAction::Focus {
+    assert!(tester.handle_action(SemanticAction::Focus {
         target: current_semantics,
     }));
     assert_eq!(tester.source.focused(), Some(current));
-    assert!(tester.source.handle_semantic_action(SemanticAction::Click {
+    assert!(tester.handle_action(SemanticAction::Click {
         target: current_semantics,
     }));
     assert_eq!(tester.view().clicks, 1);
@@ -692,22 +564,15 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
     }
 
     impl TreeView for Demo {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().padding(12.).gap(8.).show(ui, |ui| {
                 button("Before").show(ui);
-                scroll().width_full().height(110.).show(ui, |ui| {
+                scroll().size(FULL, 110.).show(ui, |ui| {
                     if self.shown {
-                        web_view(self.view)
-                            .aria_label("Embedded browser")
-                            .width(200.)
-                            .height(180.)
-                            .radius(14.)
-                            .show(ui, |ui| {
-                                row()
-                                    .absolute(20., 8.)
-                                    .size(80., 32.)
-                                    .background(Color::Accent)
-                                    .show(ui, |_| {});
+                        web_view(self.view).aria_label("Embedded browser").width(200.).height(180.)
+                            .radius(14.).show(ui, |ui| {
+                                row().absolute(20., 8.).size(80., 32.).background(Color::Accent).show_empty(ui);
                             });
                     }
                 });
@@ -750,7 +615,9 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
 
     source.set_embedded_view_tab_stops(&[key]);
     let tab = |modifiers| UiEvent::key_down("Tab", modifiers);
-    assert!(source.dispatch(&mut text, tab(Modifiers::empty())).handled);
+    source
+        .dispatch(&mut text, tab(Modifiers::empty()))
+        .assert_handled();
     let response = source.dispatch(&mut text, tab(Modifiers::empty()));
     assert_eq!(
         response.embedded_view_focus,
@@ -788,7 +655,7 @@ fn tree_tester_settles_motion_with_the_host_clock_and_resizes_at_the_same_time()
 
     #[derive(Default)]
     struct Animation {
-        sample: plico::FrameTime,
+        sample: FrameTime,
         viewport: Size,
     }
 
@@ -797,13 +664,11 @@ fn tree_tester_settles_motion_with_the_host_clock_and_resizes_at_the_same_time()
             self.sample = ui.time();
             let [width, height] = ui.viewport_size();
             self.viewport = Size::new(width, height);
-            if self.sample.now < Duration::from_millis(30) {
-                ui.request_animation_frame();
-            }
+            ui.request_animation_frame_if(self.sample.now < Duration::from_millis(30));
         }
     }
 
-    let mut tester = plico_tree::TreeTester::new(Animation::default());
+    let mut tester = TreeTester::new(Animation::default());
     let ten_ms = Duration::from_millis(10);
     assert!(tester.frame_pending());
     assert!(!tester.settle_for(2, ten_ms));
@@ -835,16 +700,12 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
         transform.transform_rect_bbox(shape.bounding_box())
     }
 
-    struct View(bool);
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(12.).show(ui, |ui| {
-                checkbox("Include logs", &mut self.0).show(ui);
-            });
-        }
-    }
-
-    let mut source = TreeSource::new(View(false));
+    let mut source = TreeSource::new(TestState::new(false, |state: &mut bool, ui| {
+        column()
+            .padding(12.)
+            .child(checkbox("Include logs", state))
+            .show(ui);
+    }));
     let mut text = TextContext::default();
     let mut scene = Scene::new();
     source.set_semantics_enabled(true);
@@ -869,9 +730,8 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
             .bounds,
         bounds
     );
-    let [x0, y0, x1, y1] = bounds;
-    click_at(&mut source, &mut text, (x0 + x1) / 2., (y0 + y1) / 2.);
-    assert!(source.view().0);
+    click_at(&mut source, &mut text, RendererPoint::center_of(bounds));
+    assert!(source.view().model);
 }
 
 #[test]
@@ -901,7 +761,7 @@ fn an_async_local_wakes_once_per_batch_and_stops_after_unmount() {
         }
     }
 
-    let mut tester = plico_tree::TreeTester::new(AsyncView {
+    let mut tester = TreeTester::new(AsyncView {
         mounted: true,
         ..Default::default()
     });
@@ -925,8 +785,7 @@ fn an_async_local_wakes_once_per_batch_and_stops_after_unmount() {
 
     handle.request();
     assert_eq!(wakes.load(Ordering::Relaxed), 2);
-    tester.source.update(|view| view.mounted = false);
-    tester.frame();
+    tester.update(|view| view.mounted = false);
     assert!(!tester.has_text("Mounted"));
     assert!(!tester.source.poll_async());
     handle.request();
@@ -949,7 +808,7 @@ fn control_labels_reuse_layout_during_paint() {
     let measured = text.take_text_stats();
     assert!(measured.native + measured.fallbacks() >= 3);
     let mut paint_requests = |tree: &mut Tree| {
-        tree.paint(&mut plico_renderer::Scene::new(), &mut text, viewport);
+        tree.paint(&mut Scene::new(), &mut text, viewport);
         assert!(tree.last_paint_runs() > 0);
         let stats = text.take_text_stats();
         stats.native + stats.fallbacks()
@@ -969,16 +828,14 @@ fn plain_text_keeps_measured_glyphs_until_color_changes() {
     let viewport = Size::new(400., 80.);
     tree.set_theme(Theme::light());
     tree.declare(|ui| {
-        row().show(ui, |ui| {
-            text("Stable").wrap(false).show(ui);
-        });
+        row().child(text("Stable").wrap(false)).show(ui);
     });
     tree.layout(&mut context, viewport);
     let measured = context.take_text_stats();
     assert_eq!(measured.native + measured.fallbacks(), 1);
-    tree.paint(&mut plico_renderer::Scene::new(), &mut context, viewport);
+    tree.paint(&mut Scene::new(), &mut context, viewport);
     assert_eq!(context.take_text_stats().explicit, 0);
     tree.set_theme(Theme::dark());
-    tree.paint(&mut plico_renderer::Scene::new(), &mut context, viewport);
+    tree.paint(&mut Scene::new(), &mut context, viewport);
     assert_eq!(context.take_text_stats().explicit, 1);
 }

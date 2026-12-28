@@ -20,6 +20,17 @@ impl PreeditSpan {
     }
 }
 
+impl crate::ImeEvent {
+    /// Valid UTF-8 decoration ranges, in the order supplied by the input method.
+    pub fn preedit_spans(&self) -> impl Iterator<Item = &PreeditSpan> {
+        let (text, spans) = match self {
+            Self::StyledPreedit { text, spans, .. } => (text.as_str(), spans.as_slice()),
+            _ => ("", &[][..]),
+        };
+        spans.iter().filter(move |span| span.valid_for(text))
+    }
+}
+
 /// Role assigned to a segment of the composing text by the input method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreeditStyle {

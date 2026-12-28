@@ -110,7 +110,7 @@ pub fn update(model: Model, action: str) -> Model {
     let view = ScriptView::from_module(module, Model { saved: false }, controls).unwrap();
     let mut tester = TreeTester::new(view);
     assert!(tester.find("Add").is_some());
-    assert!(tester.find("Disabled").unwrap().disabled);
+    assert!(tester.expect("Disabled").disabled);
     tester.click("Apply");
     assert!(tester.has_text("Saved"));
 }

@@ -10,9 +10,6 @@ struct Probe {
 }
 
 impl FrameSource for Probe {
-    fn base_color(&self) -> Color {
-        Color::BLACK
-    }
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.queue.pop()
     }
@@ -35,9 +32,6 @@ fn source_screenshots_write_the_reserved_file_and_report_failures_once() {
     #[derive(Default)]
     struct Capture(Vec<(PathBuf, Result<PathBuf, String>)>);
     impl FrameSource for Capture {
-        fn base_color(&self) -> Color {
-            Color::BLACK
-        }
         fn complete_screenshot(&mut self, path: &Path, result: Result<PathBuf, String>) {
             self.0.push((path.to_owned(), result));
         }
@@ -152,9 +146,8 @@ fn clipboard_registration_routes_input_and_deferred_effects_together() {
     };
     clipboard.submit = |app, req| {
         assert!(matches!(req.payload, EffectPayload::ClipboardRead));
-        app.effect_sender()
-            .send(req.reply(EffectResult::ClipboardText(Some("ok".into()))))
-            .unwrap();
+        let reply = app.deferred_reply(req.id, req.payload.op());
+        reply(EffectResult::ClipboardText(Some("ok".into())));
         None
     };
     let mut probe = Probe::default();
@@ -174,10 +167,7 @@ fn clipboard_registration_routes_input_and_deferred_effects_together() {
     );
 }
 
-#[cfg(all(
-    feature = "wgpu",
-    any(target_os = "linux", target_os = "windows", target_os = "macos")
-))]
+#[cfg(desktop_gpu)]
 #[test]
 fn native_text_policy_is_independent_of_other_services() {
     for services in [

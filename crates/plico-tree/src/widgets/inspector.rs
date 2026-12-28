@@ -9,44 +9,29 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 use outline::Outline;
 use picker::Picker;
 
+use crate::widget::prelude::*;
 use plico::{Color, CursorStyle, Direction, KeyEvent, Modifiers, Position, Shortcut};
-use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 use taffy::{
     Dimension, Display as TaffyDisplay, FlexDirection, LengthPercentageAuto,
     Position as TaffyPosition, Style as TaffyStyle,
 };
 
-use crate::widgets::{column, row, tabs, toggle_button, tree_with_label};
-use crate::{
-    AccessCx, Align, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, PaintCx,
-    Scene, Size, Ui, Widget, WidgetSpec,
-};
+use crate::widgets::{column, control_row, row, tabs, toggle_button, tree_with_label};
 
 const MIN_PANEL: f32 = 260.;
 const MIN_CONTENT: f32 = 160.;
 const NARROW: f32 = 520.;
 const DEFAULT_WIDTH: f32 = 420.;
 
+#[derive(plico::Defaults)]
 struct InspectorState {
+    #[initial(Rc::new(Cell::new(DEFAULT_WIDTH)))]
     requested_width: Rc<Cell<f32>>,
     tab: usize,
     rtl: bool,
     picker: Rc<Cell<Picker>>,
     selected: Option<NodeId>,
     expanded: HashMap<NodeId, bool>,
-}
-
-impl Default for InspectorState {
-    fn default() -> Self {
-        Self {
-            requested_width: Rc::new(Cell::new(DEFAULT_WIDTH)),
-            tab: 0,
-            rtl: false,
-            picker: Rc::default(),
-            selected: None,
-            expanded: HashMap::new(),
-        }
-    }
 }
 
 fn panel_width(available: f32, requested: f32) -> f32 {
@@ -111,9 +96,9 @@ fn dock<R>(
         let width = panel_width(available, state.requested_width.get());
         let leading = (available - width).max(0.);
         row().size_full().align(Align::Stretch).position(Position::Relative).show(ui, |ui| {
-            let inherited = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+            let inherited = ui.direction();
             let direction = if open && state.rtl { Direction::Rtl } else { inherited };
-            let (root, result) = column().grow(1.).width(0.).min_width(0.).clip(true).direction(direction)
+            let (root, result) = column().flex_width().min_width(0.).clip(true).direction(direction)
                 .show_id(ui, |ui| ui.provide(direction, content));
             if !open {
                 if ui.tree.inspector_picker.as_ref().is_some_and(|(id, _)| *id == root) {
@@ -143,7 +128,7 @@ fn dock<R>(
             highlight(ui, root, pick.hovered.or(state.selected));
             column().shrink(0.).width(width).min_width(0.).padding(8.).gap(6.)
                 .background(Color::Panel).show(ui, |ui| {
-                    row().gap(6.).align(Align::Center).show(ui, |ui| {
+                    control_row(6.).show(ui, |ui| {
                         if toggle_button("Pick element", &mut pick.active).show(ui) {
                             state.tab = 0;
                             pick.hovered = None;
@@ -192,6 +177,7 @@ fn dock<R>(
     })
 }
 
+#[rustfmt::skip]
 fn highlight(ui: &mut Ui<'_>, root: NodeId, target: Option<NodeId>) {
     let Some(target) = target else { return };
     let (Some(bounds), Some(content), Some(dock)) =
@@ -201,12 +187,8 @@ fn highlight(ui: &mut Ui<'_>, root: NodeId, target: Option<NodeId>) {
     };
     let rect = bounds.intersect(content);
     if rect.width() > 0. && rect.height() > 0. {
-        column()
-            .key("inspector-highlight")
-            .absolute((rect.x0 - dock.x0) as f32, (rect.y0 - dock.y0) as f32)
-            .size(rect.width() as f32, rect.height() as f32)
-            .border(1.5, Color::Accent)
-            .show(ui, |_| {});
+        column().key("inspector-highlight").absolute((rect.x0 - dock.x0) as f32, (rect.y0 - dock.y0) as f32)
+            .size(rect.width() as f32, rect.height() as f32).border(1.5, Color::Accent).show_empty(ui);
     }
 }
 
@@ -249,11 +231,7 @@ impl WidgetSpec for InspectorDividerSpec {
         w.available = self.available;
         w.leading = self.leading;
         w.requested = self.requested;
-        let dirty = if changed {
-            DirtyFlags::ALL
-        } else {
-            DirtyFlags::empty()
-        };
+        let dirty = DirtyFlags::ALL.only_if(changed);
         (dirty, ())
     }
 }
@@ -270,10 +248,7 @@ impl Widget for InspectorDividerWidget {
                 top: LengthPercentageAuto::length(0.),
                 bottom: LengthPercentageAuto::length(0.),
             },
-            size: taffy::Size {
-                width: Dimension::length(6.),
-                height: Dimension::auto(),
-            },
+            size: crate::style::taffy_size(Dimension::length(6.), Dimension::auto()),
             ..Default::default()
         }
     }
@@ -332,8 +307,10 @@ impl Widget for InspectorDividerWidget {
         let max_leading = (self.available - MIN_PANEL).max(MIN_CONTENT);
         node.role = SemanticRole::Separator;
         node.label = Some("Inspector divider".into());
-        node.numeric_value = Some(f64::from(self.leading));
-        node.min_numeric_value = Some(f64::from(MIN_CONTENT));
-        node.max_numeric_value = Some(f64::from(max_leading));
+        node.set_numeric_range(
+            f64::from(self.leading),
+            f64::from(MIN_CONTENT)..=f64::from(max_leading),
+            None,
+        );
     }
 }

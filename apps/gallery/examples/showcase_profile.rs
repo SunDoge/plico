@@ -1,6 +1,6 @@
 //! Measure the live Showcase's automatic animations in a native window or on a virtual clock.
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_desktop::testing::{Command, dispatch};
+use plico_desktop::testing::{Command, Target, dispatch};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::TreeSource;
 use std::{
@@ -42,65 +42,6 @@ struct Options {
 }
 
 #[derive(serde::Serialize)]
-struct ForegroundTiming {
-    origin: [f32; 2],
-    size: [u32; 2],
-    sigma: f32,
-    elapsed_ms: f64,
-}
-
-#[derive(serde::Serialize)]
-struct GpuPassTotal {
-    count: u32,
-    elapsed_ms: f64,
-}
-
-impl From<plico_wgpu::GpuPassTotal> for GpuPassTotal {
-    fn from(total: plico_wgpu::GpuPassTotal) -> Self {
-        Self {
-            count: total.count,
-            elapsed_ms: total.elapsed_ms,
-        }
-    }
-}
-
-#[derive(serde::Serialize)]
-struct GpuStages {
-    frame_ms: f64,
-    foreground: Vec<ForegroundTiming>,
-    omitted_foreground: u32,
-    root_color: GpuPassTotal,
-    isolated_color: GpuPassTotal,
-    backdrop: Option<GpuPassTotal>,
-    root_backdrop_draw: Option<GpuPassTotal>,
-    omitted_other: u32,
-}
-
-impl From<plico_wgpu::GpuStageSample> for GpuStages {
-    fn from(sample: plico_wgpu::GpuStageSample) -> Self {
-        Self {
-            frame_ms: sample.frame_ms,
-            foreground: sample
-                .foreground
-                .into_iter()
-                .map(|layer| ForegroundTiming {
-                    origin: layer.origin,
-                    size: layer.size,
-                    sigma: layer.sigma,
-                    elapsed_ms: layer.elapsed_ms,
-                })
-                .collect(),
-            omitted_foreground: sample.omitted_foreground,
-            root_color: sample.root_color.into(),
-            isolated_color: sample.isolated_color.into(),
-            backdrop: sample.backdrop.map(Into::into),
-            root_backdrop_draw: sample.root_backdrop_draw.map(Into::into),
-            omitted_other: sample.omitted_other,
-        }
-    }
-}
-
-#[derive(serde::Serialize)]
 struct FrameSample {
     clock_ms: f64,
     build_ms: f64,
@@ -122,7 +63,7 @@ struct FrameSample {
     foreground_filter_pixels: u64,
     foreground_filter_samples: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    gpu_stages: Option<GpuStages>,
+    gpu_stages: Option<plico_wgpu::GpuStageSample>,
     draw_calls: u64,
     occlusion_culled_draws: u64,
     backdrop_copies: u64,
@@ -163,9 +104,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         start_autoplay(&mut source, &mut TextContext::new(), viewport)?;
         plico_desktop::run_source(
             source,
-            plico_desktop::WindowOptions::new()
-                .title("Plico Showcase profile")
-                .initial_inner_size(options.width, options.height),
+            plico_desktop::WindowOptions::titled(
+                "Plico Showcase profile",
+                options.width,
+                options.height,
+            ),
         )?;
         return Ok(());
     }
@@ -181,14 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("profile target exceeds GPU texture limit of {limit}").into());
     }
     let format = wgpu::TextureFormat::Bgra8Unorm;
-    let target = plico_wgpu::texture::create_2d(
-        &gpu.device,
-        Some("Showcase profile"),
-        plico_wgpu::texture::extent_2d(size),
-        1,
-        format,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    );
+    let target = plico_wgpu::texture::color_target(&gpu.device, "Showcase profile", size, format);
     let destination = target.create_view(&Default::default());
     let clock = plico::VirtualClock::default();
     let mut source = TreeSource::with_clock(app, clock.clone());
@@ -274,7 +210,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     gpu_stages: if queued.is_some() {
                         None
                     } else {
-                        renderer.take_gpu_stage_sample().map(Into::into)
+                        renderer.take_gpu_stage_sample()
                     },
                     draw_calls: budget.draw_calls,
                     occlusion_culled_draws: batches.occlusion_culled_draws,
@@ -356,11 +292,7 @@ fn start_autoplay(
     dispatch(
         source,
         text,
-        &Command::PointerClick {
-            role: "checkbox".into(),
-            label: "Autoplay animations".into(),
-            occurrence: None,
-        },
+        &Command::PointerClick(Target::new("checkbox", "Autoplay animations")),
     )?;
     source.set_semantics_enabled(false);
     Ok(())

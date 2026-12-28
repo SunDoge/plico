@@ -24,9 +24,7 @@ impl FrameSource for Probe {
     }
 }
 pub fn show(scene: Scene, width: u32, height: u32, scale: f64, background: Color) {
-    let options = WindowOptions::new()
-        .title("Plico text surface probe")
-        .initial_inner_size(width, height)
+    let options = WindowOptions::titled("Plico text surface probe", width, height)
         .decorations(false)
         .resizable(false);
     plico_shell::run_window(

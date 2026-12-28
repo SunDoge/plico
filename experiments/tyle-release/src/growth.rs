@@ -58,10 +58,9 @@ mod pages {
         #[component]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().padding(16.).gap(10.).show(ui, |ui| {
-                if button("Next plan").show(ui).clicked() {
-                    *self = Self::new((self.index + 1) % COUNT);
-                    ui.request_rebuild();
-                }
+                button("Next plan")
+                    .on_click(|| *self = Self::new((self.index + 1) % COUNT))
+                    .show(ui);
                 ui.keyed(self.index, |ui| {
                     #[cfg(feature = "vm")]
                     self.current.show(ui);
@@ -100,11 +99,9 @@ fn main() {
 
 #[cfg(not(any(feature = "pack", feature = "bench")))]
 fn main() {
-    plico_desktop::run_source(
-        plico_tree::TreeSource::new(pages::App::new(0)),
-        plico_desktop::WindowOptions::new()
-            .title("Plans")
-            .initial_inner_size(800, 600),
+    plico_desktop::run_tree(
+        pages::App::new(0),
+        plico_desktop::WindowOptions::titled("Plans", 800, 600),
     )
     .unwrap();
 }

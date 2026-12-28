@@ -2,15 +2,9 @@
 //! an ordinary drawable never inherits the previous drawable's contents.
 use crate::{Renderer, Result, scene::SceneFramePlan};
 
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "linux", feature = "vulkan-presentation")
-))]
+#[cfg(custom_swapchain)]
 mod preserved;
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "linux", feature = "vulkan-presentation")
-))]
+#[cfg(custom_swapchain)]
 pub(super) use preserved::{Images, SwapImage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +23,7 @@ pub(super) enum Target {
     // Some backends prefer a full draw to restoring strips.
     FullOnly,
     // Only for explicitly retained images with a stable slot identity.
-    #[cfg(any(
-        test,
-        target_os = "windows",
-        all(target_os = "linux", feature = "vulkan-presentation")
-    ))]
+    #[cfg(any(test, custom_swapchain))]
     Preserved,
 }
 
@@ -78,11 +68,7 @@ impl Target {
                 }
             }
             Self::FullOnly if plan.prefers_full_draw() => Strategy::Full,
-            #[cfg(any(
-                test,
-                target_os = "windows",
-                all(target_os = "linux", feature = "vulkan-presentation")
-            ))]
+            #[cfg(any(test, custom_swapchain))]
             Self::Preserved if plan.supports_preserved_target() => Strategy::Preserved,
             _ => Strategy::Offscreen,
         }

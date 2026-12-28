@@ -1,16 +1,20 @@
 use super::*;
-#[derive(Debug, Clone, tyle::Tyle)]
+#[derive(Debug, Clone, tyle::Tyle, plico::Defaults)]
+#[required(caption)]
 pub struct Checkout {
     card: String,
     search: String,
     consent: bool,
     disabled: bool,
+    #[initial(true)]
     linked: bool,
+    #[initial(true)]
     invalid: bool,
     caption: String,
 }
 
 impl Checkout {
+    #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             let caption = text(&self.caption).show_id(ui);
@@ -29,15 +33,11 @@ impl Checkout {
                 ui.error_message(card, error);
                 ui.set_invalid(card, self.invalid);
             }
-            let (query, _) = text_input("Query", &mut self.search)
-                .search(true)
-                .show_id(ui);
+            let (query, _) = text_input("Query", &mut self.search).search(true).show_id(ui);
             let query_label = text("Find a receipt").show_id(ui);
             ui.labelled_by(query, query_label);
 
-            let (consent, _) = checkbox("", &mut self.consent)
-                .disabled(self.disabled)
-                .show_id(ui);
+            let (consent, _) = checkbox("", &mut self.consent).disabled(self.disabled).show_id(ui);
             ui.memo(consent, |ui| {
                 let caption = text("Save payment method").show_id(ui);
                 ui.labelled_by(consent, caption);
@@ -48,19 +48,12 @@ impl Checkout {
 
 #[tyle::export]
 pub fn mount_checkout() {
-    let checkout = Checkout {
-        card: String::new(),
-        search: String::new(),
-        consent: false,
-        disabled: false,
-        linked: true,
-        invalid: true,
-        caption: "Card number".into(),
-    };
+    let checkout = Checkout::with_defaults("Card number".into());
     mount(Fixture::Checkout(checkout), Size::new(500., 620.))
 }
 
-#[derive(Debug, Clone, tyle::Tyle)]
+#[derive(Debug, Clone, tyle::Tyle, plico::Defaults)]
+#[required(name)]
 pub struct FilenameState {
     pub name: String,
     pub changes: u32,
@@ -70,25 +63,21 @@ pub struct FilenameState {
 #[tyle::export]
 pub fn mount_editable_filename(name: String) {
     mount(
-        Fixture::Filename(FilenameState {
-            name,
-            changes: 0,
-            other_clicks: 0,
-        }),
-        plico_tree::Size::new(420., 160.),
+        Fixture::Filename(FilenameState::with_defaults(name)),
+        Size::new(420., 160.),
     )
 }
 
 #[tyle::export]
 pub fn checkout_state() -> Checkout {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::Checkout(view) => view.clone(),
         _ => panic!("mount checkout first"),
     })
 }
 #[tyle::export]
 pub fn filename_state() -> FilenameState {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::Filename(view) => view.clone(),
         _ => panic!("mount editable filename first"),
     })
@@ -119,18 +108,18 @@ pub struct Composition {
 pub fn ime_snapshot() -> Option<Composition> {
     UI.with_borrow(|ui| {
         let s = ui.as_ref()?.source.ime_state()?;
-        let mut range = s.selection_utf16;
-        if s.selection_reversed {
+        let mut range = s.input.selection_utf16;
+        if s.input.selection_reversed {
             std::mem::swap(&mut range.start, &mut range.end);
         }
         Some(Composition {
-            text: s.surrounding_text,
+            text: s.input.surrounding_text,
             anchor: range.start as i64,
             head: range.end as i64,
-            marked_start: s.marked_range_utf16.as_ref().map(|r| r.start as i64),
-            marked_end: s.marked_range_utf16.map(|r| r.end as i64),
+            marked_start: s.input.marked_range_utf16.as_ref().map(|r| r.start as i64),
+            marked_end: s.input.marked_range_utf16.map(|r| r.end as i64),
             caret_height: s.cursor_area[3] - s.cursor_area[1],
-            multiline: s.multiline,
+            multiline: s.input.multiline,
         })
     })
 }
@@ -149,13 +138,11 @@ pub fn preedit_selection(text: String, anchor: u32, head: u32) -> bool {
     let (Some(a), Some(b)) = (offset(anchor), offset(head)) else {
         return false;
     };
-    UI.with_borrow_mut(|ui| {
-        ui.as_mut()
-            .unwrap()
-            .dispatch_event(plico_renderer::platform::event::UiEvent::ime_preedit(
-                text,
-                Some((a, b)),
-            ))
+    with_ui_mut(|ui| {
+        ui.dispatch_event(plico_renderer::platform::event::UiEvent::ime_preedit(
+            text,
+            Some((a, b)),
+        ))
     });
     true
 }

@@ -1,18 +1,11 @@
 use super::{Preview, caret, opened_url, pointer, preview};
 use plico_markdown::Stream;
-use plico_renderer::{FrameSource, KeyEvent, KeyPhase, Modifiers, PointerPhase, UiEvent};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 
 fn send(source: &mut TreeSource<Preview>, value: &str, modifiers: Modifiers) {
-    assert!(
-        source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                value,
-                modifiers
-            )))
-            .handled
-    );
+    source
+        .handle_event(UiEvent::key_down(value, modifiers))
+        .assert_handled();
 }
 
 #[test]
@@ -70,10 +63,11 @@ fn tabs_visit_inline_links_in_order_and_ignore_unsupported_destinations() {
     send(&mut ui.source, "Tab", Modifiers::empty());
     ui.frame();
     assert_eq!(ui.source.semantics().focus, Some(one));
-    assert!(ui.scene.flattened().commands.iter().any(|command| {
-        matches!(command, plico_renderer::PaintCommand::Stroke { brush, .. }
-            if *brush == plico_tree::style::resolve_color(&ui.view().theme(), Color::Accent).into())
-    }));
+    plico_renderer::assert_draws!(
+        ui.scene,
+        PaintCommand::Stroke { brush, .. }
+        if *brush == plico_tree::style::resolve_color(&ui.view().theme(), Color::Accent).into()
+    );
     send(&mut ui.source, "Enter", Modifiers::empty());
     assert_eq!(opened_url(&mut ui), "https://one.example");
 

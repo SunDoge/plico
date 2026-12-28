@@ -12,6 +12,8 @@ use crate::{ExtensionContext, ShellExtension, WindowResourceKey};
 /// Save the primary window's persisted-state storage to `path` at close and
 /// shutdown, restoring it on [`ShellExtension::initialize`]. Sources without
 /// persisted state (no snapshot) never write the file.
+#[derive(plico_renderer::Defaults)]
+#[required(path)]
 pub struct PersistedStatePersistence {
     path: std::path::PathBuf,
     /// Restored the file already; later polls only compare and save.
@@ -24,11 +26,7 @@ impl PersistedStatePersistence {
     /// Persist to `path`: restored before the first frame, saved on window
     /// close and extension shutdown.
     pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            restored: false,
-            last_saved: None,
-        }
+        Self::with_defaults(path.into())
     }
 
     fn save(&mut self, context: &mut ExtensionContext<'_>) {

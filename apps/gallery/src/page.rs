@@ -7,8 +7,7 @@ use std::borrow::Cow;
 
 pub(super) fn scroll() -> Scroll {
     plico_tree::widgets::scroll()
-        .width_full()
-        .height(0.)
+        .size(FULL, 0.)
         .min_height(0.)
         .grow(1.)
 }

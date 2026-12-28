@@ -13,18 +13,20 @@ use wayland_client::{
     Dispatch, Proxy, QueueHandle, WEnum, event_created_child, globals::GlobalList,
     protocol::wl_seat::WlSeat,
 };
-use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
-    Shape, WpCursorShapeDeviceV1,
-};
-use wayland_protocols::wp::tablet::zv2::client::{
-    zwp_tablet_manager_v2::ZwpTabletManagerV2 as Manager,
-    zwp_tablet_pad_v2::ZwpTabletPadV2 as Pad,
-    zwp_tablet_seat_v2::{self as seat, ZwpTabletSeatV2 as Seat},
-    zwp_tablet_tool_v2::{self as tool, ZwpTabletToolV2 as Tool},
-    zwp_tablet_v2::{self as device, ZwpTabletV2 as Device},
+use wayland_protocols::wp::{
+    cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
+    tablet::zv2::client::{
+        zwp_tablet_manager_v2::ZwpTabletManagerV2 as Manager,
+        zwp_tablet_pad_v2::ZwpTabletPadV2 as Pad,
+        zwp_tablet_seat_v2::{self as seat, ZwpTabletSeatV2 as Seat},
+        zwp_tablet_tool_v2::{self as tool, ZwpTabletToolV2 as Tool},
+        zwp_tablet_v2::{self as device, ZwpTabletV2 as Device},
+    },
 };
 type Queue = QueueHandle<State>;
 
+#[derive(plico::Defaults)]
+#[required(manager, cursors)]
 pub(super) struct Tablet {
     manager: Option<Manager>,
     cursors: Option<CursorShapeManager>,
@@ -59,17 +61,10 @@ fn tablet_tool_kind(kind: WEnum<tool::Type>) -> Option<TabletToolKind> {
 
 impl Tablet {
     pub fn new(globals: &GlobalList, qh: &Queue) -> Self {
-        Self {
-            manager: globals.bind(qh, 1..=2, ()).ok(),
-            cursors: CursorShapeManager::bind(globals, qh).ok(),
-            seat: None,
-            tools: HashMap::new(),
-            devices: Vec::new(),
-            known_tools: Vec::new(),
-            pads: Vec::new(),
-            next_pad: 0,
-            cursor_themes: Default::default(),
-        }
+        Self::with_defaults(
+            globals.bind(qh, 1..=2, ()).ok(),
+            CursorShapeManager::bind(globals, qh).ok(),
+        )
     }
     pub fn attach(&mut self, qh: &Queue, seat: WlSeat) {
         if self.seat.is_none()
@@ -139,7 +134,7 @@ impl Sample {
                 pointer_type: PointerType::Pen,
                 ..Default::default()
             },
-            position: Point { x: 0., y: 0. },
+            position: Point::new(0., 0.),
             buttons: 0,
             pending: vec![PendingEvent::Pointer(PointerPhase::Enter, None, None)],
             changed: false,
@@ -228,14 +223,14 @@ impl Sample {
                 PendingEvent::Pointer(phase, button, press) => (phase, button, press),
                 PendingEvent::Wheel(clicks) => {
                     emit(
-                        UiEvent::Wheel(WheelEvent {
-                            position: self.position,
-                            delta_x: 0.,
-                            delta_y: f64::from(clicks) * WHEEL_LINE_DELTA,
-                            modifiers,
-                            delta_mode: WheelDeltaMode::Line,
-                            phase: GesturePhase::Changed,
-                        }),
+                        UiEvent::Wheel(
+                            WheelEvent::new(
+                                self.position,
+                                [0., f64::from(clicks) * WHEEL_LINE_DELTA],
+                                WheelDeltaMode::Line,
+                            )
+                            .modifiers(modifiers),
+                        ),
                         None,
                     );
                     continue;
@@ -328,178 +323,168 @@ impl Devices {
     }
 }
 
-impl Dispatch<Tool, ()> for State {
-    fn event(
-        state: &mut Self,
-        tool: &Tool,
-        event: tool::Event,
-        _: &(),
-        _: &Connection,
-        qh: &Queue,
-    ) {
-        use tool::Event::*;
-        let targets = if let ProximityIn { ref surface, .. } = event {
-            Some((state.decoration_owner(surface), state.owner(surface)))
-        } else {
-            None
-        };
-        let Some((d, index)) = state.devices.iter_mut().find_map(|d| {
-            let index = d
-                .tablet
-                .known_tools
-                .iter()
-                .position(|t| &t.handle == tool)?;
-            Some((d, index))
-        }) else {
-            return;
-        };
-        match event {
-            Type { tool_type } => d.tablet.known_tools[index].kind = tablet_tool_kind(tool_type),
-            ProximityIn {
-                tablet,
-                surface,
-                serial,
-            } => {
-                d.end_tool(&mut state.windows, tool);
-                let (decoration, owner) = targets.unwrap();
-                if let Some(key) = decoration.or(owner) {
-                    let mut sample = Sample::new(tool.id().protocol_id());
-                    sample.properties.tablet_tool = d.tablet.known_tools[index].kind;
-                    d.tablet.tools.insert(
-                        tool.clone(),
-                        Pen {
-                            key,
-                            tablet,
-                            enter_serial: serial,
-                            decoration: decoration.map(|_| surface),
-                            decoration_press: None,
-                            contact_serial: None,
-                            device: d
-                                .tablet
-                                .cursors
-                                .as_ref()
-                                .map(|m| m.inner().get_tablet_tool_v2(tool, qh, GlobalData)),
-                            cursor: None,
-                            cursor_surface: None,
-                            fallback_cursor_scale: None,
-                            cursor_animation: None,
-                            sample,
-                        },
-                    );
-                }
+wayland_event!(Tool, (), |state, tool, event, _, qh| {
+    use tool::Event::*;
+    let targets = if let ProximityIn { ref surface, .. } = event {
+        Some((state.decoration_owner(surface), state.owner(surface)))
+    } else {
+        None
+    };
+    let Some((d, index)) = state.devices.iter_mut().find_map(|d| {
+        let index = d
+            .tablet
+            .known_tools
+            .iter()
+            .position(|t| &t.handle == tool)?;
+        Some((d, index))
+    }) else {
+        return;
+    };
+    match event {
+        Type { tool_type } => d.tablet.known_tools[index].kind = tablet_tool_kind(tool_type),
+        ProximityIn {
+            tablet,
+            surface,
+            serial,
+        } => {
+            d.end_tool(&mut state.windows, tool);
+            let (decoration, owner) = targets.unwrap();
+            if let Some(key) = decoration.or(owner) {
+                let mut sample = Sample::new(tool.id().protocol_id());
+                sample.properties.tablet_tool = d.tablet.known_tools[index].kind;
+                d.tablet.tools.insert(
+                    tool.clone(),
+                    Pen {
+                        key,
+                        tablet,
+                        enter_serial: serial,
+                        decoration: decoration.map(|_| surface),
+                        decoration_press: None,
+                        contact_serial: None,
+                        device: d
+                            .tablet
+                            .cursors
+                            .as_ref()
+                            .map(|m| m.inner().get_tablet_tool_v2(tool, qh, GlobalData)),
+                        cursor: None,
+                        cursor_surface: None,
+                        fallback_cursor_scale: None,
+                        cursor_animation: None,
+                        sample,
+                    },
+                );
             }
-            Removed => {
-                d.tablet.known_tools.swap_remove(index);
-                d.end_tool(&mut state.windows, tool);
-                tool.destroy();
-            }
-            _ => {
-                let Some(pen) = d.tablet.tools.get_mut(tool) else {
-                    return;
-                };
-                if let Some(surface) = &pen.decoration {
-                    match event {
-                        Frame { time } => {
-                            let mut left = false;
-                            if let Some((seat, _)) = &d.tablet.seat
-                                && let Some(window) = state.windows.get_mut(&pen.key)
-                            {
-                                let p = pen.sample.position;
-                                for event in pen.sample.pending.drain(..) {
-                                    let PendingEvent::Pointer(phase, button, press) = event else {
-                                        continue;
-                                    };
-                                    left |= phase == PointerPhase::Leave;
-                                    if button == Some(PointerButton::Primary)
-                                        && let Some(serial) = press
-                                    {
-                                        let click = match phase {
-                                            PointerPhase::Down => Some(decor::DirectClick::Down),
-                                            PointerPhase::Up => pen
-                                                .decoration_press
-                                                .take()
-                                                .map(decor::DirectClick::Up),
-                                            _ => None,
-                                        };
-                                        if let Some(click) = click {
-                                            pen.decoration_press = window.decoration_contact(
-                                                qh,
-                                                surface,
-                                                (p.x, p.y),
-                                                seat,
-                                                (serial, time),
-                                                click,
-                                            );
+        }
+        Removed => {
+            d.tablet.known_tools.swap_remove(index);
+            d.end_tool(&mut state.windows, tool);
+            tool.destroy();
+        }
+        _ => {
+            let Some(pen) = d.tablet.tools.get_mut(tool) else {
+                return;
+            };
+            if let Some(surface) = &pen.decoration {
+                match event {
+                    Frame { time } => {
+                        let mut left = false;
+                        if let Some((seat, _)) = &d.tablet.seat
+                            && let Some(window) = state.windows.get_mut(&pen.key)
+                        {
+                            let p = pen.sample.position;
+                            for event in pen.sample.pending.drain(..) {
+                                let PendingEvent::Pointer(phase, button, press) = event else {
+                                    continue;
+                                };
+                                left |= phase == PointerPhase::Leave;
+                                if button == Some(PointerButton::Primary)
+                                    && let Some(serial) = press
+                                {
+                                    let click = match phase {
+                                        PointerPhase::Down => Some(decor::DirectClick::Down),
+                                        PointerPhase::Up => {
+                                            pen.decoration_press.take().map(decor::DirectClick::Up)
                                         }
+                                        _ => None,
+                                    };
+                                    if let Some(click) = click {
+                                        pen.decoration_press = window.decoration_contact(
+                                            qh,
+                                            surface,
+                                            (p.x, p.y),
+                                            seat,
+                                            (serial, time),
+                                            click,
+                                        );
                                     }
                                 }
-                            } else {
-                                left = pen.sample.pending.iter().any(|p| {
-                                    matches!(p, PendingEvent::Pointer(PointerPhase::Leave, _, _))
-                                });
                             }
-                            if left {
-                                d.tablet.tools.remove(tool);
-                            }
+                        } else {
+                            left = pen.sample.pending.iter().any(|p| {
+                                matches!(p, PendingEvent::Pointer(PointerPhase::Leave, _, _))
+                            });
                         }
-                        _ => {
-                            if let Down { serial } = event {
-                                pen.contact_serial = Some(serial);
-                            }
-                            let press = if matches!(event, Up | ProximityOut) {
-                                pen.contact_serial.take()
-                            } else {
-                                pen.contact_serial
-                            };
-                            pen.sample.update(event, press);
+                        if left {
+                            d.tablet.tools.remove(tool);
                         }
                     }
-                    return;
-                }
-                let origin = input::Origin::Pen(tool.id().protocol_id());
-                if let Down { serial }
-                | Button {
-                    serial,
-                    state: WEnum::Value(tool::ButtonState::Pressed),
-                    ..
-                } = event
-                    && let Some((seat, _)) = &d.tablet.seat
-                {
-                    d.clipboard.input(seat, serial);
-                    d.primary.input(seat, serial);
-                    let grab = input::Grab::new(pen.key, seat, serial, origin);
-                    if matches!(event, Down { .. }) {
-                        d.input.press(grab);
-                    } else {
-                        d.input.remember(grab);
+                    _ => {
+                        if let Down { serial } = event {
+                            pen.contact_serial = Some(serial);
+                        }
+                        let press = if matches!(event, Up | ProximityOut) {
+                            pen.contact_serial.take()
+                        } else {
+                            pen.contact_serial
+                        };
+                        pen.sample.update(event, press);
                     }
-                } else if matches!(event, Up) {
-                    d.input.release(origin);
                 }
-                if matches!(event, Frame { .. }) {
-                    let press = d.input.press_serial(pen.key, origin);
-                    if let Some(window) = state.windows.get_mut(&pen.key)
-                        && pen.sample.flush(d.input.modifiers, press, |event, press| {
-                            window.input_from(d.id).with_press_serial(press).push(event);
-                        })
-                    {
-                        d.input.cancel_grab(origin);
-                        d.tablet.tools.remove(tool);
-                    }
+                return;
+            }
+            let origin = input::Origin::Pen(tool.id().protocol_id());
+            if let Down { serial }
+            | Button {
+                serial,
+                state: WEnum::Value(tool::ButtonState::Pressed),
+                ..
+            } = event
+                && let Some((seat, _)) = &d.tablet.seat
+            {
+                d.clipboard.input(seat, serial);
+                d.primary.input(seat, serial);
+                let grab = input::Grab::new(pen.key, seat, serial, origin);
+                if matches!(event, Down { .. }) {
+                    d.input.press(grab);
                 } else {
-                    // A later button transition in this frame can change the
-                    // active grab before we dispatch the queued event.
-                    let press = if matches!(event, Down { .. } | Button { .. }) {
-                        d.input.press_serial(pen.key, origin)
-                    } else {
-                        None
-                    };
-                    pen.sample.update(event, press);
+                    d.input.remember(grab);
                 }
+            } else if matches!(event, Up) {
+                d.input.release(origin);
+            }
+            if matches!(event, Frame { .. }) {
+                let press = d.input.press_serial(pen.key, origin);
+                if let Some(window) = state.windows.get_mut(&pen.key)
+                    && pen.sample.flush(d.input.modifiers, press, |event, press| {
+                        window.input_from(d.id).with_press_serial(press).push(event);
+                    })
+                {
+                    d.input.cancel_grab(origin);
+                    d.tablet.tools.remove(tool);
+                }
+            } else {
+                // A later button transition in this frame can change the
+                // active grab before we dispatch the queued event.
+                let press = if matches!(event, Down { .. } | Button { .. }) {
+                    d.input.press_serial(pen.key, origin)
+                } else {
+                    None
+                };
+                pen.sample.update(event, press);
             }
         }
     }
-}
+});
 
 wayland_client::delegate_noop!(State: ignore Manager);
 impl Dispatch<Seat, ()> for State {
@@ -531,39 +516,30 @@ impl Dispatch<Seat, ()> for State {
         }
     }
 }
-impl Dispatch<Device, ()> for State {
-    fn event(
-        state: &mut Self,
-        device: &Device,
-        event: device::Event,
-        _: &(),
-        _: &Connection,
-        _: &Queue,
-    ) {
-        if matches!(event, device::Event::Removed) {
-            for d in &mut state.devices {
-                let Some(index) = d.tablet.devices.iter().position(|t| t == device) else {
-                    continue;
-                };
-                d.tablet.devices.swap_remove(index);
-                // A compositor can keep a tool alive after unplugging its
-                // tablet. End only the proximity session tied to this tablet.
-                let tools = d
-                    .tablet
-                    .tools
-                    .iter()
-                    .filter(|(_, pen)| pen.tablet == *device)
-                    .map(|(tool, _)| tool.clone())
-                    .collect::<Vec<_>>();
-                for tool in tools {
-                    d.end_tool(&mut state.windows, &tool);
-                }
-                break;
+wayland_event!(Device, (), |state, device, event, _, _| {
+    if matches!(event, device::Event::Removed) {
+        for d in &mut state.devices {
+            let Some(index) = d.tablet.devices.iter().position(|t| t == device) else {
+                continue;
+            };
+            d.tablet.devices.swap_remove(index);
+            // A compositor can keep a tool alive after unplugging its
+            // tablet. End only the proximity session tied to this tablet.
+            let tools = d
+                .tablet
+                .tools
+                .iter()
+                .filter(|(_, pen)| pen.tablet == *device)
+                .map(|(tool, _)| tool.clone())
+                .collect::<Vec<_>>();
+            for tool in tools {
+                d.end_tool(&mut state.windows, &tool);
             }
-            device.destroy();
+            break;
         }
+        device.destroy();
     }
-}
+});
 #[cfg(test)]
 mod tests {
     use super::*;

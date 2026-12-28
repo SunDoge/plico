@@ -135,6 +135,7 @@ impl TreeView for RemoteView {
     }
 }
 
+#[rustfmt::skip]
 fn replay(
     ui: &mut Ui<'_>,
     nodes: &mut std::iter::Peekable<std::slice::Iter<'_, Node>>,
@@ -150,32 +151,19 @@ fn replay(
                 scroll().key(id).size_full().show(ui, children);
             }
             Widget::Column { padding, gap } => {
-                column()
-                    .key(id)
-                    .width_full()
-                    .padding(f32::from(*padding))
-                    .gap(f32::from(*gap))
-                    .show(ui, children);
+                column().key(id).width_full().padding(f32::from(*padding)).gap(f32::from(*gap)).show(ui, children);
             }
             Widget::Row { gap } => {
                 row().key(id).gap(f32::from(*gap)).show(ui, children);
             }
             Widget::Text { value, size } => {
-                text(value.as_str())
-                    .key(id)
-                    .font_size(f32::from(*size))
-                    .show(ui);
+                text(value.as_str()).key(id).font_size(f32::from(*size)).show(ui);
             }
             Widget::Svg { source, size } => {
-                svg_source(source.as_str())
-                    .key(id)
-                    .size(f32::from(*size), f32::from(*size))
-                    .show(ui);
+                svg_source(source.as_str()).key(id).size(f32::from(*size), f32::from(*size)).show(ui);
             }
             Widget::Button { label } => {
-                if button(label.as_str()).key(id).show(ui).clicked() {
-                    clicks.push(id);
-                }
+                button(label.as_str()).key(id).on_click(|| clicks.push(id)).show(ui);
             }
         }
     }

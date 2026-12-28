@@ -50,11 +50,10 @@ fn matching_texts(tree: &Tree, matches: impl Fn(&str) -> bool) -> usize {
     count.get()
 }
 
+#[rustfmt::skip]
 fn buffered(ui: &mut Ui<'_>, revision: usize) {
     for index in 0..COUNT {
-        text_fmt(format_args!("Value: {:05}", index + revision))
-            .key(index)
-            .show(ui);
+        text_fmt(format_args!("Value: {:05}", index + revision)).key(index).show(ui);
     }
 }
 

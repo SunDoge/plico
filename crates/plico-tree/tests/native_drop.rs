@@ -1,7 +1,5 @@
 use plico::{DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDrop};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{Scene, TextContext, UiEvent};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct App {
@@ -12,49 +10,40 @@ struct App {
 }
 
 impl TreeView for App {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.inner_hover = false;
         column().show(ui, |ui| {
-            native_drop_target(&[DropFormat::Text, DropFormat::UriList], &[])
-                .size(200., 120.)
-                .show(ui, |ui, outer| {
-                    self.outer_hover = outer.over.is_some();
-                    self.received
-                        .extend(outer.dropped.into_iter().map(|drop| ("outer", drop)));
-                    if self.hide_inner {
-                        column().size(60., 60.).show(ui, |_| {});
-                    } else {
-                        native_drop_target(
-                            &[DropFormat::Html, DropFormat::Text],
-                            &[DropAction::Move],
-                        )
-                        .size(60., 60.)
-                        .show(ui, |ui, inner| {
-                            self.inner_hover = inner.over.is_some();
-                            self.received
-                                .extend(inner.dropped.into_iter().map(|drop| ("inner", drop)));
-                            text("Nested drop target").show(ui);
-                        });
-                    }
-                });
+            native_drop_target(&[DropFormat::Text, DropFormat::UriList], &[]).size(200., 120.).show(ui, |ui, outer| {
+                self.outer_hover = outer.over.is_some();
+                self.received.extend(outer.dropped.into_iter().map(|drop| ("outer", drop)));
+                if self.hide_inner {
+                    box_().square(60.).show(ui);
+                } else {
+                    native_drop_target(
+                        &[DropFormat::Html, DropFormat::Text],
+                        &[DropAction::Move],
+                    ).square(60.).show(ui, |ui, inner| {
+                        self.inner_hover = inner.over.is_some();
+                        self.received.extend(inner.dropped.into_iter().map(|drop| ("inner", drop)));
+                        text("Nested drop target").show(ui);
+                    });
+                }
+            });
         });
     }
 }
 
 fn offer() -> NativeDragOffer {
-    NativeDragOffer {
-        id: 42,
-        position: Some([20., 20.]),
-        formats: vec![DropFormat::Text, DropFormat::Html, DropFormat::UriList],
-        proposed_action: Some(DropAction::Copy),
-    }
+    NativeDragOffer::copy(
+        42,
+        [20., 20.],
+        [DropFormat::Text, DropFormat::Html, DropFormat::UriList],
+    )
 }
 
 fn payload() -> NativeDrop {
-    NativeDrop {
-        data: vec![DropData::Text("Transferred".into())],
-        action: Some(DropAction::Copy),
-    }
+    NativeDrop::copy([DropData::Text("Transferred".into())])
 }
 
 #[test]

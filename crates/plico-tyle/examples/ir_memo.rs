@@ -1,6 +1,6 @@
 //! Small compiler experiment: infer a memo key for a generated read-only label.
 //! Run with cargo run --release -p plico-tyle --example ir_memo
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{TreeTester, prelude::*};
 use plico_tyle::{NativeComponents, ScriptPanel};
 use std::time::Instant;
 use tyle::{
@@ -109,14 +109,12 @@ impl TreeView for View {
 fn run(module: Module, period: i64, count: i64, times: &mut Vec<u128>) {
     let initial = Snapshot { tick: 0, scale: 1 };
     let panel = ScriptPanel::from_module(module, initial, NativeComponents::default()).unwrap();
-    let mut t = TreeTester::with_viewport(View(panel), Size::new(480., 320.));
+    let mut t = TreeTester::with_viewport(View(panel), (480., 320.));
 
     for tick in 1..=660 {
         let scale = 1 + (tick / period) % 11;
         let start = Instant::now();
-        t.source
-            .update(|v| v.0.set_snapshot(Snapshot { tick, scale }).unwrap());
-        t.frame();
+        t.update(|v| v.0.set_snapshot(Snapshot { tick, scale }).unwrap());
         if tick > 60 {
             times.push(start.elapsed().as_nanos());
         }

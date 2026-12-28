@@ -148,11 +148,11 @@ mod tests {
             clip_linux_client(&mut scene, &options, &metrics, Color::BLACK),
             Color::TRANSPARENT
         );
-        assert!(matches!(scene.commands.as_slice(), [
+        std::assert_matches!(scene.commands.as_slice(), [
             PaintCommand::PushClip { transform, .. },
             PaintCommand::Fill { .. },
             PaintCommand::PopLayer
-        ] if *transform == Affine::IDENTITY));
+        ] if *transform == Affine::IDENTITY);
     }
 
     #[test]

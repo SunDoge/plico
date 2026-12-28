@@ -1,38 +1,30 @@
 use plico::ShaderAsset;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
-use plico_tree::testing::TestView;
-use plico_tree::{NodeId, prelude::*};
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
+
 static EFFECT: ShaderAsset = ShaderAsset::new(
     "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,1.);}",
 );
+#[derive(plico::Defaults)]
 struct Demo {
     target: f32,
     shows: usize,
+    #[initial(100)]
     duration: u16,
     outset: [f32; 2],
     node: Option<NodeId>,
 }
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         self.node = Some(
-            column()
-                .align(Align::Start)
-                .show(ui, |ui| {
-                    let (node, _) = column().size(32., 32.).show_id(ui, |ui| {
-                        shader(&EFFECT)
-                            .size_full()
-                            .values(&[self.target])
-                            .transition_value(0, self.duration)
-                            .paint_outset(self.outset[0], self.outset[1])
-                            .show(ui)
-                            .unwrap();
-                    });
-                    node
-                })
-                .inner,
+            column().align(Align::Start).show(ui, |ui| {
+                let (node, _) = column().square(32.).show_id(ui, |ui| {
+                    shader(&EFFECT).size_full().values(&[self.target]).transition_value(0, self.duration)
+                        .paint_outset(self.outset[0], self.outset[1]).show(ui).unwrap();
+                });
+                node
+            }).inner,
         );
     }
 }
@@ -41,10 +33,7 @@ fn sample(source: &mut TreeSource<Demo>, text: &mut TextContext) -> (f32, [f32; 
     let mut scene = Scene::new();
     draw_frame(source, &mut scene, text, (64, 64), 1.);
     scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
+        .find_command_map(|command| match command {
             PaintCommand::Shader { effect, transform } => Some((
                 effect.values()[0],
                 effect.logical_size(),
@@ -54,19 +43,10 @@ fn sample(source: &mut TreeSource<Demo>, text: &mut TextContext) -> (f32, [f32; 
         })
         .unwrap()
 }
-fn setup() -> (TreeSource<Demo>, plico::VirtualClock, TextContext) {
-    let clock = plico::VirtualClock::default();
+fn setup() -> (TreeSource<Demo>, VirtualClock, TextContext) {
+    let clock = VirtualClock::default();
     (
-        TreeSource::with_clock(
-            Demo {
-                target: 0.,
-                shows: 0,
-                duration: 100,
-                outset: [0.; 2],
-                node: None,
-            },
-            clock.clone(),
-        ),
+        TreeSource::with_clock(Demo::default(), clock.clone()),
         clock,
         TextContext::new(),
     )
@@ -105,10 +85,7 @@ fn reduced_motion_snaps_uniform_targets_and_zero_duration_is_immediate() {
     sample(&mut source, &mut text);
     source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
+        .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
     assert_eq!(sample(&mut source, &mut text).0, 1.);
     assert!(!source.has_anim());
     source.tree.set_display_preferences(Default::default());
@@ -135,19 +112,16 @@ fn shader_paint_overflow_expands_only_the_canvas_not_the_layout() {
 
 #[test]
 fn visible_shader_overflow_keeps_its_animation_scheduled() {
-    let view = TestView(|ui| {
+    #[rustfmt::skip]
+    fn overflowing_shader(ui: &mut Ui<'_>) {
         column().show(ui, |ui| {
-            shader(&EFFECT)
-                .absolute(-12., 0.)
-                .size(8., 8.)
-                .paint_outset(6., 0.)
-                .animated(true)
-                .show(ui)
-                .unwrap();
+            shader(&EFFECT).absolute(-12., 0.).square(8.).paint_outset(6., 0.).animated(true).show(ui).unwrap();
         });
-    });
+    }
 
-    let clock = plico::VirtualClock::default();
+    let view = TestView(overflowing_shader);
+
+    let clock = VirtualClock::default();
     let mut source = TreeSource::with_clock(view, clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -155,13 +129,9 @@ fn visible_shader_overflow_keeps_its_animation_scheduled() {
     assert!(source.has_anim());
     clock.advance(Duration::from_millis(50)).unwrap();
     draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.);
-    let time = scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            PaintCommand::Shader { effect, .. } => Some(effect.uniform_words()[2]),
-            _ => None,
-        });
+    let time = scene.find_command_map(|command| match command {
+        PaintCommand::Shader { effect, .. } => Some(effect.uniform_words()[2]),
+        _ => None,
+    });
     assert_eq!(time, Some(0.05));
 }

@@ -33,7 +33,6 @@ impl Renderer {
             device: self.device.clone(),
             queue: self.queue.clone(),
             adapter: self.info.clone(),
-            native_display: None,
         }
     }
 
@@ -187,15 +186,12 @@ impl Renderer {
             backdrop_gaussian: None,
             backdrop_read_keys: Default::default(),
             backdrop_pool: Default::default(),
-            force_separate_backdrops: false,
-            force_generic_backdrop: false,
+            overrides: RenderOverrides::default(),
             frame,
             bind,
-            plus_pipeline: None,
-            erase_pipeline: None,
+            custom_blends: BlendPipelines::default(),
             #[cfg(test)]
             class_pipelines_pending: false,
-            force_general: false,
             #[cfg(test)]
             profile_no_clip_skip: false,
             source: DEFAULT_MATERIAL.into(),
@@ -206,11 +202,8 @@ impl Renderer {
             pass_scratch: PassScratch::default(),
             layer_pass_scratch: Vec::new(),
             occlusion_scratch: Vec::new(),
-            force_no_occlusion_culling: false,
             #[cfg(test)]
             profile_no_partial_occlusion: false,
-            force_no_ring_splitting: false,
-            force_no_analytic_clip_reduction: false,
             #[cfg(test)]
             force_full_opacity_pass: false,
             #[cfg(test)]
@@ -218,13 +211,10 @@ impl Renderer {
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
-            compilations: usize::from(compiled_defaults),
-            #[cfg(all(
-                feature = "system-text",
-                any(target_os = "linux", target_os = "macos", target_os = "windows")
-            ))]
+            compilations: usize::from(compiled_defaults).into(),
+            #[cfg(native_text)]
             paragraphs: None,
-            #[cfg(all(target_arch = "wasm32", feature = "web"))]
+            #[cfg(web_text)]
             web_paragraphs: None,
             prepared_cache: crate::scene::PreparedCache::default(),
             scene_preparations: 0,
@@ -264,8 +254,7 @@ impl Renderer {
             filter_allocations: 0,
             filter_reuses: 0,
             effects: None,
-            frame_effect_draws: 0,
-            frame_effect_bytes: 0,
+            effect_budget: Default::default(),
             batch_stats: Default::default(),
             frame_budget: plico_renderer::FrameBudgetSample::default(),
             gpu_timer,
@@ -275,9 +264,9 @@ impl Renderer {
             fragments: None,
             instance_upload: None,
             atlas_texture,
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            #[cfg(linux_text)]
             atlas: None,
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            #[cfg(linux_text)]
             text_stats: Default::default(),
         }
     }
@@ -286,14 +275,24 @@ impl Renderer {
     }
     /// Successful pipeline compilations, for checking that frames do not recompile shaders.
     pub fn pipeline_compilations(&self) -> usize {
-        self.compilations
+        self.compilations.get()
     }
-    /// Draw every class through the general shader instead of the specialized
-    /// plain/fill/shadow pipelines, so tests and measurements can compare them
-    /// (mygo's NoClasses). Pixels must be identical either way.
-    pub fn force_general_pipelines(&mut self, force: bool) {
-        self.force_general = force;
+    /// Change any combination of reference paths. Update a copy so even a
+    /// panicking callback cannot leave incompatible cached scene data behind.
+    pub fn override_paths(&mut self, configure: impl FnOnce(&mut RenderOverrides)) {
+        let mut next = self.overrides;
+        configure(&mut next);
+        let clips_changed =
+            self.overrides.no_analytic_clip_reduction != next.no_analytic_clip_reduction;
+        if clips_changed {
+            self.prepared_cache.clear();
+        }
+        if clips_changed || self.overrides.generic_backdrop != next.generic_backdrop {
+            self.invalidate_scene_damage();
+        }
+        self.overrides = next;
     }
+
     #[cfg(test)]
     #[track_caller]
     pub(crate) fn test_pair() -> (Self, Self) {
@@ -318,39 +317,6 @@ impl Renderer {
     pub(crate) fn wait_for_path_gradient_pipeline(&self) {
         self.pipelines.classes[PipelineClass::PathGradient.slot().unwrap()].wait();
     }
-    /// Disable conservative painter-order occlusion culling for pixel and
-    /// performance comparisons (MyGO's `NoCull`).
-    pub fn force_no_occlusion_culling(&mut self, force: bool) {
-        self.force_no_occlusion_culling = force;
-    }
-
-    /// Disable MyGO-style scissor splitting for large border-only quads.
-    /// This comparison switch preserves identical pixels and is intended for
-    /// renderer profiling rather than application policy.
-    pub fn force_no_ring_splitting(&mut self, force: bool) {
-        self.force_no_ring_splitting = force;
-    }
-    /// Retain pixel masks for rounded leaf clips, for performance/quality A/Bs.
-    pub fn force_no_analytic_clip_reduction(&mut self, force: bool) {
-        if self.force_no_analytic_clip_reduction != force {
-            self.force_no_analytic_clip_reduction = force;
-            self.prepared_cache.clear();
-            self.invalidate_scene_damage();
-        }
-    }
-    /// Publish class pipelines completed by the native background warmer.
-    /// Frames encoded before a class arrives use the general pipeline.
-    /// Disable same-stage backdrop batching for pixel/performance comparisons.
-    pub fn force_separate_backdrops(&mut self, force: bool) {
-        self.force_separate_backdrops = force;
-    }
-    /// Disable framework-owned fixed backdrop filters for A/B comparisons.
-    pub fn force_generic_backdrop(&mut self, force: bool) {
-        if self.force_generic_backdrop != force {
-            self.force_generic_backdrop = force;
-            self.invalidate_scene_damage();
-        }
-    }
     /// Runtime shader replacement. Invalid input preserves the last working pipeline.
     /// Loading the same source again is a no-op. No Rust compilation is involved.
     pub async fn set_material(&mut self, material: &str) -> Result<bool> {
@@ -366,10 +332,9 @@ impl Renderer {
                     .await?;
             self.pipeline = pipeline;
             self.material_module = shader;
-            self.compilations += 1;
+            self.compilations.set(self.compilations.get() + 1);
         }
-        self.plus_pipeline = None;
-        self.erase_pipeline = None;
+        self.custom_blends = BlendPipelines::default();
         self.source = material.into();
         self.scene_damage
             .set_clip_strip_damage(material == DEFAULT_MATERIAL);
@@ -381,13 +346,26 @@ impl Renderer {
         }
         Ok(true)
     }
-    fn blend_pipeline(
-        &mut self,
-        component: wgpu::BlendComponent,
-        erase: bool,
-    ) -> wgpu::RenderPipeline {
-        let needs_compile = || {
-            DevicePipelines::quad_pipeline(
+    // Create uncommon blends only for runs that survive clipping and batching.
+    // A custom material owns its pipelines. The default shares them by device.
+    pub(super) fn blend_pipeline(&self, blend: SpecialBlend) -> &wgpu::RenderPipeline {
+        use wgpu::BlendFactor::{One, OneMinusSrcAlpha, Zero};
+        let cache = if self.source == DEFAULT_MATERIAL {
+            &self.pipelines.blends
+        } else {
+            &self.custom_blends
+        };
+        let (slot, src_factor, dst_factor) = match blend {
+            SpecialBlend::Plus => (&cache.plus, One, One),
+            SpecialBlend::Erase => (&cache.erase, Zero, OneMinusSrcAlpha),
+        };
+        slot.get_or_init(|| {
+            let component = wgpu::BlendComponent {
+                src_factor,
+                dst_factor,
+                operation: wgpu::BlendOperation::Add,
+            };
+            let pipeline = DevicePipelines::quad_pipeline(
                 &self.device,
                 &self.pipelines.layout,
                 &self.material_module,
@@ -397,60 +375,16 @@ impl Renderer {
                     alpha: component,
                 },
                 "Plico SDF quads",
-            )
-        };
-        if self.source == DEFAULT_MATERIAL {
-            let cache = if erase {
-                &self.pipelines.erase
-            } else {
-                &self.pipelines.plus
-            };
-            let mut compiled = false;
-            let pipeline = cache
-                .get_or_init(|| {
-                    compiled = true;
-                    needs_compile()
-                })
-                .clone();
-            self.compilations += usize::from(compiled);
+            );
+            self.compilations.set(self.compilations.get() + 1);
             pipeline
-        } else {
-            let pipeline = needs_compile();
-            self.compilations += 1;
-            pipeline
-        }
-    }
-
-    pub(super) fn ensure_plus_pipeline(&mut self) {
-        if self.plus_pipeline.is_none() {
-            self.plus_pipeline = Some(self.blend_pipeline(
-                wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                false,
-            ));
-        }
-    }
-
-    pub(super) fn ensure_erase_pipeline(&mut self) {
-        if self.erase_pipeline.is_none() {
-            self.erase_pipeline = Some(self.blend_pipeline(
-                wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                true,
-            ));
-        }
+        })
     }
 
     pub(super) fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Plico quad instances"),
-            size: (capacity * std::mem::size_of::<Instance>()) as u64,
+            size: (capacity * size_of::<Instance>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
@@ -480,11 +414,10 @@ impl Renderer {
         if root && let Some(blitter) = &mut self.blitter {
             blitter.clear_source();
         }
-        let texture = crate::texture::create_2d(
+        let texture = crate::texture::single_level(
             &self.device,
-            Some("Plico quad offscreen target"),
-            crate::texture::extent_2d(extent),
-            1,
+            "Plico quad offscreen target",
+            extent,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_DST

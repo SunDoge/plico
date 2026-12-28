@@ -38,14 +38,17 @@ impl HeightBlock {
 
 /// Sparse measured heights, shared by the immediate and retained virtual lists.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Debug, crate::Defaults)]
+#[required(count, estimate)]
 pub struct VariableHeights {
     count: usize,
     ids: Vec<usize>,
     blocks: Vec<HeightBlock>,
     estimate: f32,
     fixed_estimate: bool,
+    #[initial(vec![0.])]
     prefix_sum: Vec<f64>,
+    #[initial(vec![0])]
     prefix_count: Vec<usize>,
     // Entries through this prefix remain valid. Rebuild from the first
     // changed block, retaining the original addition order.
@@ -54,16 +57,7 @@ pub struct VariableHeights {
 
 impl VariableHeights {
     fn new(count: usize, estimate: f32) -> Self {
-        Self {
-            count,
-            ids: Vec::new(),
-            blocks: Vec::new(),
-            estimate,
-            fixed_estimate: false,
-            prefix_sum: vec![0.],
-            prefix_count: vec![0],
-            dirty_from: None,
-        }
+        Self::with_defaults(count, estimate)
     }
 
     /// Use a fixed estimate for unmeasured rows.

@@ -12,18 +12,12 @@ const HISTORY: usize = 6;
 // A preserved target trades a load and scissored replacement draws for
 // skipping static pixels. Charge extra scissors a fixed setup cost plus
 // a fraction of the target. Keep the previous choice near the crossover.
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "linux", feature = "vulkan-presentation")
-))]
+#[cfg(custom_swapchain)]
 #[derive(Default)]
 pub(crate) struct RedrawPolicy {
     partial: bool,
 }
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "linux", feature = "vulkan-presentation")
-))]
+#[cfg(custom_swapchain)]
 impl RedrawPolicy {
     fn use_partial(&mut self, size: [u32; 2], regions: &[[u32; 4]]) -> bool {
         let pixels = u64::from(size[0]) * u64::from(size[1]);
@@ -136,9 +130,7 @@ impl RetainedImages {
     /// Recreate the pool after resize or image replacement.
     pub fn new(mut renderer: Renderer, images: &[wgpu::Texture]) -> Result<Self> {
         let Some(first) = images.first() else {
-            return Err(Error::InvalidInput {
-                reason: "empty retained image pool".into(),
-            });
+            return Err(Error::invalid("empty retained image pool"));
         };
         let size = [first.width(), first.height()];
         for (index, image) in images.iter().enumerate() {
@@ -153,9 +145,9 @@ impl RetainedImages {
                     .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
                 || images[..index].contains(image)
             {
-                return Err(Error::InvalidInput {
-                    reason: format!("invalid or duplicate retained image at index {index}"),
-                });
+                return Err(Error::invalid(format!(
+                    "invalid or duplicate retained image at index {index}"
+                )));
             }
         }
         let views = images
@@ -188,9 +180,10 @@ impl RetainedImages {
     }
 
     fn render_inner(&mut self, index: usize, scene: &Scene, background: [f32; 4]) -> Result<bool> {
-        let view = self.views.get(index).ok_or_else(|| Error::InvalidInput {
-            reason: format!("retained image index {index} out of range"),
-        })?;
+        let view = self
+            .views
+            .get(index)
+            .ok_or_else(|| Error::invalid(format!("retained image index {index} out of range")))?;
         let mut plan = self
             .renderer
             .plan_scene_frame(scene, self.size, background, true)?;
@@ -230,15 +223,9 @@ impl RetainedImages {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render_fixture::render_against;
-    use kurbo::{Affine, Rect};
-    use peniko::Color;
-    use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext, widget::PaintContext};
+    use crate::render_fixture::{RenderFixture, SceneFixture};
 
-    #[cfg(any(
-        target_os = "windows",
-        all(target_os = "linux", feature = "vulkan-presentation")
-    ))]
+    #[cfg(custom_swapchain)]
     #[test]
     fn redraw_policy_charges_fragments_and_holds_near_crossover() {
         let size = [1000, 1000];
@@ -286,18 +273,17 @@ mod tests {
         let size = [120, 64];
         let images: Vec<_> = (0..4)
             .map(|_| {
-                crate::texture::create_2d(
+                crate::texture::single_level(
                     &gpu.device,
-                    Some("rotating image"),
-                    crate::texture::extent_2d(size),
-                    1,
+                    "rotating image",
+                    size,
                     wgpu::TextureFormat::Rgba8Unorm,
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 )
             })
             .collect();
         let mut pool = RetainedImages::new(renderer, &images).unwrap();
-        let layout = crate::readback::Layout { size, pitch: 512 };
+        let layout = crate::readback::Layout::rgba(size);
         let readback = layout.allocate(&gpu.device, "presented pixels");
         let mut scene = Scene::new();
         let mut bg = [0.2, 0.4, 0.6, 1.];
@@ -310,19 +296,11 @@ mod tests {
             match step {
                 6..=8 => (),
                 19 => {
-                    let mut text = TextContext::new();
-                    let mut paint = PaintContext::new(120., 64., 1., &mut text);
-                    let effect=ShaderEffectSource::with_backdrop(
-                        "fn plico_effect(uv:vec2f)->vec4f { let c=plico_backdrop_at(uv); return vec4f(c.bgr,c.a); }",
-                        true,
-                    ).unwrap();
-                    paint.draw_shader_effect(
-                        ShaderEffectId::new(),
-                        effect,
-                        0.,
-                        [].as_slice().into(),
+                    let effect = crate::render_fixture::backdrop_shader(
+                        "let c=plico_backdrop_at(uv); return vec4f(c.bgr,c.a);",
                     );
-                    scene.append_scene(paint.finish(), Affine::IDENTITY);
+                    let effect = crate::render_fixture::static_effect(effect, [120., 64.]);
+                    scene.append(Scene::from(effect));
                 }
                 16 => pool.invalidate(),
                 17 => bg[0] = 0.9,
@@ -330,10 +308,7 @@ mod tests {
                 _ => {
                     let x = f64::from((step * 13 % 97) as u32);
                     scene = Scene::new();
-                    scene.fill_shape(
-                        Color::from_rgba8(200, 20, 10, 178),
-                        &Rect::new(x, 8., x + 12., 23.),
-                    );
+                    scene.fill_rgba([200, 20, 10, 178], [x, 8., x + 12., 23.]);
                 }
             }
             let changed = pool.render(index, &scene, bg).unwrap();
@@ -341,22 +316,17 @@ mod tests {
             if step == 19 {
                 assert!(pool.history.recent.is_empty());
             }
-            let expected = render_against(&mut oracle, &scene, size, bg);
+            let expected = oracle.render_against(&scene, size, bg);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            layout.copy(&mut encoder, &images[index], &readback);
+            layout.copy(&mut encoder, images[index].as_image_copy(), &readback);
             gpu.queue.submit([encoder.finish()]);
-            let rx = layout.map(&readback);
-            gpu.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .unwrap();
-            rx.recv().unwrap().unwrap();
-            let actual = layout.pixels(&readback).unwrap();
+            let actual = layout.read_sync(&gpu.device, &readback);
             assert!(actual == expected, "step {step}, image {index}");
         }
         let mut renderer = pool.into_renderer();
         assert_eq!(
-            renderer.render_scene(&scene, size, bg, true).unwrap(),
-            oracle.render_scene(&scene, size, bg, false).unwrap()
+            renderer.read_scene(&scene, size, bg, true),
+            oracle.render_against(&scene, size, bg)
         );
         assert!(RetainedImages::new(renderer, &[images[0].clone(), images[0].clone()]).is_err());
     }

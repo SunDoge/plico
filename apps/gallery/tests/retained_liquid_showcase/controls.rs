@@ -14,12 +14,8 @@ fn exhibition_tab_drag_previews_then_commits_or_cancels() {
     };
     let (x, y) = center(week);
     let (end, _) = center(year);
-    let selected = |ui: &TreeTester<RetainedGallery>, label| {
-        ui.semantics()
-            .expect_node(SemanticRole::Tab, label)
-            .states
-            .selected
-    };
+    let selected =
+        |ui: &TreeTester<RetainedGallery>, label| ui.node(SemanticRole::Tab, label).states.selected;
     for finish in [Cancel, Up] {
         dispatch_pointer(&mut ui, Down, x, y);
         dispatch_pointer(&mut ui, Move, end, y);
@@ -102,10 +98,7 @@ fn exhibition_deploy_restarts_its_deadline_after_reset() {
     ui.advance(Duration::from_millis(700));
     let pending = ui.node(Button, "Deploying");
     assert!(pending.disabled);
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target: pending.id })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target: pending.id }));
     ui.activate(Button, "Start over");
     ui.activate(Button, "Deploy to production");
     ui.advance(Duration::from_millis(1399));
@@ -136,10 +129,7 @@ fn exhibition_toggles_accept_indicator_label_and_keyboard_input() {
             dispatch_pointer(&mut ui, Up, f64::from(x), y);
             assert_eq!(control(&ui).states.checked, Some(expected), "{label}");
         }
-        assert!(
-            ui.source
-                .handle_semantic_action(SemanticAction::Focus { target: node.id })
-        );
+        assert!(ui.handle_action(SemanticAction::Focus { target: node.id }));
         ui.press_key(" ");
         assert_eq!(control(&ui).states.checked, Some(toggle));
         if role == SemanticRole::Switch {
@@ -161,17 +151,13 @@ fn exhibition_toggles_accept_indicator_label_and_keyboard_input() {
 
 #[test]
 fn tabs_distance_rolls_into_the_final_digit_without_a_last_frame_jump() {
-    use plico_tree::widgets::TextWidget;
-
     let mut ui = exhibition();
     let year = bounds(&ui, SemanticRole::Tab, "Year");
     tap(&mut ui, year);
     let eight_y = |ui: &TreeTester<RetainedGallery>| {
-        let tree = &ui.source.tree;
-        let id = tree
-            .find_widget::<TextWidget>(|w| w.font_size == 60. && w.content == "8")
-            .expect("week to year rolls the units digit from 2 to 8");
-        tree.rect_of(id).unwrap().y0
+        ui.number_glyph_bounds('8', 60.)
+            .expect("week to year rolls the units digit from 2 to 8")
+            .y0
     };
     ui.advance(Duration::from_millis(884));
     let before = eight_y(&ui);
@@ -207,7 +193,7 @@ fn year_distance_moves_continuously_without_resizing_glyphs_or_tabs() {
         let unit = glyph(&ui, "km");
         assert_eq!(unit.y0, initial.y0);
         assert_eq!(bounds(&ui, SemanticRole::Tab, "Year"), year);
-        assert_eq!(glyph(&ui, ",").width(), 15.);
+        assert_eq!(ui.number_glyph_bounds(',', 60.).unwrap().width(), 15.);
         assert!(unit.x0 > previous, "horizontal stall at step {step}");
         if step == 6 {
             assert!((5.0..6.0).contains(&(unit.x0 - initial.x0)));

@@ -16,6 +16,19 @@ mod engine;
 ))]
 pub use engine::*;
 pub use plico_text_core::*;
+
+/// Check the supported device scale range.
+pub fn valid_device_scale(scale: f64) -> bool {
+    scale > 0. && scale <= 8.
+}
+
+#[cfg(any(
+    all(feature = "macos-text", any(target_os = "macos", test)),
+    all(feature = "windows-text", target_os = "windows")
+))]
+fn valid_sampling(scale: f64, phase: [f64; 2]) -> bool {
+    valid_device_scale(scale) && phase.into_iter().all(|p| (0. ..1.).contains(&p))
+}
 #[cfg(all(target_os = "linux", feature = "linux-text"))]
 mod linux_paragraph;
 #[cfg(all(target_os = "macos", feature = "macos-text"))]
@@ -62,11 +75,5 @@ mod paragraph_geometry;
 #[cfg(feature = "vertical-text")]
 pub mod vertical;
 
-#[cfg(all(target_os = "linux", feature = "linux-text"))]
-pub use linux_paragraph::ParagraphCacheStats;
-
 #[cfg(all(target_os = "macos", feature = "macos-text"))]
-pub use macos_paragraph::{MacosTextCacheStats, PreparedParagraph};
-
-#[cfg(all(target_os = "windows", feature = "windows-text"))]
-pub use windows_paragraph::WindowsTextCacheStats;
+pub use macos_paragraph::PreparedParagraph;

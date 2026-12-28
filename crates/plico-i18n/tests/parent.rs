@@ -110,17 +110,14 @@ fn script_boundary_and_malformed_parent_do_not_silently_change_language() {
         .unwrap();
     assert_eq!(messages.text("base", ""), "香港");
     assert_eq!(messages.text("only-hant", ""), "正體");
-    assert!(matches!(
+    std::assert_matches!(
         messages.format("broken", Some(&FluentArgs::new())),
         Err(Error::Format { .. })
-    ));
+    );
     let no_hant = catalog("zh-Hant-MO", "")
         .with_inherited_resources([("zh", "base = 简体")])
         .unwrap();
-    assert!(matches!(
-        no_hant.format("base", None),
-        Err(Error::Missing { .. })
-    ));
+    std::assert_matches!(no_hant.format("base", None), Err(Error::Missing { .. }));
     assert!(
         catalog("en-GB", "")
             .with_inherited_resources([("en", "label = A"), ("en", "label = B")])
@@ -133,8 +130,5 @@ fn broken_nearer_translation_reports_an_error_instead_of_using_a_working_parent(
     let catalog = catalog("en-GB", "message = { $missing }")
         .with_inherited_resources([("en", "message = Working fallback")])
         .unwrap();
-    assert!(matches!(
-        catalog.format("message", None),
-        Err(Error::Format { .. })
-    ));
+    std::assert_matches!(catalog.format("message", None), Err(Error::Format { .. }));
 }

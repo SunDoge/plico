@@ -2,7 +2,7 @@
 //! Keep decoration out of flex layout and input handling.
 use super::*;
 use plico::{Animation, BoxShadow, Easing, SvgAsset};
-use plico_tree::widgets::inset_shadow;
+use plico_tree::{BuilderExt, widgets::inset_shadow};
 use std::time::Duration;
 
 pub(super) fn ease() -> Easing {
@@ -32,6 +32,7 @@ pub(super) enum IconStyle {
 }
 
 #[component]
+#[rustfmt::skip]
 pub(super) fn icon_button(
     ui: &mut Ui,
     icon: &'static SvgAsset,
@@ -44,51 +45,22 @@ pub(super) fn icon_button(
         IconStyle::Toolbar(_) => (32., 16., 16.),
     };
     let disabled = matches!(style, IconStyle::Pane(false));
-    let mut button = button_base(label)
-        .key(label)
-        .size(size, size)
-        .shrink(0.)
-        .padding(0.)
-        .radius(radius)
-        .disabled(disabled)
-        .background(Color::Rgba(0))
-        .track_hover()
-        .track_press()
-        .center();
-    if !disabled {
-        button = button.tooltip(label);
-    }
-    if matches!(style, IconStyle::Toolbar(true)) {
-        button = button.material(glass(false));
-    }
-    button
-        .show_children(ui, |ui| {
-            let hover = ui.animate_to(f32::from(ui.current_hovered()), wash());
-            let press = ui.animate_to(f32::from(ui.current_pressed()), wash());
-            let ink = if ui.theme().is_dark() {
-                Color::Literal(0xffffff)
-            } else {
-                Color::Literal(0)
-            };
-            let alpha = 0.08 * hover + 0.10 * press;
-            if alpha > 0. {
-                box_()
-                    .absolute(0., 0.)
-                    .size_full()
-                    .radius(radius)
-                    .background(ink.with_alpha(alpha))
-                    .show(ui);
-            }
-            svg(icon)
-                .size(glyph, glyph)
-                .color(ui.theme().with_alpha(
-                    Color::Foreground,
-                    if disabled { 0.32 } else { 0.72 + 0.28 * hover },
-                ))
-                .show(ui);
-        })
-        .response
-        .clicked()
+    let button = button_base(label).key(label).square(size).shrink(0.).padding(0.).radius(radius).disabled(disabled)
+        .background(Color::Rgba(0)).track_hover().track_press().center().when(!disabled, |button| button.tooltip(label))
+        .when(matches!(style, IconStyle::Toolbar(true)), |button| {
+        button.material(glass(false))
+    });
+    button.show_children(ui, |ui| {
+        let hover = ui.animate_to(f32::from(ui.current_hovered()), wash());
+        let press = ui.animate_to(f32::from(ui.current_pressed()), wash());
+        let ink = if ui.theme().is_dark() { Color::Literal(0xffffff) } else { Color::Literal(0) };
+        let alpha = 0.08 * hover + 0.10 * press;
+        if alpha > 0. {
+            box_().absolute_fill().radius(radius).background(ink.with_alpha(alpha)).show(ui);
+        }
+        svg(icon).square(glyph).color(ui.theme().with_alpha(Color::Foreground,
+            if disabled { 0.32 } else { 0.72 + 0.28 * hover })).show(ui);
+    }).clicked()
 }
 
 pub(super) fn tool(ui: &mut Ui, icon: &'static SvgAsset, label: &str) -> bool {
@@ -96,51 +68,31 @@ pub(super) fn tool(ui: &mut Ui, icon: &'static SvgAsset, label: &str) -> bool {
 }
 
 #[component]
+#[rustfmt::skip]
 fn rim(ui: &mut Ui, radius: f32, layers: &[(f32, f32, f32, f32)], strength: f32) {
     if strength <= 0. {
         return;
     }
     for (i, &(y, blur, spread, opacity)) in layers.iter().enumerate() {
         ui.keyed(i, |ui| {
-            inset_shadow(BoxShadow {
-                offset_x: 0.,
-                offset_y: y,
-                blur,
-                spread,
-                color: Color::Literal(0xffffff),
-                opacity: opacity * strength,
-            })
-            .absolute(0., 0.)
-            .size_full()
-            .radius(radius)
-            .show(ui);
+            inset_shadow(
+                BoxShadow::new([0., y], blur, opacity * strength).spread(spread).color(Color::Literal(0xffffff)),
+            ).absolute(0., 0.).size_full().radius(radius).show(ui);
         });
     }
 }
 
 #[component]
+#[rustfmt::skip]
 pub(super) fn tab_face(ui: &mut Ui, selected: bool, hovered: bool) {
     let dark = ui.theme().is_dark();
     let active = ui.animate_to(f32::from(selected), wash());
     let hover = ui.animate_to(f32::from(hovered && !selected), wash());
-    let (fill, line, sheen, edge) = if dark {
-        (0.11, 0.24, 0.10, 0.45)
-    } else {
-        (0.42, 0.75, 0.4, 0.16)
-    };
+    let (fill, line, sheen, edge) = if dark { (0.11, 0.24, 0.10, 0.45) } else { (0.42, 0.75, 0.4, 0.16) };
     if active > 0. || hover > 0. {
-        let base = if dark || active > 0. {
-            Color::Literal(0xffffff)
-        } else {
-            Color::Literal(0)
-        };
-        box_()
-            .absolute(0., 0.)
-            .size_full()
-            .radius(17.)
-            .background(base.with_alpha(fill * active + 0.06 * hover))
-            .border(0.5, Color::Literal(0).with_alpha(edge * active))
-            .show(ui);
+        let base = if dark || active > 0. { Color::Literal(0xffffff) } else { Color::Literal(0) };
+        box_().absolute_fill().radius(17.).background(base.with_alpha(fill * active + 0.06 * hover))
+            .border(0.5, Color::Literal(0).with_alpha(edge * active)).show(ui);
     }
     rim(
         ui,

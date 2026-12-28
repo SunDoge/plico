@@ -2,13 +2,14 @@
 //! Upstream MIT attribution and revision are in third_party/liquid-glass.md.
 mod retained;
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct Showcase {
     playing: bool,
     deployed: bool,
     #[serde(skip)]
     deployment_due: Option<std::time::Duration>,
+    #[initial(1)]
     tab: usize,
     confirmed: bool,
     #[serde(skip)]
@@ -19,35 +20,17 @@ pub struct Showcase {
     pub(crate) card_link: Option<&'static str>,
     #[serde(skip)]
     alarm_reset: Option<std::time::Duration>,
+    #[initial(40.)]
     brightness: f64,
+    #[initial(true)]
     notifications: bool,
+    #[initial(true)]
     remember: bool,
     remember_circle: bool,
+    #[initial(usize::MAX)]
     delivery: usize,
     reminder_choice: Option<usize>,
     action: String,
-}
-impl Default for Showcase {
-    fn default() -> Self {
-        Self {
-            playing: false,
-            deployed: false,
-            deployment_due: None,
-            tab: 1,
-            confirmed: false,
-            clock_readout: None,
-            card_date: None,
-            card_link: None,
-            alarm_reset: None,
-            brightness: 40.,
-            notifications: true,
-            remember: true,
-            remember_circle: false,
-            delivery: usize::MAX,
-            reminder_choice: None,
-            action: String::new(),
-        }
-    }
 }
 
 fn trace_autoplay_phase(_phase: Option<plico::LoopPhase>) {

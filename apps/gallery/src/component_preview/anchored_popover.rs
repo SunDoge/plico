@@ -6,12 +6,9 @@ use super::support::review::review_settings;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || (false, true),
-        |(open, reminders), ui| {
-            column().size_full().padding(12.).align(Align::Center).justify(Justify::End).show(ui, |ui| {
-                review_settings(ui, open, reminders, None);
-            });
-        },
-    );
+    ui.local_value((false, true), |(open, reminders), ui| {
+        column().size_full().padding(12.).align(Align::Center).justify(Justify::End).show(ui, |ui| {
+            review_settings(ui, open, reminders, None);
+        });
+    });
 }

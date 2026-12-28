@@ -63,19 +63,16 @@ impl NativeComponents {
             }
             let response = drop_target_for::<Payload>(ui, id);
             let over = response.over.map(|p| p.0);
-            ui.local(
-                || None,
-                |last, _| {
-                    let previous = std::mem::replace(last, over);
-                    let (phase, payload) = match (response.dropped, previous, over) {
-                        (Some(payload), _, _) => ("drop", payload.0),
-                        (_, prev, Some(id)) if prev != Some(id) => ("enter", id),
-                        (_, Some(id), None) => ("leave", id),
-                        _ => return None,
-                    };
-                    Some(format!("{}{phase},{payload}", zone.prefix))
-                },
-            )
+            ui.local_value(None, |last, _| {
+                let previous = std::mem::replace(last, over);
+                let (phase, payload) = match (response.dropped, previous, over) {
+                    (Some(payload), _, _) => ("drop", payload.0),
+                    (_, prev, Some(id)) if prev != Some(id) => ("enter", id),
+                    (_, Some(id), None) => ("leave", id),
+                    _ => return None,
+                };
+                Some(format!("{}{phase},{payload}", zone.prefix))
+            })
         })?;
         Ok(self)
     }

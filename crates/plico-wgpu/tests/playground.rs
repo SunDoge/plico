@@ -1,10 +1,9 @@
-#![cfg(all(feature = "system-text", target_os = "linux"))]
+#![cfg(linux_text)]
 //! Real GPU conformance for the reusable shader studies (not screenshot hashes).
-use plico::{ShaderAsset, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use crate::prelude::*;
+use plico::{Color, ShaderAsset, VirtualClock};
+use plico_renderer::FrameSource;
 use plico_tree::prelude::*;
-use plico_wgpu::Renderer;
 
 struct Study {
     asset: ShaderAsset,
@@ -15,28 +14,15 @@ impl TreeView for Study {
     fn theme(&self) -> Theme {
         Theme::light()
     }
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .size_full()
-            .background(Color::Literal(0x15253b))
-            .show(ui, |ui| {
-                for i in 0..8 {
-                    box_()
-                        .key(i)
-                        .absolute(i as f32 * 40., 0.)
-                        .size(20., 240.)
-                        .background(Color::Literal(0xe9b257))
-                        .show(ui);
-                }
-                shader(&self.asset)
-                    .absolute(0., 0.)
-                    .size_full()
-                    .values(&self.values)
-                    .time(self.time)
-                    .paused(true)
-                    .show(ui)
-                    .unwrap();
-            });
+        column().size_full().background(Color::Literal(0x15253b)).show(ui, |ui| {
+            for i in 0..8 {
+                box_().key(i).absolute(i as f32 * 40., 0.).size(20., 240.).background(Color::Literal(0xe9b257))
+                    .show(ui);
+            }
+            shader(&self.asset).absolute_fill().values(&self.values).time(self.time).paused(true).show(ui).unwrap();
+        });
     }
 }
 fn render(
@@ -59,14 +45,12 @@ fn render(
     let mut scene = Scene::new();
     draw_frame(&mut source, &mut scene, &mut text, (320, 240), scale);
     assert_eq!(source.tree.shader_diagnostics().count(), 0);
-    renderer
-        .render_scene(
-            &scene,
-            [(320. * scale) as u32, (240. * scale) as u32],
-            source.base_color().components,
-            true,
-        )
-        .unwrap()
+    renderer.read_scene(
+        &scene,
+        [(320. * scale) as u32, (240. * scale) as u32],
+        source.base_color().components,
+        true,
+    )
 }
 fn different(a: &[u8], b: &[u8]) -> usize {
     a.as_chunks::<4>()
@@ -99,31 +83,16 @@ fn playground_shaders_render_motion_refraction_and_dpi(mut renderer: Renderer) {
         // Logical center remains stable after scaling (within sampling tolerance).
         let center = (120 * 320 + 160) * 4;
         let center2 = (240 * 640 + 320) * 4;
-        assert!(
-            b[center..center + 3]
-                .iter()
-                .zip(&hidpi[center2..center2 + 3])
-                .all(|(a, b)| a.abs_diff(*b) < 35)
-        );
+        assert_pixels!(b[center..center + 3], hidpi[center2..center2 + 3], 34);
     }
     let mut values = [0.5, 0.5, 0.32, 0.3, -1., 40., 0., 0., 0., 0.12, 1., 60.];
-    let flat = render(
-        &mut renderer,
-        plico::effects::liquid_lens(),
-        &values,
-        0.,
-        1.,
-    );
+    let mut lens =
+        |params: &[f32]| render(&mut renderer, plico::effects::liquid_lens(), params, 0., 1.);
+    let flat = lens(&values);
     values[6] = 40.;
     values[7] = 8.;
     values[10] = 1.12;
-    let bent = render(
-        &mut renderer,
-        plico::effects::liquid_lens(),
-        &values,
-        0.,
-        1.,
-    );
+    let bent = lens(&values);
     assert!(
         different(&flat, &bent) > 2000,
         "lens must refract actual background stripes"
@@ -132,30 +101,18 @@ fn playground_shaders_render_motion_refraction_and_dpi(mut renderer: Renderer) {
     values[2] = 0.075;
     values[3] = 0.10;
     values[4] = 12.;
-    let attached = render(
-        &mut renderer,
-        plico::effects::liquid_lens(),
-        &values,
-        0.,
-        1.,
-    );
+    let attached = lens(&values);
     values[1] = 0.65;
     values[2] = 0.325;
     values[3] = 0.075;
-    let capsule = render(
-        &mut renderer,
-        plico::effects::liquid_lens(),
-        &values,
-        0.,
-        1.,
-    );
+    let capsule = lens(&values);
     assert!(
         different(&attached, &capsule) > 2000,
         "drop and capsule have distinct silhouettes"
     );
     assert_eq!(
-        &capsule[(230 * 320 + 300) * 4..(230 * 320 + 300) * 4 + 4],
-        &flat[(230 * 320 + 300) * 4..(230 * 320 + 300) * 4 + 4],
+        pixel_at(&capsule, 320, 300, 230),
+        pixel_at(&flat, 320, 300, 230),
         "distant background is preserved"
     );
 }

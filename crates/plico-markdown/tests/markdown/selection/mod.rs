@@ -3,11 +3,8 @@ mod document_copy;
 mod inline_navigation;
 
 use plico_markdown::{RevealUnit, Stream, ViewOptions};
-use plico_renderer::{
-    ClipboardRequest, FrameSource, Modifiers, Point, PointerPhase, UiEvent,
-    platform::ClipboardContent,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::{ClipboardRequest, platform::ClipboardContent};
+use plico_tree::testing::prelude::*;
 
 struct Preview {
     stream: Stream,
@@ -40,16 +37,13 @@ fn preview(markdown: &str) -> TreeTester<Preview> {
             stream: stream(markdown),
             opened: Vec::new(),
         },
-        Size::new(400., 280.),
+        (400., 280.),
     )
 }
 
 pub(super) fn caret<V: TreeView>(ui: &TreeTester<V>, shown: &str, byte: usize) -> Point {
     let rect = ui.text_caret(shown, byte).unwrap();
-    Point {
-        x: rect.x0 + 0.1,
-        y: rect.center().y,
-    }
+    Point::new(rect.x0 + 0.1, rect.center().y)
 }
 
 fn pointer(phase: PointerPhase, position: Point) -> UiEvent {

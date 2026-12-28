@@ -4,8 +4,7 @@ use crate::Frame;
 use plico::{Localizer, Theme, VirtualClock};
 use plico_desktop::{CaptureSession, CaptureViewport, CapturedFrame};
 use plico_tree::{TreeSource, TreeView, Ui, widgets::column};
-use std::rc::Rc;
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
 use crate::frame::DEFAULT_FPS;
 
@@ -119,6 +118,8 @@ impl Settings {
     }
 }
 
+#[derive(plico::Defaults)]
+#[required(settings, clock, source)]
 struct Runner<F>
 where
     F: FnMut(&mut Ui<'_>, Frame),
@@ -162,14 +163,7 @@ where
             view,
         };
         let source = settings.source(view, clock.clone());
-        Self {
-            settings,
-            clock,
-            source,
-            cancellation: None,
-            capture: CaptureSession::default(),
-            shutter_sums: Vec::new(),
-        }
+        Self::with_defaults(settings, clock, source)
     }
 
     fn render(&mut self, index: u64) -> Result<CapturedFrame, Error> {

@@ -21,9 +21,7 @@ fn settings(ui: &mut Ui<'_>, expanded: bool, order: &[u32], count: &mut usize) {
             button("Save").primary().show(inner); // Stay with the action.
             button("Cancel").ghost().show(inner);
         });
-        if button("Increment").show(ui).clicked() {
-            *count += 1;
-        }
+        button("Increment").on_click(|| *count += 1).show(ui);
         match expanded {
             true => text("Expanded").show(ui),
             false => text("Compact").show(ui),
@@ -50,7 +48,7 @@ fn main() {
         order: [1, 2, 3],
         count: 0,
     });
-    let save = ui.find("Save").unwrap().id;
+    let save = ui.expect("Save").id;
     let ids = [1, 2, 3].map(|id| ui.find(&format!("Item {id}")).unwrap().id);
     let initial = ui.semantics();
     ui.source.request_rebuild();
@@ -58,14 +56,13 @@ fn main() {
     assert_eq!(ui.source.tree.last_created_nodes(), 0);
     assert_eq!(ui.semantics().nodes, initial.nodes);
 
-    ui.source.update(|app| {
+    ui.update(|app| {
         app.expanded = false;
         app.order.reverse();
     });
-    ui.frame();
     assert!(!ui.has_text("Optional"));
     assert!(ui.has_text("Compact"));
-    assert_eq!(ui.find("Save").unwrap().id, save);
+    assert_eq!(ui.expect("Save").id, save);
     assert_eq!(
         [1, 2, 3].map(|id| ui.find(&format!("Item {id}")).unwrap().id),
         ids

@@ -104,7 +104,7 @@ pub(super) struct Grab {
     pub seat: WlSeat,
     pub serial: u32,
     origin: Origin,
-    pub(super) at: std::time::Instant,
+    pub(super) at: Instant,
 }
 impl Grab {
     pub fn new(key: super::Key, seat: &WlSeat, serial: u32, origin: Origin) -> Self {
@@ -113,7 +113,7 @@ impl Grab {
             seat: seat.clone(),
             serial,
             origin,
-            at: std::time::Instant::now(),
+            at: Instant::now(),
         }
     }
 }
@@ -490,11 +490,7 @@ impl KeyboardHandler for State {
             return;
         };
         d.input.text.update_modifiers(raw, group);
-        let mut mods = Modifiers::empty();
-        mods.set(Modifiers::SHIFT, m.shift);
-        mods.set(Modifiers::CONTROL, m.ctrl);
-        mods.set(Modifiers::META, m.logo);
-        mods.set(Modifiers::ALT, m.alt);
+        let mods = Modifiers::from_pressed(m.shift, m.ctrl, m.alt, m.logo);
         d.input.modifiers = mods;
         if let Some(w) = d.keyboard_target.and_then(|k| self.windows.get_mut(&k)) {
             w.publish_modifiers(d.id, mods);
@@ -566,10 +562,7 @@ impl PointerHandler for State {
             let Some(key) = owner else { continue };
             let d = &mut self.devices[i];
             d.pointer_target = Some(key);
-            let position = Point {
-                x: e.position.0,
-                y: e.position.1,
-            };
+            let position = Point::new(e.position.0, e.position.1);
             d.input.position = Some(position);
             match e.kind {
                 Enter { .. } => {
@@ -611,11 +604,7 @@ impl PointerHandler for State {
                         _ => None,
                     };
                     if let Some(name) = history_key {
-                        let phase = if matches!(e.kind, Press { .. }) {
-                            KeyPhase::Down
-                        } else {
-                            KeyPhase::Up
-                        };
+                        let phase = KeyPhase::from_pressed(matches!(e.kind, Press { .. }));
                         self.windows
                             .get_mut(&key)
                             .unwrap()
@@ -627,24 +616,16 @@ impl PointerHandler for State {
                             )));
                         continue;
                     }
-                    let (button, mask) = match button {
-                        BTN_LEFT => (PointerButton::Primary, PointerButton::Primary.mask()),
-                        BTN_RIGHT => (PointerButton::Secondary, PointerButton::Secondary.mask()),
-                        BTN_MIDDLE => (PointerButton::Auxiliary, PointerButton::Auxiliary.mask()),
+                    let button = match button {
+                        BTN_LEFT => PointerButton::Primary,
+                        BTN_RIGHT => PointerButton::Secondary,
+                        BTN_MIDDLE => PointerButton::Auxiliary,
                         // The evdev mouse range ends before BTN_JOYSTICK.
-                        BTN_SIDE..=0x11f => {
-                            let button = PointerButton::Other((button - BTN_LEFT) as u16);
-                            (button, button.mask())
-                        }
-                        other => (PointerButton::Other(other as u16), 0),
+                        BTN_SIDE..=0x11f => PointerButton::Other((button - BTN_LEFT) as u16),
+                        other => PointerButton::Other(other as u16),
                     };
-                    let phase = if matches!(e.kind, Press { .. }) {
-                        d.input.buttons |= mask;
-                        PointerPhase::Down
-                    } else {
-                        d.input.buttons &= !mask;
-                        PointerPhase::Up
-                    };
+                    let phase =
+                        button.transition(&mut d.input.buttons, matches!(e.kind, Press { .. }));
                     d.pointer_event(&mut self.windows, phase, position, Some(button));
                 }
                 Axis {
@@ -660,14 +641,11 @@ impl PointerHandler for State {
                         source,
                         position,
                         |position, [delta_x, delta_y], delta_mode, phase| {
-                            events.push(UiEvent::Wheel(WheelEvent {
-                                position,
-                                delta_x,
-                                delta_y,
-                                modifiers: d.input.modifiers,
-                                delta_mode,
-                                phase,
-                            }))
+                            events.push(UiEvent::Wheel(
+                                WheelEvent::new(position, [delta_x, delta_y], delta_mode)
+                                    .phase(phase)
+                                    .modifiers(d.input.modifiers),
+                            ))
                         },
                     );
                 }
@@ -681,14 +659,11 @@ impl Devices {
         if let Some(position) = self.input.scroll.cancel()
             && let Some(w) = self.pointer_target.and_then(|key| windows.get_mut(&key))
         {
-            w.input_from(self.id).push(UiEvent::Wheel(WheelEvent {
-                position,
-                delta_x: 0.,
-                delta_y: 0.,
-                modifiers: self.input.modifiers,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Cancelled,
-            }));
+            w.input_from(self.id).push(UiEvent::Wheel(
+                WheelEvent::new(position, [0., 0.], WheelDeltaMode::Pixel)
+                    .phase(GesturePhase::Cancelled)
+                    .modifiers(self.input.modifiers),
+            ));
         }
     }
 }

@@ -1,11 +1,8 @@
 //! Sakuga VFX tabs, shared by retained desktop, WASM, and test previews.
 
-use std::{f64::consts::FRAC_PI_2, time::Duration};
+use std::f64::consts::FRAC_PI_2;
 
-use plico::{
-    Animated, SpringOptions,
-    drawing::{Drawing, Point, Rect, RoundedRect},
-};
+use plico::drawing::{Drawing, Point, Rect, RoundedRect};
 use plico_tree::prelude::*;
 
 use super::{
@@ -18,21 +15,12 @@ const PANELS: [&str; 3] = ["Project overview", "Project files", "Project notes"]
 const WIDTH: f32 = 264.;
 const HEIGHT: f32 = 218.;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, plico::Defaults)]
 struct Streak {
     selected: usize,
+    #[initial(Animated::new(0.))]
     slide: Animated,
     launch: Option<(Duration, f64)>,
-}
-
-impl Default for Streak {
-    fn default() -> Self {
-        Self {
-            selected: 0,
-            slide: Animated::new(0.),
-            launch: None,
-        }
-    }
 }
 
 impl Streak {
@@ -46,68 +34,37 @@ impl Streak {
     }
 }
 
+#[rustfmt::skip]
 pub(crate) fn preview(ui: &mut Ui<'_>) {
     ui.local(Streak::default, |streak, ui| {
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         streak.slide.set_reduced(reduced);
         if reduced {
             streak.launch = None;
         }
 
-        column()
-            .size(WIDTH, HEIGHT)
-            .radius(14.)
-            .background(PAPER)
-            .show(ui, |ui| {
-                canvas(*streak, paint_track)
-                    .size(WIDTH, HEIGHT)
-                    .absolute(0., 0.)
-                    .show(ui);
-                let previous = streak.selected;
-                if tabs(&mut streak.selected, &LABELS)
-                    .aria_label("Project")
-                    .show_custom(
-                        ui,
-                        row().absolute(20., 95.),
-                        |item, _| {
-                            item.width(74.)
-                                .height(46.)
-                                .focus_ring_color(VIOLET)
-                                .radius(11.)
-                        },
-                        |ui, label, _| {
-                            text(label)
-                                .font_size(12.)
-                                .weight(760)
-                                .color(INK)
-                                .semantic_hidden()
-                                .show(ui);
-                        },
-                    )
-                {
-                    let now = ui.now();
-                    let options = SpringOptions {
-                        stiffness: 320.,
-                        damping: 23.,
-                        ..SpringOptions::default()
-                    };
-                    streak
-                        .slide
-                        .retarget_spring(now, streak.selected as f64, options.physics());
-                    streak.launch = (!reduced)
-                        .then(|| (now, (streak.selected as f64 - previous as f64).signum()));
-                }
-                canvas(*streak, paint_streak)
-                    .size(WIDTH, HEIGHT)
-                    .absolute(0., 0.)
-                    .show(ui);
-                column().absolute(20., 158.).show(ui, |ui| {
-                    text(PANELS[streak.selected])
-                        .font_size(13.)
-                        .color(INK)
-                        .show(ui);
-                });
-            });
+        column().size(WIDTH, HEIGHT).radius(14.).background(PAPER).show(ui, |ui| {
+            canvas(*streak, paint_track).size(WIDTH, HEIGHT).absolute(0., 0.).show(ui);
+            let previous = streak.selected;
+            if tabs(&mut streak.selected, &LABELS).aria_label("Project").show_custom(
+                ui,
+                row().absolute(20., 95.),
+                |item, _| {
+                    item.width(74.).height(46.).focus_ring_color(VIOLET).radius(11.)
+                },
+                |ui, label, _| {
+                    text(label).font_size(12.).weight(760).color(INK).semantic_hidden().show(ui);
+                },
+            )
+            {
+                let now = ui.now();
+                let options = SpringOptions::physical(320., 23.);
+                streak.slide.retarget_spring(now, streak.selected as f64, options.physics());
+                streak.launch = (!reduced).then(|| (now, (streak.selected as f64 - previous as f64).signum()));
+            }
+            canvas(*streak, paint_streak).size(WIDTH, HEIGHT).absolute(0., 0.).show(ui);
+            column().absolute(20., 158.).child(text(PANELS[streak.selected]).font_size(13.).color(INK)).show(ui);
+        });
     });
 }
 

@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 use plico_tyle::ScriptView;
 
 #[derive(Clone, tyle::Tyle, Default)]
@@ -27,7 +27,7 @@ pub fn update(state: Model, action: str) -> Model {{
 
 fn mount(body: &str) -> TreeTester<ScriptView<Model>> {
     let view = ScriptView::compile(&script(body), Model::default()).unwrap();
-    TreeTester::with_viewport(view, Size::new(360., 220.))
+    TreeTester::with_viewport(view, (360., 220.))
 }
 
 #[test]
@@ -87,22 +87,16 @@ fn live_pose_and_opacity_retarget_on_host_clock() {
         };
     "#,
     );
-    tester
-        .source
-        .update(|view| view.dispatch("entered".into()).unwrap());
-    tester.frame();
+    tester.update(|view| view.dispatch("entered".into()).unwrap());
     assert!(tester.frame_pending());
     tester.advance(std::time::Duration::from_millis(100));
-    assert_eq!(tester.find("Moving").unwrap().bounds[0], 40.);
+    assert_eq!(tester.expect("Moving").bounds[0], 40.);
     assert_eq!(tester.source.tree.last_layout_runs(), 0);
     tester.advance(std::time::Duration::from_millis(150));
-    assert_eq!(tester.find("Moving").unwrap().bounds[0], 80.);
+    assert_eq!(tester.expect("Moving").bounds[0], 80.);
     assert!(!tester.frame_pending());
     tester.set_reduced_motion(true);
-    tester
-        .source
-        .update(|view| view.dispatch("left".into()).unwrap());
-    tester.frame();
+    tester.update(|view| view.dispatch("left".into()).unwrap());
     assert!(!tester.frame_pending());
 }
 
@@ -122,7 +116,7 @@ fn reject_invalid_motion_and_mistyped_targets() {
 
 #[test]
 fn scroll_notifies_once_after_real_wheel_input() {
-    use plico_renderer::{Point, UiEvent, WheelDeltaMode};
+    use plico_renderer::{Point, UiEvent};
     let mut tester = mount(
         r#"
         scroll().size(180.0,100.0).on_scroll("scroll:").show(){
@@ -130,11 +124,7 @@ fn scroll_notifies_once_after_real_wheel_input() {
         };
     "#,
     );
-    tester.dispatch_event(UiEvent::scroll(
-        Point { x: 30., y: 60. },
-        [0., 50.],
-        WheelDeltaMode::Pixel,
-    ));
+    tester.dispatch_event(UiEvent::scroll_pixels(Point::new(30., 60.), [0., 50.]));
     tester.advance(std::time::Duration::from_millis(250));
     assert_eq!(tester.view().state().count, 100);
     tester.frame();
@@ -185,7 +175,7 @@ fn press_edges_are_separate_from_click() {
     use plico_renderer::{Point, UiEvent};
     let mut tester =
         mount(r#"button("Hold","noop").size(110.0,40.0).on_press("entered","left").show();"#);
-    let [down, up] = UiEvent::click(Point { x: 25., y: 16. });
+    let [down, up] = UiEvent::click(Point::new(25., 16.));
     tester.dispatch_event(down);
     assert_eq!(tester.view().state().count, 1);
     tester.dispatch_event(up);
@@ -194,7 +184,7 @@ fn press_edges_are_separate_from_click() {
 
 #[test]
 fn drag_and_environment_dispatch_only_changes() {
-    use plico_renderer::{Modifiers, Point, PointerPhase, UiEvent};
+    use plico_renderer::Point;
     use plico_tyle::NativeComponents;
     let source = script(
         r#"
@@ -224,17 +214,7 @@ fn drag_and_environment_dispatch_only_changes() {
     assert_eq!(tester.view().state().count, 1);
     tester.resize(600, 400);
     assert_eq!(tester.view().state().count, 2);
-    for (phase, x) in [
-        (PointerPhase::Down, 10.),
-        (PointerPhase::Move, 35.),
-        (PointerPhase::Up, 35.),
-    ] {
-        tester.dispatch_event(UiEvent::mouse_drag(
-            phase,
-            Point { x, y: 20. },
-            Modifiers::empty(),
-        ));
-    }
+    tester.drag(Point::new(10., 20.), Point::new(35., 20.));
     assert_eq!(tester.view().state().count, 112);
 }
 
@@ -257,10 +237,7 @@ fn vector_canvas_replays_without_a_native_resource_handle() {
     assert!(
         tester
             .scene
-            .flattened()
-            .commands
-            .iter()
-            .any(|cmd| matches!(cmd, plico_renderer::PaintCommand::Fill { .. }))
+            .any_command(|cmd| matches!(cmd, plico_renderer::PaintCommand::Fill { .. }))
     );
 }
 
@@ -340,38 +317,26 @@ struct U { size: vec2f, time: f32, amount: f32, shade: vec3f, alpha: f32 };
         host: Rc::new(host),
         view,
     });
-    let scene = tester.scene.flattened();
+    let scene = &tester.scene;
     assert_eq!(
-        scene
-            .commands
-            .iter()
-            .filter(|c| matches!(c, PaintCommand::Shader { .. }))
-            .count(),
+        scene.count_commands(|c| matches!(c, PaintCommand::Shader { .. })),
         2
     );
-    assert!(
-        scene
-            .commands
-            .iter()
-            .any(|cmd| matches!(cmd, PaintCommand::Shader{effect,..}
-      if effect.time() == 3. && effect.values().ends_with(&[0.25,0.5,0.75,1.])))
+    plico_renderer::assert_draws!(
+        scene,
+        PaintCommand::Shader{effect,..}
+        if effect.time() == 3. && effect.values().ends_with(&[0.25,0.5,0.75,1.])
     );
-    assert!(
-        scene
-            .commands
-            .iter()
-            .any(|c| matches!(c, PaintCommand::Svg { .. }))
-    );
-    assert!(scene.commands.iter().any(|c| matches!(
-        c,
+    plico_renderer::assert_draws!(scene, PaintCommand::Svg { .. });
+    plico_renderer::assert_draws!(
+        scene,
         PaintCommand::FilteredPicture {
             source: plico_renderer::PictureSource::RotatedSvg(_, 240),
             tint: Some(_),
             ..
         }
-    )));
-    tester.press_key("Tab");
-    tester.press_key("F5");
+    );
+    tester.press_keys(&["Tab", "F5"]);
     assert_eq!(tester.view().view.state().count, 1);
 }
 
@@ -461,7 +426,7 @@ fn controlled_input_tracks_edit_submission_focus_and_navigation() {
 
 #[test]
 fn visibility_edges_follow_the_actual_scroll_clip() {
-    use plico_renderer::{Point, UiEvent, WheelDeltaMode};
+    use plico_renderer::{Point, UiEvent};
     let mut tester = mount(
         r#"
         column().align(UiAlign::Start).show(){ scroll().size(240.0,120.0).show(){
@@ -476,11 +441,7 @@ fn visibility_edges_follow_the_actual_scroll_clip() {
     );
     assert_eq!(tester.view().state().count, 0);
     for (delta, expected) in [(48., 0), (48., 1), (15., 1), (-110., 0)] {
-        tester.dispatch_event(UiEvent::scroll(
-            Point { x: 30., y: 60. },
-            [0., delta],
-            WheelDeltaMode::Pixel,
-        ));
+        tester.dispatch_event(UiEvent::scroll_pixels(Point::new(30., 60.), [0., delta]));
         tester.advance(std::time::Duration::from_millis(250));
         tester.frame();
         assert_eq!(tester.view().state().count, expected, "delta {delta}");
@@ -509,7 +470,7 @@ fn committed_bounds_are_reported_once_per_resize() {
         .replace("entered", "rect:0,0,360,220")
         .replace("focus", "rect:0,0,500,240");
     let view = ScriptView::compile(&source, Model::default()).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(360., 220.));
+    let mut t = TreeTester::with_viewport(view, (360., 220.));
     t.frame();
     assert_eq!(t.view().state().count, 1);
     t.resize(500, 240);
@@ -530,7 +491,7 @@ fn layout_observation_can_start_on_an_existing_node() {
     )
     .replace("focus", "r:0,0,360,220");
     let view = ScriptView::compile(&source, Model::default()).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(360., 220.));
+    let mut t = TreeTester::with_viewport(view, (360., 220.));
     t.click_button("Observe");
     t.frame();
     t.frame();
@@ -539,7 +500,7 @@ fn layout_observation_can_start_on_an_existing_node() {
 
 #[test]
 fn drag_scope_delivers_once_and_cancel_never_drops() {
-    use plico_renderer::{Modifiers, Point, PointerPhase, UiEvent};
+    use plico_renderer::{Point, PointerPhase};
     let source = script(r#"
         drag_drop_scope(DragScope{enabled:true}).show(){
             row().size_full().show(){
@@ -567,11 +528,7 @@ fn drag_scope_delivers_once_and_cancel_never_drops() {
         (PointerPhase::Move, 140., 1),
         (PointerPhase::Up, 140., 11),
     ] {
-        t.dispatch_event(UiEvent::mouse_drag(
-            phase,
-            Point { x, y: 40. },
-            Modifiers::empty(),
-        ));
+        t.drag_phase(phase, Point::new(x, 40.));
         t.frame();
         assert_eq!(t.view().state().count, count, "{phase:?}");
     }
@@ -594,8 +551,7 @@ fn rich_paragraph_shares_ranges_with_keyboard_and_accessibility() {
         link.relations.unwrap().description.as_deref(),
         Some("Read guide")
     );
-    t.press_key("Tab");
-    t.press_key("Enter");
+    t.press_keys(&["Tab", "Enter"]);
     assert_eq!(t.view().state().count, 1);
     t.activate(SemanticRole::Link, "Guide");
     assert_eq!(t.view().state().count, 2);
@@ -627,24 +583,22 @@ fn pointer_and_navigation_are_scoped_to_descendants() {
     .replace("left", "p:leave")
     .replace("scroll:50", "nav:ArrowRight");
     let view = ScriptView::compile(&source, Model::default()).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    let mut t = TreeTester::with_viewport(view, (300., 200.));
     t.move_pointer(10., 10.);
     t.move_pointer(20., 10.);
     t.move_pointer(20., 10.);
     assert_eq!(t.view().state().count, 11);
     t.move_pointer(170., 10.);
     assert_eq!(t.view().state().count, 10);
-    t.press_key("Tab");
-    t.press_key("ArrowRight");
+    t.press_keys(&["Tab", "ArrowRight"]);
     assert_eq!(t.view().state().count, 110);
-    t.press_key("Tab");
-    t.press_key("ArrowRight");
+    t.press_keys(&["Tab", "ArrowRight"]);
     assert_eq!(t.view().state().count, 110);
 }
 
 #[test]
 fn pull_to_refresh_and_viewport_use_one_scroll_mount() {
-    use plico_renderer::{Modifiers, Point, PointerPhase, UiEvent};
+    use plico_renderer::{Point, PointerPhase};
     let source = script(
         r#"
         scroll().size_full().on_viewport("range:").on_pull_to_refresh("entered").show(){
@@ -654,7 +608,7 @@ fn pull_to_refresh_and_viewport_use_one_scroll_mount() {
     )
     .replace("focus", "range:0,300,false");
     let view = ScriptView::compile(&source, Model::default()).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(360., 220.));
+    let mut t = TreeTester::with_viewport(view, (360., 220.));
     t.frame();
     assert_eq!(t.view().state().count, 10);
     for (dy, end, expected) in [
@@ -667,11 +621,7 @@ fn pull_to_refresh_and_viewport_use_one_scroll_mount() {
             (PointerPhase::Move, 50. + dy),
             (end, 50. + dy),
         ] {
-            t.dispatch_event(UiEvent::mouse_drag(
-                phase,
-                Point { x: 50., y },
-                Modifiers::empty(),
-            ));
+            t.drag_phase(phase, Point::new(50., y));
         }
         t.frame();
         assert_eq!(t.view().state().count, expected);
@@ -702,11 +652,7 @@ fn custom_glass_and_progressive_blur_use_native_shader_surfaces() {
     let t = TreeTester::new(view);
     assert_eq!(
         t.scene
-            .flattened()
-            .commands
-            .iter()
-            .filter(|c| matches!(c, plico_renderer::PaintCommand::Shader { .. }))
-            .count(),
+            .count_commands(|c| matches!(c, plico_renderer::PaintCommand::Shader { .. })),
         2
     );
 }

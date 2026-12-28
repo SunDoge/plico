@@ -6,20 +6,15 @@ use plico_renderer::TextContext;
 use plico_tree::{Size, Tree, prelude::*};
 
 #[component]
+#[rustfmt::skip]
 fn fixture(ui: &mut Ui<'_>, count: usize) {
     column().size_full().show(ui, |ui| {
         for i in 0..count {
-            row()
-                .key(i)
-                .width_full()
-                .height(30.)
-                .shrink(0.)
-                .gap(8.)
-                .show(ui, |ui| {
-                    box_().size(20., 20.).show(ui);
-                    box_().height(20.).grow(1.).show(ui);
-                    box_().absolute(4., 4.).size(8., 8.).show(ui);
-                });
+            row().key(i).size(FULL, 30.).shrink(0.).gap(8.).show(ui, |ui| {
+                box_().square(20.).show(ui);
+                box_().height(20.).grow(1.).show(ui);
+                box_().absolute(4., 4.).square(8.).show(ui);
+            });
         }
     });
 }

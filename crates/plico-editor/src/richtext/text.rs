@@ -1,8 +1,7 @@
 // Adapted from MyGO ui/richtext/text.go. See crates/plico/third_party/README.md.
 use super::sequence::{self, Tree, leaf};
 use plico::{Align, Color};
-use serde::ser::SerializeSeq;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq};
 use std::{
     fmt,
     ops::Range,
@@ -85,13 +84,15 @@ pub enum ListKind {
     Tasks,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct ParagraphStyle {
     pub heading: u8,
+    #[initial(ListKind::None)]
     pub list: ListKind,
     pub checked: bool,
     pub indent: u8,
+    #[initial(Align::Start)]
     pub align: Align,
     pub quote: bool,
     pub quote_depth: u8,
@@ -99,23 +100,25 @@ pub struct ParagraphStyle {
     pub id: String,
 }
 
-impl Default for ParagraphStyle {
-    fn default() -> Self {
-        Self {
-            heading: 0,
-            list: ListKind::None,
-            checked: false,
-            indent: 0,
-            align: Align::Start,
-            quote: false,
-            quote_depth: 0,
-            code_block: false,
-            id: String::new(),
+impl ListKind {
+    pub(crate) fn ordered(numbered: bool) -> Self {
+        if numbered {
+            Self::Numbers
+        } else {
+            Self::Bullets
         }
     }
 }
 
 impl ParagraphStyle {
+    pub(crate) fn effective_quote_depth(&self) -> u8 {
+        if self.quote {
+            self.quote_depth.max(1)
+        } else {
+            0
+        }
+    }
+
     fn normalize(&mut self) {
         self.heading = self.heading.min(6);
         self.indent = self.indent.min(8);
@@ -133,6 +136,11 @@ pub struct Run {
 }
 
 impl Run {
+    /// A run with the default character attributes.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self::new(text, Attributes::default())
+    }
+
     pub fn new(text: impl Into<String>, attributes: Attributes) -> Self {
         Self {
             text: text.into(),
@@ -152,6 +160,20 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
+    /// Build a paragraph whose final insertion attributes follow the last run.
+    pub fn new(style: ParagraphStyle, runs: Vec<Run>) -> Self {
+        Self {
+            style,
+            runs,
+            end_attributes: None,
+        }
+    }
+
+    /// Use the document's default paragraph style.
+    pub fn from_runs(runs: Vec<Run>) -> Self {
+        Self::new(ParagraphStyle::default(), runs)
+    }
+
     pub fn len(&self) -> usize {
         self.runs.iter().map(|run| run.text.chars().count()).sum()
     }
@@ -257,10 +279,7 @@ impl Default for Text {
 
 impl Text {
     pub fn new(text: impl Into<String>) -> Self {
-        Self::from_paragraphs([Paragraph {
-            runs: vec![Run::new(text, Attributes::default())],
-            ..Paragraph::default()
-        }])
+        Self::from_paragraphs([Paragraph::from_runs(vec![Run::plain(text)])])
     }
 
     pub fn from_paragraphs(paragraphs: impl IntoIterator<Item = Paragraph>) -> Self {
@@ -305,16 +324,11 @@ impl Text {
         sequence::build(&leaves).map_or_else(Self::default, Self)
     }
 
-    pub fn len(&self) -> usize {
-        self.0.runes - 1
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    pub fn paragraph_count(&self) -> usize {
-        self.0.count
+    plico::field_getters! {
+        (&self);
+        len: usize => self.0.runes - 1,
+        is_empty: bool => self.len() == 0,
+        paragraph_count: usize => self.0.count,
     }
 
     pub fn same(&self, other: &Self) -> bool {

@@ -9,17 +9,14 @@ fn main() -> Result<(), snafu::Whatever> {
     }
     impl TreeView for Counter {
         #[plico_tree::component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().padding(24.).gap(16.).show(ui, |ui| {
                 text("Plico on Wayland").font_size(24.).weight(600).show(ui);
                 fmt!("Count: {}", self.count).font_size(18.).show(ui);
-                if button("Increment").primary().show(ui).clicked() {
-                    self.count += 1;
-                }
+                button("Increment").primary().on_click(|| self.count += 1).show(ui);
                 switch("Notifications", &mut self.enabled).show(ui);
-                text_input("Search", &mut self.query)
-                    .placeholder("Type here")
-                    .show(ui);
+                text_input("Search", &mut self.query).placeholder("Type here").show(ui);
             });
         }
     }

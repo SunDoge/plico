@@ -1,6 +1,4 @@
-use plico::{Direction, Modifiers};
-use plico_renderer::{Point, PointerPhase, UiEvent};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct App {
@@ -13,26 +11,18 @@ struct App {
 
 impl TreeView for App {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        ui.provide(
-            if self.rtl {
-                Direction::Rtl
-            } else {
-                Direction::Ltr
-            },
-            |ui| {
-                self.outcome = scrub_area(&mut self.value, -10.0..=10., 0.1)
-                    .vertical(self.vertical)
-                    .size(120., 40.)
-                    .show(ui, |ui| text("Width").show(ui));
-                self.history.extend(self.outcome.committed);
-            },
-        );
+        ui.provide(Direction::from_rtl(self.rtl), |ui| {
+            self.outcome = scrub_area(&mut self.value, -10.0..=10., 0.1).vertical(self.vertical).size(120., 40.)
+                .child(text("Width")).show(ui);
+            self.history.extend(self.outcome.committed);
+        });
     }
 }
 
 fn send(t: &mut TreeTester<App>, phase: PointerPhase, x: f64, modifiers: Modifiers) {
-    t.dispatch_event(UiEvent::mouse_drag(phase, Point { x, y: x }, modifiers));
+    t.dispatch_event(UiEvent::mouse_drag(phase, Point::new(x, x), modifiers));
 }
 
 #[test]

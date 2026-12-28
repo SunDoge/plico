@@ -1,60 +1,43 @@
-use std::time::Duration;
-
-use plico::{Animation, DisplayPreferences, Easing, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, TextContext};
-use plico_tree::{Size, Tree, TreeTester, prelude::*};
+use plico_tree::Tree;
+use plico_tree::testing::prelude::*;
 
 const TWEEN: Animation = Animation::tween(Duration::from_millis(200), Easing::Linear);
 const VIEWPORT: Size = Size::new(800., 30_000.);
 
+#[derive(plico::Defaults)]
+#[required(labels)]
 struct Sparse {
     labels: Vec<String>,
     fade: bool,
     wider: bool,
+    #[initial(true)]
     animate: bool,
     calls: usize,
 }
 
 impl Sparse {
     fn new() -> Self {
-        Self {
-            labels: (0..1000).map(|i| format!("Row {i}")).collect(),
-            fade: false,
-            wider: false,
-            animate: true,
-            calls: 0,
-        }
+        Self::with_defaults((0..1000).map(|i| format!("Row {i}")).collect())
     }
 }
 
 impl TreeView for Sparse {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         column().align(Align::Start).show(ui, |ui| {
             for (i, label) in self.labels.iter().enumerate() {
-                let row = row()
-                    .key(i)
-                    .group(label.as_str())
-                    .width(if i == 0 && self.wider { 300. } else { 100. })
-                    .height(24.)
-                    .shrink(0.)
-                    .opacity(if i == 0 && self.fade { 0.2 } else { 1. });
-                let row = if i == 0 && self.animate {
-                    row.animate_style(TWEEN)
-                } else {
-                    row
-                };
-                row.show(ui, |ui| {
-                    text(label.as_str()).ellipsis(true).show(ui);
-                });
+                let row = row().key(i).group(label.as_str()).size(if i == 0 && self.wider { 300. } else { 100. }, 24.)
+                    .shrink(0.).opacity(if i == 0 && self.fade { 0.2 } else { 1. })
+                    .when(i == 0 && self.animate, |row| row.animate_style(TWEEN));
+                row.child(text(label.as_str()).ellipsis(true)).show(ui);
             }
         });
     }
 }
 
 fn geometry<V: TreeView>(ui: &TreeTester<V>, label: &str) -> (u64, [f32; 4]) {
-    let node = ui.find(label).unwrap();
+    let node = ui.expect(label);
     (node.id, node.bounds)
 }
 
@@ -67,28 +50,18 @@ fn row_geometry(ui: &TreeTester<Sparse>) -> Vec<(u64, [f32; 4])> {
     ui.semantics()
         .nodes
         .iter()
-        .filter(|node| node.role == plico_renderer::SemanticRole::Group)
+        .filter(|node| node.role == SemanticRole::Group)
         .map(|node| (node.id, node.bounds))
         .collect()
 }
 
 fn root(scene: &Scene) -> &Scene {
-    scene
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            PaintCommand::Fragment { scene, .. } => Some(scene),
-            _ => None,
-        })
-        .unwrap()
+    scene.fragments().next().expect("expected a root fragment")
 }
 
 fn opacity(ui: &TreeTester<Sparse>) -> f32 {
     ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
+        .find_command_map(|command| match command {
             PaintCommand::PushLayer { alpha, .. } => Some(*alpha),
             _ => None,
         })
@@ -97,23 +70,16 @@ fn opacity(ui: &TreeTester<Sparse>) -> f32 {
 
 #[test]
 fn foreground_blur_animates_with_opacity_using_one_cached_paint_layer() {
-    struct Filtered(bool);
-    impl TreeView for Filtered {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .group("Filtered")
-                .size(100., 24.)
-                .opacity(if self.0 { 0.5 } else { 1. })
-                .blur(if self.0 { 4. } else { 0. })
-                .show_animated(ui, TWEEN, |ui| {
-                    text("Label").show(ui);
-                });
-        }
+    #[rustfmt::skip]
+    fn draw_panel(filtered: &mut bool, ui: &mut Ui<'_>) {
+        column().group("Filtered").size(100., 24.).opacity(if *filtered { 0.5 } else { 1. })
+            .blur(if *filtered { 4. } else { 0. }).show_animated(ui, TWEEN, |ui| {
+            text("Label").show(ui);
+        });
     }
-    let mut ui = TreeTester::with_viewport(Filtered(false), Size::new(320., 200.));
+    let mut ui = TreeTester::render_with((320., 200.), false, draw_panel);
     let geometry_before = geometry(&ui, "Filtered");
-    ui.source.update(|view| view.0 = true);
-    ui.frame();
+    ui.set_model(true);
     ui.advance(Duration::from_millis(100));
 
     let flattened = ui.scene.flattened();
@@ -138,6 +104,7 @@ fn word_reveal_and_inline_highlight_leave_the_shaped_paragraph_in_layout() {
 
     struct Reply(f32, Vec<kurbo::Rect>);
     impl TreeView for Reply {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let answer = "Answer with a source";
             let reveal = WordReveal {
@@ -150,25 +117,20 @@ fn word_reveal_and_inline_highlight_leave_the_shaped_paragraph_in_layout() {
             let theme = *ui.theme();
             let brush = theme.with_alpha(Color::Accent, reveal.opacity(3, self.0));
             let shades = reveal.spans(answer, &[], Color::Foreground, self.0, theme);
-            let id = text(answer)
-                .line_height(22.)
-                .spans(&shades)
-                .highlights(&[TextHighlight {
-                    range: 14..20,
-                    color: brush,
-                    radius: 4.,
-                }])
-                .show_id(ui);
+            let id = text(answer).line_height(22.).spans(&shades).highlights(&[TextHighlight {
+                range: 14..20,
+                color: brush,
+                radius: 4.,
+            }]).show_id(ui);
             self.1 = ui.text_range_rects(id, 14..20);
         }
     }
-    let mut ui = TreeTester::with_viewport(Reply(0., Vec::new()), Size::new(280., 140.));
+    let mut ui = TreeTester::with_viewport(Reply(0., Vec::new()), (280., 140.));
     let before = geometry(&ui, "Answer with a source");
     let quiet_scene = ui.scene.clone();
     let mut first_range = None;
     for age in [0.18, 0.43, 0.75] {
-        ui.source.update(|view| view.0 = age);
-        ui.frame();
+        ui.update(|view| view.0 = age);
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
         assert_eq!(geometry(&ui, "Answer with a source"), before);
         let [rect] = ui.view().1.as_slice() else {
@@ -191,8 +153,7 @@ fn sparse_paint_animation_touches_only_active_path_and_skips_layout() {
     assert_eq!(ui.source.tree.last_paint_runs(), 0);
     assert!(root(&original).shares_commands_with(root(&ui.scene)));
 
-    ui.source.update(|view| view.fade = true);
-    ui.frame();
+    ui.update(|view| view.fade = true);
     let calls = ui.view().calls;
     for expected in [0.6, 0.2] {
         ui.advance(Duration::from_millis(100));
@@ -221,8 +182,7 @@ fn sparse_layout_animation_updates_only_the_changed_row_geometry() {
     assert_eq!(ui.view().calls, cold_calls);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.source.tree.last_paint_runs(), 0);
-    ui.source.update(|view| view.wider = true);
-    ui.frame();
+    ui.update(|view| view.wider = true);
     let calls = ui.view().calls;
     for width in [200., 300.] {
         ui.advance(Duration::from_millis(100));
@@ -246,40 +206,28 @@ fn sparse_layout_animation_updates_only_the_changed_row_geometry() {
 
 #[test]
 fn settling_patches_the_changed_label_and_keeps_its_sibling_fragment() {
-    #[derive(Default)]
-    struct Counter(u32);
-    impl TreeView for Counter {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                text(format!("Count: {}", self.0)).show(ui);
-                if button("Increment").show(ui).clicked() {
-                    self.0 += 1;
-                }
-                text("Unchanged sibling").show(ui);
-            });
-        }
-    }
-    let mut ui = TreeTester::new(Counter::default());
+    let mut ui = TreeTester::new(TestState::new(Default::default(), |state: &mut u32, ui| {
+        column().show(ui, |ui| {
+            text(format!("Count: {}", *state)).show(ui);
+            button("Increment").on_click(|| *state += 1).show(ui);
+            text("Unchanged sibling").show(ui);
+        });
+    }));
     let before = ui.scene.clone();
     let before_sibling = geometry(&ui, "Unchanged sibling");
     ui.click("Increment");
-    assert_eq!(ui.view().0, 1);
+    assert_eq!(ui.view().model, 1);
     assert!(ui.has_text("Count: 1"));
     assert!(!ui.has_text("Count: 0"));
     assert_eq!(geometry(&ui, "Unchanged sibling"), before_sibling);
-    fn last_fragment(scene: &Scene) -> &Scene {
-        scene
-            .commands
-            .iter()
-            .rev()
-            .find_map(|command| match command {
-                PaintCommand::Fragment { scene, .. } => Some(scene),
-                _ => None,
-            })
-            .unwrap()
-    }
     fn sibling(scene: &Scene) -> &Scene {
-        last_fragment(last_fragment(root(scene)))
+        root(scene)
+            .fragments()
+            .next_back()
+            .unwrap()
+            .fragments()
+            .next_back()
+            .unwrap()
     }
     assert!(sibling(&before).shares_commands_with(sibling(&ui.scene)));
 }
@@ -288,19 +236,17 @@ fn settling_patches_the_changed_label_and_keeps_its_sibling_fragment() {
 fn disabling_transition_midflight_commits_current_target() {
     for system_preference in [false, true] {
         let mut ui = TreeTester::with_viewport(Sparse::new(), VIEWPORT);
-        ui.source.update(|view| {
+        ui.update(|view| {
             view.fade = true;
             view.wider = true;
         });
-        ui.frame();
         ui.advance(Duration::from_millis(50));
         assert_eq!(first_width(&ui), 150.);
         assert!(ui.frame_pending());
         if system_preference {
-            ui.source.tree.set_display_preferences(DisplayPreferences {
-                reduce_motion: true,
-                ..Default::default()
-            });
+            ui.source
+                .tree
+                .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
         } else {
             ui.source.update(|view| view.animate = false);
         }
@@ -319,7 +265,7 @@ fn manual_declaration_preserves_pending_layout_until_commit() {
     let mut show = |tree: &mut Tree, width| {
         tree.declare(|ui| {
             column().align(Align::Start).show(ui, |ui| {
-                let (node, _) = row().width(width).height(24.).show_id(ui, |_| {});
+                let (node, _) = row().size(width, 24.).show_id(ui, |_| {});
                 if let Some(previous) = id {
                     assert_eq!(node, previous);
                 }
@@ -340,40 +286,30 @@ fn manual_declaration_preserves_pending_layout_until_commit() {
 
 #[test]
 fn disabled_and_focus_paint_updates_preserve_geometry() {
-    struct Controls(bool);
-    impl TreeView for Controls {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                button("A").disabled(self.0).show(ui);
-                button("B").show(ui);
-            });
-        }
-    }
-    let mut ui = TreeTester::new(Controls(false));
+    let mut ui = TreeTester::render_with((800., 600.), false, |disabled, ui| {
+        column().show(ui, |ui| {
+            button("A").disabled(*disabled).show(ui);
+            button("B").show(ui);
+        });
+    });
     let (a, a_bounds) = geometry(&ui, "A");
     let (b, b_bounds) = geometry(&ui, "B");
-    let ring = |ui: &TreeTester<Controls>| {
-        ui.scene
-            .flattened()
-            .commands
-            .iter()
-            .any(|cmd| matches!(cmd, PaintCommand::Stroke { style, .. } if style.width == 2.))
+    let ring = |ui: &TreeTester<TestState<bool>>| {
+        ui.scene.any_command(
+            |cmd| matches!(cmd, PaintCommand::Stroke { style, .. } if style.width == 2.),
+        )
     };
-    ui.perform_action(SemanticAction::Focus { target: a });
+    ui.focus(a);
     ui.advance(Duration::from_millis(200));
     assert!(ring(&ui));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
 
-    ui.source.update(|state| state.0 = true);
-    ui.frame();
+    ui.set_model(true);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert!(ui.semantics().focus.is_none());
     assert!(!ring(&ui));
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target: a })
-    );
-    ui.perform_action(SemanticAction::Focus { target: b });
+    assert!(!ui.handle_action(SemanticAction::Click { target: a }));
+    ui.focus(b);
     ui.advance(Duration::from_millis(200));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(geometry(&ui, "A"), (a, a_bounds));
@@ -399,7 +335,7 @@ fn old_scene_survives_event_geometry_preparation_and_subsequent_paint() {
     clock.advance(Duration::from_millis(100)).unwrap();
     source.prepare_for_event(&mut text).unwrap();
     let snapshot = source.semantics();
-    let row = snapshot.expect_node(plico_renderer::SemanticRole::Group, "Row 0");
+    let row = snapshot.expect_node(SemanticRole::Group, "Row 0");
     assert_eq!(row.bounds[2] - row.bounds[0], 200.);
     assert_eq!(scene.flattened(), flat);
 

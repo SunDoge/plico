@@ -31,20 +31,24 @@ pub enum ImageLoadStatus {
     /// Download/decoding failed; the host may retry.
     Failed(String),
 }
+#[derive(crate::Defaults)]
 struct Shared {
     image: Option<Arc<AnimatedImage>>,
+    #[initial(ImageLoadStatus::Idle)]
     status: ImageLoadStatus,
     generation: u64,
+    #[initial(Arc::new(SystemClock::default()))]
     clock: Arc<dyn Clock>,
     fade_until: Option<Duration>,
     paused: bool,
     restart: u64,
     revision: u64,
+    #[initial(Arc::new(|| {}))]
     wake: WakeCallback,
 }
 /// Thread-safe host resource handle. Completions use generation tickets so an
 /// older download cannot overwrite a newer selection.
-#[derive(Clone)]
+#[derive(Default, Clone)]
 pub struct ImageSurfaceState(Arc<Mutex<Shared>>);
 impl std::fmt::Debug for ImageSurfaceState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -75,21 +79,7 @@ impl PartialEq for ImageSurfaceState {
             && image.as_ref().map(Arc::as_ptr) == b.image.as_ref().map(Arc::as_ptr)
     }
 }
-impl Default for ImageSurfaceState {
-    fn default() -> Self {
-        Self(Arc::new(Mutex::new(Shared {
-            image: None,
-            status: ImageLoadStatus::Idle,
-            generation: 0,
-            clock: Arc::new(SystemClock::default()),
-            fade_until: None,
-            paused: false,
-            restart: 0,
-            revision: 0,
-            wake: Arc::new(|| {}),
-        })))
-    }
-}
+
 impl ImageSurfaceState {
     fn update<R>(&self, f: impl FnOnce(&mut Shared) -> R) -> R {
         let (result, wake) = {
@@ -179,13 +169,12 @@ impl ImageSurfaceState {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
-    /// Current loading metadata (never clones the pixels).
-    pub fn status(&self) -> ImageLoadStatus {
-        self.0.lock().unwrap().status.clone()
-    }
-    /// Whether playback is explicitly paused.
-    pub fn paused(&self) -> bool {
-        self.0.lock().unwrap().paused
+    plico::field_getters! {
+        (&self);
+        /// Current loading metadata (never clones the pixels).
+        status: ImageLoadStatus => self.0.lock().unwrap().status.clone(),
+        /// Whether playback is explicitly paused.
+        paused: bool => self.0.lock().unwrap().paused,
     }
     /// Pause/resume on the next host paint; no request to repaint continuously.
     pub fn set_paused(&self, paused: bool) {
@@ -201,6 +190,8 @@ impl ImageSurfaceState {
 }
 /// Framework widget hosting full-resolution cached frames in a contain-fit slot.
 /// Requests only the next frame deadline; hidden, paused and finished images idle.
+#[derive(plico::Defaults)]
+#[required(state, clock)]
 pub struct ImageSurface {
     state: ImageSurfaceState,
     clock: Arc<dyn Clock>,
@@ -233,19 +224,7 @@ impl ImageSurface {
                 shared.clock = clock.clone();
             }
         }
-        Self {
-            state,
-            clock,
-            image: None,
-            player: None,
-            paused: false,
-            restart: 0,
-            revision: 0,
-            visible: false,
-            generation: 0,
-            fade_until: None,
-            deadline: None,
-        }
+        Self::with_defaults(state, clock)
     }
     fn synchronize(&mut self, now: Duration) -> WidgetChanges {
         let shared = self.state.0.lock().unwrap();

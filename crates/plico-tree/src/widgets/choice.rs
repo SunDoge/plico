@@ -1,7 +1,8 @@
 //! A choice button bound to application-owned state and an arbitrary value.
 
+use crate::Component;
 use crate::{
-    Align, Color, Justify, Ui,
+    Color, Ui,
     widgets::{button_base, text},
 };
 
@@ -27,12 +28,12 @@ impl<T: PartialEq> Choice<'_, T> {
         let selected = *self.selected == self.value;
         let response = button_base(self.label).selected(selected).min_height(f32::from(metrics.control_height))
             .radius(f32::from(metrics.radius)).padding_x(f32::from(metrics.space(3)))
-            .padding_y(metrics.control_inset(f32::from(metrics.spacing))).align(Align::Center).justify(Justify::Center)
+            .padding_y(metrics.control_inset(f32::from(metrics.spacing))).center()
             .background(if selected { Color::Selection } else { Color::Control })
-            .hover_background(if selected { Color::Selection } else { Color::ControlHover }).show_children(ui, |ui| {
-                text(self.label).semantic_hidden().weight(if selected { 600 } else { 400 })
-                    .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
-            });
+            .hover_background(if selected { Color::Selection } else { Color::ControlHover }).child(
+            text(self.label).semantic_hidden().weight(if selected { 600 } else { 400 })
+                .color(if selected { Color::Accent } else { Color::Foreground }),
+        ).show(ui);
         if response.clicked() && !selected {
             *self.selected = self.value;
             ui.request_rebuild();
@@ -42,3 +43,5 @@ impl<T: PartialEq> Choice<'_, T> {
         }
     }
 }
+
+leaf_component!(Choice<'_, T> => bool where T: PartialEq);

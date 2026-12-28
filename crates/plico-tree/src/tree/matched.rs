@@ -60,10 +60,7 @@ impl TreeInner {
                     && *from != target
                     && let Some(motion) = &pod.layout_motion
                 {
-                    faces.insert(
-                        id,
-                        FaceFlight::new(*from, motion.animation, self.event_time),
-                    );
+                    faces.insert(id, FaceFlight::new(*from, motion.animation));
                 }
                 let mut face = target;
                 if let Some(track) = faces.get_mut(&id) {

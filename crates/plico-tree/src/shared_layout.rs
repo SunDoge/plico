@@ -99,31 +99,21 @@ struct PlacementAnchor {
     padding: taffy::Rect<f32>,
 }
 
+#[derive(plico::Defaults)]
 pub(crate) struct NodeLayout {
     flow: Option<Flow>,
+    #[initial(Cache::new())]
     cache: Cache,
+    #[initial(Layout::new())]
     unrounded: Layout,
     // The first resolved placement is the glyph sampling origin across layout ticks.
     placement_anchor: Option<PlacementAnchor>,
+    #[initial(Layout::new())]
     rounded: Layout,
     hoisted: Vec<taffy::NodeId>,
     applied_baselines: Option<[Option<f32>; 2]>,
+    #[initial(taffy::DetailedLayoutInfo::None)]
     grid: taffy::DetailedLayoutInfo<String>,
-}
-
-impl Default for NodeLayout {
-    fn default() -> Self {
-        Self {
-            flow: None,
-            cache: Cache::new(),
-            unrounded: Layout::new(),
-            placement_anchor: None,
-            rounded: Layout::new(),
-            hoisted: Vec::new(),
-            applied_baselines: None,
-            grid: taffy::DetailedLayoutInfo::None,
-        }
-    }
 }
 
 impl NodeLayout {
@@ -201,10 +191,10 @@ pub(crate) fn run(
     compute_root_layout(
         &mut graph,
         root,
-        taffy::Size {
-            width: available(constraints.max.width),
-            height: available(constraints.max.height),
-        },
+        crate::style::taffy_size(
+            available(constraints.max.width),
+            available(constraints.max.height),
+        ),
     );
     let round = !graph.cx.tree.fractional_layout;
     if round {
@@ -551,10 +541,10 @@ impl LayoutPartialTree for WidgetLayout<'_, '_> {
                             first: measured.baselines[0],
                             last: measured.baselines[1],
                         },
-                        ..LayoutOutput::from_outer_size(taffy::Size {
-                            width: measured.size.width,
-                            height: measured.size.height,
-                        })
+                        ..LayoutOutput::from_outer_size(crate::style::taffy_size(
+                            measured.size.width,
+                            measured.size.height,
+                        ))
                     };
                 }
             };

@@ -1,16 +1,15 @@
 use super::*;
-use crate::richtext::{Attributes, ParagraphStyle, Run, Text};
+use crate::richtext::{ParagraphStyle, Run, Text};
 
 fn paragraph(list: ListKind, indent: u8) -> Paragraph {
-    Paragraph {
-        style: ParagraphStyle {
+    Paragraph::new(
+        ParagraphStyle {
             list,
             indent,
             ..Default::default()
         },
-        runs: vec![Run::new("row", Attributes::default())],
-        ..Default::default()
-    }
+        vec![Run::plain("row")],
+    )
 }
 
 fn scan(text: &Text, index: usize, indent: u8) -> usize {

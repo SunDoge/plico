@@ -1,29 +1,23 @@
-use crate::render_fixture::{render_full, render_on_white, renderer_pair};
-use kurbo::{Affine, Rect};
-use peniko::Color;
-use plico_renderer::{Scene, ShadowProfile};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+
+use plico_renderer::ShadowProfile;
 
 fn shadow(x: f64, radius: f64, sigma: f64) -> Scene {
     let mut scene = Scene::new();
     // These tests use an independent circular-arc convolution oracle. The
     // public convenience method defaults to continuous corners; request the
     // circular reference profile explicitly here.
-    scene.draw_box_shadow_profile(
+    scene.draw_box_shadow(
         Affine::translate((x, 0.)),
         Rect::new(32.5, 32.5, 96.5, 96.5),
         Color::from_rgba8(0, 0, 0, 255),
-        ShadowProfile {
-            radius,
-            std_dev: sigma,
-            corner_smoothing: 0.,
-        },
+        ShadowProfile::new(radius, sigma).smoothing(0.),
     );
     scene
 }
 #[plico_test::gpu]
 fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined(mut renderer: Renderer) {
-    let pixels = render_full(&mut renderer, &shadow(0., 0., 4.), [128, 128]);
+    let pixels = renderer.render_full(&shadow(0., 0., 4.), [128, 128]);
     let alpha = |x: usize, y: usize| pixels[(y * 128 + x) * 4 + 3];
     // The cast starts at 33 after pixel snapping. Pixel 32 samples at 32.5,
     // half a pixel outside; at a square corner both axes contribute.
@@ -38,7 +32,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined(mut renderer: Re
     );
     assert_eq!(alpha(64, 64), 255);
     assert_eq!(alpha(8, 64), 0);
-    let rounded = render_full(&mut renderer, &shadow(0., 16., 4.), [128, 128]);
+    let rounded = renderer.render_full(&shadow(0., 16., 4.), [128, 128]);
     for y in 16..112 {
         for x in 16..112 {
             let a = rounded[(y * 128 + x) * 4 + 3];
@@ -47,7 +41,7 @@ fn gaussian_edges_round_corners_and_zero_sigma_are_well_defined(mut renderer: Re
         }
     }
     assert!(rounded[(32 * 128 + 32) * 4 + 3] < alpha(32, 32));
-    let sharp = render_full(&mut renderer, &shadow(0., 8., 0.), [128, 128]);
+    let sharp = renderer.render_full(&shadow(0., 8., 0.), [128, 128]);
     assert_eq!(sharp[(64 * 128 + 64) * 4 + 3], 255);
     assert_eq!(sharp[(20 * 128 + 20) * 4 + 3], 0);
 }
@@ -57,13 +51,13 @@ fn moving_clipped_shadow_damage_matches_full_redraw_and_removal() {
     for frame in 0..8 {
         let mut scene = Scene::new();
         if frame < 7 {
-            scene.push_clip(&Rect::new(20., 16., 116., 110.));
-            scene.append_scene(shadow(frame as f64 * 0.25, 12., 3.5), Affine::IDENTITY);
+            scene.clip_rect([20., 16., 116., 110.]);
+            scene.append(shadow(frame as f64 * 0.25, 12., 3.5));
             scene.pop_layer();
         }
-        let actual = render_on_white(&mut partial, &scene, [160, 144], true);
-        let expected = render_on_white(&mut full, &scene, [160, 144], false);
-        assert_eq!(actual, expected, "frame {frame}");
+        let actual = partial.render_on_white(&scene, [160, 144], true);
+        let expected = full.render_on_white(&scene, [160, 144], false);
+        assert_pixels!(actual, expected, 0, "frame {frame}");
     }
 }
 
@@ -94,7 +88,7 @@ fn reference(x: f64, y: f64, r: f64, sigma: f64) -> u8 {
 fn rounded_shadow_matches_high_resolution_gaussian_convolution(mut renderer: Renderer) {
     for sigma in [0.3, 1., 4., 16.] {
         for r in [2., 16., 32.] {
-            let pixels = render_full(&mut renderer, &shadow(0., r, sigma), [128, 128]);
+            let pixels = renderer.render_full(&shadow(0., r, sigma), [128, 128]);
             for (x, y) in [
                 (31, 32),
                 (32, 32),

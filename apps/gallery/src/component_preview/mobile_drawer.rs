@@ -15,9 +15,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
         column().gap(12.).align(Align::Start).show(ui, |ui| {
             switch("Right edge", &mut state.end).show(ui);
-            if button("Open drawer").show(ui).clicked() {
-                state.open = true;
-            }
+            button("Open drawer").on_click(|| state.open = true).show(ui);
             drawer(
                 ui,
                 &mut state.open,

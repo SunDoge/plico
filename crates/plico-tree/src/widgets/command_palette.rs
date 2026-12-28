@@ -1,11 +1,9 @@
 //! Retained port of MyGO's ui/command/command.go (MIT, revision e577a4d7).
 
-use std::rc::Rc;
-
-use plico::{InputNavigation, Localizer, Shortcut, widgets::command::CommandSearch};
+use plico::{InputNavigation, Shortcut, widgets::command::CommandSearch};
 use plico_renderer::SemanticRole;
 
-use crate::{Align, Color, NodeId, Ui};
+use crate::{Align, BuilderExt, Color, NodeId, Ui};
 
 use super::{
     button_base, column, modal, scroll,
@@ -50,12 +48,8 @@ impl Session {
             return None;
         }
         let opening = !std::mem::replace(&mut self.shown, true);
-        let locale = ui.env::<Rc<dyn Localizer>>().cloned();
-        let translate = |key, fallback| {
-            locale.as_ref().map_or_else(|| String::from(fallback), |catalog| catalog.text(key, fallback).into_owned())
-        };
-        let search = translate("search-placeholder", "Search");
-        let no_results = translate("command-no-results", "No results");
+        let search = ui.tr("search-placeholder", "Search").into_owned();
+        let no_results = ui.tr("command-no-results", "No results").into_owned();
         let label = default_text(&state.label, &search);
         let placeholder = default_text(&state.placeholder, &search);
         let empty = default_text(&state.empty_text, &no_results);
@@ -144,14 +138,13 @@ fn command_row(
     let shortcut = item.shortcut.map(Shortcut::label);
     let foreground = if selected { Color::OnAccent } else { Color::Foreground };
     let detail = if selected { foreground } else { Color::Muted };
-    let mut row = button_base(&item.title).command_option(index, count, selected).disabled(item.disabled).size_full()
-        .min_height(0.).padding_x(10.).padding_y(5.).align(Align::Center).gap(12.).radius(6.);
-    if let Some(shortcut) = &shortcut {
-        row = row.aria_shortcut(shortcut.as_str());
-    }
-    if !item.detail.is_empty() {
-        row = row.aria_value(item.detail.as_str());
-    }
+    let row = button_base(&item.title).command_option(index, count, selected).disabled(item.disabled).size_full()
+        .min_height(0.).padding([5., 10.]).align(Align::Center).gap(12.).radius(6.)
+        .when_some(shortcut.as_ref(), |row, shortcut| {
+        row.aria_shortcut(shortcut.as_str())
+    }).when(!item.detail.is_empty(), |row| {
+        row.aria_value(item.detail.as_str())
+    });
     let row = if selected {
         row.background(Color::Accent).hover_background(Color::Accent)
     } else {

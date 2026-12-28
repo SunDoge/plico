@@ -18,10 +18,11 @@ pub fn assert_highlight<V: TreeView>(ui: &mut TreeTester<V>, role: SemanticRole,
     let ink = resolve_color(theme, Color::OnAccent);
     assert!(theme.contrast_ratio(Color::Accent, Color::OnAccent) >= 4.5);
     let scene = ui.scene.flattened();
-    assert!(scene.commands.iter().any(|command| {
-        matches!(command, PaintCommand::Fill { brush: Brush::Solid(color), shape, transform, .. }
-            if *color == accent && transform.transform_rect_bbox(shape.bounding_box()).contains(row.center()))
-    }));
+    plico_renderer::assert_draws!(
+        scene.commands,
+        PaintCommand::Fill { brush: Brush::Solid(color), shape, transform, .. }
+        if *color == accent && transform.transform_rect_bbox(shape.bounding_box()).contains(row.center())
+    );
     assert!(scene.commands.iter().any(|command| match command {
         PaintCommand::Paragraph { request, .. } => {
             request.text.as_ref() == label && request.color == ink.to_rgba8().to_u8_array()

@@ -73,8 +73,7 @@ impl Decorations {
                     for value in std::mem::take(values) {
                         let range = value.start as usize..value.end as usize;
                         if content.get(range.clone()).is_none()
-                            || !value.radius.is_finite()
-                            || value.radius < 0.
+                            || !super::values::length(value.radius)
                         {
                             return Err(ScriptError::invalid("invalid text highlight"));
                         }

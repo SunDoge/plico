@@ -83,7 +83,7 @@ impl Images {
         };
         #[cfg(test)]
         if let Some((layout, buffer)) = &self.capture {
-            layout.copy(&mut encoder, &image.texture, buffer);
+            layout.copy(&mut encoder, image.texture.as_image_copy(), buffer);
         }
         encoder.transition_resources(
             std::iter::empty(),
@@ -124,7 +124,7 @@ impl crate::window::WgpuWindow {
             .images
             .history
             .presented(slot, &mut plan);
-        self.retained_size = Some([self.config.width, self.config.height]);
+        self.retained_size = Some(self.content_extent());
         self.direct_frame = direct.then_some(plan);
     }
 }

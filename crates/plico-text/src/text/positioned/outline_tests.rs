@@ -11,15 +11,35 @@ fn system_face(family: &str) -> Font {
     Font::from_bytes(std::fs::read(path).unwrap(), index.parse().unwrap()).unwrap()
 }
 
+const SAMPLES: [(&str, &str); 2] = [("sans-serif", "AgQjŽ"), ("Noto Sans CJK SC", "一字廣漢服")];
+const SIZES: [f64; 4] = [12., 19.25, 26., 31.75];
+
+fn raster(font: &Font, glyphs: &[Glyph], size: f64, color: [f32; 4], use_outline: bool) -> Bitmap {
+    font.raster_impl(
+        glyphs,
+        RasterStyle {
+            size,
+            hint: true,
+            color,
+            matrix: [1., 0., 0., 1., 0., 0.],
+            embolden: [0.; 2],
+        },
+        |_, _| true,
+        use_outline,
+    )
+    .unwrap()
+    .unwrap()
+}
+
 #[test]
 fn single_outline_matches_cairo_across_pixel_phases() {
-    for (family, chars) in [("sans-serif", "AgQjŽ"), ("Noto Sans CJK SC", "一字廣漢服")] {
+    for (family, chars) in SAMPLES {
         let font = system_face(family);
         for codepoint in chars.chars() {
             let Some(id) = font.native.get_char_index(codepoint as usize) else {
                 continue;
             };
-            for size in [12., 19.25, 26., 31.75] {
+            for size in SIZES {
                 for [x, y] in [
                     [0., 0.],
                     [0.25, 0.75],
@@ -28,22 +48,8 @@ fn single_outline_matches_cairo_across_pixel_phases() {
                     [0.997, -0.997],
                 ] {
                     for color in [[0.11, 0.52, 0.84, 1.], [0.87, 0.29, 0.52, 0.63]] {
-                        let render = |use_outline| {
-                            font.raster_impl(
-                                &[Glyph { id, x, y }],
-                                RasterStyle {
-                                    size,
-                                    hint: true,
-                                    color,
-                                    matrix: [1., 0., 0., 1., 0., 0.],
-                                    embolden: [0.; 2],
-                                },
-                                |_, _| true,
-                                use_outline,
-                            )
-                            .unwrap()
-                            .unwrap()
-                        };
+                        let render =
+                            |outline| raster(&font, &[Glyph { id, x, y }], size, color, outline);
                         let expected = render(false);
                         let actual = render(true);
                         assert_eq!(actual.origin, expected.origin);
@@ -61,7 +67,7 @@ fn single_outline_matches_cairo_across_pixel_phases() {
 
 #[test]
 fn cold_and_repeated_outline_runs_match_cairo() {
-    for (family, chars) in [("sans-serif", "AgQjŽ"), ("Noto Sans CJK SC", "一字廣漢服")] {
+    for (family, chars) in SAMPLES {
         let font = system_face(family);
         let ids: Vec<_> = chars
             .chars()
@@ -70,7 +76,7 @@ fn cold_and_repeated_outline_runs_match_cairo() {
         if ids.len() < 2 {
             continue;
         }
-        for size in [12., 19.25, 26., 31.75] {
+        for size in SIZES {
             for step in [size + 1., size - 0.25, 1.5, -size] {
                 for phase in [0., 0.25, 0.5, 0.75, 0.99, -0.125] {
                     let glyphs: Vec<_> = ids
@@ -82,22 +88,8 @@ fn cold_and_repeated_outline_runs_match_cairo() {
                             y: -phase,
                         })
                         .collect();
-                    let render = |use_outline| {
-                        font.raster_impl(
-                            &glyphs,
-                            RasterStyle {
-                                size,
-                                hint: true,
-                                color: [0.87, 0.29, 0.52, 0.63],
-                                matrix: [1., 0., 0., 1., 0., 0.],
-                                embolden: [0.; 2],
-                            },
-                            |_, _| true,
-                            use_outline,
-                        )
-                        .unwrap()
-                        .unwrap()
-                    };
+                    let render =
+                        |outline| raster(&font, &glyphs, size, [0.87, 0.29, 0.52, 0.63], outline);
                     let expected = render(false);
                     *font.masks.get_or_init(RefCell::default).borrow_mut() =
                         outline::Masks::default();

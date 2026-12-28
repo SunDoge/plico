@@ -3000,7 +3000,7 @@ retain only atlas sampling/tint/clip inputs, and images retain only sampling,
 rounded coverage and clip inputs.
 Small adjacent runs of different classes still use the existing
 `joinLast` threshold and merge into the general pipeline, avoiding extra draw calls.
-`Renderer::force_general_pipelines(true)` provides the pixel oracle, and
+`renderer.override_paths(|o| o.general_pipelines = true)` provides the pixel oracle, and
 Per-class `FrameBatchStats` counters prove which specialized paths were selected.
 The class pipelines also use dedicated vertex entry points and fragment input
 structures: `ClassPlain` does not export the second color, border, configuration,
@@ -3096,7 +3096,7 @@ Effects and layers containing effects remain uncullable, matching MyGO's
 renderer-work boundary.
 Invalid public quad/image input is still validated even when hidden.
 
-`Renderer::force_no_occlusion_culling(true)` and gallery
+`renderer.override_paths(|o| o.no_occlusion_culling = true)` and gallery
 `--no-occlusion-culling` reproduce MyGO's `NoCull` comparison. The planner keeps
 one reusable plan per isolated-layer depth. Glyph/image-only scenes skip the
 bounds pass. The original opaque stack timing probe is available at commit
@@ -3226,7 +3226,7 @@ time; strips that do not intersect any damage are removed before instance
 upload. Isolated layers derive the scissors in the layer target's local
 coordinates.
 
-`Renderer::force_no_ring_splitting(true)` and gallery `--no-ring-splitting`
+`renderer.override_paths(|o| o.no_ring_splitting = true)` and gallery `--no-ring-splitting`
 provide a byte-exact A/B oracle. Reproduction:
 
 ```sh
@@ -3279,7 +3279,7 @@ for common rounded cards. It also fixes the legacy fractional-edge case that
 multiplied rectangular clip AA by the raster mask's AA; the analytical result is
 byte-identical to drawing the same rounded rectangle directly. Prepared-scene
 materialization preserves the radii, rounded clips cannot become rectangular
-occlusion covers, and `force_no_analytic_clip_reduction` provides the old mask
+occlusion covers, and `RenderOverrides::no_analytic_clip_reduction` provides the old mask
 path for quality/performance comparisons.
 
 On 2026-11-12, Linux Intel/Mesa Vulkan, a changing 1024×720 rounded clip took

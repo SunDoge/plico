@@ -1,10 +1,7 @@
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
-    SemanticToggleState, UiEvent,
-};
+use plico_renderer::{Point, PointerPhase, SemanticAction, SemanticRole, SemanticToggleState};
 use plico_tree::{Size, TreeTester};
 
 fn wall_with(
@@ -21,16 +18,13 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
     let mut test = wall_with(Size::new(1470., 950.), |_| {});
     assert!(test.has_text("Motion Wall"));
     assert!(test.frame_pending());
-    assert!(test.has_text("74.2"));
-    assert!(test.has_text("Canyon"));
+    test.assert_texts(&["74.2", "Canyon"]);
     let level = |test: &TreeTester<RetainedGallery>| {
-        test.semantics()
-            .expect_node(SemanticRole::Slider, "Output level")
+        test.node(SemanticRole::Slider, "Output level")
             .numeric_value
     };
     let contrast = |test: &TreeTester<RetainedGallery>| {
-        test.semantics()
-            .expect_node(SemanticRole::CheckBox, "Check contrast")
+        test.node(SemanticRole::CheckBox, "Check contrast")
             .states
             .checked
     };
@@ -42,8 +36,7 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
     test.advance(Duration::from_millis(150));
     assert!(test.has_text("Mira Chen"));
     test.advance(Duration::from_millis(1860));
-    assert!(test.has_text("Alpine"));
-    assert!(test.has_text("Access verified"));
+    test.assert_texts(&["Alpine", "Access verified"]);
     assert!(!test.has_text("74.2"));
 
     test.click_toggle("Play animations");
@@ -59,11 +52,10 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
     test.advance(Duration::from_millis(4500));
     assert!(test.settle_for(120, Duration::from_millis(16)));
     assert_eq!(contrast(&test), Some(SemanticToggleState::On));
-    assert!(test.has_text("4"));
-    assert!(test.has_text("Alpine"));
+    test.assert_texts(&["4", "Alpine"]);
     assert!(!test.has_text("Access verified"));
-    let review = test.find("Review layout").unwrap();
-    let contrast_bounds = test.find("Check contrast").unwrap().bounds;
+    let review = test.expect("Review layout");
+    let contrast_bounds = test.expect("Check contrast").bounds;
     assert!(review.bounds[3] < contrast_bounds[1]);
 
     test.click_toggle("Play animations");
@@ -97,7 +89,7 @@ fn price_roll_moves_by_fractional_pixels_at_120_hz() {
         view.shell.navigation.collapsed = true;
     });
     test.click_toggle("Play animations");
-    let yearly = test.find("Yearly").unwrap().id;
+    let yearly = test.expect("Yearly").id;
     test.perform_action(SemanticAction::Click { target: yearly });
 
     let mut samples = Vec::new();
@@ -118,22 +110,13 @@ fn publish_requires_a_continuous_hold() {
         view.shell.navigation.collapsed = true;
     });
     test.click_toggle("Play animations");
-    let position = Point::center_of(test.find("Hold to publish").unwrap().bounds);
-    let send = |test: &mut TreeTester<RetainedGallery>, phase| {
-        test.dispatch_event(UiEvent::mouse(
-            phase,
-            position,
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
-        ));
-    };
-    send(&mut test, PointerPhase::Down);
+    let position = Point::center_of(test.expect("Hold to publish").bounds);
+    test.drag_phase(PointerPhase::Down, position);
     test.advance(Duration::from_millis(400));
-    send(&mut test, PointerPhase::Up);
+    test.drag_phase(PointerPhase::Up, position);
     assert!(!test.has_text("Published ✓"));
-    send(&mut test, PointerPhase::Down);
+    test.drag_phase(PointerPhase::Down, position);
     test.advance(Duration::from_millis(850));
     assert!(test.has_text("Published ✓"));
-    send(&mut test, PointerPhase::Up);
+    test.drag_phase(PointerPhase::Up, position);
 }

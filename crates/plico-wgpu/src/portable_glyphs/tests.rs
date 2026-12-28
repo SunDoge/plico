@@ -87,37 +87,11 @@ fn portable_ink_encloses_outline_and_bitmap_rasters_at_fractional_phases() {
 #[test]
 #[ignore = "requires system fonts"]
 fn portable_glyph_windows_limit_commands_to_viewport() {
-    use plico_renderer::{PaintContext, text::layout_text_styled_with_spacing};
-    use std::sync::Arc;
-
     let mut text = TextContext::new();
     let mut cache = GlyphCache::default();
     text.set_positioned_ink_measurer(move |command| cache.measure_ink(command));
-    let layout = layout_text_styled_with_spacing(
-        &mut text,
-        "Plico café 漢字 🙂 ".repeat(25_000).into(),
-        13.,
-        400.,
-        false,
-        0.,
-        None,
-        plico_renderer::style::TextAlign::Start,
-        [200, 40, 30, 255],
-        Arc::from([]),
-        None,
-        Some(408.),
-    );
-    let mut draw = |windowed, y| {
-        let mut paint = PaintContext::new_clipped(440., 240., 0., 1., &mut text);
-        if windowed {
-            paint.draw_text_layout_in_viewport(&layout, [16., y]);
-        } else {
-            paint.draw_text_layout(&layout, [16., y]);
-        }
-        paint.finish().flattened()
-    };
-    let full = draw(false, 0.).commands.len();
-    let window = draw(true, 0.).commands.len();
+    let (full, window) =
+        crate::render_fixture::glyph_window_counts(&mut text, |s| s.commands.len());
     assert!(window > 0);
     assert!(full > 100 * window);
 }

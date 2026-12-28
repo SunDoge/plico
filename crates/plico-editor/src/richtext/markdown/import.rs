@@ -62,11 +62,7 @@ impl Reader<'_> {
                 Run::new(std::mem::take(&mut self.footnote), Attributes::default()),
             );
         }
-        self.paragraphs.push(Paragraph {
-            style: section.clone(),
-            runs,
-            end_attributes: None,
-        });
+        self.paragraphs.push(Paragraph::new(section.clone(), runs));
     }
 
     fn blocks(&mut self, section: &ParagraphStyle, indent: u8, depth: usize) {
@@ -105,11 +101,7 @@ impl Reader<'_> {
                 self.blocks(&quote, indent, depth + 1);
             }
             Event::Start(Tag::List(first)) => {
-                let kind = if first.is_some() {
-                    ListKind::Numbers
-                } else {
-                    ListKind::Bullets
-                };
+                let kind = ListKind::ordered(first.is_some());
                 while matches!(self.events.peek(), Some(Event::Start(Tag::Item))) {
                     self.events.next();
                     self.item(section, kind, indent, depth + 1);
@@ -122,7 +114,7 @@ impl Reader<'_> {
                 style.heading = 0;
                 style.code_block = true;
                 for line in source.strip_suffix('\n').unwrap_or(&source).split('\n') {
-                    self.push(&style, vec![Run::new(line, Attributes::default())]);
+                    self.push(&style, vec![Run::plain(line)]);
                 }
             }
             Event::Start(Tag::HtmlBlock) => {
@@ -160,11 +152,7 @@ impl Reader<'_> {
             } else {
                 0
             };
-            let inner = if style.quote {
-                style.quote_depth.max(1)
-            } else {
-                0
-            };
+            let inner = style.effective_quote_depth();
             let depth = outer.saturating_add(inner);
             style.quote = depth > 0;
             style.quote_depth = if depth > 1 { depth } else { 0 };

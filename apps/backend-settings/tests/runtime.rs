@@ -40,8 +40,7 @@ fn routed_workspace_uses_the_same_clock_and_grid() {
     assert_eq!(source.view().current_page(), Page::Activity);
     let snap = source.semantics();
     let find_x = |label: &str| {
-        snap.exposed_nodes()
-            .iter()
+        snap.exposed()
             .rev()
             .find(|n| n.label.as_deref() == Some(label))
             .unwrap()

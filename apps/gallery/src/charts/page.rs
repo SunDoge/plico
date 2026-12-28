@@ -4,26 +4,15 @@ use plico_tree::prelude::*;
 
 use super::retained::{self, Sales};
 
+#[derive(plico::Defaults)]
 pub struct ChartPage {
     sales: Sales,
     sample: Option<usize>,
     stacking: usize,
     platform: Option<usize>,
+    #[initial(true)]
     log: bool,
     sym_region: usize,
-}
-
-impl Default for ChartPage {
-    fn default() -> Self {
-        Self {
-            sales: Sales::default(),
-            sample: None,
-            stacking: 0,
-            platform: None,
-            log: true,
-            sym_region: 0,
-        }
-    }
 }
 
 impl ChartPage {

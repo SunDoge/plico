@@ -6,7 +6,13 @@ use std::{
     rc::{Rc, Weak},
 };
 
+use crate::ffi::{Obj, pct, with_cstr};
+use crate::native::{
+    Widget, apply_style, create_widget, delete_widget, set_text, style_diff, sync_svg, text_target,
+};
 use crate::projection::{Kind, Style};
+use crate::text_field::NativeTextField;
+use crate::{Driver, Error, Stats};
 use lightvgl_sys as sys;
 use plico::{Color, Theme};
 use plico_tree::{
@@ -15,16 +21,6 @@ use plico_tree::{
         ButtonVariant, ButtonWidget, FlexWidget, ScrollAxis, ScrollWidget, SvgWidget,
         TextInputWidget, TextWidget,
     },
-};
-
-use crate::{
-    Driver, Error, Stats,
-    ffi::{Obj, pct, with_cstr},
-    native::{
-        Widget, apply_style, create_widget, delete_widget, set_text, style_diff, sync_svg,
-        text_target,
-    },
-    text_field::NativeTextField,
 };
 
 type Queue = RefCell<Vec<(NodeId, sys::lv_event_code_t)>>;
@@ -76,6 +72,8 @@ struct Mounted {
     editor_padding: Option<i32>,
 }
 
+#[derive(plico::Defaults)]
+#[required(screen)]
 pub struct TreeAdapter {
     screen: *mut Obj,
     nodes: HashMap<NodeId, Mounted>,
@@ -96,19 +94,7 @@ impl TreeAdapter {
         if screen.is_null() {
             return Err(Error::NoScreen);
         }
-        Ok(Self {
-            screen,
-            nodes: HashMap::new(),
-            events: Rc::default(),
-            order: Vec::new(),
-            next_order: Vec::new(),
-            updates: Vec::new(),
-            stats: Stats::default(),
-            keyboard: std::ptr::null_mut(),
-            editing: None,
-            requested_focus: None,
-            layout_pending: false,
-        })
+        Ok(Self::with_defaults(screen))
     }
 
     pub fn stats(&self) -> Stats {

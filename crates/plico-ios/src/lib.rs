@@ -13,8 +13,8 @@ use objc2_ui_kit::{
 use plico_renderer::{GestureEvent, GesturePhase, KeyEvent, KeyPhase, WakeCallback};
 
 use plico_renderer::{
-    AppLifecycleEvent, FrameSource, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
+    AppLifecycleEvent, FrameSource, Point, PointerEvent, PointerId, PointerPhase, Scene,
+    TextContext, UiEvent, WindowMetrics,
 };
 use plico_tree::{TreeSource, TreeView};
 use plico_wgpu::WgpuWindow;

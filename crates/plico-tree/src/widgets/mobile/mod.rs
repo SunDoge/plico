@@ -11,16 +11,13 @@ mod swipe;
 mod wheel;
 mod zoom;
 
-use std::cell::Cell;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc};
 
+use crate::widget::prelude::*;
 use kurbo::{Circle, Rect as KurboRect};
 use plico::{Align, Animation, Color, Easing, Justify, Position, SvgAsset};
-use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 use taffy::{
-    Dimension, Display as TaffyDisplay, LengthPercentageAuto, Position as TaffyPosition,
-    Style as TaffyStyle,
+    Display as TaffyDisplay, LengthPercentageAuto, Position as TaffyPosition, Style as TaffyStyle,
 };
 
 pub use drawer::{DrawerOptions, drawer};
@@ -32,11 +29,9 @@ pub use swipe::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row
 pub use wheel::{wheel, wheel_date_picker, wheel_time_picker};
 pub use zoom::{ZoomOptions, ZoomState, zoomable};
 
-use crate::style::{FlexDirection, resolve_color};
-use crate::widgets::{BoundIcon, button_base, column, row, switch_base, text};
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
-    Widget, WidgetSpec,
+    style::FlexDirection,
+    widgets::{BoundIcon, button_base, column, control_row, row, switch_base, text},
 };
 
 #[derive(Clone, Copy)]
@@ -67,13 +62,7 @@ pub(crate) fn resolve_look(ui: &Ui<'_>, look: Look) -> Look {
     match resolved {
         Look::Cupertino => Look::Cupertino,
         Look::Material => Look::Material,
-        Look::Automatic => {
-            if cfg!(any(target_os = "ios", target_os = "macos")) {
-                Look::Cupertino
-            } else {
-                Look::Material
-            }
-        }
+        Look::Automatic => Look::from_cupertino(cfg!(any(target_os = "ios", target_os = "macos"))),
     }
 }
 
@@ -91,10 +80,10 @@ pub fn top_bar(
     trailing: impl FnOnce(&mut Ui<'_>),
 ) {
     let apple = is_cupertino(ui, options.look);
-    column().width_percent(100.).shrink(0.).background(options.background.unwrap_or(Color::Surface)).show(ui, |ui| {
-        row().height(if apple { 44. } else { 56. }).align(Align::Center).padding_x(4.).gap(4.).show(ui, |ui| {
+    column().width_full().shrink(0.).background(options.background.unwrap_or(Color::Surface)).show(ui, |ui| {
+        control_row(4.).height(if apple { 44. } else { 56. }).padding_x(4.).show(ui, |ui| {
             row().align(Align::Center).show(ui, leading);
-            row().grow(1.).width(0.).min_width(0.).align(Align::Center)
+            row().flex_width().min_width(0.).align(Align::Center)
                 .justify(if apple { Justify::Center } else { Justify::Start }).show(ui, |ui| {
                     if !options.large {
                         text(title).font_size(if apple { 17. } else { 22. }).weight(600).ellipsis(true)
@@ -104,9 +93,8 @@ pub fn top_bar(
             row().align(Align::Center).justify(Justify::End).show(ui, trailing);
         });
         if options.large {
-            column().padding_x(16.).padding_bottom(8.).show(ui, |ui| {
-                text(title).font_size(34.).weight(700).aria_heading(1).show(ui);
-            });
+            column().padding_x(16.).padding_bottom(8.).child(text(title).font_size(34.).weight(700).aria_heading(1))
+                .show(ui);
         }
     });
 }
@@ -168,12 +156,10 @@ fn destination_strip(
             let is_selected = index == current;
             let color = if is_selected { Color::Accent } else { Color::Muted };
             let indicator = !apple && is_selected;
-            let resp = button_base(item.label).key(index).choice(SemanticRole::Tab).selected(is_selected).grow(1.)
-                .width(0.).min_width(0.).height(if apple { 49. } else { 80. }).align(Align::Center)
-                .justify(Justify::Center).show_children(ui, |ui| {
-                column().align(Align::Center).justify(Justify::Center).gap(2.).show(ui, |ui| {
-                    let holder = column().align(Align::Center).justify(Justify::Center)
-                        .position(Position::Relative);
+            let resp = button_base(item.label).key(index).choice(SemanticRole::Tab).selected(is_selected).flex_width()
+                .min_width(0.).height(if apple { 49. } else { 80. }).center().show_children(ui, |ui| {
+                column().center().gap(2.).show(ui, |ui| {
+                    let holder = column().center().position(Position::Relative);
                     let holder = if indicator {
                         holder.width(56.).height(32.).radius(16.).background(indicator_bg)
                     } else {
@@ -184,10 +170,8 @@ fn destination_strip(
                             bind(asset).show(ui, 24., color);
                         }
                         if !item.badge.is_empty() {
-                            column().absolute(14., -2.).padding_x(4.).radius(8.).background(Color::Danger)
-                                .show(ui, |ui| {
-                                text(item.badge).font_size(10.).color(Color::Literal(0xffffff)).show(ui);
-                            });
+                            column().absolute(14., -2.).padding_x(4.).radius(8.).background(Color::Danger).child(
+                                text(item.badge).font_size(10.).color(Color::Literal(0xffffff))).show(ui);
                         }
                     });
                     text(item.label).font_size(if apple { 10. } else { 12. }).color(color).show(ui);
@@ -232,20 +216,12 @@ struct BottomBarListWidget {
 }
 
 impl BottomBarListWidget {
-    fn box_style(&self) -> crate::BoxStyle {
-        crate::BoxStyle {
-            width: crate::Length::Percent(100.),
-            background: Some(Color::Panel),
-            padding: plico::Edges {
-                bottom: self.bottom,
-                ..plico::Edges::all(0.)
-            },
-            margin: plico::Edges {
-                bottom: plico::Length::Px(-self.bottom),
-                ..plico::Edges::all(plico::Length::Px(0.))
-            },
-            ..crate::BoxStyle::default()
-        }
+    fn box_style(&self) -> BoxStyle {
+        BoxStyle::default()
+            .width_full()
+            .background(Color::Panel)
+            .padding_bottom(self.bottom)
+            .margin_bottom(-self.bottom)
     }
 }
 
@@ -268,10 +244,10 @@ impl WidgetSpec for BottomBarListSpec {
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(w, self, ACCESS => label);
         if (w.bottom - self.bottom).abs() > f32::EPSILON {
             w.bottom = self.bottom;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         w.count = self.count;
         w.selected = self.selected;
@@ -284,15 +260,7 @@ impl Widget for BottomBarListWidget {
         self.box_style().to_taffy_flex(FlexDirection::Row)
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let style = self.box_style().to_taffy_flex(FlexDirection::Row);
-        cx.layout_children(style, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.box_style());
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_box!(box_style());
 
     crate::widget::capabilities!(wants_window_keys = true);
 
@@ -330,15 +298,15 @@ pub fn floating_button(ui: &mut Ui<'_>, label: &str, asset: Option<&SvgAsset>, l
 fn floating_action(ui: &mut Ui<'_>, label: &str, asset: Option<BoundIcon>, look: Look) -> bool {
     let apple = is_cupertino(ui, look);
     let radius = if apple { 28. } else { 16. };
-    button_base(label).width(56.).height(56.).shrink(0.).radius(radius).clip(true).align(Align::Center)
-        .justify(Justify::Center).background(Color::Accent).position(Position::Relative).show_children(ui, |ui| {
+    button_base(label).square(56.).shrink(0.).radius(radius).clip(true).center().background(Color::Accent)
+        .position(Position::Relative).show_children(ui, |ui| {
             if let Some(asset) = asset {
                 asset.show(ui, 24., Color::OnAccent);
             }
             if !apple {
                 ink(ui);
             }
-        }).response.clicked()
+        }).clicked()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -407,10 +375,7 @@ impl Widget for InkWidget {
                 top: LengthPercentageAuto::length(0.),
                 bottom: LengthPercentageAuto::length(0.),
             },
-            size: taffy::Size {
-                width: Dimension::percent(1.),
-                height: Dimension::percent(1.),
-            },
+            size: taffy::Size::from_percent(1., 1.),
             ..Default::default()
         }
     }
@@ -454,8 +419,7 @@ impl Widget for InkWidget {
         if let Some(r) = ripple {
             let (radius, opacity, animate) = r.sample(now, size);
             if opacity > 0. {
-                let color =
-                    resolve_color(cx.theme(), Color::Literal(0x808080)).multiply_alpha(opacity);
+                let color = cx.color(Color::Literal(0x808080)).multiply_alpha(opacity);
                 scene.push_clip(&KurboRect::new(0., 0., rect.width(), rect.height()));
                 scene.fill_shape(
                     color,
@@ -481,7 +445,7 @@ pub fn mobile_switch<'a>(
     label: &'a str,
     on: &'a mut bool,
     look: Look,
-) -> impl crate::Component<Response = bool> + 'a {
+) -> impl Component<Response = bool> + 'a {
     crate::component_view(move |ui| show_mobile_switch(ui, label, on, look))
 }
 
@@ -498,9 +462,9 @@ fn show_mobile_switch(ui: &mut Ui<'_>, label: &str, on: &mut bool, look: Look) -
 
     let clicked = switch_base(label, *on).width(width).height(height).radius(height / 2.).background(background)
         .position(Position::Relative).show_children(ui, |ui| {
-            column().absolute(x, inset).width(diameter).height(diameter).radius(diameter / 2.)
-                .background(Color::Literal(0xffffff)).show(ui, |_| {});
-        }).response.clicked();
+            column().absolute(x, inset).square(diameter).radius(diameter / 2.).background(Color::Literal(0xffffff))
+                .show_empty(ui);
+        }).clicked();
     if clicked {
         *on = !*on;
         ui.request_animation_frame();

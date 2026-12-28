@@ -14,13 +14,9 @@ fn edit_keeps_matching_layouts_and_updates_offsets_and_styles() {
 
     let mut styles: Vec<Arc<[TextRun]>> = vec![Arc::from([]); 3];
     styles[2] = Arc::from([TextRun {
-        range: 0..5,
-        font_size: FONT,
         font_weight: 700.,
-        font_italic: false,
         line_height: Some((LINE, false)),
-        strikethrough: false,
-        color: [255, 255, 255, 255],
+        ..TextRun::new(0..5, FONT, [255, 255, 255, 255])
     }]);
     lines.refresh(&mut text, &after, 0..3, &styles, &[], &family);
     assert!(!Arc::ptr_eq(&old_layouts[0], &lines.lines[0].layout));
@@ -40,15 +36,7 @@ fn edit_keeps_matching_layouts_and_updates_offsets_and_styles() {
 
 #[test]
 fn semantic_ranges_crossing_lines_split_only_the_covered_syntax() {
-    let syntax = Arc::<[TextRun]>::from([TextRun {
-        range: 0..8,
-        font_size: FONT,
-        font_weight: 400.,
-        font_italic: false,
-        line_height: None,
-        strikethrough: false,
-        color: [1; 4],
-    }]);
+    let syntax = Arc::<[TextRun]>::from([TextRun::new(0..8, FONT, [1; 4])]);
     let tokens = [
         crate::SemanticToken {
             range: 2..7,

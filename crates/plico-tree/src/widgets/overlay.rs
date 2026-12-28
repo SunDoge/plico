@@ -1,26 +1,9 @@
 //! Portal overlay widgets (`modal`, `popover`) that escape ancestor `clip` / `scroll`
 //! containers, trap focus/events when modal, and expose `SemanticSnapshot::modal_root`.
 
-use std::borrow::Cow;
-use std::hash::Hash;
-use std::time::Duration;
+use crate::widget::prelude::*;
 
-use kurbo::Rect;
 use plico::Motion;
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
-
-use crate::{
-    impl_box_style_methods,
-    key::{Key, NodeId},
-    style::{BoxStyle, Edges},
-    ui::Ui,
-    widget::{
-        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size,
-        Widget, WidgetSpec,
-    },
-};
 
 pub use super::overlay_presence::OverlayStatus as ModalStatus;
 
@@ -39,12 +22,10 @@ pub struct ModalWidget {
     pub dismiss_on_backdrop: bool,
     dismiss_on_escape: bool,
     backdrop_pressed: bool,
-    open: bool,
     presence: Presence,
     glass: Option<Box<PanelGlass>>,
     backdrop_alpha: Option<u8>,
     panel_rect: Rect,
-    pending_close: bool,
     alert: bool,
     description: Option<NodeId>,
 }
@@ -67,23 +48,23 @@ impl Widget for ModalWidget {
     );
 
     fn overlay_present(&self) -> bool {
-        self.open || self.presence.exit_at.is_some()
+        self.presence.present()
     }
 
     fn is_inert(&self) -> bool {
-        !self.open
+        !self.presence.open
     }
 
     fn is_modal(&self) -> bool {
-        self.open
+        self.presence.open
     }
 
     fn retains_focus_on_pointer(&self, _bounds: Rect, point: kurbo::Point) -> bool {
-        self.open && !self.panel_rect.contains(point)
+        self.presence.open && !self.panel_rect.contains(point)
     }
 
     fn interactive(&self) -> bool {
-        self.open
+        self.presence.open
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -98,7 +79,7 @@ impl Widget for ModalWidget {
         match event {
             UiEvent::Key(ev) if ev.phase == KeyPhase::Down && ev.key == "Escape" => {
                 if self.dismiss_on_escape {
-                    self.pending_close = true;
+                    self.presence.dismissed = true;
                     EventResult::REBUILD
                 } else {
                     EventResult::HANDLED
@@ -120,7 +101,7 @@ impl Widget for ModalWidget {
                             && outside
                             && self.dismiss_on_backdrop =>
                     {
-                        self.pending_close = true;
+                        self.presence.dismissed = true;
                         return EventResult::REBUILD;
                     }
                     _ => {}
@@ -151,6 +132,7 @@ impl Widget for ModalWidget {
 }
 
 /// Result returned by [`Modal::show`].
+#[derive(plico::Defaults)]
 pub struct ModalResponse<R> {
     pub inner: Option<R>,
     dismissed: bool,
@@ -168,14 +150,20 @@ impl<R> ModalResponse<R> {
 /// Owned modal dialog builder. Takes `open: bool` by value so child closures can
 /// freely mutate `self.open` without borrow conflicts.
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
+#[derive(plico::Defaults)]
+#[required(title, open)]
 pub struct Modal<'t> {
     key: Option<Key>,
     title: Cow<'t, str>,
     open: bool,
+    explicit: crate::style::ExplicitStyle,
     style: BoxStyle,
     glass_program: Option<GlassProgram>,
+    #[initial(true)]
     dismiss_on_backdrop: bool,
+    #[initial(true)]
     dismiss_on_escape: bool,
+    #[initial(Motion::Quick)]
     motion: Motion,
     tween: Option<(Duration, plico::Easing)>,
     now: Duration,
@@ -184,12 +172,13 @@ pub struct Modal<'t> {
 }
 
 impl<'t> Modal<'t> {
-    impl_box_style_methods!(style, glass_program);
+    impl_box_style_methods!(style, glass_program; explicit);
 
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         dismiss_on_backdrop(allow: bool);
         dismiss_on_escape(allow: bool);
+        backdrop_alpha(alpha: u8) => backdrop_alpha = Some(alpha);
     }
 
     pub fn motion(mut self, motion: Motion) -> Self {
@@ -209,11 +198,6 @@ impl<'t> Modal<'t> {
         self
     }
 
-    pub fn backdrop_alpha(mut self, alpha: u8) -> Self {
-        self.backdrop_alpha = Some(alpha);
-        self
-    }
-
     /// Expose an alert dialog and require an explicit decision instead of a backdrop click.
     pub fn alert(mut self) -> Self {
         self.alert = true;
@@ -221,26 +205,23 @@ impl<'t> Modal<'t> {
         self
     }
 
+    child_component!(ModalResponse<C::Response>);
+
+    #[rustfmt::skip]
     pub fn show<R>(
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> ModalResponse<R> {
-        if self.style.radius == 0. {
-            self.style.radius = f32::from(ui.theme().metrics.surface_radius());
-        }
-        if self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::all(f32::from(ui.theme().metrics.space(5)));
-        }
-        if self.style.gap == 0. {
-            self.style.gap = f32::from(ui.theme().metrics.space(3));
+        let metrics = ui.theme().metrics;
+        self.explicit.resolve(&mut self.style, f32::from(metrics.surface_radius()),
+            Edges::all(f32::from(metrics.space(5))));
+        if !self.explicit.gap {
+            self.style.gap = f32::from(metrics.space(3));
         }
         self.now = ui.now();
-        if ui.display_preferences().reduce_motion
-            || self
-                .style
-                .material
-                .is_some_and(|material| material.reduce_motion)
+        if ui.reduced_motion()
+            || self.style.material.is_some_and(|material| material.reduce_motion)
         {
             self.motion = Motion::None;
         }
@@ -248,11 +229,7 @@ impl<'t> Modal<'t> {
         let (open, alert, gap) = (self.open, self.alert, self.style.gap);
         // The scrollport clips outer focus rings. Move just the ring's share
         // of the panel inset inside its clip, keeping child bounds unchanged.
-        let ring = if alert {
-            0.
-        } else {
-            ui.theme().metrics.resolved_focus_ring_width().ceil()
-        };
+        let ring = if alert { 0. } else { ui.theme().metrics.resolved_focus_ring_width().ceil() };
         let p = &mut self.style.padding;
         let x = ring.min(p.left).min(p.right).max(0.);
         let y = ring.min(p.top).min(p.bottom).max(0.);
@@ -271,24 +248,13 @@ impl<'t> Modal<'t> {
         }
         if !open {
             status.finish_closed(ui, id);
-            return ModalResponse {
-                inner: None,
-                dismissed: false,
-                mounted: None,
-            };
+            return ModalResponse::default();
         }
         let inner = ui.with_parent(id, |ui| {
             if alert {
                 children(ui)
             } else {
-                scroll()
-                    .fit_content()
-                    .padding_x(x)
-                    .padding_y(y)
-                    .width_full()
-                    .gap(gap)
-                    .show(ui, children)
-                    .inner
+                scroll().fit_content().padding([y, x]).width_full().gap(gap).show(ui, children).inner
             }
         });
         if status.opened {
@@ -298,16 +264,9 @@ impl<'t> Modal<'t> {
             if ui.tree.focused == opener {
                 let mut focusable = Vec::new();
                 ui.tree.collect_focusable(id, &mut focusable);
-                let target = focusable
-                    .iter()
-                    .copied()
-                    .find(|&id| {
-                        ui.tree
-                            .pod(id)
-                            .as_widget()
-                            .is_some_and(Widget::accepts_text_input)
-                    })
-                    .or_else(|| focusable.first().copied());
+                let target = focusable.iter().copied().find(|&id| {
+                    ui.tree.pod(id).as_widget().is_some_and(Widget::accepts_text_input)
+                }).or_else(|| focusable.first().copied());
                 if let Some(target) = target {
                     ui.set_focus(target);
                 } else {
@@ -334,15 +293,13 @@ impl WidgetSpec for Modal<'_> {
                 dismiss_on_backdrop: self.dismiss_on_backdrop,
                 dismiss_on_escape: self.dismiss_on_escape,
                 backdrop_pressed: false,
-                open: self.open,
-                presence: Presence::with_tween(self.now, self.open, self.motion, self.tween),
+                presence: Presence::new(self.now, self.open, self.motion, self.tween),
                 glass: self
                     .glass_program
                     .filter(|_| self.open)
                     .map(GlassProgram::panel),
                 backdrop_alpha: self.backdrop_alpha,
                 panel_rect: Rect::ZERO,
-                pending_close: false,
                 alert: self.alert,
                 description: None,
             },
@@ -351,82 +308,28 @@ impl WidgetSpec for Modal<'_> {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        let dismissed = std::mem::take(&mut widget.pending_close);
-        let opened = self.open && !widget.open;
-        let closed = !self.open && widget.open;
-        let was_present = widget.overlay_present();
-        if opened
-            || closed
-            || widget.presence.motion != self.motion
-            || widget.presence.tween != self.tween
-        {
-            widget.presence.tween = self.tween;
-            widget.open = self.open;
+        let (mut dirty, status) =
+            widget
+                .presence
+                .update(self.now, self.open, self.motion, self.tween, None);
+        if !dirty.is_empty() {
             widget.backdrop_pressed = false;
-            widget.presence.set_open(self.now, self.open, self.motion);
-            if !was_present && !self.open {
-                widget.presence.exit_at = None;
-            }
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
         }
-        if widget.presence.exit_at.is_some_and(|end| self.now >= end) {
-            widget.presence.exit_at = None;
-        }
-        let presence_changed = was_present != widget.overlay_present();
         if self.open {
             PanelGlass::update(&mut widget.glass, self.glass_program);
+            dirty |= widget.style.update(self.style);
+            dirty |= update_fields!(widget, self, PAINT => backdrop_alpha);
+            dirty.update_text(&mut widget.title, self.title, DirtyFlags::LAYOUT_PAINT);
+            dirty |= update_fields!(widget, self, LAYOUT_PAINT => dismiss_on_backdrop, dismiss_on_escape, alert);
         } else if !widget.overlay_present() {
             widget.glass = None;
         }
-        if self.open && widget.backdrop_alpha != self.backdrop_alpha {
-            widget.backdrop_alpha = self.backdrop_alpha;
-            dirty |= DirtyFlags::PAINT;
-        }
-        if self.open {
-            dirty |= widget.style.update(self.style);
-        }
-        if self.open
-            && (widget.title.as_str() != self.title.as_ref()
-                || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
-                || widget.dismiss_on_escape != self.dismiss_on_escape
-                || widget.alert != self.alert)
-        {
-            widget.title.clear();
-            widget.title.push_str(&self.title);
-            widget.dismiss_on_backdrop = self.dismiss_on_backdrop;
-            widget.dismiss_on_escape = self.dismiss_on_escape;
-            widget.alert = self.alert;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        (
-            dirty,
-            ModalStatus {
-                opened,
-                closed,
-                presence_changed,
-                dismissed,
-                exit_at: widget.presence.exit_at,
-            },
-        )
+        (dirty, status)
     }
 }
 
 /// Declare a portal modal dialog that escapes ancestor clips/scrolls and traps focus.
 #[inline]
 pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
-    Modal {
-        key: None,
-        title: title.into(),
-        open,
-        style: BoxStyle::default(),
-        glass_program: None,
-        dismiss_on_backdrop: true,
-        dismiss_on_escape: true,
-        motion: Motion::Quick,
-        tween: None,
-        now: Duration::ZERO,
-        backdrop_alpha: None,
-        alert: false,
-    }
+    Modal::with_defaults(title.into(), open)
 }

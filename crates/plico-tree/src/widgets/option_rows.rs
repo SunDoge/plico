@@ -13,6 +13,11 @@ pub(super) fn popup_row(label: &str, metrics: plico::Metrics) -> Button<'_> {
         .radius(f32::from(metrics.radius.saturating_sub(1)))
 }
 
+/// Animated glass menus and selects share the same inset and face geometry.
+pub(super) fn glass_row(button: Button<'_>) -> Button<'_> {
+    button.height(40.).padding_y(0.).radius(18.)
+}
+
 pub(super) fn option_button(
     label: &str,
     index: usize,
@@ -34,6 +39,7 @@ pub(super) fn option_label(label: &str, color: Color) -> Text<'_> {
 }
 
 /// Interaction collected while declaring the currently visible options.
+#[derive(plico::Defaults)]
 pub(super) struct OptionRows<K> {
     pub(super) active_node: Option<NodeId>,
     pub(super) chosen: Option<K>,
@@ -42,15 +48,6 @@ pub(super) struct OptionRows<K> {
 }
 
 impl<K: Copy + Eq> OptionRows<K> {
-    pub(super) fn new() -> Self {
-        Self {
-            active_node: None,
-            chosen: None,
-            hovered: None,
-            commanded: None,
-        }
-    }
-
     pub(super) fn observe(
         &mut self,
         ui: &mut Ui<'_>,
@@ -84,11 +81,8 @@ impl<K: Copy + Eq> OptionRows<K> {
     ) {
         let entered = (self.hovered != *hovered).then_some(self.hovered).flatten();
         *hovered = self.hovered;
-        if let Some(next) = self.commanded.or(entered)
-            && *active != Some(next)
-        {
-            *active = Some(next);
-            ui.request_rebuild();
+        if let Some(next) = self.commanded.or(entered) {
+            ui.set_if_changed(active, Some(next));
         }
     }
 }

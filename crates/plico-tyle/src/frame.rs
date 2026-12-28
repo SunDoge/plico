@@ -9,7 +9,6 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
     task::{Context, Poll, Waker},
-    time::Duration,
 };
 
 use plico_tree::prelude::*;
@@ -37,6 +36,8 @@ type FrameRunner = Pin<Box<dyn Future<Output = Result<(), ScriptError>>>>;
 
 /// A persistent Tyle task that commits one complete declaration at `raf()`.
 /// Time-slice expiration and ordinary cooperative yields keep the current batch private.
+#[derive(plico::Defaults)]
+#[required(mailbox, runner)]
 pub struct FrameScript {
     mailbox: Rc<RefCell<Mailbox>>,
     runner: Option<FrameRunner>,
@@ -63,24 +64,14 @@ impl FrameScript {
             .map_err(ScriptError::entry)?;
         let mailbox = Rc::new(RefCell::new(Mailbox::default()));
         let runner = Box::pin(run_frames(module, mailbox.clone()));
-        Ok(Self {
-            mailbox,
-            runner: Some(runner),
-            content: Content::default(),
-            last_tick: None,
-            committed: 0,
-            error: None,
-        })
+        Ok(Self::with_defaults(mailbox, Some(runner)))
     }
 
-    pub fn committed_frames(&self) -> u64 {
-        self.committed
-    }
-    pub fn error(&self) -> Option<&ScriptError> {
-        self.error.as_ref()
-    }
-    pub fn is_running(&self) -> bool {
-        self.runner.is_some()
+    plico::field_getters! {
+        (&self);
+        committed_frames: u64 => self.committed,
+        error: Option<&ScriptError> => self.error.as_ref(),
+        is_running: bool => self.runner.is_some(),
     }
 
     /// Advance at most once for a distinct timestamp from the host's clock.
@@ -113,9 +104,7 @@ impl TreeView for FrameScript {
         self.advance_to(ui.now());
         self.content
             .show(ui, &mut crate::NativeComponents::default(), &mut Vec::new());
-        if self.is_running() {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(self.is_running());
     }
 }
 

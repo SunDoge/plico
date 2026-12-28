@@ -82,7 +82,7 @@ impl ScrollWidget {
     fn queue_wheel_target(&mut self, axis: usize, position: f32, target: f32, now: Duration) {
         let motion = self.wheel_motion.get_or_insert_with(Box::default);
         let glide = motion.axes[axis].get_or_insert_with(|| Glide {
-            position: ValueChannel::new(position, now),
+            position: ValueChannel::new(position),
             sampled_until: now,
             target: position,
         });

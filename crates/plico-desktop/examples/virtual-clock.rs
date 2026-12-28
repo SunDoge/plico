@@ -2,16 +2,13 @@
 use plico::{Clock, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 struct Timer;
 
 impl TreeView for Timer {
     fn show(&mut self, ui: &mut Ui<'_>) {
         fmt!("{} ms", ui.now().as_millis()).show(ui);
-        if ui.now() < Duration::from_millis(200) {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(ui.now() < Duration::from_millis(200));
     }
 }
 

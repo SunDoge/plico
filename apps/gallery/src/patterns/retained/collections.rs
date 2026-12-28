@@ -1,41 +1,30 @@
 use super::*;
 
-use std::rc::Rc;
-
 #[rustfmt::skip]
 #[plico_tree::component]
 pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
-    panel(Some("Grid view"), None, |ui| project_grid(ui, state, view)).show(ui);
-    panel(Some("Project outline"), None, |ui| {
-        outline().height(184.).aria_label("Project outline").generation(1).rows(
-            ui,
-            &mut state.project_outline,
-            &[1, 6],
-            project_children,
-            |&id| id.into(),
-            project_label,
-            |ui, id| {
-                if project_children(id).is_some() {
-                    icon(&crate::icons::FOLDER).show(ui);
-                }
-                text(project_label(id)).ellipsis(true).show(ui);
-            },
-        );
-    }).show(ui);
-    panel(Some("Outline table"), None, |ui| {
+    panel().title("Grid view").show(ui, |ui| project_grid(ui, state, view));
+    let projects = || {
+        outline(&[1, 6], project_children, project_label).height(184.).generation(1)
+    };
+    panel().title("Project outline").show(ui, |ui| {
+        projects().aria_label("Project outline").show(ui, &mut state.project_outline, |ui, id| {
+            if project_children(id).is_some() {
+                icon(&crate::icons::FOLDER).show(ui);
+            }
+            text(project_label(id)).ellipsis(true).show(ui);
+        });
+    });
+    panel().title("Outline table").show(ui, |ui| {
         let columns = [
             TableColumnSpec::new("Project").width(176.),
             TableColumnSpec::new("Kind").width(106.),
             TableColumnSpec::new("Size").width(104.),
         ];
-        outline_table().height(184.).aria_label("Project outline table").generation(1).rows(
+        projects().aria_label("Project outline table").show_cells(
             ui,
             &mut state.project_outline_table,
             &columns,
-            &[1, 6],
-            project_children,
-            |&id| id.into(),
-            project_label,
             |ui, id, column| match column {
                 0 => text(project_label(id)).ellipsis(true).show(ui),
                 1 => text(if project_children(id).is_some() { "Folder" } else { "File" }).show(ui),
@@ -43,9 +32,10 @@ pub(super) fn show(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) 
                 _ => {}
             },
         );
-    }).show(ui);
-    panel(Some("Build table"), Some("Select a project and press F2 to rename it."), |ui| builds(ui, state)).show(ui);
-    panel(Some("Drag and drop"), None, |ui| release_notes(ui, state)).show(ui);
+    });
+    panel().title("Build table").description("Select a project and press F2 to rename it.")
+        .show(ui, |ui| builds(ui, state));
+    panel().title("Drag and drop").show(ui, |ui| release_notes(ui, state));
 }
 
 fn project_name(names: &std::collections::HashMap<u64, String>, id: u64) -> String {
@@ -59,38 +49,33 @@ fn project_name(names: &std::collections::HashMap<u64, String>, id: u64) -> Stri
 fn project_grid(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
     toggle_button("Reorder projects", &mut view.grid_reorder).show(ui);
     let order = &state.grid_order;
-    let names = state.grid_names.clone();
+    let names = &state.grid_names;
+    let mut rename = None;
     let name = |id: usize| {
         names.get(&id).cloned().unwrap_or_else(|| format!("Project {:03}", id + 1))
     };
     let mut moved = None;
     let mut selected_label = None;
     drag_drop_scope::<usize, _>(ui, |ui| {
-        virtual_grid_view(order.len(), 118., 64.).width(Length::Percent(100.)).height(160.).aria_label("Project files")
-            .select(&mut state.grid_item).cells_labeled(
-            ui,
-            |i| order[i],
-            |i| name(order[i]),
-            |ui, index| {
-                let id = order[index];
-                let (cell, _) = column().size_full().gap(4.).align(Align::Center).justify(Justify::Center)
-                    .show_id(ui, |ui| {
+        virtual_grid_view(order, |&id| id, |&id| name(id)).cell_size(118., 64.).height(160.).aria_label("Project files")
+            .select(&mut state.grid_item).show(ui, |ui, &id| {
+                let (cell, _) = column().size_full().gap(4.).center().show_id(ui, |ui| {
                     if view.grid_reorder {
                         drag_source(id).show(ui, |ui| {
-                            row().height(24.).align(Align::Center).gap(3.).show(ui, |ui| {
-                                icon(&crate::icons::FOLDER).size(14., 14.).color(Color::Accent).show(ui);
+                            control_row(3.).height(24.).show(ui, |ui| {
+                                icon(&crate::icons::FOLDER).square(14.).color(Color::Accent).show(ui);
                                 text(name(id)).ellipsis(true).show(ui);
                             });
                         });
                     } else {
-                        icon(&crate::icons::FOLDER).size(16., 16.).color(Color::Accent).show(ui);
+                        icon(&crate::icons::FOLDER).square(16.).color(Color::Accent).show(ui);
                         let mut title = name(id);
                         let editor = editable_text(&mut title).show(ui);
                         if editor.changed {
-                            state.grid_names.insert(id, title);
+                            rename = Some((id, title));
                         }
                         if editor.clicked {
-                            selected_label = Some(index);
+                            selected_label = order.iter().position(|&item| item == id);
                         }
                     }
                 });
@@ -99,8 +84,7 @@ fn project_grid(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
                 {
                     moved = Some((from, id));
                 }
-            },
-        );
+            });
     });
     if let Some(index) = selected_label {
         state.grid_item = Some(index);
@@ -113,15 +97,17 @@ fn project_grid(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             selected.and_then(|id| state.grid_order.iter().position(|item| *item == id));
         ui.request_rebuild();
     }
-    row().gap(8.).align(Align::Center).show(ui, |ui| {
-        if button("Open project").disabled(state.grid_item.is_none()).show(ui).clicked() {
-            state.grid_opened = state.grid_item.and_then(|index| state.grid_order.get(index).copied());
-            ui.request_rebuild();
-        }
+    control_row(8.).show(ui, |ui| {
+        button("Open project").disabled(state.grid_item.is_none()).on_click(|| {
+            state.grid_opened = state.grid_item.and_then(|index| state.grid_order.get(index).copied())
+        }).show(ui);
         if let Some(id) = state.grid_opened {
             fmt!("Opened {}", name(id)).color(Color::Muted).show(ui);
         }
     });
+    if let Some((id, title)) = rename {
+        state.grid_names.insert(id, title);
+    }
 }
 
 fn move_before<T: Copy + Eq>(order: &mut Vec<T>, source: T, target: T) {
@@ -152,33 +138,28 @@ fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
     if !reorder {
         order.sort_unstable();
     }
-    let rows: Rc<[Option<u64>]> = order.chunks(12)
-        .flat_map(|group| std::iter::once(None).chain(group.iter().copied().map(Some))).collect();
-    let headers = Rc::clone(&rows);
+    let rows: Vec<_> = order.chunks(12).flat_map(|group| std::iter::once(None).chain(group.iter().copied().map(Some)))
+        .collect();
     let mut moved = None;
     drag_drop_scope::<u64, _>(ui, |ui| {
         column().width_full().gap(8.).show(ui, |ui| {
-            data_table().height(196.).aria_label("Recent builds").section_headers(move |index| headers[index].is_none())
-                .rows(
+            data_table(
+                0..rows.len(),
+                |index| rows[index].unwrap_or(120 + index as u64).into(),
+                |index| rows[index].map_or_else(|| format!("Batch {}", index / 13 + 1), name),
+            ).height(196.).aria_label("Recent builds").section_headers(|index| rows[index].is_none()).show(
                 ui,
                 &mut state.build_table,
                 &columns,
-                rows.len(),
-                |index| rows[index].unwrap_or(120 + index as u64).into(),
-                |index| rows[index].map_or_else(|| format!("Batch {}", index / 13 + 1), name),
                 |ui, index, column_index| {
                     if let Some(id) = rows[index] {
                         match column_index {
                             0 if reorder || external => {
-                                let (target, _) =
-                                    row().width_full().height(24.).show_id(ui, |ui| {
-                                        drag_source(id).show(ui, |ui| {
-                                            text(name(id)).ellipsis(true).show(ui);
-                                        });
-                                    });
+                                let (target, _) = row().size(FULL, 24.).show_id(ui, |ui| {
+                                    drag_source(id).child(text(name(id)).ellipsis(true)).show(ui);
+                                });
                                 if reorder
-                                    && let Some(source) =
-                                        drop_target_for::<u64>(ui, target).dropped
+                                    && let Some(source) = drop_target_for::<u64>(ui, target).dropped
                                     && source != id
                                 {
                                     moved = Some((source, id));
@@ -201,7 +182,7 @@ fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
             if external {
                 let text_label = state.dropped_builds.first().map_or_else(|| "Drop builds here".to_owned(),
                     |id| format!("Received projects {:03}", id + 1));
-                let (target, _) = row().width_full().height(44.).padding(8.).radius(8.).background(Color::Surface)
+                let (target, _) = row().size(FULL, 44.).padding(8.).radius(8.).background(Color::Surface)
                     .show_id(ui, |ui| text(text_label).color(Color::Muted).show(ui));
                 if let Some(id) = drop_target_for::<u64>(ui, target).dropped {
                     state.dropped_builds.clear();
@@ -220,11 +201,10 @@ fn builds(ui: &mut Ui<'_>, state: &mut Patterns) {
 #[rustfmt::skip]
 fn release_notes(ui: &mut Ui<'_>, state: &mut Patterns) {
     drag_drop_scope::<&'static str, _>(ui, |ui| {
-        row().width_full().height(48.).gap(8.).show(ui, |ui| {
-            drag_source("Release notes").show(ui, |ui| {
-                row().padding(12.).radius(8.).background(Color::Control).show(ui, |ui| text("Release notes").show(ui));
-            });
-            let (id, _) = row().width(0.).grow(1.).padding(12.).background(Color::Surface).radius(8.).show_id(ui, |ui| {
+        row().size(FULL, 48.).gap(8.).show(ui, |ui| {
+            drag_source("Release notes").child(
+                row().padding(12.).radius(8.).background(Color::Control).child(text("Release notes"))).show(ui);
+            let (id, _) = row().flex_width().padding(12.).background(Color::Surface).radius(8.).show_id(ui, |ui| {
                 text(state.dropped_label.unwrap_or("Drop a label here")).ellipsis(true).show(ui);
             });
             if let Some(label) = drop_target_for::<&str>(ui, id).dropped {

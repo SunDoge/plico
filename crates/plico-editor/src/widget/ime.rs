@@ -22,73 +22,46 @@ impl CodeEditor {
         self.ime_cursor_area()?;
         let d = self.state.0.lock().unwrap();
         let mut rope = d.buffer.text().clone();
-        if !self.preedit.is_empty() {
-            rope.edit(d.range(), self.preedit.as_str());
+        if !self.composition.text.is_empty() {
+            rope.edit(d.range(), self.composition.text.as_str());
         }
         let (a, start) = boundary(&rope, range.start.min(range.end));
         let (b, end) = boundary(&rope, range.start.max(range.end));
-        Some(plico::ImeRangeResult {
-            value: rope.slice_to_cow(a..b).into_owned(),
-            actual_range: Some(start..end),
-        })
+        Some(plico::ImeRangeResult::new(
+            rope.slice_to_cow(a..b).into_owned(),
+            start..end,
+        ))
     }
 
     pub(super) fn input_method_state(&self) -> Option<plico_renderer::WidgetImeState> {
         let cursor_area = self.ime_cursor_area()?;
         let d = self.state.0.lock().unwrap();
         let rope = d.buffer.text();
-        let composing = !self.preedit.is_empty();
+        let composing = !self.composition.text.is_empty();
         let selected = d.range();
         let (left, right) = if composing {
             (selected.start, selected.end)
         } else {
             (d.head, d.head)
         };
-        const MAX: usize = 3999;
-        let before = left.min((MAX / 2).max(MAX.saturating_sub(rope.len() - right)));
-        let mut from = left - before;
-        while from < left && rope.byte_at(from) & 0xc0 == 0x80 {
-            from += 1;
-        }
-        let cursor = left - from;
-        let mut end = right.saturating_add(MAX - cursor).min(rope.len());
-        while end < rope.len() && rope.byte_at(end) & 0xc0 == 0x80 {
-            end -= 1;
-        }
-        let mut surrounding_text = rope.slice_to_cow(from..left).into_owned();
-        surrounding_text.push_str(&rope.slice_to_cow(right..end));
-        let anchor = if composing {
-            cursor
-        } else {
-            d.anchor.saturating_sub(from).min(surrounding_text.len())
-        };
-        let (a, h, marked) = if composing {
-            let start = rope.count::<Utf16CodeUnitsMetric>(left);
-            let units = |byte| start + self.preedit[..byte].encode_utf16().count();
-            (
-                units(self.preedit_anchor),
-                units(self.preedit_cursor),
-                Some(start..units(self.preedit.len())),
-            )
-        } else {
-            (
-                rope.count::<Utf16CodeUnitsMetric>(d.anchor),
-                rope.count::<Utf16CodeUnitsMetric>(d.head),
-                None,
-            )
-        };
+        // Bound both rope slices before materialising either one.
+        let limit = plico::TextInputSnapshot::SURROUNDING_BYTES;
+        let from = rope.at_or_next_codepoint_boundary(left.saturating_sub(limit))?;
+        let end = rope.at_or_prev_codepoint_boundary((right + limit).min(rope.len()))?;
+        let anchor = if composing { left } else { d.anchor };
+        let mut context = plico::TextInputSnapshot::around(
+            &rope.slice_to_cow(from..left),
+            &rope.slice_to_cow(right..end),
+            anchor.saturating_sub(from),
+        );
+        self.composition
+            .apply_selection(&mut context, [d.anchor, d.head], |byte| {
+                rope.count::<Utf16CodeUnitsMetric>(byte)
+            });
+        context.multiline = true;
         Some(plico_renderer::WidgetImeState {
             cursor_area,
-            surrounding_text,
-            surrounding_cursor: cursor,
-            surrounding_anchor: anchor,
-            selection_utf16: a.min(h)..a.max(h),
-            selection_reversed: h < a,
-            marked_range_utf16: marked,
-            purpose: plico_renderer::WidgetImePurpose::Normal,
-            multiline: true,
-            completion: false,
-            spellcheck: false,
+            input: context,
         })
     }
 }
@@ -111,7 +84,7 @@ impl CodeEditor {
         let d = self.state.0.lock().unwrap();
         let (revision, _, preedit, anchor, head) = self.cache.as_ref()?;
         if *revision != d.revision
-            || preedit != &self.preedit
+            || preedit != &self.composition.text
             || (!preedit.is_empty() && (*anchor, *head) != (d.anchor, d.head))
         {
             return None;
@@ -146,13 +119,13 @@ impl CodeEditor {
             let mut local_start = 0;
             if let Some(mark) = &line.preedit {
                 range.end = range.start + mark.end + range.end.saturating_sub(replaced.end);
-            } else if !self.preedit.is_empty() && range.start > replaced.start {
+            } else if !self.composition.text.is_empty() && range.start > replaced.start {
                 if range.end < replaced.end {
                     return None;
                 }
                 local_start = replaced.end.saturating_sub(range.start);
-                range = range.start.max(replaced.end) - replaced.len() + self.preedit.len()
-                    ..range.end - replaced.len() + self.preedit.len();
+                range = range.start.max(replaced.end) - replaced.len() + self.composition.text.len()
+                    ..range.end - replaced.len() + self.composition.text.len();
             }
             let [x, y] = self.window_origin;
             let [l, t, r, b] = line.cell.bounds;
@@ -187,7 +160,7 @@ impl CodeEditor {
         };
         let first = rect(
             a,
-            if a == b && self.preedit.is_empty() {
+            if a == b && self.composition.text.is_empty() {
                 self.affinity_at(a)
             } else {
                 Affinity::Downstream
@@ -209,10 +182,8 @@ impl CodeEditor {
             }
         }
         let [l, t, r, b] = line.clip;
-        (right > l && x < r && bottom > t && y < b).then_some(plico::ImeRangeResult {
-            value: [x, y, right, bottom],
-            actual_range: Some(actual),
-        })
+        (right > l && x < r && bottom > t && y < b)
+            .then_some(plico::ImeRangeResult::new([x, y, right, bottom], actual))
     }
 
     pub(super) fn query_point(&self, point: Point) -> Option<usize> {

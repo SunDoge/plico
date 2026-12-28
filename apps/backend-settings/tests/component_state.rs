@@ -1,12 +1,10 @@
 use backend_settings::{Page, Settings};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
-use plico_tree::TreeSource;
+use plico_tree::testing::prelude::*;
 
-fn events(source: &mut TreeSource<Settings>) -> Vec<String> {
+fn events(source: &TreeTester<Settings>) -> Vec<String> {
     source
         .semantics()
-        .exposed_nodes()
-        .iter()
+        .exposed()
         .filter_map(|node| node.label.as_ref())
         .filter(|label| label.starts_with("Sync checkpoint "))
         .cloned()
@@ -17,24 +15,15 @@ fn events(source: &mut TreeSource<Settings>) -> Vec<String> {
 fn activity_sort_is_restored_by_back_navigation() {
     let mut app = Settings::default();
     app.go(Page::Activity);
-    let mut source = TreeSource::new(app);
-    let mut tcx = TextContext::new();
-    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
-    let reverse_id = source
-        .semantics()
-        .expect_node(SemanticRole::Button, "Reverse order")
-        .id;
-    assert!(source.handle_semantic_action(SemanticAction::Click { target: reverse_id }));
-    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
-    let reversed = events(&mut source);
+    let mut source = TreeTester::with_viewport(app, (1100., 820.));
+    source.activate(SemanticRole::Button, "Reverse order");
+    let reversed = events(&source);
     assert_eq!(reversed.first().unwrap(), "Sync checkpoint 30");
 
     source.update(|view| view.go(Page::Preferences));
-    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
     source.update(|view| {
         view.router.back();
     });
-    source.prepare_layout(&mut tcx, 1100, 820).unwrap();
-    let after = events(&mut source);
+    let after = events(&source);
     assert_eq!(after, reversed);
 }

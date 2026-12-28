@@ -63,14 +63,10 @@ impl ComponentPreview {
         }
     }
 
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut plico_tree::Ui<'_>) {
         use plico_tree::prelude::*;
-        column()
-            .size_full()
-            .padding(16.)
-            .center()
-            .background(Color::Surface)
-            .show(ui, PREVIEWS[self.0].1);
+        column().size_full().padding(16.).center().background(Color::Surface).show(ui, PREVIEWS[self.0].1);
     }
 }
 

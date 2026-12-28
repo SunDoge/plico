@@ -1,11 +1,10 @@
 use plico_tree::prelude::*;
-use plico_video::{GstreamerOptions, GstreamerPlayer};
-use std::time::Duration;
+use plico_video::{GstreamerOptions, GstreamerPlayer, seek_bar};
 
 #[plico_tree::component]
 #[rustfmt::skip]
 pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
-    let autoplay = !ui.display_preferences().reduce_motion;
+    let autoplay = !ui.reduced_motion();
     ui.local_async(
         |wake| {
             let options = GstreamerOptions {
@@ -29,27 +28,15 @@ pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
             let snapshot = player.snapshot();
             column().width_full().max_width(px(320.)).gap(8.).show(ui, |ui| {
                 super::picture(ui, snapshot.frame.as_ref().map(|frame| &frame.image));
-                if let Some(duration) = snapshot.duration
-                    .filter(|duration| snapshot.seekable && !duration.is_zero())
+                let duration = snapshot.duration.filter(|_| snapshot.seekable);
+                if let Some(at) = seek_bar("Playback position", snapshot.position, duration,
+                    Duration::from_millis(10)).show(ui)
                 {
-                    let mut position = snapshot.position.min(duration).as_secs_f64();
-                    if slider(
-                        "Playback position",
-                        &mut position,
-                        0.0..=duration.as_secs_f64(),
-                    ).width_full().step(0.01).retain_value_while_pressed().show(ui).changed()
-                    {
-                        player.seek(Duration::from_secs_f64(position));
-                    }
+                    player.seek(at);
                 }
-                row().align(Align::Center).gap(10.).show(ui, |ui| {
-                    if button(if snapshot.wants_playback { "Pause" } else { "Play" }).show(ui).clicked() {
-                        if snapshot.wants_playback {
-                            player.pause();
-                        } else {
-                            player.play();
-                        }
-                    }
+                control_row(10.).show(ui, |ui| {
+                    button(if snapshot.wants_playback { "Pause" } else { "Play" })
+                        .on_click(|| player.set_playing(!snapshot.wants_playback)).show(ui);
                     if switch("Loop", looping).show(ui).changed() {
                         player.set_loop(*looping);
                     }

@@ -108,7 +108,7 @@ impl FrameSource for Probe {
     fn paint_scene(
         &mut self,
         scene: &mut plico_renderer::Scene,
-        _: &mut plico_renderer::TextContext,
+        _: &mut TextContext,
         _: (u32, u32),
         _: f64,
     ) {

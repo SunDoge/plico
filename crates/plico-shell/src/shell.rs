@@ -15,8 +15,7 @@ use raw_window_handle::HasWindowHandle;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
-use crate::accessibility::AccessibilityState;
-use crate::window_renderer::WindowRenderer;
+use crate::{accessibility::AccessibilityState, window_renderer::WindowRenderer};
 use plico_renderer::source::{WindowInputMode, WindowLevel, WindowOptions};
 use plico_renderer::text::TextContext;
 
@@ -145,7 +144,14 @@ impl Shell {
             )
         };
         let physical_size = window.surface_size();
-        let accessibility = AccessibilityState::new(window.clone(), options.title.clone());
+        #[cfg(target_os = "android")]
+        use winit::platform::android::ActiveEventLoopExtAndroid;
+        let accessibility = AccessibilityState::new(
+            window.clone(),
+            options.title.clone(),
+            #[cfg(target_os = "android")]
+            event_loop.android_app(),
+        );
         if options.input_mode == WindowInputMode::Passthrough
             && let Err(error) = window.set_cursor_hittest(false)
         {

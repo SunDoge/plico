@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole};
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn blend_radius(scene: &Scene) -> Option<f32> {
-    scene.flattened().commands.iter().find_map(|command| {
+    scene.find_command_map(|command| {
         if let PaintCommand::Shader { effect, .. } = command
             && effect.reads_backdrop()
         {
@@ -20,7 +20,7 @@ fn blend_radius(scene: &Scene) -> Option<f32> {
 fn glass_background_moves_without_layout_and_pause_returns_to_idle() {
     let mut view = RetainedGallery::default();
     view.shell.navigation.go(Page::Glass);
-    let mut ui = TreeTester::with_viewport(view, Size::new(1120., 820.));
+    let mut ui = TreeTester::with_viewport(view, (1120., 820.));
     let initial = ui.text_bounds("SLOW RADIO").unwrap();
     assert!(ui.source.has_anim());
     assert_eq!(blend_radius(&ui.scene), Some(18.));

@@ -1,7 +1,7 @@
 use plico_markdown::{LinkHandlers, LinkPreviewContent, Stream, ViewOptions};
-use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*, widgets::TextWidget};
-use std::{cell::Cell, time::Duration};
+use plico_tree::testing::prelude::*;
+use plico_tree::widgets::TextWidget;
+use std::cell::Cell;
 
 const FIRST_TITLE: &str = "First destination";
 const SECOND_URL: &str = "https://second.example/";
@@ -46,24 +46,17 @@ fn setup(content: &str, preview: Option<&str>) -> TreeTester<Preview> {
             shows: 0,
             decline_component: false,
         },
-        Size::new(500., 300.),
+        (500., 300.),
     )
 }
 
 fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-    UiEvent::mouse(
-        phase,
-        position,
-        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
-        u32::from(phase == PointerPhase::Down),
-        Default::default(),
-    )
+    PointerButton::Primary.at(phase, position)
 }
 
 fn hover<V: TreeView>(ui: &mut TreeTester<V>, position: Point) {
     assert!(
-        ui.source
-            .handle_event(pointer(PointerPhase::Move, position))
+        ui.handle_event(pointer(PointerPhase::Move, position))
             .request_redraw
     );
     ui.frame();
@@ -75,10 +68,7 @@ fn link_bounds<V: TreeView>(ui: &TreeTester<V>, name: &str) -> [f32; 4] {
 
 fn link_center<V: TreeView>(ui: &TreeTester<V>, name: &str) -> Point {
     let [left, top, right, bottom] = link_bounds(ui, name).map(f64::from);
-    Point {
-        x: (left + right) * 0.5,
-        y: (top + bottom) * 0.5,
-    }
+    Point::new((left + right) * 0.5, (top + bottom) * 0.5)
 }
 
 fn tip<V: TreeView>(ui: &TreeTester<V>, label: &str) -> Option<[f32; 4]> {
@@ -138,12 +128,10 @@ fn custom_preview_updates_without_losing_link_focus_or_accessible_description() 
         Some(SECOND_URL)
     );
 
-    ui.source
-        .update(|view| view.preview = Some("Updated preview".into()));
-    ui.frame();
+    ui.update(|view| view.preview = Some("Updated preview".into()));
     assert!(tip(&ui, "App preview").is_none());
     assert!(tip(&ui, "Updated preview").is_some());
-    assert_eq!(ui.semantics().focus, Some(id));
+    ui.assert_focused(id);
     ui.press_key("Escape");
     assert!(tip(&ui, "Updated preview").is_none());
 }
@@ -158,10 +146,7 @@ fn wrapped_link_tooltip_uses_the_fragment_under_the_pointer() {
     assert!(fragments.len() >= 3);
     let point = |index: usize| {
         let center = fragments[index].center();
-        Point {
-            x: center.x,
-            y: center.y,
-        }
+        Point::new(center.x, center.y)
     };
     hover(&mut ui, point(0));
     ui.advance(Duration::from_millis(600));
@@ -180,6 +165,7 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
     }
 
     impl TreeView for Components {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let content = |destination: &str| -> Option<LinkPreviewContent<'_>> {
                 if destination != SECOND_URL {
@@ -188,14 +174,10 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
                 let count = &self.builds;
                 Some(Box::new(move |ui, destination| {
                     count.set(count.get() + 1);
-                    column()
-                        .gap(4.)
-                        .padding(12.)
-                        .background(Color::Panel)
-                        .show(ui, |ui| {
-                            text("Component preview").weight(700).show(ui);
-                            text(destination).show(ui);
-                        });
+                    column().gap(4.).padding(12.).background(Color::Panel).show(ui, |ui| {
+                        text("Component preview").weight(700).show(ui);
+                        text(destination).show(ui);
+                    });
                 }))
             };
             ui.memo((), |ui| {
@@ -220,7 +202,7 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
             builds: Cell::new(0),
             opened: Vec::new(),
         },
-        Size::new(500., 300.),
+        (500., 300.),
     );
     let bottom = f64::from(link_bounds(&ui, "Second")[3]);
     let anchor = link_center(&ui, "Second");
@@ -247,8 +229,8 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
     assert_eq!(ui.view().builds.get(), 1);
     assert!(!ui.frame_pending());
 
-    ui.source.handle_event(pointer(PointerPhase::Down, anchor));
-    ui.source.handle_event(pointer(PointerPhase::Up, anchor));
+    ui.handle_event(pointer(PointerPhase::Down, anchor));
+    ui.handle_event(pointer(PointerPhase::Up, anchor));
     assert_eq!(ui.view().opened, [SECOND_URL]);
     ui.frame();
     assert!(find_preview(&ui).is_none());
@@ -257,8 +239,7 @@ fn component_preview_mounts_lazily_through_memos_and_passes_input_to_the_link() 
 #[test]
 fn declining_a_component_preview_preserves_the_keyboard_text_tip() {
     let mut ui = setup(MARKDOWN, None);
-    ui.source.update(|view| view.decline_component = true);
-    ui.frame();
+    ui.update(|view| view.decline_component = true);
     ui.press_key("Tab");
     ui.frame();
     assert!(tip(&ui, FIRST_TITLE).is_some());

@@ -1,9 +1,6 @@
-use kurbo::Affine;
-use plico_renderer::{ExternalSurface, SemanticNode, SemanticRole};
+use crate::widget::prelude::*;
 
-use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, PaintCx, Scene, Size, Ui, Widget, WidgetSpec,
-};
+use plico_renderer::ExternalSurface;
 
 /// A GPU image supplied by the native renderer. Preserves the image's aspect ratio.
 #[must_use = "call .show(ui) to declare the surface"]
@@ -21,13 +18,7 @@ pub fn external_surface(surface: ExternalSurface, label: impl Into<String>) -> E
     }
 }
 
-impl ExternalSurfaceView {
-    crate::impl_box_style_methods!(style);
-
-    pub fn show(self, ui: &mut Ui<'_>) {
-        ui.widget(self);
-    }
-}
+leaf_component!(styled ExternalSurfaceView);
 
 impl Widget for ExternalSurfaceView {
     crate::widget::impl_taffy_box_style!(Column);
@@ -54,29 +45,21 @@ impl Widget for ExternalSurfaceView {
         }
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Image;
-        node.label = Some(self.label.clone());
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.set_role_and_label(SemanticRole::Image, &self.label);
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for ExternalSurfaceView {
     crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        dirty |= widget.style.update(self.style);
+        let mut dirty = widget.style.update(self.style);
         if self.surface.dimensions() != widget.surface.dimensions() {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
-        if self.surface != widget.surface {
-            dirty |= DirtyFlags::PAINT;
-        }
-        if self.label != widget.label {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::PAINT.only_if(self.surface != widget.surface);
+        dirty |= DirtyFlags::ACCESS.only_if(self.label != widget.label);
         *widget = self;
         (dirty, ())
     }

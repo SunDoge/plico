@@ -151,12 +151,7 @@ pub(crate) fn clipped_bounds(
     bounds: Rect,
     margin: Edges<f32>,
 ) -> Option<Rect> {
-    let viewport = Rect::new(
-        0.,
-        0.,
-        f64::from(tree.viewport.width),
-        f64::from(tree.viewport.height),
-    );
+    let viewport = tree.viewport.to_rect();
     let mut visible = bounds.intersect(with_margin(viewport, margin));
     let mut current = node;
     while let Some(pod) = tree.get_pod(current) {

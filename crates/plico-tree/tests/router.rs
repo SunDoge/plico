@@ -1,5 +1,4 @@
-use plico_renderer::FrameSource;
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Navigation {
@@ -8,7 +7,7 @@ struct Navigation {
 }
 
 impl TreeView for Navigation {
-    fn on_unhandled_key(&mut self, event: &plico::KeyEvent, _: std::time::Duration) -> bool {
+    fn on_unhandled_key(&mut self, event: &plico::KeyEvent, _: Duration) -> bool {
         self.router.handle_key_event(event)
     }
 
@@ -31,9 +30,9 @@ impl TreeView for Navigation {
 #[test]
 fn back_restores_the_cached_page_local_value_and_focus() {
     let mut tester = TreeTester::new(Navigation::default());
-    let draft = tester.find("Draft").unwrap().id;
+    let draft = tester.expect("Draft").id;
     tester.click("Draft");
-    tester.dispatch_event(plico_renderer::UiEvent::TextInput("hello".into()));
+    tester.dispatch_event(UiEvent::TextInput("hello".into()));
     let declarations = tester.view().home_declarations;
     tester.view_mut().router.history.go(true);
     tester.source.request_rebuild();
@@ -43,14 +42,10 @@ fn back_restores_the_cached_page_local_value_and_focus() {
     assert_eq!(tester.view().home_declarations, declarations);
     assert!(tester.source.system_back());
     tester.frame();
-    let node = tester.find("Draft").unwrap();
+    let node = tester.expect("Draft");
     assert_eq!(node.id, draft);
     assert_eq!(node.value.as_deref(), Some("hello"));
-    assert_eq!(tester.semantics().focus, Some(draft));
-}
-
-fn focus(ui: &mut TreeTester<impl TreeView>, target: u64) {
-    ui.perform_action(plico_renderer::SemanticAction::Focus { target });
+    tester.assert_focused(draft);
 }
 
 #[test]
@@ -68,16 +63,17 @@ fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
                 } else {
                     "Second"
                 });
-                column().grow(1.).height(0.).show(ui, |ui| {
+                column().flex_height().show(ui, |ui| {
                     self.0.show(ui, |ui, page| {
-                        column().size_full().align(Align::Start).show(ui, |ui| {
-                            button(if page == 0 {
+                        column()
+                            .size_full()
+                            .align(Align::Start)
+                            .child(button(if page == 0 {
                                 "First page"
                             } else {
                                 "Second page"
-                            })
+                            }))
                             .show(ui);
-                        });
                     });
                 });
                 button("After pages").show(ui);
@@ -100,66 +96,56 @@ fn page_focus_anchors_tab_order_and_announces_only_when_focus_stays_outside() {
         });
         ui.frame();
         assert!(ui.take_accessibility_announcements().is_empty());
-        let first = ui.find("First page").unwrap().id;
-        let outside = ui.find("Outside").unwrap().id;
-        let after = ui.find("After pages").unwrap().id;
-        focus(&mut ui, first);
-        ui.source.update(|view| view.0.history.go(1));
-        ui.frame();
+        let first = ui.expect("First page").id;
+        let outside = ui.expect("Outside").id;
+        let after = ui.expect("After pages").id;
+        ui.focus(first);
+        ui.update(|view| view.0.history.go(1));
 
         assert!(ui.take_accessibility_announcements().is_empty());
-        let page = ui
-            .semantics()
-            .expect_node(SemanticRole::Group, "Second")
-            .clone();
+        let page = ui.node(SemanticRole::Group, "Second");
         assert!(page.states.focus_target);
-        assert_eq!(ui.semantics().focus, Some(page.id));
-        let second = ui.find("Second page").unwrap().id;
+        ui.assert_focused(page.id);
+        let second = ui.expect("Second page").id;
         let go_tab = |ui: &mut TreeTester<Routes>, modifiers, expected| {
             let event = UiEvent::key_down("Tab", modifiers);
-            assert!(ui.source.dispatch(&mut ui.text, event).handled);
+            ui.dispatch_without_frame(event).assert_handled();
             ui.frame();
-            assert_eq!(ui.semantics().focus, Some(expected));
+            ui.assert_focused(expected);
         };
 
         go_tab(&mut ui, Modifiers::SHIFT, outside);
         go_tab(&mut ui, Modifiers::empty(), second);
-        focus(&mut ui, page.id);
+        ui.focus(page.id);
         go_tab(&mut ui, Modifiers::empty(), second);
         go_tab(&mut ui, Modifiers::empty(), after);
         go_tab(&mut ui, Modifiers::SHIFT, second);
 
-        ui.source.update(|view| {
+        ui.update(|view| {
             view.0.history.back();
         });
-        ui.frame();
-        assert_eq!(ui.semantics().focus, Some(first));
-        ui.source.update(|view| {
+        ui.assert_focused(first);
+        ui.update(|view| {
             view.0.history.forward();
         });
-        ui.frame();
-        assert_eq!(ui.semantics().focus, Some(second));
+        ui.assert_focused(second);
 
-        focus(&mut ui, outside);
-        ui.source.update(|view| {
+        ui.focus(outside);
+        ui.update(|view| {
             view.0.history.back();
         });
-        ui.frame();
-        assert_eq!(ui.semantics().focus, Some(outside));
+        ui.assert_focused(outside);
         assert_eq!(ui.take_accessibility_announcements(), ["First"]);
-        ui.source.update(|view| view.0.history.go(1));
-        ui.frame();
-        assert_eq!(ui.semantics().focus, Some(outside));
+        ui.update(|view| view.0.history.go(1));
+        ui.assert_focused(outside);
         assert_eq!(ui.take_accessibility_announcements(), ["Second"]);
-        ui.source.update(|view| view.0.history.go(2));
-        ui.frame();
+        ui.update(|view| view.0.history.go(2));
         assert_eq!(ui.take_accessibility_announcements(), ["Second"]);
         ui.frame();
         assert!(ui.take_accessibility_announcements().is_empty());
 
         ui.source.set_semantics_enabled(false);
-        ui.source.update(|view| view.0.history.go(0));
-        ui.frame();
+        ui.update(|view| view.0.history.go(0));
         ui.source.set_semantics_enabled(true);
         ui.frame();
         assert!(ui.take_accessibility_announcements().is_empty());
@@ -178,10 +164,10 @@ fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_titl
     }
 
     impl TreeView for Routes {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().show(ui, |ui| {
-                if anchored_popover("Go to", &mut self.open)
-                    .motion(Motion::None)
+                if anchored_popover("Go to", &mut self.open).motion(Motion::None)
                     .show(ui, |ui| button("Open details").show(ui).clicked())
                     == Some(true)
                 {
@@ -190,14 +176,8 @@ fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_titl
                     ui.request_rebuild();
                 }
 
-                self.router
-                    .history
-                    .set_title(if self.router.history.current() {
-                        "Details"
-                    } else {
-                        "Home"
-                    });
-                column().grow(1.).height(0.).show(ui, |ui| {
+                self.router.history.set_title(if self.router.history.current() { "Details" } else { "Home" });
+                column().flex_height().show(ui, |ui| {
                     self.router.show(ui, |ui, detail| {
                         text(if detail { "Detailed view" } else { "Home view" }).show(ui);
                     });
@@ -210,8 +190,8 @@ fn navigation_from_a_popup_focuses_the_destination_without_reannouncing_its_titl
     ui.set_accessibility_enabled(true);
     ui.set_reduced_motion(true);
     ui.click_button("Go to");
-    let item = ui.find("Open details").unwrap().id;
-    focus(&mut ui, item);
+    let item = ui.expect("Open details").id;
+    ui.focus(item);
     ui.perform_action(SemanticAction::Click { target: item });
     let semantics = ui.semantics();
     let destination = semantics.expect_node(SemanticRole::Group, "Details");

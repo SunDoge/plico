@@ -1,7 +1,8 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_on_white, renderer_pair};
+use crate::render_fixture::SceneFixture;
+use crate::render_fixture::{RenderFixture, renderer_pair};
+use plico_wgpu::Renderer;
 
-use crate::scene_fixture::{clip_rect, fill_rect, fill_rgb, fill_rgba};
 use kurbo::{Affine, Circle, Rect};
 use peniko::Color;
 use plico_renderer::{Scene, svg::SvgImage};
@@ -37,8 +38,8 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
         } else {
             Color::from_rgb8(170, 220, 140)
         };
-        fill_rect(&mut scene, color, [2., 2., 254., 190.]);
-        clip_rect(&mut scene, [10., 5., 245., 185.]);
+        scene.fill_rect(color, [2., 2., 254., 190.]);
+        scene.clip_rect([10., 5., 245., 185.]);
         scene.fill_shape(
             Color::from_rgba8(210, 150, 60, 160),
             &Circle::new((125.5, 114.25), 79.),
@@ -46,9 +47,7 @@ fn resizing_a_rect_clip_repaints_the_edge_and_keeps_overlap_pixels() {
         scene.draw_svg(icon.document().clone(), Affine::translate((112., 160.)));
         scene.pop_layer();
         scene.pop_layer();
-        let actual = render_on_white(&mut partial, &scene, size, true);
-        let expected = render_on_white(&mut full, &scene, size, false);
-        assert!(actual == expected, "frame {i}");
+        partial.assert_replay(&mut full, &scene, size, [1.; 4], i);
         let coverage = partial.scene_damage_coverage(size);
         if i == 8 {
             assert!(
@@ -75,13 +74,11 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
     .enumerate()
     {
         let mut scene = Scene::new();
-        fill_rgb(&mut scene, [80, 135, 210], [92., 56., 150., 102.]);
+        scene.fill_rgb([80, 135, 210], [92., 56., 150., 102.]);
         scene.push_clip(&clip);
-        fill_rgba(&mut scene, [220, 125, 30, 160], [0., 0., 280., 160.]);
+        scene.fill_rgba([220, 125, 30, 160], [0., 0., 280., 160.]);
         scene.pop_layer();
-        let actual = render_on_white(&mut partial, &scene, size, true);
-        let expected = render_on_white(&mut full, &scene, size, false);
-        assert!(actual == expected, "frame {frame}");
+        partial.assert_replay(&mut full, &scene, size, [1.; 4], frame);
         if frame != 0 {
             let coverage = partial.scene_damage_coverage(size);
             assert!(
@@ -93,9 +90,8 @@ fn disjoint_clip_moves_repaint_both_footprints_and_keep_the_gap() {
 }
 
 #[plico_test::gpu]
-fn two_clip_edits_repaint_only_the_changed_edges() {
+fn two_clip_edits_repaint_only_the_changed_edges(mut partial: Renderer, mut full: Renderer) {
     let size = [240, 160];
-    let (mut partial, mut full) = renderer_pair();
     for nested in [false, true] {
         for (frame, movement) in [0., 3.5, 8., -2.25, 0.].into_iter().enumerate() {
             let mut scene = Scene::new();
@@ -113,7 +109,7 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
             .enumerate()
             {
                 scene.push_clip(&clip);
-                fill_rect(&mut scene, brush, [3., 3., 239., 159.]);
+                scene.fill_rect(brush, [3., 3., 239., 159.]);
                 if index != 0 || !nested {
                     scene.pop_layer();
                 }
@@ -121,9 +117,7 @@ fn two_clip_edits_repaint_only_the_changed_edges() {
             if nested {
                 scene.pop_layer();
             }
-            let actual = render_on_white(&mut partial, &scene, size, true);
-            let expected = render_on_white(&mut full, &scene, size, false);
-            assert!(actual == expected, "nested={nested}, frame={frame}");
+            partial.assert_replay(&mut full, &scene, size, [1.; 4], (nested, frame));
             if frame != 0 {
                 let coverage = partial.scene_damage_coverage(size);
                 assert!(
@@ -174,9 +168,7 @@ fn resized_bitmap_clip_preserves_overlap_and_repaints_replaced_pixels() {
             true,
         );
         scene.pop_layer();
-        let actual = render_on_white(&mut partial, &scene, size, true);
-        let expected = render_on_white(&mut full, &scene, size, false);
-        assert!(actual == expected, "frame {frame}");
+        partial.assert_replay(&mut full, &scene, size, [1.; 4], frame);
         let coverage = partial.scene_damage_coverage(size);
         match frame {
             1 | 2 => assert!(

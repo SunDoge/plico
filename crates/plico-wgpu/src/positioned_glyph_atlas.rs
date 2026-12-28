@@ -1,7 +1,6 @@
 //! Append new glyph rasters to a page without moving existing placements.
 
-use crate::atlas_shelves::AtlasShelves;
-use crate::atlas_uploads::AtlasPage;
+use crate::{atlas_shelves::AtlasShelves, atlas_uploads::AtlasPage};
 use peniko::ImageData;
 use rustc_hash::FxHashMap;
 
@@ -10,6 +9,8 @@ pub(crate) const INITIAL_HEIGHT: u32 = 64;
 const MAX_HEIGHT: u32 = 2048;
 const PITCH: usize = WIDTH as usize * 4;
 
+#[derive(plico_renderer::Defaults)]
+#[required(page, height)]
 pub(crate) struct PositionedGlyphAtlas {
     pub(crate) page: AtlasPage,
     height: u32,
@@ -31,8 +32,8 @@ impl PositionedGlyphAtlas {
     }
 
     pub(crate) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, height: u32) -> Self {
-        Self {
-            page: AtlasPage::new(
+        Self::with_defaults(
+            AtlasPage::new(
                 device,
                 layout,
                 "Plico positioned glyph atlas",
@@ -41,12 +42,7 @@ impl PositionedGlyphAtlas {
                 Vec::new(),
             ),
             height,
-            slots: FxHashMap::default(),
-            shelves: AtlasShelves::default(),
-            full: false,
-            frame: 0,
-            used: 0,
-        }
+        )
     }
 
     /// Keep the page when most of its glyphs are still in use. Continually
@@ -122,7 +118,7 @@ impl PositionedGlyphAtlas {
 #[cfg(test)]
 mod tests {
     use crate::image::{ImageQuad, PositionedGlyph};
-    use crate::render_fixture::render_draws;
+    use crate::render_fixture::RenderFixture;
     use crate::{Draw, Quad, Renderer};
     use peniko::ImageQuality;
 
@@ -157,25 +153,25 @@ mod tests {
         // different colors reveal any cross-tile sampling.
         let size = [super::WIDTH, super::MAX_HEIGHT + SIDE];
         let bg = [0.; 4];
-        let full = render_draws(&mut expected, &reference, size, bg);
-        let last = render_draws(&mut expected, &reference[LAST..], size, bg);
+        let full = expected.render_draws(&reference, size, bg);
+        let last = expected.render_draws(&reference[LAST..], size, bg);
         for _ in super::INITIAL_HEIGHT.trailing_zeros()..=super::MAX_HEIGHT.trailing_zeros() {
             assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
         }
-        let (_, _, uploads, _) = actual.image_cache_stats();
+        let uploads = actual.image_uploads();
         assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
-        assert_eq!(actual.image_cache_stats().2, uploads);
+        assert_eq!(actual.image_uploads(), uploads);
 
         assert_eq!(
             actual.render_items(&atlas[LAST..], size, bg, 0.).unwrap(),
             last
         );
-        assert_eq!(actual.image_cache_stats().2, uploads);
+        assert_eq!(actual.image_uploads(), uploads);
         assert_eq!(
             actual.render_items(&atlas[LAST..], size, bg, 0.).unwrap(),
             last
         );
-        assert_eq!(actual.image_cache_stats().2, uploads + 1);
+        assert_eq!(actual.image_uploads(), uploads + 1);
         assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
     }
 }

@@ -10,6 +10,8 @@ use wayland_protocols::wp::tablet::zv2::client::{
     zwp_tablet_pad_v2 as pad,
 };
 
+#[derive(plico::Defaults)]
+#[required(handle, id)]
 pub(super) struct PadInput {
     handle: Pad,
     id: u64,
@@ -64,15 +66,7 @@ impl Drop for PadInput {
 
 impl PadInput {
     pub(super) fn new(handle: Pad, id: u64) -> Self {
-        Self {
-            handle,
-            id,
-            focus: None,
-            groups: Vec::new(),
-            rings: Vec::new(),
-            strips: Vec::new(),
-            dials: Vec::new(),
-        }
+        Self::with_defaults(handle, id)
     }
 
     fn for_window(&self, windows: &mut Windows, seat: u32, control: TabletPadControl) {
@@ -244,104 +238,65 @@ impl Dispatch<Group, ()> for State {
     }
 }
 
-impl Dispatch<Ring, ()> for State {
-    fn event(state: &mut Self, ring: &Ring, event: ring::Event, _: &(), _: &Connection, _: &Queue) {
-        let Some((input, windows, seat, index)) = find_pad(state, |pad| {
-            pad.rings.iter().position(|(handle, _)| handle == ring)
-        }) else {
-            return;
-        };
-        let Some(window) = input.focus.and_then(|key| windows.get_mut(&key)) else {
-            return;
-        };
-        let contact = &mut input.rings[index].1;
-        match event {
-            ring::Event::Angle { degrees } => contact.position = Some(degrees.rem_euclid(360.)),
-            ring::Event::Stop => contact.stopped = true,
-            ring::Event::Frame { .. } => contact.frame(|phase, degrees| {
-                emit_control(
-                    window,
-                    seat,
-                    input.id,
-                    TabletPadControl::Ring {
+// Rings and strips report the same contact lifecycle. Only their coordinate
+// systems and the name of the position event differ (tablet protocol v2).
+macro_rules! pad_contact {
+    ($proxy:ident, $module:ident, $list:ident, $event:ident { $value:ident } => $convert:expr) => {
+        wayland_event!($proxy, (), |state, handle, event, _, _| {
+            let Some((input, windows, seat, index)) = find_pad(state, |pad| {
+                pad.$list.iter().position(|(item, _)| item == handle)
+            }) else {
+                return;
+            };
+            let Some(window) = input.focus.and_then(|key| windows.get_mut(&key)) else {
+                return;
+            };
+            let contact = &mut input.$list[index].1;
+            match event {
+                $module::Event::$event { $value } => contact.position = Some($convert),
+                $module::Event::Stop => contact.stopped = true,
+                $module::Event::Frame { .. } => contact.frame(|phase, $value| {
+                    let control = TabletPadControl::$proxy {
                         index,
                         phase,
-                        degrees,
-                    },
-                );
-            }),
-            _ => {}
-        }
-    }
+                        $value,
+                    };
+                    emit_control(window, seat, input.id, control);
+                }),
+                _ => {}
+            }
+        });
+    };
 }
 
-impl Dispatch<Strip, ()> for State {
-    fn event(
-        state: &mut Self,
-        strip: &Strip,
-        event: strip::Event,
-        _: &(),
-        _: &Connection,
-        _: &Queue,
-    ) {
-        let Some((input, windows, seat, index)) = find_pad(state, |pad| {
-            pad.strips.iter().position(|(handle, _)| handle == strip)
-        }) else {
-            return;
-        };
-        let Some(window) = input.focus.and_then(|key| windows.get_mut(&key)) else {
-            return;
-        };
-        let contact = &mut input.strips[index].1;
-        match event {
-            strip::Event::Position { position } => {
-                contact.position = Some(f64::from(position.min(65535)) / 65535.);
-            }
-            strip::Event::Stop => contact.stopped = true,
-            strip::Event::Frame { .. } => contact.frame(|phase, position| {
-                emit_control(
-                    window,
+pad_contact!(Ring, ring, rings, Angle { degrees } => degrees.rem_euclid(360.));
+pad_contact!(Strip, strip, strips, Position { position } => f64::from(position.min(65535)) / 65535.);
+
+wayland_event!(Dial, (), |state, dial, event, _, _| {
+    let Some((input, windows, seat, index)) = find_pad(state, |pad| {
+        pad.dials.iter().position(|(handle, _)| handle == dial)
+    }) else {
+        return;
+    };
+    if input.focus.is_none() {
+        return;
+    }
+    let pending = &mut input.dials[index].1;
+    match event {
+        dial::Event::Delta { value120 } => *pending += i64::from(value120),
+        dial::Event::Frame { .. } => {
+            let detents = std::mem::take(pending);
+            if detents != 0 {
+                input.for_window(
+                    windows,
                     seat,
-                    input.id,
-                    TabletPadControl::Strip {
+                    TabletPadControl::Dial {
                         index,
-                        phase,
-                        position,
+                        detents: detents as f64 / 120.,
                     },
                 );
-            }),
-            _ => {}
-        }
-    }
-}
-
-impl Dispatch<Dial, ()> for State {
-    fn event(state: &mut Self, dial: &Dial, event: dial::Event, _: &(), _: &Connection, _: &Queue) {
-        let Some((input, windows, seat, index)) = find_pad(state, |pad| {
-            pad.dials.iter().position(|(handle, _)| handle == dial)
-        }) else {
-            return;
-        };
-        if input.focus.is_none() {
-            return;
-        }
-        let pending = &mut input.dials[index].1;
-        match event {
-            dial::Event::Delta { value120 } => *pending += i64::from(value120),
-            dial::Event::Frame { .. } => {
-                let detents = std::mem::take(pending);
-                if detents != 0 {
-                    input.for_window(
-                        windows,
-                        seat,
-                        TabletPadControl::Dial {
-                            index,
-                            detents: detents as f64 / 120.,
-                        },
-                    );
-                }
             }
-            _ => {}
         }
+        _ => {}
     }
-}
+});

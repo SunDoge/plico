@@ -1,6 +1,6 @@
 //! Shared layout, text, paint and widget contracts for native and browser hosts.
 #![warn(missing_docs)]
-pub use plico::{BackGesture, DisplayPreferences, FrameTime, transfer};
+pub use plico::{BackGesture, Defaults, DisplayPreferences, FrameTime, transfer};
 #[doc(hidden)]
 pub use plico::{
     DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer,
@@ -21,6 +21,7 @@ pub mod paragraph;
 pub mod platform;
 pub use platform::accessibility::SemanticRelations;
 pub mod scene;
+pub use scene::BoxContour;
 pub mod shader;
 pub mod shortcut;
 pub mod source;
@@ -34,9 +35,10 @@ pub mod widget;
 pub mod zoom;
 pub use crate::platform::{EffectCompletion, EffectRequest};
 pub use paint::{
-    ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PictureSource, Scene, ShadowProfile,
-    SvgDocument,
+    ExternalSurface, Glyph, Layer, NormalizedCoord, PaintCommand, PictureSource, Scene, ShadowKind,
+    ShadowProfile, SvgDocument,
 };
+pub use plico::TextInputSnapshot;
 pub use shader::{BackdropGaussian, ShaderEffect, ShaderEffectId, ShaderEffectSource};
 pub use source::{
     AppLifecycleEvent, ClipboardRequest, ColorScheme, EventResponse, FrameBudgetSample,

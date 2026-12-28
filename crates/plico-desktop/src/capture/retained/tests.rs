@@ -2,22 +2,14 @@ use super::*;
 use kurbo::{Affine, Rect};
 use peniko::Color;
 
+#[derive(plico::Defaults)]
 struct Fixture {
+    #[initial(Scene::new())]
     scene: Scene,
+    #[initial(Color::BLACK)]
     background: Color,
     declarations: usize,
     font: Option<Vec<u8>>,
-}
-
-impl Default for Fixture {
-    fn default() -> Self {
-        Self {
-            scene: Scene::new(),
-            background: Color::BLACK,
-            declarations: 0,
-            font: None,
-        }
-    }
 }
 
 impl FrameSource for Fixture {
@@ -134,12 +126,7 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
     );
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(texture, [4, 4]));
     let update = |pixel: [u8; 4]| {
-        gpu.queue.write_texture(
-            resource.texture().as_image_copy(),
-            &pixel.repeat(16),
-            plico_wgpu::texture::row_layout(16, Some(4)),
-            resource.texture().size(),
-        )
+        plico_wgpu::texture::upload(&gpu.queue, resource.texture(), &pixel.repeat(16))
     };
     let mut fragment = Scene::new();
     fragment.draw_external_surface(
@@ -164,16 +151,14 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
 
 #[plico_test::gpu]
 fn equal_shader_commands_are_submitted_each_time() {
-    struct Shader;
-    impl plico_tree::TreeView for Shader {
-        fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-            plico_tree::widgets::shader(&plico::effects::fluid_dots())
-                .size(16., 16.)
-                .show(ui)
-                .unwrap();
-        }
+    #[rustfmt::skip]
+    fn show(ui: &mut plico_tree::Ui<'_>) {
+        plico_tree::widgets::shader(&plico::effects::fluid_dots()).square(16.).show(ui).unwrap();
     }
-    let mut source = plico_tree::TreeSource::with_clock(Shader, plico::VirtualClock::default());
+    let mut source = plico_tree::TreeSource::with_clock(
+        plico_tree::testing::TestView(show),
+        plico::VirtualClock::default(),
+    );
     let mut session = CaptureSession::default();
     for _ in 0..2 {
         session

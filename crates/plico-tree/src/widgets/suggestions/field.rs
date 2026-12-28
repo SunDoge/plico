@@ -1,11 +1,8 @@
 use std::borrow::Cow;
 
-use crate::widgets::{
-    InputNavigation, button_base,
-    field_frame::{choice_chevron, field_row},
-    text_input,
-};
-use crate::{Length, Ui};
+use crate::widgets::field_frame::{choice_chevron, field_row};
+use crate::widgets::{InputNavigation, button_base, text_input};
+use crate::{FULL, Length, Ui};
 
 use super::{Suggestions, ranked_matches, select_editor_text};
 
@@ -21,6 +18,8 @@ pub struct SuggestionResponse {
 /// Editable choice or completion field. Choices commit only an offered value;
 /// autocomplete writes both user input and accepted completions.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(label, value, options)]
 pub struct SuggestionField<'a> {
     label: Cow<'a, str>,
     value: &'a mut String,
@@ -55,16 +54,7 @@ pub fn autocomplete<'a>(
     value: &'a mut String,
     options: &'a [&'a str],
 ) -> SuggestionField<'a> {
-    SuggestionField {
-        label: label.into(),
-        value,
-        options,
-        placeholder: "".into(),
-        width: None,
-        autofocus: false,
-        request_focus: false,
-        chevron: None,
-    }
+    SuggestionField::with_defaults(label.into(), value, options)
 }
 
 impl<'a> SuggestionField<'a> {
@@ -79,61 +69,35 @@ impl<'a> SuggestionField<'a> {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, state: &mut State) -> SuggestionResponse {
         let restricted = self.chevron.is_some();
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let width = self
-            .width
-            .unwrap_or(spacing * if restricted { 36. } else { 32. });
+        let width = self.width.unwrap_or(spacing * if restricted { 36. } else { 32. });
         if !state.filtering || !restricted {
             state.draft.clone_from(self.value);
         }
-        let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
+        let rtl = ui.direction().is_rtl();
         let arrow_width = spacing * 7.;
-        let (field, response) = field_row(metrics)
-            .width(width)
-            .max_width(Length::Percent(100.))
-            .show_id(ui, |ui| {
-                let editor = text_input(self.label.as_ref(), &mut state.draft)
-                    .placeholder(self.placeholder)
-                    .autofocus(self.autofocus)
-                    .request_focus(self.request_focus)
-                    .suggestions(true)
-                    .embedded_field(metrics)
-                    .width_full();
-                let editor = if restricted {
-                    let editor = editor
-                        .padding(0.)
-                        .padding_y(metrics.control_inset(6.))
-                        .padding_x(10.);
-                    if rtl {
-                        editor.padding_left(arrow_width)
-                    } else {
-                        editor.padding_right(arrow_width)
-                    }
-                } else {
-                    editor
-                };
-                let (id, input) = editor.show_id(ui);
-                let arrow = self.chevron.is_some_and(|chevron| {
-                    let arrow = button_base("Show options")
-                        .keep_focus()
-                        .width(arrow_width)
-                        .height_full()
-                        .padding(0.)
-                        .center();
-                    let arrow = if rtl {
-                        arrow.absolute(0., 0.)
-                    } else {
-                        arrow.absolute_right(0., 0.)
-                    };
-                    arrow
-                        .show_children(ui, |ui| chevron(ui, spacing * 2.5))
-                        .clicked()
-                });
-                (id, input, arrow)
+        let (field, response) = field_row(metrics).width(width).max_width(Length::Percent(100.)).show_id(ui, |ui| {
+            let editor = text_input(self.label.as_ref(), &mut state.draft).placeholder(self.placeholder)
+                .autofocus(self.autofocus).request_focus(self.request_focus).suggestions(true)
+                .embedded_field(metrics).width_full();
+            let editor = if restricted {
+                let editor = editor.padding(0.).padding_y(metrics.control_inset(6.)).padding_x(10.);
+                if rtl { editor.padding_left(arrow_width) } else { editor.padding_right(arrow_width) }
+            } else {
+                editor
+            };
+            let (id, input) = editor.show_id(ui);
+            let arrow = self.chevron.is_some_and(|chevron| {
+                let arrow = button_base("Show options").keep_focus().size(arrow_width, FULL).padding(0.).center();
+                let arrow = if rtl { arrow.absolute(0., 0.) } else { arrow.absolute_right(0., 0.) };
+                arrow.show_children(ui, |ui| chevron(ui, spacing * 2.5)).clicked()
             });
+            (id, input, arrow)
+        });
         let (id, input, arrow) = response.inner;
 
         let mut result = SuggestionResponse::default();
@@ -169,11 +133,7 @@ impl<'a> SuggestionField<'a> {
             && (restricted || !state.draft.trim().is_empty())
             && !input.composing
         {
-            let query = if state.filtering || !restricted {
-                state.draft.as_str()
-            } else {
-                ""
-            };
+            let query = if state.filtering || !restricted { state.draft.as_str() } else { "" };
             ranked_matches(self.options, query, |label| {
                 restricted || label.to_lowercase() != query.to_lowercase()
             })
@@ -186,9 +146,7 @@ impl<'a> SuggestionField<'a> {
             select_editor_text(ui, id);
         }
         let picked =
-            state
-                .suggestions
-                .show(ui, self.label.as_ref(), id, Some(field), &matches, input);
+            state.suggestions.show(ui, self.label.as_ref(), id, Some(field), &matches, input);
         if let Some(index) = picked {
             let value = self.options[index];
             result.changed |= *self.value != value;
@@ -199,14 +157,15 @@ impl<'a> SuggestionField<'a> {
             ui.request_rebuild();
         } else {
             result.submitted = !restricted && input.submitted;
-            if restricted
-                && !state.suggestions.open
-                && !state.filtering
-                && &state.draft != self.value
-            {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(
+                restricted
+                    && !state.suggestions.open
+                    && !state.filtering
+                    && &state.draft != self.value,
+            );
         }
         result
     }
 }
+
+leaf_component!(SuggestionField<'_> => SuggestionResponse);

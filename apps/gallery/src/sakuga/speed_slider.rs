@@ -7,7 +7,6 @@ use plico::{
     drawing::{BezPath, Drawing, Point},
 };
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 static SHU: ImageAsset = ImageAsset::new(include_bytes!("../../assets/sakuga/shu.webp"));
 const LEFT: f64 = 30.;
@@ -125,20 +124,13 @@ struct Track {
 pub(crate) fn preview(ui: &mut Ui<'_>) {
     let now = ui.now();
     ui.local(
-        || (30., Trail::default(), ValueChannel::new(0.3, now)),
+        || (30., Trail::default(), ValueChannel::new(0.3)),
         |(value, trail, motion), ui| {
             column().size(264., 218.).background(PAPER).radius(14.).clip(true).show(ui, |ui| {
                 let response = slider("Volume", value, 0. ..=100.).step(1.).unstyled().channel_inset(14.)
                     .absolute(16., 97.).size(232., 54.).show(ui);
-                let calm = ui.display_preferences().reduce_motion;
-                let animation = Animation {
-                    spring: SpringOptions {
-                        stiffness: 420.,
-                        damping: 30.,
-                        ..Default::default()
-                    },
-                    ..Animation::SMOOTH
-                };
+                let calm = ui.reduced_motion();
+                let animation = Animation::spring(SpringOptions::physical(420., 30.));
                 let (position, moving) =
                     motion.sample(now, (*value / 100.) as f32, animation, calm);
                 let speed = f64::from(motion.velocity());
@@ -148,9 +140,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                 } else {
                     trail.sample(now, x, speed, response.pressed());
                 }
-                if moving || !trail.clouds.is_empty() || trail.swipe.is_some() {
-                    ui.request_animation_frame();
-                }
+                ui.request_animation_frame_if(moving || !trail.clouds.is_empty() || trail.swipe.is_some());
 
                 canvas(
                     Track {
@@ -163,9 +153,8 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                 ).absolute(0., 0.).size(264., 218.).show(ui);
 
                 column().absolute(-24., 68.).translate(x as f32, 0.).size(48., 25.).radius(9.).background(PAPER)
-                    .border(2.4, if response.focused() { PINK } else { INK }).center().show(ui, |ui| {
-                        fmt!("{:.0}%", *value).font_size(13.).weight(800).color(INK).show(ui);
-                    });
+                    .border(2.4, if response.focused() { PINK } else { INK }).center()
+                    .child(fmt!("{:.0}%", *value).font_size(13.).weight(800).color(INK)).show(ui);
                 if let Some(swipe) = trail.swipe {
                     let age = now.saturating_sub(swipe.start).as_secs_f64();
                     let w = (101. * ease_out(age * 19.) * (1. - (age / 0.53).powi(3))) as f32;

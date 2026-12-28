@@ -2,7 +2,10 @@
 //! by a widget and unchanged observations never dispatch another update.
 use super::UiProperty as P;
 use plico::{Animated, Animation};
-use plico_tree::{LivePose, Response, Ui, widgets::Flex};
+use plico_tree::{
+    LivePose, Response, Ui,
+    widgets::{Flex, ScrollViewport},
+};
 
 pub(super) fn observe(
     ui: &mut Ui<'_>,
@@ -20,31 +23,28 @@ pub(super) fn observe(
         return;
     }
     ui.__with_component_site(key, |ui| {
-        ui.local(
-            || [false; 3],
-            |previous, _| {
-                let current = [response.hovered(), response.pressed(), response.focused()];
-                for prop in props {
-                    let (index, on, off) = match prop {
-                        P::OnHover { entered, left } => (0, entered, left),
-                        P::OnPress { down, up } => (1, down, up),
-                        P::OnFocus { gained, lost } => (2, gained, lost),
-                        P::OnSecondaryClick(action) if response.secondary_clicked() => {
-                            actions.push(action.clone());
-                            continue;
-                        }
-                        _ => continue,
-                    };
-                    if previous[index] != current[index] {
-                        let action = if current[index] { on } else { off };
-                        if !action.is_empty() {
-                            actions.push(action.clone());
-                        }
+        ui.local_value([false; 3], |previous, _| {
+            let current = [response.hovered(), response.pressed(), response.focused()];
+            for prop in props {
+                let (index, on, off) = match prop {
+                    P::OnHover { entered, left } => (0, entered, left),
+                    P::OnPress { down, up } => (1, down, up),
+                    P::OnFocus { gained, lost } => (2, gained, lost),
+                    P::OnSecondaryClick(action) if response.secondary_clicked() => {
+                        actions.push(action.clone());
+                        continue;
+                    }
+                    _ => continue,
+                };
+                if previous[index] != current[index] {
+                    let action = if current[index] { on } else { off };
+                    if !action.is_empty() {
+                        actions.push(action.clone());
                     }
                 }
-                *previous = current;
-            },
-        )
+            }
+            *previous = current;
+        })
     });
 }
 
@@ -52,7 +52,11 @@ pub(super) fn scroll(
     ui: &mut Ui<'_>,
     key: u64,
     props: &[P],
-    (offset, max, back): (f32, f32, bool),
+    ScrollViewport {
+        offset,
+        max,
+        moved_back: back,
+    }: ScrollViewport,
     refreshed: bool,
     actions: &mut Vec<String>,
 ) {
@@ -69,22 +73,19 @@ pub(super) fn scroll(
         return;
     }
     ui.__with_component_site(key, |ui| {
-        ui.local(
-            || None::<(f32, f32)>,
-            |last, _| {
-                if let Some(prefix) = scroll
-                    && last.unwrap_or_default().0 != offset
-                {
-                    actions.push(format!("{prefix}{offset}"));
-                }
-                if let Some(prefix) = viewport
-                    && *last != Some((offset, max))
-                {
-                    actions.push(format!("{prefix}{offset},{max},{back}"));
-                }
-                *last = Some((offset, max));
-            },
-        );
+        ui.local_value(None::<(f32, f32)>, |last, _| {
+            if let Some(prefix) = scroll
+                && last.unwrap_or_default().0 != offset
+            {
+                actions.push(format!("{prefix}{offset}"));
+            }
+            if let Some(prefix) = viewport
+                && *last != Some((offset, max))
+            {
+                actions.push(format!("{prefix}{offset},{max},{back}"));
+            }
+            *last = Some((offset, max));
+        });
     });
 }
 
@@ -100,7 +101,7 @@ fn track<const N: usize>(
             |tracks, ui| {
                 for (track, target) in tracks.iter_mut().zip(targets) {
                     let target = target as f64;
-                    if ui.display_preferences().reduce_motion {
+                    if ui.reduced_motion() {
                         track.snap(target);
                     } else if target != track.target() {
                         if animation.duration.is_zero() {
@@ -200,18 +201,15 @@ pub(super) fn within(ui: &mut Ui<'_>, props: &[P], actions: &mut Vec<String>) {
                 pointer = true;
                 let position = ui.pointer_within();
                 ui.__with_component_site(3, |ui| {
-                    ui.local(
-                        || None,
-                        |last, _| {
-                            if *last != position {
-                                *last = position;
-                                actions.push(match position {
-                                    Some(p) => format!("{prefix}{},{}", p.x, p.y),
-                                    None => format!("{prefix}leave"),
-                                });
-                            }
-                        },
-                    )
+                    ui.local_value(None, |last, _| {
+                        if *last != position {
+                            *last = position;
+                            actions.push(position.map_or_else(
+                                || format!("{prefix}leave"),
+                                |p| format!("{prefix}{},{}", p.x, p.y),
+                            ));
+                        }
+                    })
                 });
                 continue;
             }
@@ -238,18 +236,15 @@ pub(super) fn within(ui: &mut Ui<'_>, props: &[P], actions: &mut Vec<String>) {
             _ => continue,
         };
         ui.__with_component_site(kind, |ui| {
-            ui.local(
-                || false,
-                |last, _| {
-                    if *last != active {
-                        *last = active;
-                        let action = if active { entered } else { left };
-                        if !action.is_empty() {
-                            actions.push(action.clone());
-                        }
+            ui.local_value(false, |last, _| {
+                if *last != active {
+                    *last = active;
+                    let action = if active { entered } else { left };
+                    if !action.is_empty() {
+                        actions.push(action.clone());
                     }
-                },
-            );
+                }
+            });
         });
     }
 }

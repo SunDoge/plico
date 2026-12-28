@@ -3,9 +3,9 @@ use super::*;
 mod row_cache;
 
 use crate::session::TerminalInputResult;
-use plico_renderer::text::{TextContext, layout_text_styled};
 use plico_renderer::{
     Widget, WidgetChanges, WidgetEventResult, WidgetImePurpose, WidgetImeState, WidgetStyle,
+    text::{ParagraphRequest, TextContext},
 };
 pub(super) use row_cache::RowPaintCache;
 
@@ -107,23 +107,28 @@ fn terminal_scene(width: f32, height: f32, background: Color) -> Scene {
 }
 
 impl TerminalWidget {
+    fn default_background(&self, colors: &TermColors) -> Color {
+        terminal_ansi_color(
+            AnsiColor::Named(NamedColor::Background),
+            false,
+            colors,
+            self.theme_foreground,
+            self.theme_background,
+        )
+    }
+
     fn update_font_metrics(&mut self, tcx: &mut TextContext) {
         if !self.metrics_dirty {
             return;
         }
-        let layout = layout_text_styled(
-            tcx,
-            Arc::from("0"),
-            self.font_size,
-            400.0,
-            false,
-            None,
-            Default::default(),
-            [255, 255, 255, 255],
-            Arc::from([]),
-            Some(&self.font_family),
-            None,
-        );
+        let layout = tcx.layout_portable(ParagraphRequest {
+            color: [255, 255, 255, 255],
+            ..ParagraphRequest::with_family(
+                Arc::from("0"),
+                self.font_size,
+                self.font_family.clone(),
+            )
+        });
         let line_height = self.explicit_line_height.map_or_else(
             || (layout.height() * 1.1).max(self.font_size),
             |line_height| line_height.max(self.font_size),
@@ -319,19 +324,11 @@ impl TerminalWidget {
             } else {
                 Arc::from(&*character.encode_utf8(&mut [0; 4]))
             };
-            let layout = layout_text_styled(
-                tcx,
-                text,
-                self.font_size,
-                cell_font_weight(style),
-                false,
-                None,
-                Default::default(),
-                key.color,
-                Arc::from([]),
-                Some(&self.font_family),
-                None,
-            );
+            let layout = tcx.layout_portable(ParagraphRequest {
+                font_weight: cell_font_weight(style),
+                color: key.color,
+                ..ParagraphRequest::with_family(text, self.font_size, self.font_family.clone())
+            });
             (
                 tcx.glyph_scene_scaled(&layout, device_scale),
                 layout.height(),
@@ -404,19 +401,15 @@ impl TerminalWidget {
         let Some(error) = &self.spawn_error else {
             return;
         };
-        let layout = layout_text_styled(
-            text,
-            Arc::from(format!("terminal: {error}")),
-            13.0,
-            400.0,
-            false,
-            None,
-            Default::default(),
-            [248, 113, 113, 255],
-            Arc::from([]),
-            Some(&self.font_family),
-            Some(width),
-        );
+        let layout = text.layout_portable(ParagraphRequest {
+            color: [248, 113, 113, 255],
+            width: Some(width),
+            ..ParagraphRequest::with_family(
+                Arc::from(format!("terminal: {error}")),
+                13.0,
+                self.font_family.clone(),
+            )
+        });
         scene.append_scene(
             (*text.glyph_scene_scaled(&layout, device_scale)).clone(),
             Affine::translate((4.0, 4.0)) * Affine::scale(device_scale.recip()),
@@ -481,13 +474,7 @@ impl Widget for TerminalWidget {
                 terminal.lines_evicted() as i64 + terminal.history_size() as i64,
             )
         };
-        let default_background = terminal_ansi_color(
-            AnsiColor::Named(NamedColor::Background),
-            false,
-            &colors,
-            self.theme_foreground,
-            self.theme_background,
-        );
+        let default_background = self.default_background(&colors);
         let mut scene = if self.transparent_background {
             Scene::new()
         } else {
@@ -598,16 +585,10 @@ impl Widget for TerminalWidget {
         let cursor_area = self.ime_cursor_area()?;
         Some(WidgetImeState {
             cursor_area,
-            surrounding_text: String::new(),
-            surrounding_cursor: 0,
-            surrounding_anchor: 0,
-            selection_utf16: 0..0,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: WidgetImePurpose::Terminal,
-            multiline: false,
-            completion: false,
-            spellcheck: false,
+            input: plico::TextInputSnapshot {
+                purpose: WidgetImePurpose::Terminal,
+                ..Default::default()
+            },
         })
     }
 
@@ -704,6 +685,14 @@ impl Widget for TerminalWidget {
 
 #[cfg(test)]
 impl TerminalWidget {
+    pub(crate) fn paint_grid(&mut self, columns: u16, rows: u16, text: &mut TextContext) -> Scene {
+        self.paint(
+            DEFAULT_CELL_WIDTH * f32::from(columns),
+            DEFAULT_LINE_HEIGHT * f32::from(rows),
+            text,
+        )
+    }
+
     pub(crate) fn paint(&mut self, width: f32, height: f32, text: &mut TextContext) -> Scene {
         self.paint_scaled(width, height, 1.0, text)
     }

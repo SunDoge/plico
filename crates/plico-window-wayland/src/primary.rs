@@ -36,6 +36,8 @@ struct Request {
     result: Option<String>,
     transfer: Option<pipe::Receive>,
 }
+#[derive(plico::Defaults)]
+#[required(manager, handle)]
 pub(super) struct Primary {
     manager: Option<Manager>,
     device: Option<Device>,
@@ -52,16 +54,7 @@ impl Primary {
         qh: &QueueHandle<State>,
         handle: LoopHandle<'static, State>,
     ) -> Self {
-        Self {
-            manager: Manager::bind(globals, qh).ok(),
-            device: None,
-            owned: None,
-            request: None,
-            handle,
-            generation: 0,
-            serial: None,
-            last: None,
-        }
+        Self::with_defaults(Manager::bind(globals, qh).ok(), handle)
     }
     pub fn attach(&mut self, seat: &WlSeat, qh: &QueueHandle<State>) {
         if self.device.is_none()

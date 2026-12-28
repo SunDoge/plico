@@ -63,8 +63,7 @@ pub(super) fn check<V: TreeView>(
         Assertion::Nodes { selector, expect } => {
             let snapshot = source.semantics();
             let matches: Vec<_> = snapshot
-                .exposed_nodes()
-                .into_iter()
+                .exposed()
                 .filter(|n| {
                     selector.role.as_ref().is_none_or(|r| n.role.as_str() == r)
                         && selector
@@ -112,8 +111,7 @@ pub(super) fn check<V: TreeView>(
 }
 pub(super) fn evidence(snapshot: &SemanticSnapshot) -> Vec<NodeEvidence> {
     snapshot
-        .exposed_nodes()
-        .into_iter()
+        .exposed()
         .map(|n| NodeEvidence {
             role: n.role.as_str().into(),
             label: n.label.clone(),

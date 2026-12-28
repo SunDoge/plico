@@ -81,7 +81,7 @@ impl TextInputWidget {
         }
         let completed =
             (whole || len < opt.length) && self.buffer.with_value(str::len) == opt.length;
-        self.code_completed |= completed;
+        self.pending.code_completed |= completed;
         let mut reply = self.edit_result(revision, composing);
         reply.request_rebuild |= completed;
         reply

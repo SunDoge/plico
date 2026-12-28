@@ -3,26 +3,16 @@
 //! anywhere in the retained widget tree without a single-slot `SurfaceSource` wrapper.
 
 use std::cell::{Cell, RefCell};
-use std::hash::Hash;
+
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use kurbo::{Affine, Rect};
-use plico_renderer::{
-    MeasureContext, PaintContext, Scene, TextContext, UiEvent, Widget as RendererWidget,
-    WidgetAvailableSpace, WidgetChanges, WidgetGeometry, WidgetImeState, style::CornerRadii,
-};
+use crate::widget::prelude::*;
 
-use crate::{
-    NodeId, impl_box_style_methods,
-    key::Key,
-    style::BoxStyle,
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response, Size,
-        Widget, WidgetSpec,
-    },
+use plico_renderer::{
+    MeasureContext, PaintContext, TextContext, Widget as RendererWidget, WidgetAvailableSpace,
+    WidgetChanges, WidgetGeometry, WidgetImeState,
 };
 
 type LayoutObserver = Box<dyn Fn(&dyn Fn(NodeId) -> Option<Rect>) -> WidgetChanges>;
@@ -106,7 +96,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         self.inner
             .borrow()
             .ime_state()
-            .is_some_and(|state| state.marked_range_utf16.is_some())
+            .is_some_and(|state| state.input.marked_range_utf16.is_some())
     }
 
     fn ime_state(&self) -> Option<WidgetImeState> {
@@ -243,15 +233,12 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         };
         let target = match measured {
             Some([mw, mh]) => Size::new(
-                if matches!(self.style.width, crate::Length::Auto)
-                    && !constraints.max.width.is_finite()
-                {
+                if matches!(self.style.width, Length::Auto) && !constraints.max.width.is_finite() {
                     mw
                 } else {
                     w
                 },
-                if matches!(self.style.height, crate::Length::Auto)
-                    && !constraints.max.height.is_finite()
+                if matches!(self.style.height, Length::Auto) && !constraints.max.height.is_finite()
                 {
                     mh
                 } else {
@@ -272,50 +259,41 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             self.animation_deadline.set(None);
             return;
         }
-        let radii = CornerRadii::uniform(self.style.radius);
-        let scale = cx.device_scale();
-        let mut paint = PaintContext::new_clipped_with_radii_at(
-            w,
-            h,
-            radii,
-            scale,
-            [1., 0., 0., 1., rect.x0, rect.y0],
-            cx.text(),
-        );
+        let placement = Affine::translate(rect.origin().to_vec2());
+        let mut paint = PaintContext::new(w, h, cx.device_scale(), cx.text())
+            .clipped(self.style.radius)
+            .local_to_window(placement);
         let mut inner = self.inner.borrow_mut();
         inner.paint(&mut paint);
         self.animation_deadline.set(inner.animation_deadline());
         let fragment = paint.finish();
-        scene.append_cached_scene(fragment, Affine::translate((rect.x0, rect.y0)));
+        scene.append_cached_scene(fragment, placement);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let rect = cx.rect();
-        let local_event = match event {
-            UiEvent::Pointer(ev) => {
-                let mut local = *ev;
-                local.position.x -= rect.x0;
-                local.position.y -= rect.y0;
-                UiEvent::Pointer(local)
-            }
-            UiEvent::Wheel(_) if !self.inner.borrow().accepts_wheel() => {
-                return EventResult::IGNORED;
-            }
-            UiEvent::Wheel(ev) => {
-                let mut local = *ev;
-                local.position.x -= rect.x0;
-                local.position.y -= rect.y0;
-                UiEvent::Wheel(local)
-            }
-            other => other.clone(),
-        };
+        if matches!(event, UiEvent::Wheel(_)) && !self.inner.borrow().accepts_wheel() {
+            return EventResult::IGNORED;
+        }
+        let origin = cx.rect().origin().to_vec2();
         let res = {
             let mut inner = self.inner.borrow_mut();
             if self.frame_time.now != cx.now() {
                 self.frame_time.now = cx.now();
                 inner.set_frame_time(self.frame_time);
             }
-            inner.handle_event(&local_event)
+            match event {
+                UiEvent::Pointer(ev) => {
+                    let mut local = *ev;
+                    local.position = (kurbo::Point::from(ev.position) - origin).into();
+                    inner.handle_event(&UiEvent::Pointer(local))
+                }
+                UiEvent::Wheel(ev) => {
+                    let mut local = *ev;
+                    local.position = (kurbo::Point::from(ev.position) - origin).into();
+                    inner.handle_event(&UiEvent::Wheel(local))
+                }
+                _ => inner.handle_event(event),
+            }
         };
         let changes = res.changes();
         let dirty = dirty_flags(changes);
@@ -336,7 +314,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
 
     fn semantic_text(
         &self,
-        cx: &crate::AccessCx<'_>,
+        cx: &AccessCx<'_>,
     ) -> Option<plico_renderer::platform::accessibility::SemanticText> {
         let inner = self.inner.borrow();
         if inner.accessibility().value_is_sensitive {
@@ -349,36 +327,26 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
     }
 
     fn set_text_selection(&mut self, revision: u64, selection: [usize; 2]) -> EventResult {
-        if self
-            .original_text_revision(revision)
-            .is_some_and(|original| {
+        EventResult::REBUILD.only_if(self.original_text_revision(revision).is_some_and(
+            |original| {
                 self.inner
                     .borrow_mut()
                     .set_accessible_text_selection(original, selection)
-            })
-        {
-            EventResult::REBUILD
-        } else {
-            EventResult::IGNORED
-        }
+            },
+        ))
     }
 
     fn activate_text_link(&mut self, revision: u64, start: usize) -> EventResult {
-        if self
-            .original_text_revision(revision)
-            .is_some_and(|original| {
+        EventResult::REBUILD.only_if(self.original_text_revision(revision).is_some_and(
+            |original| {
                 self.inner
                     .borrow_mut()
                     .activate_accessible_text_link(original, start)
-            })
-        {
-            EventResult::REBUILD
-        } else {
-            EventResult::IGNORED
-        }
+            },
+        ))
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         let accessibility = self.inner.borrow().accessibility();
         if let Some(role) = accessibility.role {
             node.role = role;
@@ -391,13 +359,11 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         node.states.read_only = accessibility.read_only;
         node.states.multiline = accessibility.multiline;
     }
-
-    crate::impl_widget_any!();
 }
 
 fn dirty_flags(changes: WidgetChanges) -> DirtyFlags {
     if changes.contains(WidgetChanges::LAYOUT) {
-        DirtyFlags::LAYOUT | DirtyFlags::PAINT
+        DirtyFlags::LAYOUT_PAINT
     } else if changes.is_empty() {
         DirtyFlags::empty()
     } else {
@@ -407,6 +373,8 @@ fn dirty_flags(changes: WidgetChanges) -> DirtyFlags {
 
 /// Owned builder for hosting a framework `plico_renderer::Widget` inside `plico-tree`.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(inner)]
 pub struct Hosted<W: RendererWidget + 'static> {
     aria_label: Option<String>,
     key: Option<Key>,
@@ -455,16 +423,12 @@ impl<W: RendererWidget + 'static> Hosted<W> {
             let mut inner = self.inner.borrow_mut();
             if inner.has_text_edit_menu() {
                 let labels = plico::TextEditMenuLabels::localized(ui.localizer());
-                let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
+                let rtl = ui.direction().is_rtl();
                 inner.set_text_edit_menu(&labels, rtl);
             }
         }
         let (id, mut resp) = ui.widget(self);
-        if let Some(widget) = ui
-            .tree
-            .pod_mut(id)
-            .as_widget_mut()
-            .and_then(|widget| widget.as_any_mut().downcast_mut::<HostedWidget<W>>())
+        if let Some(widget) = ui.tree.pod_mut(id).widget_mut::<HostedWidget<W>>()
             && !widget.services_installed
         {
             ui.tree.register_hosted(id);
@@ -473,11 +437,12 @@ impl<W: RendererWidget + 'static> Hosted<W> {
         if request {
             ui.request_focus(id);
         }
-        resp.hovered = ui.is_hovered(id);
-        resp.focused = ui.is_focused(id);
+        resp.sync_interaction(ui, id);
         resp
     }
 }
+
+leaf_component!(Hosted<W> => Response where W: RendererWidget + 'static);
 
 impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
     crate::widget::keyed_spec!(HostedWidget<W> => Response);
@@ -532,7 +497,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
             widget.semantic_revision.set(None);
             widget.instance = widget.instance.wrapping_add(1);
             widget.services_installed = false;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         let mut style = self.style;
         if self.freeze_size
@@ -546,8 +511,8 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
             style.shrink = 0.;
         }
         dirty |= widget.style.update(style);
-        dirty.update(&mut widget.aria_label, self.aria_label, DirtyFlags::ACCESS);
-        dirty.update(&mut widget.revision, self.revision, DirtyFlags::PAINT);
+        dirty |= update_fields!(widget, self, ACCESS => aria_label);
+        dirty |= update_fields!(widget, self, PAINT => revision);
         (dirty, Response::idle(!self.style.disabled))
     }
 }
@@ -556,15 +521,5 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
 /// `EditorWidget`) directly inside the `plico-tree` layout.
 #[inline]
 pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W> {
-    Hosted {
-        aria_label: None,
-        key: None,
-        inner: Rc::clone(widget),
-        style: BoxStyle::default(),
-        revision: 0,
-        request_focus: false,
-        freeze_size: false,
-        rebuild_on_focus: false,
-        observe_layout: None,
-    }
+    Hosted::with_defaults(Rc::clone(widget))
 }

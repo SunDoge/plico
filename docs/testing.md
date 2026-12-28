@@ -21,6 +21,11 @@ require a unique match in the exposed semantic tree. Use
 use `ui.click_point(x, y)` or `ui.dispatch_event(event)`. Each dispatch prepares
 input and renders one frame. Use `ui.send_event(event)` for raw host input.
 
+Use the same `plico_desktop::testing::Target` for a command and a window extension.
+For example, `Target::new("button", "Save").nth(1)` selects the second exposed
+Save button. Pass the target by reference to `cx.semantic_node(window, &target)`
+or `cx.click(window, &target)`. With no `.nth(...)`, ambiguous matches fail.
+
 ## Motion trajectories
 
 Use `TreeTester::trace_motion` to observe layout, semantics, or paint at
@@ -278,12 +283,27 @@ than a positive threshold. This keeps whole images out of the VM.
 Use `TreeTester` for input, retained semantics and virtual time.
 
 ```rust,ignore
-use plico_tree::{Size, TreeTester};
-let mut ui = TreeTester::with_viewport(MyView::default(), Size::new(820., 480.));
+use plico_tree::TreeTester;
+let mut ui = TreeTester::with_viewport(MyView::default(), (820., 480.));
 ui.click_button("Increment");
 assert_eq!(ui.view().count, 1);
 ui.advance(std::time::Duration::from_millis(200));
 let semantics = ui.semantics();
+```
+
+For a single test, use `TreeTester::render((w, h), |ui| …)` for a stateless
+fixture or pass an initial model to `render_with`. The model survives each
+frame. Both helpers mount the same retained tree as an application.
+
+```rust,ignore
+use plico_tree::testing::prelude::*;
+let mut test = TreeTester::render_with((240., 80.), 0, |count, ui| {
+    if button("Increment").show(ui).clicked() {
+        *count += 1;
+    }
+});
+test.click_button("Increment");
+assert_eq!(test.view().model, 1);
 ```
 
 ### Feedback while developing a desktop component

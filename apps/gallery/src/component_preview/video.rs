@@ -31,6 +31,7 @@ pub(super) use backend::preview;
         any(target_os = "linux", target_os = "macos", target_os = "windows")
     )
 ))]
+#[rustfmt::skip]
 fn picture(ui: &mut plico_tree::Ui<'_>, frame: Option<&plico::Bitmap>) {
     use plico_tree::prelude::*;
     use std::sync::OnceLock;
@@ -38,9 +39,5 @@ fn picture(ui: &mut plico_tree::Ui<'_>, frame: Option<&plico::Bitmap>) {
     static POSTER: OnceLock<plico::Bitmap> = OnceLock::new();
     bitmap(frame.unwrap_or_else(|| {
         POSTER.get_or_init(|| plico::Bitmap::from_rgba(1, 1, vec![0, 0, 0, 255]).unwrap())
-    }))
-    .size(320., 180.)
-    .radius(8.)
-    .aria_label("RGB film")
-    .show(ui);
+    })).size(320., 180.).radius(8.).aria_label("RGB film").show(ui);
 }

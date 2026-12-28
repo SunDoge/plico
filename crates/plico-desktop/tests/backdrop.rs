@@ -1,37 +1,19 @@
-use plico::materials::BackdropBlur;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 struct Demo {
     blur: f32,
     shift: f32,
 }
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .size(200., 140.)
-            .background(Color::Literal(0xee2222))
-            .show(ui, |ui| {
-                box_()
-                    .absolute(100. + self.shift, 0.)
-                    .size(100., 140.)
-                    .background(Color::Literal(0x2244ee))
-                    .show(ui);
-                backdrop_blur(BackdropBlur {
-                    radius: self.blur,
-                    ..Default::default()
-                })
-                .absolute(40., 20.)
-                .size(120., 100.)
-                .radius(20.)
-                .show(ui)
-                .unwrap();
-                box_()
-                    .absolute(96., 60.)
-                    .size(8., 8.)
-                    .background(Color::Literal(0x00ee00))
-                    .show(ui);
-            });
+        column().size(200., 140.).background(Color::Literal(0xee2222)).show(ui, |ui| {
+            box_().absolute(100. + self.shift, 0.).size(100., 140.).background(Color::Literal(0x2244ee)).show(ui);
+            backdrop_blur(BackdropBlur {
+                radius: self.blur,
+                ..Default::default()
+            }).absolute(40., 20.).size(120., 100.).radius(20.).show(ui).unwrap();
+            box_().absolute(96., 60.).square(8.).background(Color::Literal(0x00ee00)).show(ui);
+        });
     }
 }
 
@@ -50,9 +32,11 @@ fn blur_filters_only_prior_pixels_and_respects_panel_clip_at_two_scales() {
         });
         let mut tcx = TextContext::new();
         let blurred = scene(&mut source, &mut tcx, scale);
-        assert!(blurred.flattened().commands.iter().any(|command| {
-            matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
-        }));
+        plico_renderer::assert_draws!(
+            blurred,
+            PaintCommand::Shader { effect, .. }
+                if effect.reads_backdrop()
+        );
         source.update(|view| view.blur = 0.);
         let sharp = scene(&mut source, &mut tcx, scale);
         assert_eq!(source.tree.last_layout_runs(), 0);
@@ -97,13 +81,11 @@ fn idle_scene_is_reused_and_moving_background_invalidates_it() {
     let b = scene(&mut source, &mut tcx, 1.);
     let fragment = |scene: &Scene| {
         scene
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                PaintCommand::Fragment { scene, .. } => Some(scene.commands.as_ptr()),
-                _ => None,
-            })
+            .fragments()
+            .next()
             .expect("retained root fragment")
+            .commands
+            .as_ptr()
     };
     assert_eq!(fragment(&a), fragment(&b));
     assert_eq!(source.tree.last_paint_runs(), 0);
