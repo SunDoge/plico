@@ -131,3 +131,26 @@ fn accordion_focus_ring_inside_clip() -> bool {
     }
     true
 }
+
+#[test]
+fn kubai_motion_is_local_and_reversible() -> bool {
+    if !mount_preview("icons--kubai") { return false; }
+    resize(410, 260);
+    move_pointer(0.0, 0.0);
+    settle();
+    let _ = screenshot(1.0);
+    save_frame(0);
+    let line = control("img", "Line folder");
+    let duo = control("img", "Duotone folder");
+    let layered = control("img", "Layered folder");
+    hover_node(layered);
+    advance(125000000);
+    let _ = screenshot(1.0);
+    if artwork_diff(0, layered) == 0 || artwork_diff(0, line) != 0 || artwork_diff(0, duo) != 0 {
+        return false;
+    }
+    move_pointer(0.0, 0.0);
+    settle();
+    let _ = screenshot(1.0);
+    artwork_diff(0, layered) == 0
+}

@@ -46,8 +46,7 @@ fn selected_date(id: str) -> bool {
 
 #[test]
 fn gallery_date_picker_closes_and_restores_focus() -> bool {
-    mount_gallery();
-    click("treeitem", "Calendar");
+    gallery_page("Calendar");
     if labels_by_role("table").join(",") != "October 2026,October 2026" { return false; }
     click_nth("button", "Next month", 0);
     if labels_by_role("table").join(",") != "November 2026,October 2026" { return false; }
@@ -60,8 +59,8 @@ fn gallery_date_picker_closes_and_restores_focus() -> bool {
     if !visible("dialog", "Oct 2, 2026") { return false; }
     semantic_click_nth("button", "October 2, 2026", 1);
     if !selected_date(id) { return false; }
-    click("treeitem", "Workspace");
-    click("treeitem", "Calendar");
+    open_gallery_page("Workspace");
+    open_gallery_page("Calendar");
     labels_by_role("table").join(",") == "November 2026,October 2026" && visible("button", "Oct 2, 2026")
 }
 

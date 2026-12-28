@@ -74,6 +74,7 @@ winit = { version = "=0.31.0-beta.4", default-features = false }
 plico = { path = "crates/plico" }
 plico-tree = { path = "crates/plico-tree" }
 plico-ui = { path = "crates/plico-ui" }
+plico-kubai = { path = "crates/plico-kubai", default-features = false }
 plico-sakuga = { path = "crates/plico-sakuga" }
 plico-cache = { path = "crates/plico-cache" }
 plico-text = { path = "crates/plico-text" }

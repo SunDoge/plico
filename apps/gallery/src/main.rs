@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use plico::Route;
+
     #[derive(usage_rs::Cli)]
     struct Options {
         #[usage(long)]
@@ -7,6 +9,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         /// Show a single registered component preview or variant by slug.
         #[usage(long)]
         component: Option<String>,
+        /// Open a Gallery page by route id, keeping the sidebar and page controls.
+        #[usage(long)]
+        page: Option<String>,
         #[usage(long)]
         capture: Option<std::path::PathBuf>,
         /// Export scripted virtual-time frames to H.264 MP4.
@@ -34,6 +39,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if options.capture.is_some() && options.record.is_some() {
         return Err("--capture and --record are mutually exclusive".into());
     }
+    if options.page.is_some() && options.component.is_some() {
+        return Err("--page and --component are mutually exclusive".into());
+    }
+    let page = options
+        .page
+        .as_deref()
+        .map(|id| gallery::Page::from_id(id).ok_or_else(|| format!("unknown Gallery page {id:?}")))
+        .transpose()?;
+    let open = |mut gallery: gallery::retained_gallery::RetainedGallery| {
+        if let Some(page) = page {
+            gallery.shell.navigation.go(page);
+        }
+        gallery
+    };
     #[cfg(not(any(feature = "desktop", feature = "wgpu")))]
     if options.record.is_some() || options.capture.is_some() || options.scenario.is_some() {
         return Err("scenario capture requires the gallery desktop or wgpu feature".into());
@@ -59,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(component) = component {
             scenario.record_tree_mp4(output, options.fps, |state| state.preview(component))?;
         } else {
-            scenario.record_tree_mp4(output, options.fps, |state| state.gallery())?;
+            scenario.record_tree_mp4(output, options.fps, |state| open(state.gallery()))?;
         }
         return Ok(());
     }
@@ -78,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             captured = Some(if let Some(component) = component {
                 scenario.render_tree_in(&mut session, |state| state.preview(component))?
             } else {
-                scenario.render_tree_in(&mut session, |state| state.gallery())?
+                scenario.render_tree_in(&mut session, |state| open(state.gallery()))?
             });
         }
         captured
@@ -145,7 +164,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
     } else {
         Box::new(plico_tree::TreeSource::with_clock(
-            gallery::retained_gallery::RetainedGallery::default(),
+            open(gallery::retained_gallery::RetainedGallery::default()),
             plico::SystemClock::default(),
         ))
     };

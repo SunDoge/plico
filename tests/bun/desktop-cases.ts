@@ -13,7 +13,18 @@ export const uiCases: Selection[] = [
   {
     title: "component composition, retained work and allocation budgets",
     package: "plico-tree",
-    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "virtual_list" }, { example: "allocations" }],
+    targets: ["lib", { test: "closed_loop" }, { test: "component" }, { test: "virtual_list" }, { example: "allocations" }],
+  },
+  {
+    title: "SVG filter coverage and compatibility with resvg",
+    package: "plico-renderer",
+    targets: ["lib"],
+    args: ["svg::raster::"],
+  },
+  {
+    title: "Kubai motion, retained artwork and Layered raster fidelity",
+    package: "plico-kubai",
+    targets: [{ test: "icons" }],
   },
   {
     title: "Sakuga controlled values, sibling identity and custom triggers",

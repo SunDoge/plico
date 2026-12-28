@@ -1,0 +1,18 @@
+[package]
+name = "plico-kubai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Retained, animated Kubai icons for Plico Tree"
+
+[dependencies]
+kubai-icons = "=0.36.0"
+kurbo.workspace = true
+plico.workspace = true
+plico-renderer.workspace = true
+plico-tree.workspace = true
+taffy.workspace = true
+
+[dev-dependencies]
+plico-renderer = { workspace = true, features = ["svg-raster"] }
+resvg = { version = "0.48.1", default-features = false }

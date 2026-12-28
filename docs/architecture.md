@@ -26,6 +26,8 @@
 - 依赖变化查 `reports/ui-dependencies.json` 和相同目标下的 `cargo tree -p 包名 --target 目标 -e normal,build -i 依赖名`。用 `cargo build --locked --timings` 配合具体包和构建配置定位耗时。不要把热缓存命中当作冷编译改善。
 - Linux x86-64 的普通控件、容器、分段选择、Nova、纯文字侧栏分组、树叶节点、数据表和固定行高列表探针各限制在 3 MiB，增加 15 个列表调用点最多增长 128 KiB。探针分别链接，覆盖声明和完整 CPU 帧。用 GNU nm 检查 SVG、WebP、列表动画、WGSL 解析、玻璃绘制、行内链接和状态编解码符号，显式启用的对照用例也必须检出。结果写入 `reports/widget-linkage.json`。
 - [Sakuga](../crates/plico-sakuga/README.md) 独立于 `plico-ui`。链接检查分别构建默认和启用 `lettering` 的单控件程序，逐个验证 SVG、WebP 解码符号与内嵌资源。只有开关需要动画图集。
+- 启用 `plico-renderer/svg-raster` 的后端通过 `SvgImage::parse` 或 `SvgDocument::new` 自动选择光栅化路径。标准投影 `feDropShadow`、以 `SourceAlpha` 为输入的高斯模糊和部分 sRGB 边缘滤镜可只模糊有效区域的透明度，合成时再着色。识别依据是滤镜操作和输入关系。其他滤镜交给 resvg。运行 `cargo test --locked --release -p plico-renderer --features svg-raster --lib bench_svg_filters -- --ignored --nocapture` 可对比同一已解析文档的 CPU 光栅化耗时。
+- [Kubai](../crates/plico-kubai/README.md) 的 Layered 图标使用通用 SVG 路径。确定不生成滤镜的 Line 和 Duotone 使用 `SvgDocument::unfiltered`，让链接器裁掉上述优化代码。链接检查分别验证各系列只保留被引用的具名图标和所需的光栅化路径。
 - 桌面宿主在类型擦除前选择可选能力。默认的 `TreeSource::new` 和 `with_clock` 支持持久化扩展。没有扩展的 `run_tree` 和 `run_tree_with_services` 使用临时帧源，保留树内命名状态，省去保存和恢复快照的入口。自定义帧源默认支持截图，多窗口入口也会保留截图处理。
 - 预算变更需要说明新增能力，提交同工具链、同目标和同特性下的对照数据。若只是多出依赖，先检查默认 feature、共享代码中的强引用和重复单态化。不得用减少样本或删除正向用例来换取通过。
 

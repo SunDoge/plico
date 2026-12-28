@@ -80,7 +80,18 @@ fn press_to(input_name: str, role_name: str, target_name: str) -> bool {
 
 fn gallery_page(route_name: str) {
     mount_gallery();
-    click("treeitem",route_name);
+    open_gallery_page(route_name);
+}
+
+// Keep real pointer clicks as the Gallery grows past the navigation viewport.
+fn open_gallery_page(route_name: str) {
+    let tree = control("tree", "Navigation");
+    let item = control("treeitem", route_name);
+    if item.top < tree.top || item.bottom > tree.bottom {
+        scroll_at(tree.center_x, tree.center_y, 0.0, item.center_y - tree.center_y);
+        advance(300000000);
+    }
+    click("treeitem", route_name);
 }
 
 fn settled_click(role_name: str, target_name: str) {

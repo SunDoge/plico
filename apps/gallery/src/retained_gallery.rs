@@ -231,6 +231,7 @@ impl RetainedGallery {
             Page::ComponentKit => self.component_kit.show_retained(ui),
             Page::CuiShowcase => self.cui_showcase.show_retained(ui),
             Page::SakugaVfx => crate::sakuga::retained_page(ui),
+            Page::KubaiIcons => crate::kubai::show(ui, language, collapsed),
             Page::Images => {
                 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
                 self.images.show(ui, language);

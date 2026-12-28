@@ -23,6 +23,7 @@ pub(crate) const SECTIONS: &[(&str, &str, &[Page])] = &[
             Page::LiquidGlassShowcase,
             Page::MotionWall,
             Page::SakugaVfx,
+            Page::KubaiIcons,
             Page::Effects,
             Page::Glass,
             Page::ShaderPlayground,
@@ -187,7 +188,7 @@ pub(crate) fn route_icon(page: Page) -> &'static SvgAsset {
         Controls | Localization => &icons::SLIDERS_HORIZONTAL,
         Lists | DataTable | TreeView => &icons::LIST,
         Charts | Patterns | InteractionStudio | ComponentKit | CuiShowcase | NodeEditor
-        | Images => &icons::LAYERS,
+        | Images | KubaiIcons => &icons::LAYERS,
         LiquidGlass | LiquidGlassShowcase | MotionWall | SakugaVfx | Effects | ShaderPlayground
         | Motion | Glass | BlackHole => &icons::SPARKLES,
         Markdown | DiffViewer => &icons::MESSAGE_SQUARE,

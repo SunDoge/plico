@@ -164,10 +164,9 @@ PANEL_CASES = STRETCH_CASES | {"glass_button", "glass_panel", "glass_toolbar", "
 WGSL_CASES = PANEL_CASES | {"glass_tabs", "shader"}
 
 
-def libraries(lettering):
+def library_flags(*packages):
     build = subprocess.run(
-        ["cargo", "build", "--locked", "--release", "--timings", "--lib", "-p", "plico-material", "-p", "plico-ui",
-         "-p", "plico-sakuga", *(["--features", "plico-sakuga/lettering"] if lettering else []),
+        ["cargo", "build", "--locked", "--release", "--timings", "--lib", *packages,
          "--message-format=json-render-diagnostics"],
         cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True,
     )
@@ -181,18 +180,28 @@ def libraries(lettering):
         for path in map(Path, msg["filenames"]):
             if path.suffix in (".rlib", ".so"):
                 directories.add(path.parent)
-            if name in ("plico", "plico_tree", "plico_material", "plico_ui", "plico_sakuga") and path.suffix == ".rlib":
+            if name in ("plico", "plico_tree", "plico_material", "plico_ui", "plico_sakuga", "plico_kubai") and path.suffix == ".rlib":
                 paths[name] = path
-    return paths, directories
-
-
-def probe(*, lettering):
-    libs, directories = libraries(lettering)
     flags = []
     for directory in sorted(directories):
         flags += ["-L", f"dependency={directory}"]
-    for name, path in libs.items():
+    for name, path in paths.items():
         flags += ["--extern", f"{name}={path}"]
+    return flags
+
+
+def link(binary, flags, source):
+    subprocess.run(
+        ["rustc", "--edition=2024", "-O", *flags, "-", "-o", binary],
+        cwd=ROOT, input=source, text=True, check=True,
+    )
+    subprocess.run([binary], check=True)
+    return subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
+
+
+def probe(*, lettering):
+    flags = library_flags("-p", "plico-material", "-p", "plico-ui", "-p", "plico-sakuga",
+                          *(["--features", "plico-sakuga/lettering"] if lettering else []))
     assets = {p.name: p.read_bytes() for p in (ROOT / "crates/plico-sakuga/assets").iterdir() if p.is_file()}
     results = {}
     with tempfile.TemporaryDirectory() as directory:
@@ -220,12 +229,7 @@ def probe(*, lettering):
                 use plico_material as m3;
                 fn main() {{ {program} }}
             """
-            subprocess.run(
-                ["rustc", "--edition=2024", "-O", *flags, "-", "-o", binary],
-                cwd=ROOT, input=source, text=True, check=True,
-            )
-            subprocess.run([binary], check=True)
-            symbols = subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
+            symbols = link(binary, flags, source)
             # Generic Vec and HashMap code can mention usvg as a type argument
             # after code folding. Only count functions owned by the parser.
             svg = re.search(r"^[\da-fA-F]+ [Tt] <?usvg::parser::", symbols, re.M) is not None
@@ -269,10 +273,38 @@ def probe(*, lettering):
     return results
 
 
+def kubai_probes():
+    # Isolate svg-raster from the CPU-only decoder probes above.
+    flags = library_flags("-p", "plico-kubai", "--features", "plico-renderer/svg-raster")
+    results = {}
+    with tempfile.TemporaryDirectory() as directory:
+        for family in ("line", "duotone", "layered"):
+            name = f"kubai_{family}"
+            binary = Path(directory) / name
+            symbols = link(binary, flags, f"""
+                use plico_tree::prelude::*;
+                fn main() {{
+                    let frame = plico_tree::TreeTester::render((24., 24.), |ui| {{
+                        plico_kubai::icon(plico_kubai::{family}::folder()).show(ui);
+                    }});
+                    std::hint::black_box(frame);
+                }}
+            """)
+            icons = set(re.findall(r"kubai_icons::(\w+)::icons_gen::(\w+)::ICON\b", symbols))
+            filters = "plico_renderer::svg::raster::render" in symbols
+            if icons != {(family, "folder")} or filters != (family == "layered"):
+                raise SystemExit(f"{name} linked {len(icons)} icons, SVG coverage rasterizer={filters}")
+            subprocess.run(["strip", binary], check=True)
+            results[name] = dict(icons=len(icons), svg_filters=filters, stripped_bytes=binary.stat().st_size)
+            print(name, results[name])
+    return results
+
+
 def main():
     results = probe(lettering=False)
     full = probe(lettering=True)
     results.update({f"{name}_lettering": result for name, result in full.items()})
+    results.update(kubai_probes())
     # Measure within one build so compiler, standard library and linker costs cancel.
     growth = results["many"]["stripped_bytes"] - results["fixed"]["stripped_bytes"]
     report = ROOT / "reports" / "widget-linkage.json"

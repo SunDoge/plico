@@ -232,3 +232,17 @@ liquid-glass-showcase = 液态玻璃展示
 liquid-glass-autoplay = 自动播放动画
 
 component-browser = 组件浏览器
+
+kubai-icons = Kubai 图标
+kubai-play = 全部播放
+kubai-folder = 文件夹
+kubai-lock = 锁
+kubai-copy = 复制
+kubai-settings = 设置
+kubai-bell = 通知
+kubai-trash = 回收站
+kubai-line = Line 线条样式
+kubai-palette = Layered 配色
+kubai-soft = 柔和色
+kubai-toggle = 切换按钮
+kubai-bookmark = 书签

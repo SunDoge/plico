@@ -235,3 +235,17 @@ liquid-glass-showcase = Liquid Glass Showcase
 liquid-glass-autoplay = Autoplay animations
 
 component-browser = Component browser
+
+kubai-icons = Kubai Icons
+kubai-play = Play all
+kubai-folder = Folder
+kubai-lock = Lock
+kubai-copy = Copy
+kubai-settings = Settings
+kubai-bell = Bell
+kubai-trash = Trash
+kubai-line = Line style
+kubai-palette = Layered palette
+kubai-soft = Soft colors
+kubai-toggle = Toggle button
+kubai-bookmark = Bookmark
