@@ -178,7 +178,13 @@ impl Widget for NumericTextWidget {
         let progress = if let Some(position) = flight.sampled {
             position
         } else {
-            let (progress, moving) = cx.sample_animation(&mut flight.channel, 1., flight.animation);
+            // With reduced motion the branch below uses this channel for
+            // opacity alone. Keep its clock running while suppressing travel.
+            let timing = Animation {
+                non_motion: true,
+                ..flight.animation
+            };
+            let (progress, moving) = cx.sample_animation(&mut flight.channel, 1., timing);
             if !moving {
                 *replacement = None;
                 scene.append_cached_scene((*current_scene).clone(), Affine::IDENTITY);
@@ -442,6 +448,27 @@ impl NumericText<'_> {
 mod tests {
     use super::*;
     use plico::Easing;
+
+    #[test]
+    fn reduced_motion_crossfades_without_rolling_or_rescheduling_after_settle() {
+        let mut tester = crate::TreeTester::render_with((180., 60.), "120 ms", |value, ui| {
+            numeric_text(value, false)
+                .animation(Animation::tween(Duration::from_millis(200), Easing::Linear))
+                .show(ui);
+        });
+        tester.set_reduced_motion(true);
+        tester.set_model("130 ms");
+        tester.advance(Duration::from_millis(100));
+        let alphas = tester.scene.collect_commands(|command| match command {
+            plico_renderer::PaintCommand::PushLayer { alpha, .. } if *alpha < 1. => Some(*alpha),
+            _ => None,
+        });
+        assert_eq!(alphas, [0.5, 0.5]);
+        assert_eq!(tester.source.tree.last_layout_runs(), 0);
+        assert!(tester.frame_pending());
+        tester.advance(Duration::from_millis(100));
+        assert!(!tester.frame_pending());
+    }
 
     #[test]
     fn explicit_roll_is_seekable_without_replaying_the_previous_value() {
