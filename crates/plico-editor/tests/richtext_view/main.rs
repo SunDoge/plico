@@ -10,10 +10,9 @@ use plico_editor::richtext::{
     Attachment, Attributes, Document, InlineFormat, ListKind, Paragraph, ParagraphStyle,
     RichTextEditor, Run, Text,
 };
-use plico_renderer::testing::draw_frame;
 use plico_renderer::{
     FrameSource, ImeEvent, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
-    Widget, WidgetGeometry, WidgetHarness, WidgetRasterImage,
+    Widget, WidgetGeometry, WidgetHarness, WidgetRasterImage, testing::draw_frame,
 };
 use plico_tree::{
     TreeSource, TreeView, Ui,
@@ -76,20 +75,12 @@ struct Host {
 }
 
 impl TreeView for Host {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().show(ui, |ui| {
-            button_base("Format")
-                .width(84.)
-                .height(32.)
-                .keep_pointer_focus()
-                .show(ui);
-            hosted(&self.editor)
-                .aria_label("Note")
-                .width(360.)
-                .height(160.)
-                .revision(self.revision)
-                .show(ui);
-            button_base("After").width(84.).height(32.).show(ui);
+            button_base("Format").size(84., 32.).keep_pointer_focus().show(ui);
+            hosted(&self.editor).aria_label("Note").size(360., 160.).revision(self.revision).show(ui);
+            button_base("After").size(84., 32.).show(ui);
         });
     }
 }

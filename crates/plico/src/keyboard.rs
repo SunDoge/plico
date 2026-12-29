@@ -40,36 +40,35 @@ impl Modifiers {
         Self::CONTROL
     };
 
-    /// Whether Shift is held.
-    pub const fn shift(self) -> bool {
-        self.contains(Self::SHIFT)
+    /// Collect the four logical modifiers after the platform has resolved
+    /// left/right keys and mapped Option / Command / Super.
+    pub fn from_pressed(shift: bool, control: bool, alt: bool, meta: bool) -> Self {
+        let mut modifiers = Self::empty();
+        modifiers.set(Self::SHIFT, shift);
+        modifiers.set(Self::CONTROL, control);
+        modifiers.set(Self::ALT, alt);
+        modifiers.set(Self::META, meta);
+        modifiers
     }
 
-    /// Whether Control is held.
-    pub const fn control(self) -> bool {
-        self.contains(Self::CONTROL)
-    }
-
-    /// Whether Alt/Option is held.
-    pub const fn alt(self) -> bool {
-        self.contains(Self::ALT)
-    }
-
-    /// Whether Meta/Command/Windows is held.
-    pub const fn meta(self) -> bool {
-        self.contains(Self::META)
+    crate::field_getters! {
+        const (self);
+        /// Whether Shift is held.
+        shift: bool => self.contains(Self::SHIFT),
+        /// Whether Control is held.
+        control: bool => self.contains(Self::CONTROL),
+        /// Whether Alt/Option is held.
+        alt: bool => self.contains(Self::ALT),
+        /// Whether Meta/Command/Windows is held.
+        meta: bool => self.contains(Self::META),
     }
 
     /// Platform primary shortcut modifier (Ctrl or Meta), excluding AltGr.
     pub const fn primary_shortcut(self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            self.meta() && !self.control() && !self.alt()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            self.control() && !self.meta() && !self.alt()
-        }
+        const MASK: Modifiers = Modifiers::CONTROL
+            .union(Modifiers::META)
+            .union(Modifiers::ALT);
+        self.intersection(MASK).bits() == Self::PRIMARY.bits()
     }
 }
 
@@ -84,6 +83,13 @@ pub enum KeyPhase {
     Down,
     /// Key was released.
     Up,
+}
+
+impl KeyPhase {
+    /// Resolve an explicit pressed flag.
+    pub const fn from_pressed(pressed: bool) -> Self {
+        if pressed { Self::Down } else { Self::Up }
+    }
 }
 
 #[cfg_attr(
@@ -164,6 +170,47 @@ pub enum StandardShortcut {
 }
 
 impl KeyEvent {
+    /// Non-printing editing and navigation keys whose logical and physical
+    /// names coincide. Function, modifier and media keys are handled by the consumer.
+    pub const EDITING_KEYS: &[&str] = &[
+        "Enter",
+        "Tab",
+        "Escape",
+        "Backspace",
+        "Delete",
+        "Insert",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+    ];
+
+    /// A key down (including an auto-repeat) with no modifiers held.
+    pub fn is_plain_press(&self) -> bool {
+        self.phase == KeyPhase::Down && self.modifiers.is_empty()
+    }
+
+    /// Enter and both spellings of the space key activate standard controls.
+    pub fn is_activation_key(&self) -> bool {
+        matches!(self.key.as_str(), "Enter" | " " | "Space")
+    }
+
+    /// A single, non-control Unicode scalar from the logical key. This ignores
+    /// modifiers and does not turn named keys or IME commits into characters.
+    pub fn character(&self) -> Option<char> {
+        self.key.parse::<char>().ok().filter(|ch| !ch.is_control())
+    }
+
+    /// Supply the physical code without changing the logical key or layout.
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = code.into();
+        self
+    }
+
     /// Construct a logical key transition without committed text or a physical
     /// code. Recipe runners, synthetic navigation buttons and test hosts use
     /// this so they share the same defaults instead of hand-building events.

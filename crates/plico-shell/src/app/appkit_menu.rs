@@ -1,6 +1,5 @@
 //! AppKit menu tracking at a point in the owning view, as in MyGO's Darwin host.
-use crate::ContextMenuItem;
-use crate::effect::MenuShortcut;
+use crate::{ContextMenuItem, effect::MenuShortcut};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
@@ -200,9 +199,8 @@ impl super::native::Desktop {
                 id,
                 selection
                     .map(crate::EffectResult::ContextMenuSelection)
-                    .unwrap_or_else(|message| crate::EffectResult::Error {
-                        code: crate::EffectErrorCode::PlatformFailure,
-                        message,
+                    .unwrap_or_else(|message| {
+                        crate::EffectErrorCode::PlatformFailure.with_message(message)
                     }),
             );
             self.driver.request_redraw(requester);

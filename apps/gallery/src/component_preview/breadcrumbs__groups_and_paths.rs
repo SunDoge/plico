@@ -16,7 +16,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         |(rtl, [mail, calendar, messages], depth), ui| {
             column().width_full().gap(12.).show(ui, |ui| {
                 checkbox("Right to left", &mut *rtl).show(ui);
-                let direction = if *rtl { Direction::Rtl } else { Direction::Ltr };
+                let direction = Direction::from_rtl(*rtl);
                 ui.provide(direction, |ui| {
                     column().direction(direction).width_full().gap(12.).show(ui, |ui| {
                         checkbox_group(

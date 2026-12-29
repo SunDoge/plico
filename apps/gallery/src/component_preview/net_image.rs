@@ -1,8 +1,6 @@
 //! Show a host-provided photograph, a fresh cache hit, or its pending placeholder.
 //! @family Content
 
-use std::time::Duration;
-
 use crate::demo_photos::SHORE;
 use plico_tree::prelude::*;
 
@@ -10,8 +8,8 @@ use super::support::photos::thumbnail;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || (None::<Option<Duration>>, false),
+    ui.local_value(
+        (None::<Option<Duration>>, false),
         |(arrival, no_fade), ui| {
             let previous = (*arrival, *no_fade);
             column().gap(8.).align(Align::Start).show(ui, |ui| {
@@ -19,12 +17,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     if button("Load photo").show(ui).clicked() {
                         *arrival = Some(Some(ui.now()));
                     }
-                    if button("Use cached photo").show(ui).clicked() {
-                        *arrival = Some(None);
-                    }
-                    if button("Clear").show(ui).clicked() {
-                        *arrival = None;
-                    }
+                    button("Use cached photo").on_click(|| *arrival = Some(None)).show(ui);
+                    button("Clear").on_click(|| *arrival = None).show(ui);
                 });
                 checkbox("Skip fade", &mut *no_fade).show(ui);
                 let source = arrival.map(|arrived_at| NetImageSource {
@@ -50,9 +44,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     },
                 );
             });
-            if (*arrival, *no_fade) != previous {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if((*arrival, *no_fade) != previous);
         },
     );
 }

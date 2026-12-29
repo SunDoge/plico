@@ -59,7 +59,7 @@ fn snaps_tiles_to_pixels_and_clips_rotated_drawings() {
                     false
                 },
             )
-            .size(104., 104.)
+            .square(104.)
             .background(Color::Literal(0x000000))
             .show(ui);
         })

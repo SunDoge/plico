@@ -1,12 +1,11 @@
 //! Tabs and segmented controls share MyGO's roving focus and selection behavior.
 //! Reference: ui/base.go, ui/tabs.go and ui/toggle.go, e577a4d7 (MIT; licenses/MyGo-MIT.txt).
 
+use crate::widget::prelude::*;
 use plico::Direction;
-use plico_renderer::SemanticRole;
 
 use crate::{
-    DirtyFlags, Ui,
-    style::{Align, Color, Elevation, Justify},
+    style::Elevation,
     widgets::{Button, Flex, box_, button::ChoiceNavigation, button_base, column, row, text},
 };
 
@@ -57,6 +56,10 @@ impl<'a> Selection<'a> {
         aria_label(label: &'a str);
         /// Indices skipped by pointer and keyboard navigation.
         disabled_indices(disabled: &'a [usize]) => disabled = disabled;
+        /// Keep the shared, paint-only sliding indicator with custom tab content.
+        with_underline() => custom_underline = true;
+        /// Share the available width equally, truncating long labels.
+        fill_equally() => equal = true;
     }
 
     /// Give tabs a continuous pill track and a raised selected item.
@@ -75,37 +78,21 @@ impl<'a> Selection<'a> {
         self
     }
 
-    /// Keep the shared, paint-only sliding indicator with custom tab content.
-    pub fn with_underline(mut self) -> Self {
-        self.custom_underline = true;
-        self
-    }
-
-    /// Share the available width equally, truncating long labels.
-    pub fn fill_equally(mut self) -> Self {
-        self.equal = true;
-        self
-    }
-
     /// Render the themed group and report a committed change.
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         let theme = *ui.theme();
         let metrics = theme.metrics;
         let spacing = f32::from(metrics.spacing);
         let appearance = self.appearance;
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let track = match appearance {
             Appearance::Underline => row().gap(spacing),
             Appearance::Pill => row().padding(3.).radius(999.).background(Color::Panel),
             Appearance::Segment => segment_track(theme),
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
-        };
-        let track = if self.equal {
-            track.width_full()
-        } else {
-            track
-        };
+        }
+        .when(self.equal, |track| track.width_full());
         ui.scope(|ui| {
             self.declare(
                 ui,
@@ -132,6 +119,7 @@ impl<'a> Selection<'a> {
         ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, underline, None))
     }
 
+    #[rustfmt::skip]
     fn declare(
         self,
         ui: &mut Ui<'_>,
@@ -148,23 +136,14 @@ impl<'a> Selection<'a> {
         let enabled = |index| !self.disabled.contains(&index);
         let previous = *self.value;
         let selected = previous.min(count - 1);
-        let selected = (selected..count)
-            .chain(0..selected)
-            .find(|&index| enabled(index));
+        let selected = (selected..count).chain(0..selected).find(|&index| enabled(index));
         let (group_role, item_role) = self.appearance.roles();
-        let track = track
-            .named_semantics(group_role, self.aria_label)
-            .align(Align::Stretch)
-            .shrink(0.);
-        let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
+        let track = track.named_semantics(group_role, self.aria_label).align(Align::Stretch).shrink(0.);
+        let rtl = ui.direction().is_rtl();
         let reverse_display =
             rtl && !matches!(self.appearance, Appearance::Radio { horizontal: false });
         let display_index = |index| {
-            if reverse_display {
-                count - 1 - index
-            } else {
-                index
-            }
+            if reverse_display { count - 1 - index } else { index }
         };
         let mut intent = None;
         let mut clicked = None;
@@ -178,10 +157,7 @@ impl<'a> Selection<'a> {
                 let label = self.labels[index];
                 let active = selected == Some(index);
                 let item = button_base(label).center();
-                let mut item = style_item(item, active)
-                    .key(index)
-                    .choice(item_role)
-                    .selected(active)
+                let mut item = style_item(item, active).key(index).choice(item_role).selected(active)
                     .disabled(!enabled(index));
                 if self.equal {
                     item = item.width(0.).min_width(0.).grow(1.).clip(true);
@@ -198,15 +174,11 @@ impl<'a> Selection<'a> {
                 }
             }
             let release = decoration.and_then(|layer| layer.above(ui));
-            let indicator = &mut ui
-                .current_widget_mut::<super::flex::FlexWidget>()
-                .expect("selection track is a Flex")
+            let indicator = &mut ui.current_widget_mut::<super::flex::FlexWidget>().expect("selection track is a Flex")
                 .underline;
             let paint_changed = if underline {
                 let target = selected.map(|index| ids[display_index(index)]);
-                indicator
-                    .get_or_insert_with(Default::default)
-                    .set_target(target)
+                indicator.get_or_insert_with(Default::default).set_target(target)
             } else {
                 indicator.take().is_some()
             };
@@ -225,20 +197,12 @@ impl<'a> Selection<'a> {
                 ChoiceNavigation::Up => ((index + count - 1) % count, true),
                 _ => ((index + 1) % count, false),
             };
-            (0..count)
-                .map(|offset| {
-                    if reverse {
-                        (start + count - offset) % count
-                    } else {
-                        (start + offset) % count
-                    }
-                })
-                .find(|&index| enabled(index))
+            (0..count).map(|offset| {
+                if reverse { (start + count - offset) % count } else { (start + offset) % count }
+            }).find(|&index| enabled(index))
         });
         let dropped = track.inner.1.and_then(|target| {
-            (0..count)
-                .filter(|&index| enabled(index))
-                .min_by_key(|&index| display_index(index).abs_diff(target))
+            (0..count).filter(|&index| enabled(index)).min_by_key(|&index| display_index(index).abs_diff(target))
         });
         let chosen = moved.or(dropped).or(clicked);
         if let Some(index) = chosen {
@@ -246,15 +210,15 @@ impl<'a> Selection<'a> {
         }
         let next = chosen.or(selected).unwrap_or(previous.min(count - 1));
         *self.value = next;
-        if next != previous {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(next != previous);
         next != previous
     }
 }
 
+leaf_component!(Selection<'_> => bool);
+
 /// The standard segmented surface for custom, value-keyed groups.
-pub fn segment_track(theme: plico::Theme) -> Flex {
+pub fn segment_track(theme: Theme) -> Flex {
     let metrics = theme.metrics;
     let inset = f32::from(metrics.spacing) * 0.5;
     row()
@@ -269,7 +233,7 @@ pub fn segment_track(theme: plico::Theme) -> Flex {
 }
 
 /// Style a button inside a segment track without changing its semantic role.
-pub fn segment_button(item: Button<'_>, active: bool, theme: plico::Theme) -> Button<'_> {
+pub fn segment_button(item: Button<'_>, active: bool, theme: Theme) -> Button<'_> {
     let metrics = theme.metrics;
     let spacing = f32::from(metrics.spacing);
     let inset = spacing * 0.5;
@@ -297,7 +261,7 @@ fn themed_item(
     item: Button<'_>,
     appearance: Appearance,
     active: bool,
-    theme: plico::Theme,
+    theme: Theme,
     direction: Direction,
 ) -> Button<'_> {
     let metrics = theme.metrics;
@@ -360,17 +324,7 @@ fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bo
 }
 
 pub(super) fn selection_shadow(opacity: f32) -> Elevation {
-    Elevation {
-        contact: Some(plico::BoxShadow {
-            offset_x: 0.,
-            offset_y: 1.,
-            blur: 2.,
-            spread: 0.,
-            opacity,
-            color: Color::Literal(0),
-        }),
-        ambient: None,
-    }
+    Elevation::contact(plico::BoxShadow::new([0., 1.], 2., opacity))
 }
 
 pub fn tabs<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {

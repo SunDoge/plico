@@ -4,18 +4,15 @@
 use plico::chart::{Side, Tick};
 
 use crate::{
-    BoxConstraints, Color, DirtyFlags, LayoutCx, PaintCx, Point, Scene, Size, Ui, Widget,
-    WidgetSpec,
+    BoxConstraints, Color, DirtyFlags, LayoutCx, Point, Size, Ui, Widget, WidgetSpec,
     widgets::{box_, column, row, text},
 };
 
+#[rustfmt::skip]
 pub(super) fn axis(ui: &mut Ui<'_>, side: Side, ticks: &[Tick], x: i16, y: i16) {
     let vertical = matches!(side, Side::Left | Side::Right);
     let position = |tick: &Tick| if vertical { 1. - tick.at } else { tick.at };
-    let mut labels: Vec<_> = ticks
-        .iter()
-        .filter(|tick| (-1e-4..=1.0001).contains(&position(tick)))
-        .collect();
+    let mut labels: Vec<_> = ticks.iter().filter(|tick| (-1e-4..=1.0001).contains(&position(tick))).collect();
     labels.sort_by(|a, b| position(a).total_cmp(&position(b)));
 
     let track = if vertical { column() } else { row() };
@@ -26,10 +23,7 @@ pub(super) fn axis(ui: &mut Ui<'_>, side: Side, ticks: &[Tick], x: i16, y: i16) 
             spacer(ui, vertical, offset - previous, (index, false));
             ui.keyed((index, true), |ui| {
                 ui.container(TickSlot(side), |ui| {
-                    text(tick.label.as_str())
-                        .font_size(11.)
-                        .color(Color::Muted)
-                        .show(ui);
+                    text(tick.label.as_str()).font_size(11.).color(Color::Muted).show(ui);
                 });
             });
             previous = offset;
@@ -55,14 +49,8 @@ impl Widget for TickSlot {
         let zero = taffy::Dimension::length(0.);
         let auto = taffy::Dimension::auto();
         let size = match self.0 {
-            Side::Left | Side::Right => taffy::Size {
-                width: auto,
-                height: zero,
-            },
-            Side::Top | Side::Bottom => taffy::Size {
-                width: zero,
-                height: auto,
-            },
+            Side::Left | Side::Right => crate::style::taffy_size(auto, zero),
+            Side::Top | Side::Bottom => crate::style::taffy_size(zero, auto),
         };
         taffy::Style {
             size,
@@ -93,12 +81,6 @@ impl Widget for TickSlot {
         cx.place_child(label, origin);
         size
     }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_children(scene);
-    }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for TickSlot {
@@ -109,6 +91,6 @@ impl WidgetSpec for TickSlot {
             return (DirtyFlags::empty(), ());
         }
         *widget = self;
-        (DirtyFlags::LAYOUT | DirtyFlags::PAINT, ())
+        (DirtyFlags::LAYOUT_PAINT, ())
     }
 }

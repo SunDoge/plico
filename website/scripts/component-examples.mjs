@@ -23,7 +23,7 @@ export async function readComponentExamples(directory) {
         description: header.match(/^\/\/![ \t]+([^@\s].*)/m)?.[1],
         family: header.match(/^\/\/![ \t]+@family[ \t]+([A-Za-z][A-Za-z ]*)/m)?.[1].trim(),
         tallPreview: /^\/\/![ \t]+@tall[ \t]*$/m.test(header),
-        source,
+        source: source.slice(header.length).trim(),
       };
     }));
   if (!examples.length) throw new Error(`No Gallery examples found in ${directory}`);

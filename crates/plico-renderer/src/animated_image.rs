@@ -3,7 +3,7 @@
 //! Decode on a worker, retain composited frames, and wake at `next_frame_after`.
 //! No wall clock, executor, thread, or rendering loop is created by this module.
 #![warn(missing_docs)]
-use crate::image::{DecodeLimits, RasterImage, memory_limit};
+use crate::image::{DecodeLimits, FrameSize, RasterImage, memory_limit};
 use image::{AnimationDecoder, ImageDecoder, metadata::LoopCount};
 use std::{io::Cursor, sync::Arc, time::Duration};
 
@@ -17,6 +17,21 @@ pub struct AnimationLimits {
     /// Maximum total retained, composited RGBA bytes.
     pub max_retained_bytes: u64,
 }
+impl AnimationLimits {
+    fn check_budget(self, frame: usize, total_bytes: u64) -> image::ImageResult<()> {
+        if frame >= self.max_frames || total_bytes > self.max_retained_bytes {
+            return Err(memory_limit());
+        }
+        Ok(())
+    }
+
+    fn checked_canvas(self, decoder: &mut dyn ImageDecoder) -> image::ImageResult<FrameSize> {
+        let size = self.image.apply(decoder)?;
+        self.check_budget(0, size.bytes)?;
+        Ok(size)
+    }
+}
+
 impl Default for AnimationLimits {
     fn default() -> Self {
         Self {
@@ -39,39 +54,29 @@ impl AnimatedImage {
     pub fn decode_webp(bytes: &[u8], limits: AnimationLimits) -> image::ImageResult<Self> {
         limits.image.check_input(bytes)?;
         let mut decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes))?;
-        let (width, height) = decoder.dimensions();
-        let frame_bytes = limits.image.check_dimensions(width, height)?;
-        if limits.max_frames == 0 || frame_bytes > limits.max_retained_bytes {
-            return Err(memory_limit());
-        }
         if !decoder.has_animation() {
+            let (width, height) = decoder.dimensions();
+            let byte_len = limits.image.check_dimensions(width, height)?;
+            limits.check_budget(0, byte_len)?;
             return Ok(Self {
-                frames: vec![Arc::new(RasterImage::decode_with_limits(
-                    bytes,
-                    limits.image,
-                )?)],
+                frames: vec![Arc::new(RasterImage::from_decoder(decoder, limits.image)?)],
                 ends: vec![Duration::from_millis(100)],
                 loops: LoopCount::Finite(std::num::NonZeroU32::new(1).unwrap()),
-                byte_len: frame_bytes,
+                byte_len,
             });
         }
+        let size = limits.checked_canvas(&mut decoder)?;
         // Explicit transparent canvas also enables disposal in image-webp.
         // The file background color is a viewer hint, not opaque UI content.
         decoder.set_background_color(image::Rgba([0, 0, 0, 0]))?;
         let loops = decoder.loop_count();
-        Self::collect(decoder.into_frames(), width, height, loops, limits)
+        Self::collect(decoder.into_frames(), size, loops, limits)
     }
     /// Decode composited GIF frames, preserving the file loop count and delays.
     pub fn decode_gif(bytes: &[u8], limits: AnimationLimits) -> image::ImageResult<Self> {
         limits.image.check_input(bytes)?;
         let mut decoder = image::codecs::gif::GifDecoder::new(Cursor::new(bytes))?;
-        let (width, height) = decoder.dimensions();
-        limits.image.check_dimensions(width, height)?;
-        let mut budget = image::Limits::default();
-        budget.max_image_width = Some(limits.image.max_dimension);
-        budget.max_image_height = Some(limits.image.max_dimension);
-        budget.max_alloc = Some(limits.image.max_rgba_bytes);
-        decoder.set_limits(budget)?;
+        let size = limits.checked_canvas(&mut decoder)?;
         // GIF repeat counts are additional plays; a missing loop extension is
         // Finite(0), meaning one play. image's generic conversion loses this distinction.
         let header = gif::DecodeOptions::new()
@@ -88,26 +93,22 @@ impl AnimatedImage {
                 LoopCount::Finite(std::num::NonZeroU32::new(u32::from(n) + 1).unwrap())
             }
         };
-        Self::collect(decoder.into_frames(), width, height, loops, limits)
+        Self::collect(decoder.into_frames(), size, loops, limits)
     }
     fn collect(
         frames_in: image::Frames<'_>,
-        width: u32,
-        height: u32,
+        size: FrameSize,
         loops: LoopCount,
         limits: AnimationLimits,
     ) -> image::ImageResult<Self> {
-        let frame_bytes = limits.image.check_dimensions(width, height)?;
         let mut frames = Vec::new();
         let mut ends = Vec::new();
         let mut total = Duration::ZERO;
         let mut byte_len = 0u64;
         for frame in frames_in {
             let frame = frame?;
-            byte_len = byte_len.checked_add(frame_bytes).ok_or_else(memory_limit)?;
-            if frames.len() >= limits.max_frames || byte_len > limits.max_retained_bytes {
-                return Err(memory_limit());
-            }
+            byte_len = byte_len.checked_add(size.bytes).ok_or_else(memory_limit)?;
+            limits.check_budget(frames.len(), byte_len)?;
             let (n, d) = frame.delay().numer_denom_ms();
             // A zero-delay frame must not create a busy loop in a host scheduler.
             let delay = if n == 0 {
@@ -117,7 +118,7 @@ impl AnimatedImage {
             };
             total = total.checked_add(delay).ok_or_else(memory_limit)?;
             let rgba = frame.into_buffer();
-            if rgba.dimensions() != (width, height) {
+            if rgba.dimensions() != size.dimensions {
                 return Err(memory_limit());
             }
             frames.push(Arc::new(RasterImage::from_rgba(rgba)));
@@ -137,13 +138,12 @@ impl AnimatedImage {
     pub fn size(&self) -> [f32; 2] {
         self.frames[0].size()
     }
-    /// Number of cached frames.
-    pub fn frame_count(&self) -> usize {
-        self.frames.len()
-    }
-    /// Total retained RGBA bytes, excluding decoder scratch/GPU copies.
-    pub fn byte_len(&self) -> u64 {
-        self.byte_len
+    plico::field_getters! {
+        (&self);
+        /// Number of cached frames.
+        frame_count: usize => self.frames.len(),
+        /// Total retained RGBA bytes, excluding decoder scratch/GPU copies.
+        byte_len: u64,
     }
     /// Duration of a single pass.
     pub fn cycle_duration(&self) -> Duration {
@@ -196,21 +196,19 @@ pub struct AnimationSample {
     pub finished: bool,
 }
 /// Playback state using only caller-injected monotonic time.
+#[derive(plico::Defaults)]
+#[required(image)]
 pub struct ImagePlayer {
     image: Arc<AnimatedImage>,
     position: Duration,
     anchor: Option<Duration>,
+    #[initial(true)]
     playing: bool,
 }
 impl ImagePlayer {
     /// Start playback on the first sample's timestamp.
     pub fn new(image: Arc<AnimatedImage>) -> Self {
-        Self {
-            image,
-            position: Duration::ZERO,
-            anchor: None,
-            playing: true,
-        }
+        Self::with_defaults(image)
     }
     fn position_at(&self, now: Duration) -> Duration {
         self.position.saturating_add(if self.playing {

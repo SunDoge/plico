@@ -22,17 +22,12 @@ pub fn mount_gallery() {
 
 #[tyle::export]
 pub fn semantic_click(role: String, label: String) {
-    dispatch(Command::Click {
-        role,
-        label,
-        occurrence: None,
-    })
-    .unwrap();
+    dispatch(Command::Click(Target::new(role, label))).unwrap();
 }
 
 #[tyle::export]
 pub fn set_window_focus(focused: bool) {
-    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().dispatch_event(UiEvent::Focus(focused)));
+    with_ui_mut(|ui| ui.dispatch_event(UiEvent::Focus(focused)));
 }
 
 #[tyle::export]
@@ -49,8 +44,8 @@ pub fn physical_key_down(name: String, code: String, ctrl: bool) {
     if !code.is_empty() {
         event.code = code;
     }
-    UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().unwrap();
+    with_ui_mut(|ui| {
+        let t = ui;
         let _ = t.source.prepare_for_event(&mut t.text);
         t.dispatch_event(UiEvent::Key(event));
     });
@@ -58,17 +53,17 @@ pub fn physical_key_down(name: String, code: String, ctrl: bool) {
 
 #[tyle::export]
 pub fn set_accessibility(enabled: bool) {
-    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().set_accessibility_enabled(enabled));
+    with_ui_mut(|ui| ui.set_accessibility_enabled(enabled));
 }
 
 #[tyle::export]
 pub fn take_announcements() -> Vec<String> {
-    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().take_accessibility_announcements())
+    with_ui_mut(|ui| ui.take_accessibility_announcements())
 }
 
 #[tyle::export]
 pub fn take_alerts() -> Vec<String> {
-    UI.with_borrow_mut(|ui| ui.as_mut().unwrap().take_accessibility_alerts())
+    with_ui_mut(|ui| ui.take_accessibility_alerts())
 }
 
 #[tyle::export]
@@ -89,12 +84,7 @@ pub fn plain_label(text: String) -> String {
 
 #[tyle::export]
 pub fn secondary_click(role: String, label: String) {
-    dispatch(Command::SecondaryClick {
-        role,
-        label,
-        occurrence: None,
-    })
-    .unwrap();
+    dispatch(Command::SecondaryClick(Target::new(role, label))).unwrap();
 }
 #[derive(tyle::Tyle)]
 pub struct WorkspaceProject {
@@ -111,8 +101,8 @@ pub struct WorkspaceState {
 
 #[tyle::export]
 pub fn workspace_state() -> WorkspaceState {
-    UI.with_borrow(|ui| {
-        let Fixture::Gallery(view) = ui.as_ref().unwrap().view() else {
+    with_ui(|ui| {
+        let Fixture::Gallery(view) = ui.view() else {
             panic!("mount gallery first")
         };
         let workspace = &view.0.workspace;

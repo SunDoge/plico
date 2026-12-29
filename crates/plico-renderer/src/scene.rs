@@ -39,25 +39,44 @@ pub fn draw_text_layout_into(
     text_to_output: Affine,
     device_scale: f64,
 ) {
-    draw_outline_text(
-        scene,
-        tcx,
-        layout,
-        destination_to_output.inverse() * text_to_output,
-        device_scale,
-    );
-}
-
-fn draw_outline_text(
-    scene: &mut Scene,
-    tcx: &mut TextContext,
-    layout: &Arc<parley::Layout<[u8; 4]>>,
-    text_transform: Affine,
-    device_scale: f64,
-) {
+    let text_transform = destination_to_output.inverse() * text_to_output;
     let transform = text_transform * Affine::scale(device_scale.recip());
     let glyphs = tcx.native_weight_glyph_scene_scaled(layout, device_scale);
     scene.append_scene((*glyphs).clone(), transform);
+}
+
+/// Untransformed outline shared by fills, inside borders and clips. Defaults to
+/// continuous corners. Pass a radius or four independent [`CornerRadii`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxContour {
+    rect: Rect,
+    radii: CornerRadii,
+    smoothing: f32,
+}
+
+impl BoxContour {
+    /// Use the default continuous profile for these bounds and radii.
+    pub fn new(rect: Rect, radii: impl Into<CornerRadii>) -> Self {
+        Self {
+            rect,
+            radii: radii.into(),
+            smoothing: 1.,
+        }
+    }
+
+    plico_platform::builder_setters! {
+        /// Choose zero for circular corners.
+        smoothing(amount: f32) => smoothing = amount;
+    }
+
+    /// Construct the path fallback for drawing operations that need a [`Shape`].
+    pub fn shape(self) -> crate::PaintShape {
+        corner_shape(self.rect, self.radii, self.smoothing)
+    }
+
+    fn filled(self) -> crate::PaintShape {
+        continuous_box(self.rect, self.radii, self.smoothing, 0.).unwrap_or_else(|| self.shape())
+    }
 }
 
 impl Scene {
@@ -87,7 +106,13 @@ impl Scene {
         };
         outside.extend(hole.elements().iter().copied());
         self.push_clip_layer(transform, &outside);
-        self.box_shadow(transform, shadow_rect, color, profile, false);
+        self.box_shadow(
+            transform,
+            shadow_rect,
+            color,
+            profile,
+            crate::ShadowKind::Outer { cutout: None },
+        );
         self.pop_layer();
     }
 
@@ -115,43 +140,25 @@ impl Scene {
         if shadow_rect.width() <= 0. || shadow_rect.height() <= 0. || color.components[3] <= 0. {
             return;
         }
-        self.commands.push(crate::PaintCommand::BoxShadow {
+        self.box_shadow(
             transform,
-            rect: shadow_rect,
-            brush: color,
-            radius: profile.radius,
-            std_dev: profile.std_dev,
-            corner_smoothing: profile.corner_smoothing,
-            snap_to_pixels: false,
-            cast: Some((face, f64::from(face_radius))),
-        });
+            shadow_rect,
+            color,
+            profile,
+            crate::ShadowKind::Outer {
+                cutout: Some((face, f64::from(face_radius))),
+            },
+        );
     }
 
     /// Draw a solid box using analytical geometry when its corners allow it.
-    pub fn draw_box_fill(
-        &mut self,
-        transform: Affine,
-        rect: Rect,
-        radii: CornerRadii,
-        smoothing: f32,
-        color: Color,
-    ) {
-        let shape = continuous_box(rect, radii, smoothing, 0.)
-            .unwrap_or_else(|| corner_shape(rect, radii, smoothing));
-        self.fill_paint_shape(Fill::NonZero, transform, color, None, shape);
+    pub fn draw_box_fill(&mut self, transform: Affine, contour: BoxContour, color: Color) {
+        self.fill_paint_shape(Fill::NonZero, transform, color, None, contour.filled());
     }
 
-    /// Clip later draws to a box while preserving its analytical geometry.
-    pub fn push_box_clip(
-        &mut self,
-        transform: Affine,
-        rect: Rect,
-        radii: CornerRadii,
-        smoothing: f32,
-    ) {
-        let shape = continuous_box(rect, radii, smoothing, 0.)
-            .unwrap_or_else(|| corner_shape(rect, radii, smoothing));
-        self.push_clip_shape(transform, shape);
+    /// Clip later draws to the same contour used for the fill.
+    pub fn push_box_clip(&mut self, transform: Affine, contour: BoxContour) {
+        self.push_clip_shape(transform, contour.filled());
     }
 
     /// Draw a uniform border inside the same contour as the fill.
@@ -159,27 +166,25 @@ impl Scene {
     pub fn draw_inside_border(
         &mut self,
         transform: Affine,
-        rect: Rect,
-        radii: CornerRadii,
-        smoothing: f32,
+        contour: BoxContour,
         width: f32,
         color: Color,
     ) {
         if width <= 0. || !width.is_finite() {
             return;
         }
+        let BoxContour {
+            rect,
+            radii,
+            smoothing,
+        } = contour;
         if smoothing > 0. {
             let ring = continuous_box(rect, radii, smoothing, width)
                 .unwrap_or_else(|| corner_border(rect, radii, smoothing, width));
             self.fill_paint_shape(Fill::EvenOdd, transform, color, None, ring);
         } else {
             let half = f64::from(width) / 2.;
-            let inset = Rect::new(
-                rect.x0 + half,
-                rect.y0 + half,
-                (rect.x1 - half).max(rect.x0 + half),
-                (rect.y1 - half).max(rect.y0 + half),
-            );
+            let inset = crate::corner_shape::inset_rect(rect, half);
             self.stroke_paint_shape(
                 &Stroke::new(f64::from(width)),
                 transform,
@@ -196,7 +201,7 @@ fn continuous_box(
     smoothing: f32,
     width: f32,
 ) -> Option<crate::PaintShape> {
-    let radius = radii.top_left;
+    let radius = radii.uniform_radius()?;
     let short = rect.width().min(rect.height());
     let long = rect.width().max(rect.height());
     // Preserve raster coverage on compact controls and narrow borders. Long
@@ -207,9 +212,6 @@ fn continuous_box(
         && smoothing > 0.
         && radius.is_finite()
         && radius > 0.
-        && radius == radii.top_right
-        && radius == radii.bottom_right
-        && radius == radii.bottom_left
         && rect.is_finite()
         && (short >= 32. || (width == 0. && long >= 32. && fits))
         // Circular capsules already have a pixel-snapped primitive fill.
@@ -244,14 +246,14 @@ mod tests {
 
     #[test]
     fn box_clip_retains_continuous_geometry_and_the_original_fallback_path() {
-        use super::{Affine, CornerRadii, Rect, Scene, corner_shape};
+        use super::{Affine, BoxContour, CornerRadii, Rect, Scene, corner_shape};
         use crate::PaintCommand;
 
         let rect = Rect::new(15.25, 8.5, 215.25, 408.5);
         let radii = CornerRadii::uniform(8.);
         let transform = Affine::scale(2.);
         let mut scene = Scene::new();
-        scene.push_box_clip(transform, rect, radii, 1.);
+        scene.push_box_clip(transform, BoxContour::new(rect, radii));
         let [
             PaintCommand::PushClip {
                 transform: actual,

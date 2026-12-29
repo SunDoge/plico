@@ -201,6 +201,8 @@ impl ContextMenuCommand {
         enabled(enabled: bool);
         /// Add a radio or checkbox state.
         mark(mark: MenuMark);
+        /// Display the supplied keyboard binding.
+        shortcut(shortcut: impl Into<MenuShortcut>) => shortcut = Some(shortcut.into());
     }
     /// Add a subtitle.
     pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
@@ -212,11 +214,6 @@ impl ContextMenuCommand {
     pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
         let tooltip = tooltip.into();
         self.tooltip = (!tooltip.is_empty()).then_some(tooltip);
-        self
-    }
-    /// Display the supplied keyboard binding.
-    pub fn shortcut(mut self, shortcut: impl Into<MenuShortcut>) -> Self {
-        self.shortcut = Some(shortcut.into());
         self
     }
 }
@@ -349,50 +346,40 @@ pub struct DialogFilter {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 /// Options for choosing one or more existing files.
 pub struct OpenDialogRequest {
     /// Optional native dialog title.
-    #[serde(default)]
     pub title: Option<String>,
     /// Optional initial directory.
-    #[serde(default)]
     pub directory: Option<String>,
     /// File-type filters shown to the user.
-    #[serde(default)]
     pub filters: Vec<DialogFilter>,
     /// Whether more than one file may be selected.
-    #[serde(default)]
     pub multiple: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 /// Options for choosing a destination file.
 pub struct SaveDialogRequest {
     /// Optional native dialog title.
-    #[serde(default)]
     pub title: Option<String>,
     /// Optional initial directory.
-    #[serde(default)]
     pub directory: Option<String>,
     /// Suggested file name.
-    #[serde(default)]
     pub default_name: Option<String>,
     /// File-type filters shown to the user.
-    #[serde(default)]
     pub filters: Vec<DialogFilter>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 /// Options for choosing an existing directory.
 pub struct PickDirectoryRequest {
     /// Optional native dialog title.
-    #[serde(default)]
     pub title: Option<String>,
     /// Optional initial directory.
-    #[serde(default)]
     pub directory: Option<String>,
 }
 
@@ -471,7 +458,7 @@ pub struct ClipboardImage {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 /// A clipboard payload carrying text, HTML, named formats, an image or file paths.
 ///
 /// Native clipboards cannot always publish every representation at once. A
@@ -480,23 +467,35 @@ pub struct ClipboardImage {
 /// Read named formats by requesting their names via `ClipboardReadFormats`.
 pub struct ClipboardContent {
     /// Plain UTF-8 text.
-    #[serde(default)]
     pub text: Option<String>,
     /// HTML fragment. When present, `text` is used as the plain-text fallback.
-    #[serde(default)]
     pub html: Option<String>,
     /// Additional representations keyed by MIME type.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub formats: BTreeMap<String, Vec<u8>>,
     /// Decoded RGBA8 image.
-    #[serde(default)]
     pub image: Option<ClipboardImage>,
     /// Absolute native file paths.
-    #[serde(default)]
     pub files: Vec<String>,
 }
 
 impl ClipboardContent {
+    /// Plain text only. An empty string still offers the text representation.
+    pub fn text(value: impl Into<String>) -> Self {
+        Self {
+            text: Some(value.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Offer a decoded RGBA image without converting it to another format.
+    pub fn image(image: ClipboardImage) -> Self {
+        Self {
+            image: Some(image),
+            ..Self::default()
+        }
+    }
+
     /// Whether the payload offers no representations. An empty string is a representation.
     pub fn is_empty(&self) -> bool {
         self.text.is_none()
@@ -626,46 +625,26 @@ impl EffectPayload {
             }
             Self::ClipboardWriteContent(_) => builtin::CLIPBOARD_WRITE_CONTENT,
             Self::WindowCreate(_) => builtin::WINDOW_CREATE,
-            Self::WindowControl {
-                command: WindowCommand::Close,
-                ..
-            } => builtin::WINDOW_CLOSE,
-            Self::WindowControl {
-                command: WindowCommand::SetMaximized(_) | WindowCommand::ToggleMaximized,
-                ..
-            } => builtin::WINDOW_SET_MAXIMIZED,
-            Self::WindowControl {
-                command: WindowCommand::SetFullscreen(_) | WindowCommand::ToggleFullscreen,
-                ..
-            } => builtin::WINDOW_SET_FULLSCREEN,
-            Self::WindowControl {
-                command: WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle,
-                ..
-            } => builtin::WINDOW_SET_TITLE,
-            Self::WindowControl {
-                command: WindowCommand::SetDecorations(_) | WindowCommand::SetTitlebarOverlay(_),
-                ..
-            } => builtin::WINDOW_SET_DECORATIONS,
-            Self::WindowControl {
-                command: WindowCommand::SetWindowLevel(_),
-                ..
-            } => builtin::WINDOW_SET_LEVEL,
-            Self::WindowControl {
-                command: WindowCommand::Minimize,
-                ..
-            } => builtin::WINDOW_MINIMIZE,
-            Self::WindowControl {
-                command: WindowCommand::StartDragging,
-                ..
-            } => builtin::WINDOW_START_DRAGGING,
-            Self::WindowControl {
-                command: WindowCommand::Show,
-                ..
-            } => builtin::WINDOW_SHOW,
-            Self::WindowControl {
-                command: WindowCommand::RequestAttention,
-                ..
-            } => builtin::WINDOW_REQUEST_ATTENTION,
+            Self::WindowControl { command, .. } => match command {
+                WindowCommand::Close => builtin::WINDOW_CLOSE,
+                WindowCommand::SetMaximized(_) | WindowCommand::ToggleMaximized => {
+                    builtin::WINDOW_SET_MAXIMIZED
+                }
+                WindowCommand::SetFullscreen(_) | WindowCommand::ToggleFullscreen => {
+                    builtin::WINDOW_SET_FULLSCREEN
+                }
+                WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle => {
+                    builtin::WINDOW_SET_TITLE
+                }
+                WindowCommand::SetDecorations(_) | WindowCommand::SetTitlebarOverlay(_) => {
+                    builtin::WINDOW_SET_DECORATIONS
+                }
+                WindowCommand::SetWindowLevel(_) => builtin::WINDOW_SET_LEVEL,
+                WindowCommand::Minimize => builtin::WINDOW_MINIMIZE,
+                WindowCommand::StartDragging => builtin::WINDOW_START_DRAGGING,
+                WindowCommand::Show => builtin::WINDOW_SHOW,
+                WindowCommand::RequestAttention => builtin::WINDOW_REQUEST_ATTENTION,
+            },
             Self::Haptic { .. } => builtin::DEVICE_HAPTIC,
             Self::OpenUrl { .. } => builtin::OPEN_URL,
             Self::ContextMenuShow(_) => builtin::CONTEXT_MENU_SHOW,
@@ -778,6 +757,16 @@ pub enum EffectResult {
     },
 }
 
+impl EffectErrorCode {
+    /// Turn a stable error code and host-specific diagnostic into a completion value.
+    pub fn with_message(self, message: impl Into<String>) -> EffectResult {
+        EffectResult::Error {
+            code: self,
+            message: message.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 /// Completion routed back to the source that submitted an effect.
@@ -875,10 +864,9 @@ impl ReplayEffectExecutor {
     }
 
     fn divergence(request: &EffectRequest, message: impl Into<String>) -> EffectDispatch {
-        EffectDispatch::Complete(request.reply(EffectResult::Error {
-            code: EffectErrorCode::ReplayDiverged,
-            message: message.into(),
-        }))
+        EffectDispatch::Complete(
+            request.reply(EffectErrorCode::ReplayDiverged.with_message(message)),
+        )
     }
 }
 
@@ -1044,12 +1032,12 @@ mod tests {
         let EffectDispatch::Complete(completion) = replay.submit(read(2)) else {
             panic!("divergence must complete with an error")
         };
-        assert!(matches!(
+        std::assert_matches!(
             completion.result,
             EffectResult::Error {
                 code: EffectErrorCode::ReplayDiverged,
                 ..
             }
-        ));
+        );
     }
 }

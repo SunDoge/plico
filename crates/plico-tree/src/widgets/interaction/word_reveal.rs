@@ -81,12 +81,12 @@ mod tests {
     fn keeps_utf8_ranges_and_emphasis_through_the_fade() {
         let text = "京都 café and maples";
         let emphasis = [TextSpan {
-            range: "京都 ".len().."京都 café and".len(),
-            weight: 650,
             italic: true,
-            font_size_percent: None,
-            strikethrough: false,
-            color: Some(Color::Accent),
+            ..TextSpan::new(
+                "京都 ".len().."京都 café and".len(),
+                650,
+                Some(Color::Accent),
+            )
         }];
         let reveal = WordReveal {
             start: 0.2,

@@ -1,42 +1,38 @@
 //! Owned Flexbox container & box primitives backed by Taffy + continuous corners.
 
-use std::hash::Hash;
+use crate::widget::prelude::*;
+use taffy::prelude::{GridPlacement, Line, length, line, span};
 
-use plico_renderer::{Scene, SemanticRole};
-use taffy::prelude::*;
-
-use crate::{
-    Presentation, impl_box_style_methods,
-    key::Key,
-    style::{BoxStyle, Color, FlexDirection, Length},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Response, Size, Widget,
-        WidgetSpec,
-    },
-};
+use crate::{Presentation, style::FlexDirection};
 
 use super::panel_glass::{GlassProgram, PanelGlass, paint_panel};
 
-/// Retained Flexbox container backed by the shared layout graph.
-pub struct FlexWidget {
+// The declaration and the retained node share the complete set of extra
+// layout inputs, so adding a grid option cannot miss layout invalidation.
+#[derive(Default, PartialEq)]
+struct FlexLayout {
     direction: FlexDirection,
-    style: BoxStyle,
-    presentation: Presentation,
-    animated_placement: bool,
-    inert: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
     grid_area: Option<Line<GridPlacement>>,
     grid_column_span: Option<u16>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
+    sticky_header: Option<f32>,
+    snap_align: Option<Align>,
+}
+
+/// Retained Flexbox container backed by the shared layout graph.
+pub struct FlexWidget {
+    layout: FlexLayout,
+    style: BoxStyle,
+    presentation: Presentation,
+    animated_placement: bool,
+    inert: bool,
     baselines: [Option<f32>; 2],
     pub(super) glass: Option<Box<PanelGlass>>,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
     track_hover: bool,
-    sticky_header: Option<f32>,
-    snap_align: Option<crate::Align>,
     pub(crate) toggle_group: Option<Box<super::toggle_group::GroupFocus>>,
     pub(super) underline: Option<Box<super::selection::underline::Underline>>,
 }
@@ -55,7 +51,7 @@ impl FlexWidget {
     }
 
     pub fn direction(&self) -> FlexDirection {
-        self.direction
+        self.layout.direction
     }
 
     pub(crate) fn is_choice_group(&self) -> bool {
@@ -65,12 +61,13 @@ impl FlexWidget {
     }
 
     pub(super) fn sticky_header_inset(&self) -> Option<f32> {
-        self.sticky_header
-            .filter(|_| self.style.position != crate::Position::Absolute)
+        self.layout
+            .sticky_header
+            .filter(|_| self.style.position != Position::Absolute)
     }
 
-    pub(super) fn scroll_snap_align(&self) -> Option<crate::Align> {
-        self.snap_align
+    pub(super) fn scroll_snap_align(&self) -> Option<Align> {
+        self.layout.snap_align
     }
 
     pub fn box_style(&self) -> &BoxStyle {
@@ -99,21 +96,21 @@ impl Widget for FlexWidget {
     }
 
     fn taffy_style(&self) -> taffy::Style {
-        let mut style = self.style.to_taffy_flex(self.direction);
-        style.align_self = self.align_self;
-        if let Some(basis) = self.basis {
+        let mut style = self.style.to_taffy_flex(self.layout.direction);
+        style.align_self = self.layout.align_self;
+        if let Some(basis) = self.layout.basis {
             style.flex_basis = length(basis);
         }
-        if let Some(([column, row], [columns, rows])) = self.grid_cell {
+        if let Some(([column, row], [columns, rows])) = self.layout.grid_cell {
             style.grid_column.start = line(column);
             style.grid_row.start = line(row);
             style.grid_column.end = span(columns);
             style.grid_row.end = span(rows);
         }
-        if let Some(span_columns) = self.grid_column_span {
+        if let Some(span_columns) = self.layout.grid_column_span {
             style.grid_column.end = span(span_columns);
         }
-        if let Some(area) = &self.grid_area {
+        if let Some(area) = &self.layout.grid_area {
             style.grid_column.clone_from(area);
             style.grid_row.clone_from(area);
         }
@@ -136,7 +133,7 @@ impl Widget for FlexWidget {
         self.track_hover
     }
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
         self.style.cursor.filter(|_| !self.style.disabled)
     }
 
@@ -186,7 +183,7 @@ impl Widget for FlexWidget {
                 ),
             ));
         }
-        let root_style = self.style.to_taffy_flex(self.direction);
+        let root_style = self.style.to_taffy_flex(self.layout.direction);
         let (size, baselines) = cx.layout_children_with_baselines(root_style, constraints);
         self.baselines = baselines;
         size
@@ -212,7 +209,7 @@ impl Widget for FlexWidget {
         }
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some((role, label)) = &self.semantics {
             node.role = *role;
             if *role != SemanticRole::ListItem || !label.is_empty() {
@@ -223,16 +220,15 @@ impl Widget for FlexWidget {
             }
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Owned builder for vertical/horizontal flex containers (`column()`, `row()`).
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
+#[derive(Default)]
 pub struct Flex {
     matched: Option<Key>,
     key: Option<Key>,
-    direction: FlexDirection,
+    layout: FlexLayout,
     style: BoxStyle,
     glass_program: Option<GlassProgram>,
     style_animation: Option<plico::Animation>,
@@ -240,11 +236,6 @@ pub struct Flex {
     presentation: Presentation,
     animated_placement: bool,
     inert: bool,
-    grid_cell: Option<([i16; 2], [u16; 2])>,
-    grid_area: Option<Line<GridPlacement>>,
-    grid_column_span: Option<u16>,
-    basis: Option<f32>,
-    align_self: Option<taffy::AlignSelf>,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
     font_size: Option<f32>,
@@ -254,23 +245,27 @@ pub struct Flex {
     live: Option<Box<crate::presentation::LiveEffects>>,
     context_focusable: Option<bool>,
     track_hover: bool,
-    sticky_header: Option<f32>,
-    snap_align: Option<crate::Align>,
     toggle_group_equal: Option<bool>,
 }
 
 impl Flex {
-    pub(super) fn inert(mut self, inert: bool) -> Self {
-        self.inert = inert;
-        self
+    // During a placement transition opacity belongs to the presentation,
+    // so the surface must not apply it a second time.
+    fn resolved_presentation(&self) -> (BoxStyle, Presentation) {
+        let mut style = self.style;
+        if self.animated_placement {
+            style.opacity = 1.;
+        }
+        (style, self.presentation.with_opacity(self.style.opacity))
     }
-    /// Animate the resolved position and bounds after layout (FLIP). Child
-    /// content uses its final layout immediately, without stretching text.
-    /// Use clip(true) to reveal content and Ui::animate_positions for moving
-    /// children. With animate_style, only paint properties interpolate there.
-    pub fn animate_layout(mut self, animation: plico::Animation) -> Self {
-        self.layout_animation = Some(animation);
-        self
+
+    plico::builder_setters! {
+        pub(super) {
+            inert(inert: bool);
+            with_toggle_group(equal: bool) => toggle_group_equal = Some(equal);
+            with_key(key: Key) => key = Some(key);
+            named_semantics(role: SemanticRole, label: impl Into<String>) => semantics = Some((role, label.into()));
+        }
     }
 
     /// Match a unique window-local identity across containers or pages.
@@ -285,16 +280,7 @@ impl Flex {
     /// Animate compatible layout lengths, padding, gap, and surface paint.
     /// Frames are sampled by the host and run layout only when geometry changes.
     pub fn animate_style(mut self, animation: plico::Animation) -> Self {
-        animation.validate();
-        self.style_animation = Some(plico::Animation {
-            non_motion: false,
-            ..animation
-        });
-        self
-    }
-
-    pub(super) fn with_toggle_group(mut self, equal: bool) -> Self {
-        self.toggle_group_equal = Some(equal);
+        self.style_animation = Some(crate::style::style_animation(animation));
         self
     }
 
@@ -302,10 +288,23 @@ impl Flex {
         /// Receive hover changes in the declaration pass. The container becomes a pointer target.
         track_hover() => track_hover = true;
         /// Mark this container as a resting position on the enclosing scrollport's primary axis.
-        snap_align(align: crate::Align) => snap_align = Some(align);
+        snap_align(align: Align) => layout.snap_align = Some(align);
         /// Pin this direct scroll child at the top or left edge of its viewport.
         /// The header remains in the flow and the following header pushes it away.
-        sticky_header(inset: f32) => sticky_header = inset.is_finite().then_some(inset.max(0.));
+        sticky_header(inset: f32) => layout.sticky_header = inset.is_finite().then_some(inset.max(0.));
+        /// Animate the resolved position and bounds after layout (FLIP). Child
+        /// content uses its final layout immediately, without stretching text.
+        /// Use clip(true) to reveal content and Ui::animate_positions for moving
+        /// children. With animate_style, only paint properties interpolate there.
+        animate_layout(animation: plico::Animation) => layout_animation = Some(animation);
+        /// Set the preferred size along the parent flex container's main axis.
+        flex_basis(basis: f32) => layout.basis = basis.is_finite().then_some(basis.max(0.));
+        /// Override cross-axis alignment in the parent flex container.
+        align_self(alignment: Align) => layout.align_self = Some(plico::taffy_layout::alignment(alignment));
+        /// Set the cursor without making this container intercept clicks.
+        cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
+        /// Attach a tooltip without adding a layout child.
+        tooltip(message: impl Into<String>) => tooltip = Some(message.into());
     }
 
     pub(crate) fn with_box_style(mut self, style: BoxStyle) -> Self {
@@ -322,23 +321,23 @@ impl Flex {
 
     /// Place a container at one-based grid coordinates with explicit track spans.
     pub fn grid_cell_span(mut self, column: i16, row: i16, columns: u16, rows: u16) -> Self {
-        self.grid_area = None;
-        self.grid_column_span = None;
-        self.grid_cell =
+        self.layout.grid_area = None;
+        self.layout.grid_column_span = None;
+        self.layout.grid_cell =
             (column != 0 && row != 0).then_some(([column, row], [columns.max(1), rows.max(1)]));
         self
     }
 
     pub fn column_span(mut self, columns: u16) -> Self {
-        self.grid_area = None;
-        self.grid_column_span = Some(columns.max(1));
+        self.layout.grid_area = None;
+        self.layout.grid_column_span = Some(columns.max(1));
         self
     }
 
     pub fn grid_area(mut self, name: &str) -> Self {
-        self.grid_cell = None;
-        self.grid_column_span = None;
-        self.grid_area = Some(Line {
+        self.layout.grid_cell = None;
+        self.layout.grid_column_span = None;
+        self.layout.grid_area = Some(Line {
             start: GridPlacement::NamedLine(format!("{name}-start"), 1),
             end: GridPlacement::NamedLine(format!("{name}-end"), 1),
         });
@@ -346,7 +345,7 @@ impl Flex {
     }
 
     pub fn reverse(mut self, reverse: bool) -> Self {
-        self.direction = match (self.direction, reverse) {
+        self.layout.direction = match (self.layout.direction, reverse) {
             (FlexDirection::Row | FlexDirection::RowReverse, true) => FlexDirection::RowReverse,
             (FlexDirection::Row | FlexDirection::RowReverse, false) => FlexDirection::Row,
             (_, true) => FlexDirection::ColumnReverse,
@@ -355,36 +354,15 @@ impl Flex {
         self
     }
 
-    /// Set the preferred size along the parent flex container's main axis.
-    pub fn flex_basis(mut self, basis: f32) -> Self {
-        self.basis = basis.is_finite().then_some(basis.max(0.));
-        self
-    }
-
-    /// Override cross-axis alignment in the parent flex container.
-    pub fn align_self(mut self, alignment: crate::Align) -> Self {
-        self.align_self = Some(plico::taffy_layout::alignment(alignment));
-        self
-    }
-
-    /// Move the painted subtree and its input bounds by logical pixels.
-    pub fn translate(mut self, x: f32, y: f32) -> Self {
-        self.presentation = self.presentation.translated(x, y);
-        self
-    }
-
-    /// Scale the painted subtree and its input bounds around the center.
-    pub fn scale(mut self, scale: f32) -> Self {
-        self.presentation = self.presentation.scaled(scale);
-        self
-    }
-
-    /// Blur the container and its children together, in logical pixels.
-    /// The layout and hit-test bounds are unaffected.
-    pub fn blur(mut self, sigma: f32) -> Self {
-        self.presentation = self.presentation.blurred(sigma);
-        self
-    }
+    plico::builder_setters! { via presentation {
+        /// Move the painted subtree and its input bounds by logical pixels.
+        translate(x: f32, y: f32) as translated;
+        /// Scale the painted subtree and its input bounds around the center.
+        scale(scale: f32) as scaled;
+        /// Blur the container and its children together, in logical pixels.
+        /// The layout and hit-test bounds are unaffected.
+        blur(sigma: f32) as blurred;
+    } }
 
     /// Place this container at its resting layout rectangle and paint it at the
     /// sampled rectangle, preserving fractional motion relative to layout.
@@ -398,12 +376,6 @@ impl Flex {
             .scale(pose.scale())
     }
 
-    /// Set the cursor without making this container intercept clicks.
-    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
-        self.style.cursor = Some(cursor);
-        self
-    }
-
     pub fn key(self, key: impl Hash) -> Self {
         self.with_key(Key::of(key))
     }
@@ -413,11 +385,6 @@ impl Flex {
         if focusable && self.semantics.is_none() {
             self.semantics = Some((SemanticRole::Group, label.to_owned()));
         }
-        self
-    }
-
-    pub(super) fn with_key(mut self, key: Key) -> Self {
-        self.key = Some(key);
         self
     }
 
@@ -443,17 +410,6 @@ impl Flex {
 
     pub(crate) fn image_label(self, label: impl Into<String>) -> Self {
         self.named_semantics(SemanticRole::Image, label)
-    }
-
-    /// Attach a tooltip without adding a layout child.
-    pub fn tooltip(mut self, message: impl Into<String>) -> Self {
-        self.tooltip = Some(message.into());
-        self
-    }
-
-    pub(super) fn named_semantics(mut self, role: SemanticRole, label: impl Into<String>) -> Self {
-        self.semantics = Some((role, label.into()));
-        self
     }
 
     plico::builder_setters! {
@@ -498,7 +454,14 @@ impl Flex {
         self
     }
 
-    /// Submit this container and build its children.
+    /// Mount a leaf with the same identity, effects and semantics as a populated container.
+    pub fn show_empty(self, ui: &mut Ui<'_>) -> Response {
+        self.show(ui, |_| {}).response
+    }
+
+    child_component!(InnerResponse<C::Response>);
+
+    /// Mount children and return both their result and the container response.
     pub fn show<R>(
         self,
         ui: &mut Ui<'_>,
@@ -511,7 +474,7 @@ impl Flex {
         self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> (crate::NodeId, InnerResponse<R>) {
+    ) -> (NodeId, InnerResponse<R>) {
         self.mount_children(ui, None, children)
     }
 
@@ -534,7 +497,7 @@ impl Flex {
         ui: &mut Ui<'_>,
         animation: Option<plico::Animation>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> (crate::NodeId, InnerResponse<R>) {
+    ) -> (NodeId, InnerResponse<R>) {
         let matched = self.matched;
         let inert = self.inert;
         let selectable = self.selectable;
@@ -575,7 +538,7 @@ impl Flex {
 
 fn finish_flex(
     ui: &mut Ui<'_>,
-    id: crate::NodeId,
+    id: NodeId,
     response: &mut Response,
     selectable: bool,
     tooltip: Option<&str>,
@@ -598,26 +561,14 @@ impl WidgetSpec for Flex {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let enabled = !self.style.disabled;
-        let style = BoxStyle {
-            opacity: if self.animated_placement {
-                1.
-            } else {
-                self.style.opacity
-            },
-            ..self.style
-        };
+        let (style, presentation) = self.resolved_presentation();
         (
             FlexWidget {
-                direction: self.direction,
+                layout: self.layout,
                 style,
-                presentation: self.presentation.with_opacity(self.style.opacity),
+                presentation,
                 animated_placement: self.animated_placement,
                 inert: self.inert,
-                grid_cell: self.grid_cell,
-                grid_area: self.grid_area,
-                grid_column_span: self.grid_column_span,
-                basis: self.basis,
-                align_self: self.align_self,
                 baselines: [None; 2],
                 glass: self.glass_program.map(GlassProgram::panel),
                 semantics: self.semantics,
@@ -626,8 +577,6 @@ impl WidgetSpec for Flex {
                     .toggle_group_equal
                     .map(|equal| Box::new(super::toggle_group::GroupFocus::new(equal, self.style))),
                 track_hover: self.track_hover,
-                sticky_header: self.sticky_header,
-                snap_align: self.snap_align,
                 context_menu: self
                     .context_focusable
                     .filter(|_| enabled)
@@ -639,64 +588,20 @@ impl WidgetSpec for Flex {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let style = BoxStyle {
-            opacity: if self.animated_placement {
-                1.
-            } else {
-                self.style.opacity
-            },
-            ..self.style
-        };
-        let presentation = self.presentation.with_opacity(self.style.opacity);
+        let (style, presentation) = self.resolved_presentation();
         widget.style.cursor = style.cursor;
         widget.track_hover = self.track_hover;
-        if crate::widget::update_fields!(
-            widget,
-            self,
-            direction,
-            sticky_header,
-            snap_align,
-            grid_cell,
-            grid_area,
-            grid_column_span,
-            basis,
-            align_self
-        ) {
-            dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if !self.animated_placement && widget.style.opacity != style.opacity {
-            dirty |= DirtyFlags::PLACEMENT;
-        }
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => layout);
         if widget.style != style {
             PanelGlass::update(&mut widget.glass, self.glass_program);
-            // A color change inside an existing box does not affect its size or
-            // whether the box covers an embedded view.
-            let same_background_coverage =
-                widget.style.background.is_some() == style.background.is_some();
-            let recolored = BoxStyle {
-                background: style.background,
-                hover_background: style.hover_background,
-                pressed_background: style.pressed_background,
-                border_color: style.border_color,
-                opacity: style.opacity,
-                ..widget.style
-            };
-            dirty |= DirtyFlags::PAINT;
-            if !same_background_coverage || recolored != style {
-                dirty |= DirtyFlags::LAYOUT;
-            }
-            widget.style = style;
+            dirty |= widget.style.update(style);
         }
         if !self.animated_placement
             && (widget.animated_placement || widget.presentation != presentation)
         {
             dirty |= DirtyFlags::PLACEMENT;
         }
-        dirty.update(
-            &mut widget.inert,
-            self.inert,
-            DirtyFlags::PAINT | DirtyFlags::ACCESS,
-        );
+        dirty |= update_fields!(widget, self, PAINT_ACCESS => inert);
         widget.animated_placement = self.animated_placement;
         widget.presentation = presentation;
         match (self.toggle_group_equal, &mut widget.toggle_group) {
@@ -708,7 +613,7 @@ impl WidgetSpec for Flex {
             }
             (None, group) => *group = None,
         }
-        dirty.update(&mut widget.semantics, self.semantics, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, ACCESS => semantics);
         match (
             self.context_focusable.filter(|_| !self.style.disabled),
             &mut widget.context_menu,
@@ -730,6 +635,7 @@ impl WidgetSpec for Flex {
 
 /// Owned builder for empty decorative/spacer boxes (`box_()`, `spacer()`, `divider()`).
 #[must_use = "call .show(ui) to render"]
+#[derive(Default)]
 pub struct BoxBuilder {
     layout_animation: Option<plico::Animation>,
     key: Option<Key>,
@@ -738,25 +644,19 @@ pub struct BoxBuilder {
 }
 
 impl BoxBuilder {
-    /// Animate the resolved box after layout, as in [Flex::animate_layout].
-    pub fn animate_layout(mut self, animation: plico::Animation) -> Self {
-        self.layout_animation = Some(animation);
-        self
-    }
-
     impl_box_style_methods!(style, glass_program);
 
     plico::builder_setters! {
         /// Set the cursor without making this container intercept clicks.
-        cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
+        cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
         key(key: impl Hash) => key = Some(Key::of(key));
+        /// Animate the resolved box after layout, as in [Flex::animate_layout].
+        animate_layout(animation: plico::Animation) => layout_animation = Some(animation);
     }
 
     /// Submit an empty box (no `|_| {}` closure needed!).
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
-        let (id, resp) = ui.widget(self.into_flex());
-        ui.tree.text_selection.set_scope(id, false);
-        resp
+        self.into_flex().show_empty(ui)
     }
 
     /// Submit a box that also wraps child content.
@@ -765,9 +665,7 @@ impl BoxBuilder {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
-        let (id, response, inner) = ui.container(self.into_flex(), children);
-        ui.tree.text_selection.set_scope(id, false);
-        InnerResponse { inner, response }
+        self.into_flex().show(ui, children)
     }
 
     #[inline]
@@ -782,58 +680,33 @@ impl BoxBuilder {
     }
 }
 
+leaf_component!(BoxBuilder => Response);
+
 /// Declare a vertical flex container.
 #[inline]
 pub fn column() -> Flex {
-    Flex {
-        matched: None,
-        key: None,
-        direction: FlexDirection::Column,
-        style: BoxStyle::default(),
-        glass_program: None,
-        style_animation: None,
-        layout_animation: None,
-        presentation: Presentation::default(),
-        animated_placement: false,
-        inert: false,
-        grid_cell: None,
-        grid_area: None,
-        grid_column_span: None,
-        basis: None,
-        align_self: None,
-        semantics: None,
-        selectable: false,
-        font_size: None,
-        text_color: None,
-        copy_provider: None,
-        tooltip: None,
-        live: None,
-        context_focusable: None,
-        track_hover: false,
-        sticky_header: None,
-        snap_align: None,
-        toggle_group_equal: None,
-    }
+    Flex::default()
 }
 
 /// Declare a horizontal flex container.
 #[inline]
 pub fn row() -> Flex {
-    Flex {
-        direction: FlexDirection::Row,
-        ..column()
-    }
+    let mut row = column();
+    row.layout.direction = FlexDirection::Row;
+    row
+}
+
+/// A row of controls with a gap and vertically centered children.
+/// Returns the normal flex builder so it can be styled, keyed or wrapped.
+#[inline]
+pub fn control_row(gap: f32) -> Flex {
+    row().align(Align::Center).gap(gap)
 }
 
 /// Declare a decorative or sized box (empty by default via `.show(ui)`).
 #[inline]
 pub fn box_() -> BoxBuilder {
-    BoxBuilder {
-        layout_animation: None,
-        key: None,
-        style: BoxStyle::default(),
-        glass_program: None,
-    }
+    BoxBuilder::default()
 }
 
 /// Declare a flexible spacer (`grow: 1`).
@@ -845,5 +718,5 @@ pub fn spacer() -> BoxBuilder {
 /// Declare a 1px horizontal hairline divider.
 #[inline]
 pub fn divider() -> BoxBuilder {
-    box_().height(1.).width_full().background(Color::Border)
+    box_().size(FULL, 1.).background(Color::Border)
 }

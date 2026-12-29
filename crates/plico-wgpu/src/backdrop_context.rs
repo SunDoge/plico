@@ -10,11 +10,10 @@ pub(crate) struct Context {
 }
 impl Context {
     pub fn new(device: &wgpu::Device, size: [u32; 2], origin: [f32; 2]) -> Self {
-        let texture = crate::texture::create_2d(
+        let texture = crate::texture::single_level(
             device,
-            Some("group backdrop context"),
-            crate::texture::extent_2d(size),
-            1,
+            "group backdrop context",
+            size,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC

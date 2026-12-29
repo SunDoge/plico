@@ -2,9 +2,7 @@ use plico_editor::{
     DiffAnnotation, DiffDocument, DiffLayout, DiffSide, DiffState,
     retained_diff::diff_view_with_annotations,
 };
-use plico_renderer::SemanticRole;
-use plico_tree::{Size, TreeTester, prelude::*};
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 struct Review {
     diff: DiffState,
@@ -47,9 +45,7 @@ impl TreeView for Review {
                 (_, DiffSide::Old) => (24., "Original context comment"),
                 (_, DiffSide::New) => (24., "New context comment"),
             };
-            column().height(height).show(ui, |ui| {
-                text(label).show(ui);
-            });
+            column().height(height).child(text(label)).show(ui);
         });
     }
 }
@@ -60,7 +56,7 @@ fn fixture() -> TreeTester<Review> {
         format!("{common}old value\nfinal line\n"),
         format!("{common}new value\nfinal line\n"),
     ));
-    let mut ui = TreeTester::with_viewport(Review { diff }, Size::new(800., 640.));
+    let mut ui = TreeTester::with_viewport(Review { diff }, (800., 640.));
     assert!(ui.settle_for(60, Duration::from_millis(16)));
     ui
 }
@@ -94,9 +90,7 @@ fn split_annotations_align_the_following_line_and_follow_context_expansion() {
 #[test]
 fn unified_annotations_follow_deleted_added_and_shared_lines() {
     let mut ui = fixture();
-    ui.source
-        .update(|view| view.diff.layout = DiffLayout::Unified);
-    ui.frame();
+    ui.update(|view| view.diff.layout = DiffLayout::Unified);
     assert!(ui.settle_for(60, Duration::from_millis(16)));
     let removed = bounds(&ui, "Deleted line comment", None);
     let added = bounds(&ui, "Added line comment", None);

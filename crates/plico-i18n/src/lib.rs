@@ -300,7 +300,7 @@ impl Catalog {
         }
         Err(Error::Missing { id: id.into() })
     }
-    pub fn number(&self, value: impl Into<icu_decimal::input::Decimal>) -> String {
+    pub fn number(&self, value: impl Into<Decimal>) -> String {
         self.number.format_to_string(&value.into())
     }
     pub fn date(&self, date: CalendarDate) -> String {

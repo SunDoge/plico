@@ -31,9 +31,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
         },
         |(commands, palette, result), ui| {
             column().align(Align::Center).show(ui, |ui| {
-                if button("Open commands").show(ui).clicked() {
-                    palette.open = true;
-                }
+                button("Open commands").on_click(|| palette.open = true).show(ui);
                 if let Some(id) = command_palette(ui, palette, commands) {
                     *result = id;
                 }

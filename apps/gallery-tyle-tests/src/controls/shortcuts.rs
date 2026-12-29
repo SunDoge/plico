@@ -36,7 +36,7 @@ pub fn mount_scoped_shortcuts() {
 
 #[tyle::export]
 pub fn shortcut_activations() -> Vec<String> {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::ScopedShortcuts(view) => {
             view.activations.iter().map(|name| (*name).into()).collect()
         }

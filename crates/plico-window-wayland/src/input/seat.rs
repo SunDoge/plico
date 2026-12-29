@@ -8,7 +8,7 @@ use smithay_client_toolkit::{
     registry::RegistryHandler,
     seat::{Capability, keyboard::KeyboardData},
 };
-use wayland_client::{Dispatch, Proxy, WEnum, protocol::wl_seat};
+use wayland_client::{Proxy, WEnum, protocol::wl_seat};
 
 pub(crate) struct SeatRegistry;
 
@@ -33,71 +33,62 @@ impl RegistryHandler<State> for SeatRegistry {
     }
 }
 
-impl Dispatch<WlSeat, u32> for State {
-    fn event(
-        state: &mut Self,
-        seat: &WlSeat,
-        event: wl_seat::Event,
-        _: &u32,
-        _: &Connection,
-        qh: &Queue,
-    ) {
-        let wl_seat::Event::Capabilities {
-            capabilities: WEnum::Value(capabilities),
-        } = event
-        else {
-            return;
-        };
-        let Some(d) = state.devices.iter_mut().find(|d| d.seat == *seat) else {
-            return;
-        };
-        for (wire, cap) in [
-            (wl_seat::Capability::Touch, Capability::Touch),
-            (wl_seat::Capability::Keyboard, Capability::Keyboard),
-            (wl_seat::Capability::Pointer, Capability::Pointer),
-        ] {
-            if !capabilities.contains(wire) {
-                d.detach_device(&mut state.windows, cap);
-                continue;
+wayland_event!(WlSeat, u32, |state, seat, event, _, qh| {
+    let wl_seat::Event::Capabilities {
+        capabilities: WEnum::Value(capabilities),
+    } = event
+    else {
+        return;
+    };
+    let Some(d) = state.devices.iter_mut().find(|d| d.seat == *seat) else {
+        return;
+    };
+    for (wire, cap) in [
+        (wl_seat::Capability::Touch, Capability::Touch),
+        (wl_seat::Capability::Keyboard, Capability::Keyboard),
+        (wl_seat::Capability::Pointer, Capability::Pointer),
+    ] {
+        if !capabilities.contains(wire) {
+            d.detach_device(&mut state.windows, cap);
+            continue;
+        }
+        match cap {
+            Capability::Touch if d.touch.device.is_none() => {
+                let touch = seat.get_touch(qh, ());
+                d.touch.device = Some((seat.clone(), touch));
             }
-            match cap {
-                Capability::Touch if d.touch.device.is_none() => {
-                    let touch = seat.get_touch(qh, ());
-                    d.touch.device = Some((seat.clone(), touch));
-                }
-                Capability::Keyboard if d.input.keyboard.is_none() => {
-                    d.ime.attach(seat, qh);
-                    let keyboard = seat.get_keyboard(qh, KeyboardData::new(seat.clone(), ()));
-                    d.input.repeat.reset(keyboard.version());
-                    d.input.keyboard = Some((seat.clone(), keyboard));
-                    d.input.text.enable_compose();
-                }
-                Capability::Pointer if d.input.pointer.is_none() => {
-                    let pointer = seat.get_pointer(qh, PointerData::new(seat.clone(), ()));
-                    let cursor = state
-                        .cursor_shapes
-                        .as_ref()
-                        .map(|m| m.get_shape_device(&pointer, qh));
-                    let manager = d.gestures.manager.as_ref();
-                    d.gestures.swipe = manager.map(|m| m.get_swipe_gesture(&pointer, qh, ()));
-                    d.gestures.pinch = manager.map(|m| m.get_pinch_gesture(&pointer, qh, ()));
-                    d.gestures.hold = manager
-                        .filter(|m| m.version() >= 3)
-                        .map(|m| m.get_hold_gesture(&pointer, qh, ()));
-                    d.input.pointer = Some((
-                        seat.clone(),
-                        mouse_cursor::MousePointer::new(
-                            pointer,
-                            state.compositor.create_surface(qh),
-                            cursor,
-                        ),
-                    ));
-                }
-                _ => {}
+            Capability::Keyboard if d.input.keyboard.is_none() => {
+                d.ime.attach(seat, qh);
+                let keyboard = seat.get_keyboard(qh, KeyboardData::new(seat.clone(), ()));
+                d.input.repeat.reset(keyboard.version());
+                d.input.keyboard = Some((seat.clone(), keyboard));
+                d.input.text.enable_compose();
             }
+            Capability::Pointer if d.input.pointer.is_none() => {
+                let pointer = seat.get_pointer(qh, PointerData::new(seat.clone(), ()));
+                let cursor = state
+                    .cursor_shapes
+                    .as_ref()
+                    .map(|m| m.get_shape_device(&pointer, qh));
+                let manager = d.gestures.manager.as_ref();
+                d.gestures.swipe = manager.map(|m| m.get_swipe_gesture(&pointer, qh, ()));
+                d.gestures.pinch = manager.map(|m| m.get_pinch_gesture(&pointer, qh, ()));
+                d.gestures.hold = manager
+                    .filter(|m| m.version() >= 3)
+                    .map(|m| m.get_hold_gesture(&pointer, qh, ()));
+                d.input.pointer = Some((
+                    seat.clone(),
+                    mouse_cursor::MousePointer::new(
+                        pointer,
+                        state.compositor.create_surface(qh),
+                        cursor,
+                    ),
+                ));
+            }
+            _ => {}
         }
     }
-}
+});
 
 impl State {
     pub(crate) fn bind_initial_seats(&mut self, qh: &Queue) {

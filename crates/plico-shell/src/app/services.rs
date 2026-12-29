@@ -21,46 +21,19 @@ pub(super) struct Clipboard {
 ///
 /// The empty set handles input, window commands and application lifecycle.
 /// An unregistered effect receives an explicit Unsupported completion.
-#[derive(Clone, Copy)]
+#[derive(plico_renderer::Defaults, Clone, Copy)]
 #[must_use]
 pub struct DesktopServices {
     pub(super) screenshot: Option<Screenshot>,
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
+    #[initial(Some(plico_renderer::TextContext::enable_portable_fallback))]
     pub(super) text_fallback: Option<fn(&mut plico_renderer::TextContext)>,
     pub(super) clipboard: Option<Clipboard>,
     pub(super) dialogs: Option<Submit>,
     pub(super) notifications: Option<Submit>,
     pub(super) open_url: Option<Submit>,
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     pub(super) native: native::Hooks,
-}
-
-impl Default for DesktopServices {
-    fn default() -> Self {
-        Self {
-            screenshot: None,
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                feature = "wgpu"
-            ))]
-            text_fallback: Some(plico_renderer::TextContext::enable_portable_fallback),
-            clipboard: None,
-            dialogs: None,
-            notifications: None,
-            open_url: None,
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                feature = "wgpu"
-            ))]
-            native: native::Hooks::default(),
-        }
-    }
 }
 
 impl DesktopServices {
@@ -80,10 +53,7 @@ impl DesktopServices {
     /// Require native layout for ordinary text. Unsupported paragraphs (including
     /// multiline ellipsis) fail the frame. Explicit portable users such as
     /// password reveal and rich editors still link and use their own shaper.
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     pub fn native_text_only(mut self) -> Self {
         self.text_fallback = None;
         self
@@ -106,10 +76,7 @@ impl DesktopServices {
         let services = services.open_url();
         #[cfg(feature = "notifications")]
         let services = services.notifications();
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "wgpu"
-        ))]
+        #[cfg(desktop_gpu)]
         let services = services.context_menus().drag_previews();
         #[cfg(all(
             feature = "wgpu",
@@ -126,11 +93,8 @@ impl DesktopServices {
     /// System appearance and motion preferences, plus assistive technologies.
     pub fn interactive() -> Self {
         let services = Self::new();
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "wgpu"
-        ))]
-        #[cfg(any(not(target_os = "linux"), feature = "linux-dbus"))]
+        #[cfg(desktop_gpu)]
+        #[cfg(native_system_services)]
         let services = services.system_preferences().accessibility();
         services
     }

@@ -61,6 +61,9 @@ impl PreviewCard<'_> {
         width(value: f32);
     }
 
+    child_component!(Option<C::Response>);
+
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
         let anchor = self.anchor;
         ui.tree.get_pod(anchor)?;
@@ -85,9 +88,7 @@ impl PreviewCard<'_> {
             } else {
                 let now = ui.now();
                 let delay = if want { self.delay } else { self.close_delay };
-                let at = *state
-                    .deadline
-                    .get_or_insert_with(|| now.saturating_add(delay));
+                let at = *state.deadline.get_or_insert_with(|| now.saturating_add(delay));
                 if now < at {
                     ui.request_rebuild_at(at);
                 } else {
@@ -96,10 +97,7 @@ impl PreviewCard<'_> {
                 }
             }
             let was_open = state.open;
-            let result = popover_at(self.label, anchor, &mut state.open)
-                .width(self.width)
-                .gap(8.)
-                .show(ui, body);
+            let result = popover_at(self.label, anchor, &mut state.open).width(self.width).gap(8.).show(ui, body);
             if was_open && !state.open {
                 state.dismissed = active;
                 state.deadline = None;

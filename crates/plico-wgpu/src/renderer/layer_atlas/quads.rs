@@ -49,7 +49,7 @@ fn eligible(
         _ => return None,
     };
     (enabled[class]
-        && !run.erase
+        && run.blend != Some(crate::renderer::SpecialBlend::Erase)
         && run.scissor.is_none()
         && integral(&tile.world_origin)
         && scratch.instances.iter().all(|instance| {

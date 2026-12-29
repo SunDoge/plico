@@ -19,6 +19,8 @@ struct Owned {
     data: std::collections::BTreeMap<String, Rc<Vec<u8>>>,
 }
 
+#[derive(plico::Defaults)]
+#[required(manager, queue, handle)]
 pub(super) struct Selection {
     manager: Option<Rc<DataDeviceManagerState>>,
     queue: QueueHandle<State>,
@@ -35,15 +37,7 @@ impl Selection {
         queue: QueueHandle<State>,
         handle: Handle,
     ) -> Rc<Self> {
-        Rc::new(Self {
-            manager,
-            queue,
-            handle,
-            device: Default::default(),
-            serial: Default::default(),
-            owned: Default::default(),
-            pending: Default::default(),
-        })
+        Rc::new(Self::with_defaults(manager, queue, handle))
     }
     pub fn attach(&self, device: &Rc<DataDevice>) {
         *self.device.borrow_mut() = Rc::downgrade(device);
@@ -113,8 +107,7 @@ impl Clipboard for Selection {
             .borrow()
             .upgrade()
             .and_then(|d| d.selection_offer())
-            .map(|o| o.with_mime_types(|types| types.to_vec()))
-            .unwrap_or_default()
+            .map_or_default(|o| o.with_mime_types(|types| types.to_vec()))
     }
     fn write(&self, data: SelectionData) -> Result<(), String> {
         let manager = self
@@ -282,7 +275,7 @@ impl Router {
 }
 impl Clipboard for Router {
     fn formats(&self) -> Vec<String> {
-        self.current().map(|s| s.formats()).unwrap_or_default()
+        self.current().map_or_default(|s| s.formats())
     }
     fn write(&self, data: SelectionData) -> Result<(), String> {
         self.current().ok_or("No focused Wayland seat")?.write(data)

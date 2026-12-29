@@ -26,9 +26,7 @@ impl Decoder for SoundReader<'_> {
     fn read_samples(&mut self, dst: &mut [f32]) -> Result<usize> {
         let ch = usize::from(self.channels());
         if dst.len() < ch {
-            return Err(Error::Invalid {
-                reason: "destination cannot hold a whole frame",
-            });
+            return Err(Error::invalid("destination cannot hold a whole frame"));
         }
         let count = (dst.len() / ch * ch).min(self.sound.samples.len() - self.offset);
         dst[..count].copy_from_slice(&self.sound.samples[self.offset..self.offset + count]);
@@ -40,9 +38,7 @@ impl Decoder for SoundReader<'_> {
             .ok()
             .and_then(|f| f.checked_mul(usize::from(self.channels())))
             .filter(|&n| n <= self.sound.samples.len())
-            .ok_or(Error::Invalid {
-                reason: "seek out of range",
-            })?;
+            .ok_or(Error::invalid("seek out of range"))?;
         Ok(())
     }
 }

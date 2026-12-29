@@ -1,8 +1,6 @@
-use crate::render_fixture::{render_against, render_draws, renderer_pair};
-use kurbo::{Affine, Rect, RoundedRect, Stroke};
-use peniko::Color;
-use plico_renderer::Scene;
-use plico_wgpu::{Draw, Quad, Renderer};
+use crate::prelude::*;
+use kurbo::{RoundedRect, Stroke};
+use plico_renderer::BoxContour;
 
 fn ring(rect: [f32; 4], radius: f32) -> Quad {
     let mut quad = Quad::new(rect, [0.; 4]);
@@ -14,19 +12,17 @@ fn ring(rect: [f32; 4], radius: f32) -> Quad {
 
 #[plico_test::gpu]
 fn continuous_inside_borders_match_unsplit_pixels(mut split: Renderer, mut whole: Renderer) {
-    whole.force_no_ring_splitting(true);
+    whole.override_paths(|o| o.no_ring_splitting = true);
     for (radius, smoothing, width) in [(21., 1., 1.75), (72., 0.5, 8.), (4., 1., 12.)] {
         let mut scene = Scene::new();
         scene.draw_inside_border(
             Affine::IDENTITY,
-            Rect::new(31.25, 27.5, 932.75, 638.75),
-            plico_renderer::style::CornerRadii::uniform(radius),
-            smoothing,
+            BoxContour::new(Rect::new(31.25, 27.5, 932.75, 638.75), radius).smoothing(smoothing),
             width,
             Color::from_rgba8(64, 160, 255, 220),
         );
         let render = |renderer: &mut Renderer| {
-            render_against(renderer, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.])
+            renderer.render_against(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.])
         };
         let expected = render(&mut whole);
         let actual = render(&mut split);
@@ -43,21 +39,11 @@ fn large_border_only_quads_skip_their_transparent_interior_exactly() {
         ring([31.25, 27.5, 901.5, 611.25], 72.),
     ];
     let (mut split, mut whole) = renderer_pair();
-    whole.force_no_ring_splitting(true);
+    whole.override_paths(|o| o.no_ring_splitting = true);
     for quad in &cases {
-        let expected = render_draws(
-            &mut whole,
-            &[Draw::Quad(quad)],
-            [1024, 720],
-            [0.03, 0.04, 0.06, 1.],
-        );
-        let actual = render_draws(
-            &mut split,
-            &[Draw::Quad(quad)],
-            [1024, 720],
-            [0.03, 0.04, 0.06, 1.],
-        );
-        assert_eq!(actual, expected);
+        let expected = whole.render_draws(&[Draw::Quad(quad)], [1024, 720], [0.03, 0.04, 0.06, 1.]);
+        let actual = split.render_draws(&[Draw::Quad(quad)], [1024, 720], [0.03, 0.04, 0.06, 1.]);
+        assert_pixels!(actual, expected, 0);
         assert_eq!(whole.batch_stats().ring_split_quads, 0);
         assert_eq!(whole.batch_stats().instances, 1);
         assert_eq!(whole.batch_stats().draw_calls, 1);
@@ -68,13 +54,12 @@ fn large_border_only_quads_skip_their_transparent_interior_exactly() {
 }
 
 #[plico_test::gpu]
-fn small_and_nontransparent_fills_remain_single_draws() {
+fn small_and_nontransparent_fills_remain_single_draws(mut renderer: Renderer) {
     let small = ring([0., 0., 64., 64.], 8.);
     let mut filled = ring([0., 0., 900., 600.], 32.);
     filled.colors = [[0.1, 0.2, 0.3, 0.01]; 2];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for quad in [&small, &filled] {
-        render_draws(&mut renderer, &[Draw::Quad(quad)], [1024, 720], [0.; 4]);
+        renderer.render_draws(&[Draw::Quad(quad)], [1024, 720], [0.; 4]);
         assert_eq!(renderer.batch_stats().ring_split_quads, 0);
         assert_eq!(renderer.batch_stats().instances, 1);
         assert_eq!(renderer.batch_stats().draw_calls, 1);
@@ -86,23 +71,20 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates(
     mut partial: Renderer,
     mut oracle: Renderer,
 ) {
-    oracle.force_no_ring_splitting(true);
+    oracle.override_paths(|o| o.no_ring_splitting = true);
     for frame in 0..6 {
         let mut scene = Scene::new();
         scene.push_clipped_layer(0.8, &Rect::new(80., 50., 940., 650.));
-        scene.stroke(
+        scene.stroke_transformed(
             &Stroke::new(2.),
             Affine::translate((frame as f64 * 0.375, 0.)),
             Color::from_rgba8(64, 160, 255, 220),
-            None,
             &RoundedRect::from_rect(Rect::new(96., 64., 920., 632.), 48.),
         );
         scene.pop_layer();
-        let actual = partial
-            .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], true)
-            .unwrap();
-        let expected = render_against(&mut oracle, &scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
-        assert_eq!(actual, expected, "frame {frame}");
+        let actual = partial.read_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], true);
+        let expected = oracle.render_against(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.]);
+        assert_pixels!(actual, expected, 0, "frame {frame}");
         let stats = partial.batch_stats();
         if frame == 0 {
             assert_eq!(stats.layer_color_passes, 1);
@@ -116,7 +98,7 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates(
 }
 
 #[plico_test::gpu]
-fn raster_rings_skip_only_proven_transparent_pixels() {
+fn raster_rings_skip_only_proven_transparent_pixels(mut split: Renderer, mut whole: Renderer) {
     use kurbo::Shape;
     use plico_renderer::{corner_shape::corner_shape, style::CornerRadii};
 
@@ -129,11 +111,10 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
 
     let size = [1024, 720];
     let background = [0.03, 0.04, 0.06, 1.];
-    let (mut split, mut whole) = renderer_pair();
-    whole.force_no_ring_splitting(true);
+    whole.override_paths(|o| o.no_ring_splitting = true);
     for frame in 0..6 {
-        split.force_general_pipelines(frame % 2 == 1);
-        whole.force_general_pipelines(frame % 2 == 1);
+        split.override_paths(|o| o.general_pipelines = frame % 2 == 1);
+        whole.override_paths(|o| o.general_pipelines = frame % 2 == 1);
         let mut scene = Scene::new();
         scene.push_clipped_layer(0.8, &Rect::new(91., 71., 940., 650.));
         let mut path = ring.clone();
@@ -149,8 +130,8 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
             &path,
         );
         scene.pop_layer();
-        let actual = split.render_scene(&scene, size, background, true).unwrap();
-        let expected = render_against(&mut whole, &scene, size, background);
+        let actual = split.read_scene(&scene, size, background, true);
+        let expected = whole.render_against(&scene, size, background);
         assert!(actual == expected, "frame {frame}");
         assert_eq!(
             split.batch_stats().ring_split_quads,
@@ -168,30 +149,23 @@ fn raster_rings_skip_only_proven_transparent_pixels() {
 }
 
 #[plico_test::gpu]
-fn adjacent_box_fill_and_border_preserve_source_over() {
-    use plico_renderer::style::CornerRadii;
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+fn adjacent_box_fill_and_border_preserve_source_over(mut renderer: Renderer) {
     let size = [240, 132];
     let background = [0.12, 0.25, 0.34, 0.7];
     for general in [true, false] {
-        renderer.force_general_pipelines(general);
+        renderer.override_paths(|o| o.general_pipelines = general);
         for smoothing in [0., 0.5, 1.] {
             let mut scene = Scene::new();
             let bounds = Rect::new(8., 6., 232., 126.);
-            let radii = CornerRadii::uniform(22.);
+            let contour = BoxContour::new(bounds, 22.).smoothing(smoothing);
             scene.draw_box_fill(
                 Affine::IDENTITY,
-                bounds,
-                radii,
-                smoothing,
+                contour,
                 Color::from_rgba8(215, 70, 30, 152),
             );
             scene.draw_inside_border(
                 Affine::IDENTITY,
-                bounds,
-                radii,
-                smoothing,
+                contour,
                 2.,
                 Color::from_rgba8(25, 95, 210, 187),
             );
@@ -200,12 +174,12 @@ fn adjacent_box_fill_and_border_preserve_source_over() {
             let [Draw::Quad(fill), Draw::Quad(rim)] = draws.as_slice() else {
                 panic!("expected two analytical commands");
             };
-            let actual = render_draws(&mut renderer, &draws, size, background);
+            let actual = renderer.render_draws(&draws, size, background);
             assert_eq!(renderer.batch_stats().instances, 1);
             // Break adjacency without changing any pixels.
             let spacer = Quad::new([1., 1., 1., 1.], [0.; 4]);
             let separate = [Draw::Quad(fill), Draw::Quad(&spacer), Draw::Quad(rim)];
-            let expected = render_draws(&mut renderer, &separate, size, background);
+            let expected = renderer.render_draws(&separate, size, background);
             assert!(renderer.batch_stats().instances >= 3);
             let error = actual
                 .iter()
@@ -219,12 +193,7 @@ fn adjacent_box_fill_and_border_preserve_source_over() {
             );
             let mut clipped = **rim;
             clipped.clip = Some([0., 0., 100., 100.]);
-            render_draws(
-                &mut renderer,
-                &[Draw::Quad(fill), Draw::Quad(&clipped)],
-                size,
-                background,
-            );
+            renderer.render_draws(&[Draw::Quad(fill), Draw::Quad(&clipped)], size, background);
             assert!(renderer.batch_stats().instances >= 2);
         }
     }

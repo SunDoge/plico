@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::support::mount;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn motion() -> TreeTester<RetainedGallery> {
     mount(Page::Motion, 1200., 1450.)
@@ -76,13 +76,11 @@ fn history_shortcuts_restore_motion_page_and_shader_preference() {
     ui.click_button("Pause shader");
     assert!(ui.has_text("Resume shader"));
 
-    ui.source
-        .update(|view| view.shell.navigation.go(Page::Workspace));
-    ui.frame();
+    ui.update(|view| view.shell.navigation.go(Page::Workspace));
     assert_eq!(ui.view().shell.navigation.page(), Page::Workspace);
     let navigate = |ui: &mut TreeTester<RetainedGallery>, key| {
         let event = UiEvent::key_down(key, Modifiers::empty());
-        assert!(ui.source.dispatch(&mut ui.text, event).handled);
+        ui.dispatch_without_frame(event).assert_handled();
         ui.frame();
     };
     navigate(&mut ui, "BrowserBack");
@@ -103,10 +101,7 @@ fn spring_overshoots_and_reduced_motion_places_share_tile_immediately() {
 
     ui.source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
+        .set_display_preferences(plico::DisplayPreferences::REDUCED_MOTION);
     ui.source.request_rebuild();
     ui.frame();
     let (id, left) = geometry(&ui, "Shared element");
@@ -123,7 +118,7 @@ fn expanded_motion_card_fits_compact_viewport_with_large_text() {
         let mut gallery = RetainedGallery::default();
         gallery.shell.large = true;
         gallery.shell.navigation.go(Page::Motion);
-        let mut ui = TreeTester::with_viewport(gallery, Size::new(viewport_width, 780.));
+        let mut ui = TreeTester::with_viewport(gallery, (viewport_width, 780.));
         ui.click_button("Animate layout");
         ui.advance(Duration::from_millis(240));
 

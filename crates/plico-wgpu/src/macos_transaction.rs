@@ -86,10 +86,8 @@ impl NativeTransaction {
         }
         // SAFETY: Only the layer property is mutated, on the main thread, with
         // no acquisition in flight. The guard never escapes or destroys a resource.
-        let hal =
-            unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }.ok_or_else(|| Error::Surface {
-                message: "Metal presentation layer unavailable".into(),
-            })?;
+        let hal = unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }
+            .ok_or_else(|| Error::surface("Metal presentation layer unavailable"))?;
         let layer = hal.render_layer().lock().clone();
         // Keep the layer retained, not the HAL mutex, across native commit.
         // Acquisition is drained and the window still owns this surface.

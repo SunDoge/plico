@@ -3,32 +3,28 @@ mod clipboard;
 #[cfg(all(target_os = "linux", feature = "x11"))]
 mod gpu_recovery;
 mod services;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(desktop_target))]
 use super::event_translate::{
-    FrameWake, allowed_external_url, content_pointer_position, frame_wake, namespaced_pointer_id,
-    physical_key_name, pointer_source_properties, printable_key_text, resize_direction_at,
-    scheduled_frame_wake, unconsumed_key_text, update_present_retry, window_capabilities,
+    FrameWake, FrameWork, Presentation, allowed_external_url, content_pointer_position,
+    namespaced_pointer_id, physical_key_name, pointer_source_properties, printable_key_text,
+    resize_direction_at, unconsumed_key_text, update_present_retry, window_capabilities,
 };
 use super::*;
-use peniko::Color;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use plico_renderer::PointerType;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use plico_renderer::source::KeyLocation;
 #[cfg(all(target_os = "linux", feature = "x11"))]
 use plico_renderer::text::TextContext;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(desktop_target))]
+use plico_renderer::{PointerType, source::KeyLocation};
+#[cfg(not(desktop_target))]
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Waker;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::event::PointerSource;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::keyboard::{Key, NamedKey};
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::raw_window_handle::WaylandWindowHandle;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::window::{ImeHint, ImePurpose as WinitImePurpose};
+#[cfg(not(desktop_target))]
+use winit::{
+    event::PointerSource,
+    keyboard::{Key, NamedKey},
+    raw_window_handle::WaylandWindowHandle,
+    window::{ImeHint, ImePurpose as WinitImePurpose},
+};
 struct EventActionSource {
     effects: crate::EffectQueue,
     drained: Arc<AtomicUsize>,
@@ -43,10 +39,6 @@ struct BackgroundExitSource {
 }
 
 impl FrameSource for BackgroundExitSource {
-    fn base_color(&self) -> Color {
-        Color::BLACK
-    }
-
     fn poll_async(&mut self) -> bool {
         self.pending
     }
@@ -67,17 +59,13 @@ impl FrameSource for BackgroundExitSource {
 fn background_wake_drains_exit_effect_without_a_native_surface() {
     let mut app = App::new(Box::new(BackgroundExitSource { pending: true }));
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     assert!(app.state.is_none());
     assert!(app.poll_background_work());
     assert!(app.application_exit_requested);
 }
 
 impl FrameSource for EffectRecordingSource {
-    fn base_color(&self) -> Color {
-        Color::BLACK
-    }
-
     fn complete_effect(&mut self, completion: crate::EffectCompletion) {
         self.0.lock().unwrap().push(completion);
     }
@@ -129,24 +117,24 @@ fn worker_effect_completions_are_drained_on_the_event_loop_thread() {
     let mut app = App::new(Box::new(EffectRecordingSource(completions.clone())));
     assert!(!app.poll_effect_completions());
     assert!(app.effect_completions.get().is_none());
-    app.effect_sender()
-        .send(crate::EffectCompletion {
-            id: crate::EffectId(8),
-            op: crate::effect::builtin::NOTIFICATION_SHOW,
-            result: crate::EffectResult::Unit,
-        })
+    let reply = app.deferred_reply(
+        crate::EffectId(8),
+        crate::effect::builtin::NOTIFICATION_SHOW,
+    );
+    std::thread::spawn(move || reply(crate::EffectResult::Unit))
+        .join()
         .unwrap();
 
     assert!(app.poll_effect_completions());
-    assert_eq!(completions.lock().unwrap().len(), 1);
+    let completed = completions.lock().unwrap();
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].id, crate::EffectId(8));
+    assert_eq!(completed[0].op, crate::effect::builtin::NOTIFICATION_SHOW);
+    drop(completed);
     assert!(!app.poll_effect_completions());
 }
 
 impl FrameSource for EventRecordingSource {
-    fn base_color(&self) -> Color {
-        Color::BLACK
-    }
-
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
         self.0.lock().unwrap().push(event);
         EventResponse::handled()
@@ -255,10 +243,6 @@ fn external_url_actions_allow_only_web_and_mail_schemes() {
 }
 
 impl FrameSource for EventActionSource {
-    fn base_color(&self) -> Color {
-        Color::BLACK
-    }
-
     fn handle_event(&mut self, _event: UiEvent) -> EventResponse {
         self.effects
             .push(crate::EffectPayload::window(WindowCommand::SetTitle(
@@ -282,7 +266,7 @@ fn dispatch_event_drains_synchronous_effects() {
         drained: drained.clone(),
     }));
 
-    assert!(app.dispatch_event(UiEvent::Focus(true)).handled);
+    app.dispatch_event(UiEvent::Focus(true)).assert_handled();
     assert_eq!(drained.load(Ordering::Relaxed), 1);
 }
 
@@ -290,7 +274,7 @@ fn dispatch_event_drains_synchronous_effects() {
 fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
-    app.pointer_position = Point { x: 12.0, y: 34.0 };
+    app.pointer_position = Point::new(12.0, 34.0);
     app.pointer_buttons = 5;
     app.pointer_states.insert(
         PointerProperties::default().id,
@@ -323,18 +307,15 @@ fn focus_loss_cancels_pressed_pointers_and_resets_physical_modifiers() {
     );
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    feature = "wgpu"
-))]
+#[cfg(desktop_gpu)]
 #[test]
 fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
-    let point = Point { x: 12., y: 34. };
+    let point = Point::new(12., 34.);
     let primary = PointerProperties::default();
     let other = PointerProperties {
-        id: plico_renderer::PointerId { lo: 2, hi: 0 },
+        id: PointerId { lo: 2, hi: 0 },
         ..primary
     };
     app.modifiers = Modifiers::SHIFT;
@@ -342,16 +323,8 @@ fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
     app.update_pointer_state(point, 1, primary);
     app.update_pointer_state(point, 1, other);
 
-    let pointer_cancel = |properties| {
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Cancel,
-            position: point,
-            button: None,
-            buttons: 0,
-            modifiers: Modifiers::SHIFT,
-            properties,
-        })
-    };
+    let pointer_cancel =
+        |properties| UiEvent::Pointer(PointerEvent::cancel(point, properties, Modifiers::SHIFT));
     let mut teardown = plico_window::WindowEvents::default();
     teardown.push(UiEvent::Ime(ImeEvent::Disabled));
     teardown.push(UiEvent::ModifiersChanged(Modifiers::empty()));
@@ -373,10 +346,7 @@ fn native_surface_teardown_clears_composition_and_delivers_cancellation_once() {
     );
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    feature = "wgpu"
-))]
+#[cfg(desktop_gpu)]
 #[test]
 fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     use plico_window::Host;
@@ -392,7 +362,7 @@ fn window_drag_uses_one_live_press_and_keeps_its_origin() {
             },
             button: Some(PointerButton::Primary),
             buttons,
-            position: Point { x: 0., y: 0. },
+            position: Point::new(0., 0.),
             modifiers: Default::default(),
             properties: props,
         }));
@@ -400,8 +370,8 @@ fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     assert!(!app.arm_window_drag());
     button(&mut app, 1);
     assert!(app.arm_window_drag());
-    let near = Point { x: 6., y: 0. };
-    let far = Point { x: 9., y: 0. };
+    let near = Point::new(6., 0.);
+    let far = Point::new(9., 0.);
     app.update_pointer_state(near, 1, props);
     assert!(app.arm_window_drag());
     assert!(!app.take_window_drag(props.id, near));
@@ -410,13 +380,13 @@ fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     assert!(!app.arm_window_drag());
     assert!(!app.take_window_drag(props.id, far));
     assert_eq!(app.pointer_buttons, 0);
-    assert!(matches!(
+    std::assert_matches!(
         events.lock().unwrap().last(),
         Some(UiEvent::Pointer(PointerEvent {
             phase: PointerPhase::Cancel,
             ..
         }))
-    ));
+    );
     button(&mut app, 1);
     assert!(app.arm_window_drag());
     button(&mut app, 0);
@@ -424,10 +394,7 @@ fn window_drag_uses_one_live_press_and_keeps_its_origin() {
     assert!(!app.take_window_drag(props.id, far));
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    feature = "wgpu"
-))]
+#[cfg(desktop_gpu)]
 #[test]
 fn native_window_drag_ignores_secondary_release() {
     use plico_window::Host;
@@ -435,7 +402,7 @@ fn native_window_drag_ignores_secondary_release() {
     let pointer = |phase, button, buttons, x| {
         UiEvent::mouse(
             phase,
-            Point { x, y: 0. },
+            Point::new(x, 0.),
             button,
             buttons,
             Default::default(),
@@ -468,10 +435,7 @@ fn native_window_drag_ignores_secondary_release() {
     assert!(app.pending_window_commands.is_empty());
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    feature = "wgpu"
-))]
+#[cfg(desktop_gpu)]
 #[test]
 fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
     use plico_window::Host;
@@ -479,29 +443,29 @@ fn native_window_drag_keeps_pointer_input_if_the_driver_refuses() {
     let mut app = App::new(Box::new(EventRecordingSource(events.clone())));
     let props = PointerProperties::default();
     let buttons = PointerButton::Primary.mask();
-    app.update_pointer_state(Point { x: 0., y: 0. }, buttons, props);
+    app.update_pointer_state(Point::new(0., 0.), buttons, props);
     assert!(app.arm_window_drag());
     let event = PointerEvent {
         phase: PointerPhase::Move,
-        position: Point { x: 10., y: 0. },
+        position: Point::new(10., 0.),
         button: None,
         buttons,
         modifiers: Default::default(),
         properties: props,
     };
     app.dispatch_with_window_move(UiEvent::Pointer(event), &mut |_| false);
-    assert!(matches!(
+    std::assert_matches!(
         events.lock().unwrap().as_slice(),
         [UiEvent::Pointer(PointerEvent {
             phase: PointerPhase::Move,
             ..
         })]
-    ));
+    );
     assert_eq!(app.pointer_buttons, buttons);
     assert!(app.pending_window_commands.is_empty());
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(desktop_target))]
 mod winit_tests;
 #[cfg(target_os = "linux")]
 #[cfg(feature = "x11")]
@@ -515,7 +479,7 @@ fn titlebar_double_click_only_toggles_for_two_armed_clicks() {
         Vec::new(),
     )))));
     let click = |app: &mut App, x, title: bool| {
-        let point = Point { x, y: 8. };
+        let point = Point::new(x, 8.);
         app.dispatch(UiEvent::mouse_drag(
             PointerPhase::Down,
             point,
@@ -560,7 +524,7 @@ fn titlebar_press_effect_can_arrive_during_release_preparation() {
         .open(app.window_key, app.window_options.clone())
         .unwrap();
     app.native_host = Some(native::Services::attach(&driver, &mut app));
-    let point = Point { x: 100., y: 10. };
+    let point = Point::new(100., 10.);
     for _ in 0..2 {
         app.dispatch(UiEvent::mouse_drag(
             PointerPhase::Down,

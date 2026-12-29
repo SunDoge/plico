@@ -1,9 +1,6 @@
 #![cfg(feature = "wgpu")]
 
-use std::time::Duration;
-
-use plico_renderer::{PaintCommand, Scene, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct GlassMenu {
@@ -12,53 +9,33 @@ struct GlassMenu {
 }
 
 impl TreeView for GlassMenu {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.builds += 1;
-        column()
-            .size_full()
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .clip(true)
-            .show(ui, |ui| {
-                row().absolute(20., 55.).gap(8.).show(ui, |ui| {
-                    for color in [0xfac2b4, 0xf5e8aa, 0xbcddef] {
-                        box_()
-                            .key(color)
-                            .size(96., 135.)
-                            .radius(12.)
-                            .background(Color::Literal(color))
-                            .show(ui);
-                    }
-                });
-                menu("Options", &mut self.open)
-                    .glass()
-                    .over_anchor(true)
-                    .show(
-                        ui,
-                        &["Rename", "Duplicate", "Share"].map(|label| MenuItem::new(label, label)),
-                    );
+        column().size_full().center().clip(true).show(ui, |ui| {
+            row().absolute(20., 55.).gap(8.).show(ui, |ui| {
+                for color in [0xfac2b4, 0xf5e8aa, 0xbcddef] {
+                    box_().key(color).size(96., 135.).radius(12.).background(Color::Literal(color)).show(ui);
+                }
             });
+            menu("Options", &mut self.open).glass().over_anchor(true).show(ui,
+                &["Rename", "Duplicate", "Share"].map(|label| MenuItem::new(label, label)));
+        });
     }
 }
 
 fn shader_sizes(scene: &Scene) -> Vec<[f32; 2]> {
-    scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Shader { effect, .. } => Some(effect.logical_size()),
-            _ => None,
-        })
-        .collect()
+    scene.collect_commands(|command| match command {
+        PaintCommand::Shader { effect, .. } => Some(effect.logical_size()),
+        _ => None,
+    })
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn retained_glass_popup_matches_flat_scene_through_reversal() {
-    let mut ui = TreeTester::with_viewport(GlassMenu::default(), Size::new(360., 260.));
-    let mut incremental = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+fn retained_glass_popup_matches_flat_scene_through_reversal(mut incremental: plico_wgpu::Renderer) {
+    let mut ui = TreeTester::with_viewport(GlassMenu::default(), (360., 260.));
     let mut full = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    full.force_no_occlusion_culling(true);
+    full.override_paths(|o| o.no_occlusion_culling = true);
     ui.click("Options");
     let initial_bounds = ui.node_bounds(SemanticRole::Menu, "Options");
     let mut previous_canvas = None;
@@ -78,8 +55,7 @@ fn retained_glass_popup_matches_flat_scene_through_reversal() {
         (800, None),
     ] {
         if let Some(open) = open {
-            ui.source.update(|view| view.open = open);
-            ui.frame();
+            ui.update(|view| view.open = open);
         }
         let builds = ui.view().builds;
         ui.advance(Duration::from_millis(delta));

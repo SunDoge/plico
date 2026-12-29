@@ -1,7 +1,7 @@
 use super::*;
 use plico_renderer::{
-    GesturePhase, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    WHEEL_LINE_DELTA, WheelDeltaMode, WheelEvent,
+    KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, WHEEL_LINE_DELTA,
+    WheelDeltaMode, WheelEvent,
 };
 use plico_window::keycode::{key_name, physical};
 use x11rb::protocol::Event;
@@ -29,19 +29,19 @@ pub fn keyboard(conn: &XCBConnection) -> Result<xkb::State, Whatever> {
     Ok(xkb::State::new(&map))
 }
 fn mods(state: KeyButMask) -> Modifiers {
-    let mut m = Modifiers::empty();
-    m.set(Modifiers::SHIFT, state.contains(KeyButMask::SHIFT));
-    m.set(Modifiers::CONTROL, state.contains(KeyButMask::CONTROL));
-    m.set(Modifiers::ALT, state.contains(KeyButMask::MOD1));
-    m.set(Modifiers::META, state.contains(KeyButMask::MOD4));
-    m
+    Modifiers::from_pressed(
+        state.contains(KeyButMask::SHIFT),
+        state.contains(KeyButMask::CONTROL),
+        state.contains(KeyButMask::MOD1),
+        state.contains(KeyButMask::MOD4),
+    )
 }
 impl Client {
     fn point(&self, x: i16, y: i16) -> Point {
-        Point {
-            x: f64::from(x) / self.surface.scale,
-            y: f64::from(y) / self.surface.scale,
-        }
+        Point::new(
+            f64::from(x) / self.surface.scale,
+            f64::from(y) / self.surface.scale,
+        )
     }
     fn pointer(
         &mut self,
@@ -50,14 +50,13 @@ impl Client {
         state: KeyButMask,
         button: Option<PointerButton>,
     ) {
-        self.events.push(UiEvent::Pointer(PointerEvent {
+        self.events.push(UiEvent::mouse(
             phase,
             position,
             button,
-            buttons: self.buttons,
-            modifiers: mods(state),
-            properties: Default::default(),
-        }));
+            self.buttons,
+            mods(state),
+        ));
     }
 }
 impl X11Loop {
@@ -161,11 +160,7 @@ impl X11Loop {
                 }
             }
             Event::KeyPress(e) | Event::KeyRelease(e) => {
-                let phase = if e.response_type & 127 == KEY_PRESS_EVENT {
-                    KeyPhase::Down
-                } else {
-                    KeyPhase::Up
-                };
+                let phase = KeyPhase::from_pressed(e.response_type & 127 == KEY_PRESS_EVENT);
                 let state = u32::from(u16::from(e.state));
                 let group = (state >> 13) & 3;
                 self.keyboard.update_mask(state & 255, 0, 0, 0, 0, group);
@@ -214,10 +209,10 @@ impl X11Loop {
                         w.moveresize(root, moveresize, edge);
                         return;
                     }
-                    let (button, bit) = match e.detail {
-                        1 => (PointerButton::Primary, 1),
-                        2 => (PointerButton::Auxiliary, 2),
-                        3 => (PointerButton::Secondary, 4),
+                    let button = match e.detail {
+                        1 => PointerButton::Primary,
+                        2 => PointerButton::Auxiliary,
+                        3 => PointerButton::Secondary,
                         4..=7 => {
                             if down {
                                 let delta = if e.detail % 2 == 0 {
@@ -225,26 +220,23 @@ impl X11Loop {
                                 } else {
                                     WHEEL_LINE_DELTA
                                 };
-                                w.events.push(UiEvent::Wheel(WheelEvent {
-                                    position,
-                                    modifiers: mods(e.state),
-                                    delta_mode: WheelDeltaMode::Line,
-                                    phase: GesturePhase::Changed,
-                                    delta_x: if e.detail >= 6 { delta } else { 0. },
-                                    delta_y: if e.detail <= 5 { delta } else { 0. },
-                                }));
+                                w.events.push(UiEvent::Wheel(
+                                    WheelEvent::new(
+                                        position,
+                                        [
+                                            if e.detail >= 6 { delta } else { 0. },
+                                            if e.detail <= 5 { delta } else { 0. },
+                                        ],
+                                        WheelDeltaMode::Line,
+                                    )
+                                    .modifiers(mods(e.state)),
+                                ));
                             }
                             return;
                         }
-                        n => (PointerButton::Other(n.into()), 0),
+                        n => PointerButton::Other(n.into()),
                     };
-                    let phase = if down {
-                        w.buttons |= bit;
-                        PointerPhase::Down
-                    } else {
-                        w.buttons &= !bit;
-                        PointerPhase::Up
-                    };
+                    let phase = button.transition(&mut w.buttons, down);
                     w.pointer(phase, position, e.state, Some(button));
                 }
             }

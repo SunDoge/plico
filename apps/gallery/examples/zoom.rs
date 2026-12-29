@@ -22,60 +22,34 @@ impl Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().show(ui, |ui| {
             column().width_full().padding(28.).gap(20.).show(ui, |ui| {
                 text("Window zoom").font_size(28.).weight(700).show(ui);
-                text("Native scale, layout, hit testing and IME geometry share one zoom factor.")
-                    .font_size(15.)
-                    .color(Color::Muted)
-                    .show(ui);
-                row().gap(10.).align(Align::Center).show(ui, |ui| {
+                text("Native scale, layout, hit testing and IME geometry share one zoom factor.").font_size(15.)
+                    .color(Color::Muted).show(ui);
+                control_row(10.).show(ui, |ui| {
                     let factor = self.zoom.factor();
-                    if button("−").aria_label("Zoom out").show(ui).clicked() {
+                    button("−").aria_label("Zoom out").on_click(|| {
                         self.zoom.set((factor - 0.25).max(0.5));
-                    }
-                    fmt!("{:.0}%", factor * 100.)
-                        .font_size(20.)
-                        .weight(600)
-                        .show(ui);
-                    if button("+").aria_label("Zoom in").show(ui).clicked() {
+                    }).show(ui);
+                    fmt!("{:.0}%", factor * 100.).font_size(20.).weight(600).show(ui);
+                    button("+").aria_label("Zoom in").on_click(|| {
                         self.zoom.set((factor + 0.25).min(3.));
-                    }
-                    if button("Reset").show(ui).clicked() {
+                    }).show(ui);
+                    button("Reset").on_click(|| {
                         self.zoom.set(1.);
-                    }
+                    }).show(ui);
                 });
-                text("Ctrl + / Ctrl − / Ctrl 0 · macOS also supports Command")
-                    .font_size(14.)
-                    .color(Color::Muted)
+                text("Ctrl + / Ctrl − / Ctrl 0 · macOS also supports Command").font_size(14.).color(Color::Muted)
                     .show(ui);
-                column()
-                    .padding(22.)
-                    .gap(16.)
-                    .radius(12.)
-                    .background(Color::Panel)
-                    .border(1., Color::Border)
-                    .show(ui, |ui| {
-                        text("Try the controls at every scale")
-                            .font_size(20.)
-                            .weight(600)
-                            .show(ui);
-                        if button(format!("Clicked {} times", self.count))
-                            .primary()
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.count += 1;
-                        }
+                column().padding(22.).gap(16.).radius(12.).background(Color::Panel)
+                    .border(1., Color::Border).show(ui, |ui| {
+                        text("Try the controls at every scale").font_size(20.).weight(600).show(ui);
+                        button(format!("Clicked {} times", self.count)).primary().on_click(|| self.count += 1).show(ui);
                         text("Zoomed editor · Type, select and try an IME here").show(ui);
-                        hosted(&self.editor)
-                            .aria_label("Zoomed editor")
-                            .width_full()
-                            .height(72.)
-                            .radius(8.)
-                            .clip(true)
-                            .show(ui);
+                        hosted(&self.editor).aria_label("Zoomed editor").size(FULL, 72.).radius(8.).clip(true).show(ui);
                         for index in 0u64..12 {
                             ui.keyed(index, |ui| {
                                 fmt!("Scrollable row {index:02}").font_size(15.).show(ui)
@@ -92,9 +66,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
     let source = TreeSource::with_clock(Demo::new(zoom.clone()), plico::SystemClock::default());
     plico_desktop::DesktopServices::interactive().run_source(
         ZoomSource::with_controller(Box::new(source), zoom),
-        WindowOptions::new()
-            .title("Plico gallery · Window zoom")
-            .initial_inner_size(900, 760),
+        WindowOptions::titled("Plico gallery · Window zoom", 900, 760),
     )
 }
 
@@ -112,11 +84,7 @@ mod tests {
 
     fn node_center(source: &ZoomSource, label: &str) -> Point {
         let snapshot = source.semantic_snapshot().unwrap();
-        let node = snapshot
-            .nodes
-            .iter()
-            .find(|node| node.label.as_deref() == Some(label))
-            .unwrap();
+        let node = snapshot.named(label).next().unwrap();
         Point::center_of(node.bounds)
     }
 
@@ -147,12 +115,14 @@ mod tests {
 
         let editor_center = node_center(&source, "Zoomed editor");
         click(&mut source, &mut text, editor_center);
-        assert!(source.handle_event(UiEvent::ime_commit("世界")).handled);
+        source
+            .handle_event(UiEvent::ime_commit("世界"))
+            .assert_handled();
         render(&mut source, &mut text);
         let ime = source
             .ime_state()
             .expect("focused editor has window-space IME state");
-        assert_eq!(ime.surrounding_text, "世界");
+        assert_eq!(ime.input.surrounding_text, "世界");
         assert!(ime.cursor_area[1] > counter.y);
         let relative = plico_renderer::Widget::ime_cursor_area(&*editor.borrow()).unwrap();
         let caret_height = ime.cursor_area[3] - ime.cursor_area[1];

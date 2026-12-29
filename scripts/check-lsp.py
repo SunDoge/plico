@@ -22,7 +22,7 @@ def cases():
             ("button constructor", 'button("Save")', "butt", "button"),
             ("base builder", ".padding(f32::from(metrics.spacing) * 3.)", ".padd", "padding"),
             ("children body", "text(label)", "tex", "text"),
-            ("component function", 'status_action(ui, "Custom component")', "status_act", "status_action"),
+            ("component function", 'status_action("Custom component")', "status_act", "status_action"),
             ("Ui methods", "ui.theme()", "ui.the", "theme"),
             ("formatted text builder", ".font_size(18.)", ".font_s", "font_size"),
             ("checkbox response", ".enabled()", ".ena", "enabled"),
@@ -37,7 +37,7 @@ def cases():
     }
     gallery = {
         "collapsible": [("disclosure constructor", 'collapsible("Build details", open)', "collap", "collapsible")],
-        "progress__activity": [("progress constructor", 'progress_bar(ui, "Receiving", -1., ProgressOptions::default())', "progress_b", "progress_bar")],
+        "progress__activity": [("progress constructor", 'progress_bar("Receiving", -1.)', "progress_b", "progress_bar")],
         "shader": [
             ("shader constructor", "shader(&PAINT)", "shad", "shader"),
             ("shader clip builder", ".clip(true)", ".cli", "clip"),

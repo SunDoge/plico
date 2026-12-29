@@ -1,11 +1,14 @@
 //! Presentation-only theme transition: no intermediate palettes or text shaping.
 use crate::Scene;
-use kurbo::{Affine, Circle};
+use kurbo::Circle;
 use plico::Theme;
 use std::time::Duration;
 
+#[derive(plico::Defaults)]
 pub struct ThemeTransition {
+    #[initial(Duration::from_millis(200))]
     duration: Duration,
+    #[initial(true)]
     enabled: bool,
     theme: Option<Theme>,
     last: Option<Scene>,
@@ -14,32 +17,15 @@ pub struct ThemeTransition {
     to: Option<Scene>,
     to_theme: Option<Theme>,
     start_progress: f32,
+    #[initial(1.)]
     end_progress: f32,
     started: Option<Duration>,
     size: Option<(u32, u32, u64)>,
     next_origin: Option<(f64, f64)>,
+    #[initial((0., 0.))]
     origin: (f64, f64),
 }
-impl Default for ThemeTransition {
-    fn default() -> Self {
-        Self {
-            duration: Duration::from_millis(200),
-            enabled: true,
-            theme: None,
-            last: None,
-            from: None,
-            from_theme: None,
-            to: None,
-            to_theme: None,
-            start_progress: 0.,
-            end_progress: 1.,
-            started: None,
-            size: None,
-            next_origin: None,
-            origin: (0., 0.),
-        }
-    }
-}
+
 impl ThemeTransition {
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
@@ -142,7 +128,7 @@ impl ThemeTransition {
                     let radius =
                         x.max(width as f64 - x).hypot(y.max(height as f64 - y)) * progress as f64;
                     scene.push_clip(&Circle::new((x * scale, y * scale), radius * scale));
-                    scene.append_scene(to.clone(), Affine::IDENTITY);
+                    scene.append(to.clone());
                     scene.pop_layer();
                 }
             }

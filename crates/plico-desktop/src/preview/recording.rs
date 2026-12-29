@@ -250,22 +250,8 @@ impl<S> PreviewScenario<S> {
             .arg(format!("{width}x{height}"))
             .arg("-framerate")
             .arg(fps.to_string())
-            .args([
-                "-i",
-                "pipe:0",
-                "-vf",
-                "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "18",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ])
+            .args(["-i", "pipe:0"])
+            .args(plico_shell::renderer::RECORDING_MP4_ARGS)
             .arg(temporary.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

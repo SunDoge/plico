@@ -51,20 +51,15 @@ fn video_wakes_only_for_visible_motion_and_resumes_after_being_remounted() {
     tester.frame();
     assert_eq!(tester.source.tree.rebuild_at(), Some(ms(2075)));
 
-    tester.source.update(|view| view.mounted = false);
-    tester.frame();
+    tester.update(|view| view.mounted = false);
     tester.advance(ms(2000));
-    tester.source.update(|view| view.mounted = true);
-    tester.frame();
+    tester.update(|view| view.mounted = true);
     assert_eq!(tester.source.tree.rebuild_at(), Some(ms(4075)));
 
     tester
         .source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
+        .set_display_preferences(plico::DisplayPreferences::REDUCED_MOTION);
     tester.frame();
     assert_eq!(tester.view().player.image(), &first);
     assert_eq!(tester.source.tree.rebuild_at(), None);
@@ -76,4 +71,22 @@ fn video_wakes_only_for_visible_motion_and_resumes_after_being_remounted() {
     tester.frame();
     assert_eq!(tester.view().player.image(), &second);
     assert_eq!(tester.source.tree.rebuild_at(), Some(ms(5075)));
+}
+
+#[test]
+fn scrubber_disappears_for_live_streams_and_emits_duration_for_user_edits() {
+    use plico_tree::Component;
+    let mut tester =
+        TreeTester::render_with((280., 64.), (None, Vec::new()), |(duration, seeks), ui| {
+            seeks.extend(plico_video::seek_bar("Position", ms(1200), *duration, ms(50)).show(ui));
+        });
+    assert!(!tester.has_text("Position"));
+    tester.update(|v| v.model.0 = Some(Duration::ZERO));
+    assert!(!tester.has_text("Position"));
+    tester.update(|v| v.model.0 = Some(ms(1000)));
+    assert_eq!(tester.expect("Position").numeric_value, Some(1.));
+    assert!(tester.view().model.1.is_empty());
+    tester.set_slider_value("Position", 0.5);
+    tester.frame();
+    assert_eq!(tester.view().model.1, [ms(500)]);
 }

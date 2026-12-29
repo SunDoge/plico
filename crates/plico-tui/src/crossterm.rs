@@ -5,23 +5,14 @@ use std::borrow::Cow;
 
 /// Convert a terminal key to Plico logical key names, without inventing a physical key code.
 pub fn key_event(event: ConsoleKey) -> Option<KeyEvent> {
-    let mut modifiers = Modifiers::empty();
-    modifiers.set(
-        Modifiers::SHIFT,
+    let modifiers = Modifiers::from_pressed(
         event.modifiers.contains(KeyModifiers::SHIFT) || event.code == KeyCode::BackTab,
-    );
-    modifiers.set(
-        Modifiers::CONTROL,
         event.modifiers.contains(KeyModifiers::CONTROL),
-    );
-    modifiers.set(Modifiers::ALT, event.modifiers.contains(KeyModifiers::ALT));
-    modifiers.set(
-        Modifiers::META,
+        event.modifiers.contains(KeyModifiers::ALT),
         event
             .modifiers
             .intersects(KeyModifiers::SUPER | KeyModifiers::META),
     );
-
     let name = match event.code {
         KeyCode::Backspace => Cow::Borrowed("Backspace"),
         KeyCode::Enter => Cow::Borrowed("Enter"),

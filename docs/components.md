@@ -41,6 +41,11 @@ Gallery 的 Experiments → Sakuga VFX 展示 Button、Switch、Slider、Checkbo
 Input、Tabs、Progress、Rating、Toast 和 Tooltip。每个组件也有独立的 Sakuga VFX 浏览器预览。
 动效取材自 Sakuga VFX，使用原项目的手绘开关帧和描摹字形，许可证见 `licenses/Sakuga-VFX-MIT.txt`。
 
+Experiments → Kubai Icons 对照展示 Line、Duotone 和 Layered 三种图标。运行
+`cargo run --locked --release -p gallery -- --page kubai-icons` 可以直接进入该页。
+悬停播放单个图标，点击「全部播放」同时查看三组动效。浏览器预览位于
+`/gallery/?component=icons--kubai`。用法和性能测试见 [plico-kubai](../crates/plico-kubai/README.md)。
+
 现有预览覆盖输入控件、选择与导航、弹层、状态反馈、布局、虚拟集合、绘制与
 Liquid Glass。共享实现的公开变体可以在同一个例子里展示，例如固定与可变高度
 分别是两个虚拟列表，`scroll` 页同时包含横向和纵向容器。

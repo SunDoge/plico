@@ -279,6 +279,7 @@ struct CharacterRect {
     right_to_left: bool,
 }
 
+#[derive(Default)]
 struct VisualParagraph {
     line_ends: Vec<usize>,
     characters: HashMap<usize, CharacterRect>,
@@ -286,10 +287,7 @@ struct VisualParagraph {
 
 impl VisualParagraph {
     fn new(shaped: &Shaped, newline: bool) -> Self {
-        let mut result = Self {
-            line_ends: Vec::new(),
-            characters: HashMap::new(),
-        };
+        let mut result = Self::default();
         for line in shaped.layout.lines() {
             result.line_ends.push(line.text_range().end);
             let y0 = line.metrics().block_min_coord;

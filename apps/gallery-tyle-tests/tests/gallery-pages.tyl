@@ -97,6 +97,8 @@ fn showcase_and_sakuga() -> bool {
     if !has_text("ck_live_A7y3QZx92M") { return false; }
     semantic_click("button","Hide registration token");
     if has_text("ck_live_A7y3QZx92M") { return false; }
+    click("button","25");
+    if !button_node("25").selected.unwrap_or(false) || !button_node("31").disabled { return false; }
     click("button","14:00");
     if !button_node("14:00").selected.unwrap_or(false) { return false; }
     semantic_click("radio","Public");
@@ -144,4 +146,37 @@ fn review_diff_and_wrap() -> bool {
     if !control("checkbox","Wrap lines").checked.unwrap_or(false) { return false; }
     semantic_click("radio","Unified");
     control("radio","Unified").selected.unwrap_or(false) && has_text("  let timeout = config.timeout;")
+}
+
+#[test]
+fn kubai_icons_variants_and_parent_toggle() -> bool {
+    mount_gallery();
+    resize(1120, 820);
+    click("treeitem", "Kubai Icons");
+    for family in ["Line", "Duotone", "Layered"] {
+        for item in ["Folder", "Lock", "Copy", "Settings", "Bell", "Trash"] {
+            if !visible("img", "${family} ${item}") { return false; }
+        }
+    }
+    for style in ["Line Duo", "Fill", "Solid Tint", "Outline"] {
+        click("radio", style);
+        if !control("radio", style).checked.unwrap_or(false) { return false; }
+    }
+    click("switch", "Soft colors");
+    if !control("switch", "Soft colors").checked.unwrap_or(false) { return false; }
+    for saved in [true, false] {
+        settled_click("button", "Bookmark");
+        if button_node("Bookmark").pressed.unwrap_or(false) != saved { return false; }
+    }
+    for run in 0..2 {
+        click("button", "Play all");
+        advance(125000000);
+        if !frame_pending() || !button_node("Play all").disabled { return false; }
+        advance(900000000);
+        settle();
+        if button_node("Play all").disabled { return false; }
+    }
+    resize(640, 740);
+    control("img", "Layered Trash").right <= 640.0 &&
+        control("img", "Line Settings").top > control("img", "Layered Folder").top
 }

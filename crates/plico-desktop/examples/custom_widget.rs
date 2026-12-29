@@ -29,9 +29,7 @@ impl TreeView for Example {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
-            if button("Save").primary().show(ui).clicked() {
-                self.saved = true;
-            }
+            button("Save").primary().on_click(|| self.saved = true).show(ui);
             if self.saved {
                 text("Saved").show(ui);
             }
@@ -46,24 +44,24 @@ impl TreeView for Example {
                 text("Inspect project").show(ui);
                 text("Details").color(Color::Muted).show(ui);
             });
-            assert!(response.response.enabled());
+            assert!(response.enabled());
         });
     }
 }
 
 fn main() {
     let mut view = TreeTester::new(Example::default());
-    let first = view.find("Custom component").unwrap().id;
-    let second = view.find("Another instance").unwrap().id;
+    let first = view.expect("Custom component").id;
+    let second = view.expect("Another instance").id;
     assert_ne!(first, second);
     view.click("Save");
     assert!(view.has_text("Saved"));
-    assert_eq!(view.find("Custom component").unwrap().id, first);
-    assert_eq!(view.find("Another instance").unwrap().id, second);
+    assert_eq!(view.expect("Custom component").id, first);
+    assert_eq!(view.expect("Another instance").id, second);
     view.click("Notifications");
     assert!(view.view().enabled);
     assert_eq!(
-        view.find("Enabled").unwrap().states.checked,
+        view.expect("Enabled").states.checked,
         Some(plico_renderer::SemanticToggleState::On),
     );
 }

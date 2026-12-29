@@ -187,12 +187,16 @@ impl GstreamerPlayer {
         self.snapshot.lock().unwrap().clone()
     }
 
+    pub fn set_playing(&self, playing: bool) {
+        let _ = self.commands.send(Command::Play(playing));
+    }
+
     pub fn play(&self) {
-        let _ = self.commands.send(Command::Play(true));
+        self.set_playing(true);
     }
 
     pub fn pause(&self) {
-        let _ = self.commands.send(Command::Play(false));
+        self.set_playing(false);
     }
 
     pub fn seek(&self, position: Duration) {

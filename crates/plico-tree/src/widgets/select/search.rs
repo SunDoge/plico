@@ -28,6 +28,7 @@ pub(super) struct SearchFrame<'a, T> {
     pub(super) dismissed: bool,
 }
 
+#[rustfmt::skip]
 pub(super) fn show<'a, T>(
     ui: &mut Ui<'_>,
     state: &mut State,
@@ -44,24 +45,18 @@ pub(super) fn show<'a, T>(
     let mut choice = None;
     if !input.composing {
         let matches = Options::Filtered(&options);
-        let active = state
-            .active
-            .filter(|key| options.iter().any(|o| o.key == *key && !o.disabled));
+        let active = state.active.filter(|key| options.iter().any(|o| o.key == *key && !o.disabled));
         state.active = match input.navigation {
             Some(InputNavigation::Next) => matches.navigate(active, Direction::Next),
             Some(InputNavigation::Previous) => matches.navigate(active, Direction::Previous),
             _ => active,
         };
         if input.submitted {
-            choice = state
-                .active
-                .or_else(|| matches.navigate(None, Direction::First));
+            choice = state.active.or_else(|| matches.navigate(None, Direction::First));
         }
     }
     if options.is_empty() {
-        let label = ui
-            .tr("select-no-results", "No matching options")
-            .into_owned();
+        let label = ui.tr("select-no-results", "No matching options").into_owned();
         text(label).color(Color::Muted).show(ui);
     }
     SearchFrame {
@@ -72,6 +67,7 @@ pub(super) fn show<'a, T>(
     }
 }
 
+#[rustfmt::skip]
 fn search_input(
     ui: &mut Ui<'_>,
     query: &mut String,
@@ -79,12 +75,6 @@ fn search_input(
 ) -> (NodeId, crate::widgets::TextInputResponse) {
     let label = ui.tr("select-search", "Search options").into_owned();
     let placeholder = ui.tr("select-search-placeholder", "Search…").into_owned();
-    text_input(label, query)
-        .placeholder(placeholder)
-        .width_full()
-        .search(true)
-        .request_focus(focus_on_open)
-        .rebuild_on_focus(true)
-        .navigation(true)
-        .show_id(ui)
+    text_input(label, query).placeholder(placeholder).width_full().search(true).request_focus(focus_on_open)
+        .rebuild_on_focus(true).navigation(true).show_id(ui)
 }

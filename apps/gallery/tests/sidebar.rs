@@ -2,13 +2,13 @@
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{PaintCommand, Point, Scene, SemanticAction, SemanticRole};
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 use std::time::Duration;
 
 type GalleryTester = TreeTester<RetainedGallery>;
 
 fn gallery() -> GalleryTester {
-    TreeTester::with_viewport(RetainedGallery::default(), Size::new(1120., 820.))
+    TreeTester::with_viewport(RetainedGallery::default(), (1120., 820.))
 }
 
 fn heading_x(driver: &GalleryTester) -> f32 {
@@ -149,11 +149,7 @@ fn assert_same_commands(left: &Scene, right: &Scene) {
 
 #[cfg(feature = "inspector")]
 fn event_key(ui: &mut GalleryTester, key: &str, modifiers: plico::Modifiers) {
-    ui.dispatch_event(plico_renderer::UiEvent::Key(plico::KeyEvent::logical(
-        plico::KeyPhase::Down,
-        key,
-        modifiers,
-    )));
+    ui.dispatch_event(plico_renderer::UiEvent::key_down(key, modifiers));
 }
 
 #[cfg(feature = "inspector")]
@@ -165,7 +161,7 @@ fn f12_docks_the_inspector_in_the_actual_gallery() {
             .node_by_role(SemanticRole::Tree, "Elements", None)
             .is_some()
     };
-    let before = ui.find("Toggle navigation").unwrap().id;
+    let before = ui.expect("Toggle navigation").id;
     assert!(!open(&ui));
     event_key(&mut ui, "F12", plico::Modifiers::empty());
     assert!(open(&ui));
@@ -182,7 +178,7 @@ fn f12_docks_the_inspector_in_the_actual_gallery() {
     );
     event_key(&mut ui, "F12", plico::Modifiers::empty());
     assert!(!open(&ui));
-    assert_eq!(ui.find("Toggle navigation").unwrap().id, before);
+    assert_eq!(ui.expect("Toggle navigation").id, before);
 }
 
 #[cfg(feature = "inspector")]
@@ -195,14 +191,14 @@ fn picker_shortcut_opens_the_dock_and_selects_live_content_without_activating_it
     let open_picker = |ui: &mut GalleryTester| {
         event_key(ui, "c", Modifiers::SHIFT.union(Modifiers::PRIMARY));
     };
-    let picking = |ui: &GalleryTester| ui.find("Pick element").unwrap().states.pressed;
+    let picking = |ui: &GalleryTester| ui.expect("Pick element").states.pressed;
     open_picker(&mut ui);
     assert_eq!(picking(&ui), Some(On));
     event_key(&mut ui, "Escape", Modifiers::empty());
     assert_eq!(picking(&ui), Some(Off));
 
     open_picker(&mut ui);
-    let [left, top, right, bottom] = ui.find("Dark theme").unwrap().bounds;
+    let [left, top, right, bottom] = ui.expect("Dark theme").bounds;
     ui.click_point((left + right) / 2., (top + bottom) / 2.);
     assert_eq!(picking(&ui), Some(Off));
     assert!(!ui.view().shell.dark);

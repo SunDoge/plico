@@ -2,7 +2,7 @@ use crate::mesh::{Mesh, PlaneVertex};
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use plico_wgpu::bindings;
-use wgpu::{BindingResource, ShaderStages as Stage, TextureViewDimension as Dim};
+use wgpu::{BindingResource, ShaderStages as Stage};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -26,18 +26,13 @@ impl CausticRenderer {
             Some("Plico water caustic uniforms"),
             &Uniforms::zeroed(),
         );
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Plico water caustic sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = bindings::bilinear_sampler(device, "Plico water caustic sampler");
         let layout = bindings::layout(
             device,
             Some("Plico water caustic layout"),
             [
                 (Stage::VERTEX_FRAGMENT, bindings::UNIFORM),
-                (Stage::VERTEX, bindings::sampled(Dim::D2, true)),
+                (Stage::VERTEX, bindings::FILTERABLE_2D),
                 (Stage::VERTEX, bindings::FILTERING_SAMPLER),
             ],
         );

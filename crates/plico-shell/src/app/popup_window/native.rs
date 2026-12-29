@@ -19,9 +19,7 @@ impl MenuSource {
         transparent: bool,
     ) -> (Self, WindowOptions) {
         let (width, height) = dimensions(text, &menu.items, false);
-        let options = WindowOptions::new()
-            .title("Menu")
-            .initial_inner_size(width, height)
+        let options = WindowOptions::titled("Menu", width, height)
             .decorations(false)
             .resizable(false)
             .background(if transparent {
@@ -72,7 +70,7 @@ impl FrameSource for MenuSource {
             self.model.height as f32,
         ])))
     }
-    fn handle_semantic_action(&mut self, action: crate::SemanticAction) -> bool {
+    fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
         if let Some(id) = self.model.apply_actions([action]) {
             self.dismiss(Some(id));
         }

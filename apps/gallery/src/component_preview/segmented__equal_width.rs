@@ -3,16 +3,10 @@
 
 use plico_tree::prelude::*;
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || 0,
-        |selected, ui| {
-            column().width_full().max_width(340.).show(ui, |ui| {
-                segmented(selected, &["Day", "Full work week", "Month"])
-                    .aria_label("Time range")
-                    .fill_equally()
-                    .show(ui);
-            });
-        },
-    );
+    ui.local_value(0, |selected, ui| {
+        column().width_full().max_width(340.).child(
+            segmented(selected, &["Day", "Full work week", "Month"]).aria_label("Time range").fill_equally()).show(ui);
+    });
 }

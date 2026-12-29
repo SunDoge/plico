@@ -1,8 +1,7 @@
 use super::{Coarse, Scanner, WatchError};
 use crate::watch::paths::{Id, directory, identity, ordinary};
 use cap_primitives::fs::{Metadata, open_dir_nofollow, read_base_dir};
-use std::collections::HashSet;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 impl Coarse {
     pub fn enroll(&mut self, scanner: &mut Scanner) -> Result<(), WatchError> {

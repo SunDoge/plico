@@ -12,6 +12,37 @@ use std::sync::Arc;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
+/// Read a physical pixel of a tightly packed RGBA8 image, without changing its alpha convention.
+///
+/// # Panics
+/// Panics if the coordinates fall outside the supplied rows.
+#[track_caller]
+pub fn pixel_at(frame: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+    let (pixels, _) = frame.as_chunks::<4>();
+    let index = u64::from(y) * u64::from(width) + u64::from(x);
+    assert!(
+        x < width && index < pixels.len() as u64,
+        "pixel ({x}, {y}) outside image of width {width}"
+    );
+    pixels[index as usize]
+}
+
+/// Wrap tightly packed RGBA8 pixels without copying. Keep the blob's identity
+/// so both CPU and GPU caches can reuse an unchanged image.
+pub fn rgba8_image(
+    [width, height]: [u32; 2],
+    alpha_type: ImageAlphaType,
+    data: Blob<u8>,
+) -> ImageData {
+    ImageData {
+        width,
+        height,
+        data,
+        format: ImageFormat::Rgba8,
+        alpha_type,
+    }
+}
+
 // A rounded numerator is at most 255 * 256 + 128. Rounding a reciprocal
 // up adds less than 1 / 256 to the quotient, so truncating it is exact
 // for every denominator from 1 to 256.
@@ -64,7 +95,31 @@ impl Default for DecodeLimits {
         }
     }
 }
+pub(crate) struct FrameSize {
+    pub dimensions: (u32, u32),
+    pub bytes: u64,
+}
+
 impl DecodeLimits {
+    /// Check dimensions before decoding or scaling. Animated frames are
+    /// composited to the full canvas even for partial updates.
+    pub(crate) fn apply(
+        self,
+        decoder: &mut dyn image::ImageDecoder,
+    ) -> image::ImageResult<FrameSize> {
+        let (width, height) = decoder.dimensions();
+        let bytes = self.check_dimensions(width, height)?;
+        let mut budget = image::Limits::default();
+        budget.max_image_width = Some(self.max_dimension);
+        budget.max_image_height = Some(self.max_dimension);
+        budget.max_alloc = Some(self.max_rgba_bytes);
+        decoder.set_limits(budget)?;
+        Ok(FrameSize {
+            dimensions: (width, height),
+            bytes,
+        })
+    }
+
     pub(crate) fn check_input(self, bytes: &[u8]) -> image::ImageResult<()> {
         if bytes.len() > self.max_encoded_bytes {
             return Err(memory_limit());
@@ -151,6 +206,15 @@ impl RasterImage {
         Ok(Self::from_decoded(image, opaque))
     }
 
+    pub(crate) fn from_decoder(
+        decoder: impl image::ImageDecoder,
+        limits: DecodeLimits,
+    ) -> image::ImageResult<Self> {
+        let image = decode::decode_with(decoder, limits)?;
+        let opaque = !image.color().has_alpha();
+        Ok(Self::from_decoded(image.into_rgba8(), opaque))
+    }
+
     fn from_decoded(image: image::RgbaImage, opaque: bool) -> Self {
         let mut raster = Self::from_rgba(image);
         if opaque {
@@ -199,17 +263,15 @@ impl RasterImage {
     /// Share an immutable framework RGBA8 frame without decoding or copying it.
     pub fn from_bitmap(bitmap: &plico::Bitmap) -> Self {
         let [width, height] = bitmap.dimensions();
-        let data = ImageData {
-            data: bitmap.pixel_blob(),
-            format: ImageFormat::Rgba8,
-            alpha_type: if bitmap.opaque() {
+        let data = rgba8_image(
+            [width, height],
+            if bitmap.opaque() {
                 ImageAlphaType::AlphaPremultiplied
             } else {
                 ImageAlphaType::Alpha
             },
-            width,
-            height,
-        };
+            bitmap.pixel_blob(),
+        );
         Self {
             brush: ImageBrush::new(data),
             size: [width as f32, height as f32],
@@ -220,13 +282,11 @@ impl RasterImage {
     pub fn from_rgba(rgba: image::RgbaImage) -> Self {
         let (width, height) = rgba.dimensions();
         let byte_len = rgba.len();
-        let data = ImageData {
-            data: Blob::new(Arc::new(rgba.into_raw())),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width,
-            height,
-        };
+        let data = rgba8_image(
+            [width, height],
+            ImageAlphaType::Alpha,
+            Blob::new(Arc::new(rgba.into_raw())),
+        );
         Self {
             brush: ImageBrush::new(data),
             size: [width as f32, height as f32],
@@ -234,19 +294,14 @@ impl RasterImage {
         }
     }
 
-    /// Borrow the retained backend-neutral image brush.
-    pub fn brush(&self) -> &ImageBrush {
-        &self.brush
-    }
-
-    /// Full decoded `[width, height]` after orientation normalization.
-    pub fn size(&self) -> [f32; 2] {
-        self.size
-    }
-
-    /// Number of decoded RGBA bytes retained by this image.
-    pub fn byte_len(&self) -> usize {
-        self.byte_len
+    plico::field_getters! {
+        (&self);
+        /// Borrow the retained backend-neutral image brush.
+        brush: &ImageBrush => &self.brush,
+        /// Full decoded `[width, height]` after orientation normalization.
+        size: [f32; 2],
+        /// Number of decoded RGBA bytes retained by this image.
+        byte_len: usize,
     }
 }
 

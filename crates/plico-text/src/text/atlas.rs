@@ -326,7 +326,7 @@ impl GlyphLayout {
 
     /// Rust-owned source and glyph-vector capacity; excludes opaque Pango/font data.
     pub fn rust_payload_bytes(&self) -> usize {
-        self.source.capacity() + self.glyphs.capacity() * std::mem::size_of::<Glyph>()
+        self.source.capacity() + self.glyphs.capacity() * size_of::<Glyph>()
     }
 
     /// Original UTF-8 text used by both glyph drawing and editing geometry.
@@ -492,19 +492,29 @@ pub struct LayoutContext {
     fonts: Rc<RefCell<super::fonts::Fonts>>,
 }
 
-fn font_description(request: &super::TextRequest<'_>) -> pango::FontDescription {
-    let mut description = pango::FontDescription::new();
-    description.set_family(request.family);
-    description.set_absolute_size(request.size * request.scale * UNIT);
-    // Pango accepts the full validated numeric OpenType weight range.
-    use pango::glib::translate::from_glib;
-    description.set_weight(unsafe { from_glib(i32::from(request.weight)) });
-    description.set_style(if request.italic {
+fn font_style(italic: bool) -> pango::Style {
+    if italic {
         pango::Style::Italic
     } else {
         pango::Style::Normal
-    });
-    description
+    }
+}
+
+fn font_weight(weight: u16) -> pango::Weight {
+    // SAFETY: Pango permits numeric OpenType weights, validated on input.
+    // gtk-rs preserves unrecognized PangoWeight values in its unknown variant.
+    unsafe { pango::glib::translate::from_glib(i32::from(weight)) }
+}
+
+impl super::TextRequest<'_> {
+    pub(super) fn font_description(&self) -> pango::FontDescription {
+        let mut font = pango::FontDescription::new();
+        font.set_family(self.family);
+        font.set_absolute_size(self.size * self.scale * UNIT);
+        font.set_weight(font_weight(self.weight));
+        font.set_style(font_style(self.italic));
+        font
+    }
 }
 
 impl LayoutContext {
@@ -543,7 +553,7 @@ impl LayoutContext {
         if pango::version() < 15600 {
             return;
         }
-        let mut desc = font_description(request);
+        let mut desc = request.font_description();
         let base_language = self
             .context
             .language()
@@ -588,8 +598,7 @@ impl LayoutContext {
         }
         super::validate(&validation)?;
         let layout = pango::Layout::new(&self.context);
-        let description = font_description(request);
-        use pango::glib::translate::from_glib;
+        let description = request.font_description();
         layout.set_font_description(Some(&description));
         layout.set_text(request.text);
         layout.set_wrap(if options.break_all {
@@ -598,10 +607,9 @@ impl LayoutContext {
             pango::WrapMode::WordChar
         });
         layout.set_alignment(match options.alignment {
-            Alignment::Start => pango::Alignment::Left,
             Alignment::Center => pango::Alignment::Center,
             Alignment::End => pango::Alignment::Right,
-            Alignment::Justify => pango::Alignment::Left,
+            Alignment::Start | Alignment::Justify => pango::Alignment::Left,
         });
         layout.set_justify(matches!(options.alignment, Alignment::Justify));
         if !options.letter_spacing.is_finite()
@@ -627,14 +635,9 @@ impl LayoutContext {
             ));
         }
         for span in spans {
-            if span.range.start > span.range.end
-                || span.range.end > request.text.len()
-                || !request.text.is_char_boundary(span.range.start)
-                || !request.text.is_char_boundary(span.range.end)
+            if request.text.get(span.range.clone()).is_none()
                 || span.range.end > u32::MAX as usize
-                || !span.size.is_finite()
-                || span.size <= 0.
-                || span.size > 4096.
+                || !crate::engine::valid_font_size(span.size)
                 || !(1..=1000).contains(&span.weight)
                 || span
                     .line_height
@@ -688,15 +691,8 @@ impl LayoutContext {
                 )
                 .into(),
             );
-            insert(pango::AttrInt::new_weight(unsafe { from_glib(i32::from(span.weight)) }).into());
-            insert(
-                pango::AttrInt::new_style(if span.italic {
-                    pango::Style::Italic
-                } else {
-                    pango::Style::Normal
-                })
-                .into(),
-            );
+            insert(pango::AttrInt::new_weight(font_weight(span.weight)).into());
+            insert(pango::AttrInt::new_style(font_style(span.italic)).into());
             insert(
                 pango::AttrColor::new_foreground(
                     u16::from(span.color[0]) * 257,
@@ -877,18 +873,7 @@ impl GlyphLayout {
 }
 
 /// Logical paragraph alignment, honoring Pango's automatic base direction.
-#[derive(Clone, Copy, Debug, Default)]
-pub enum Alignment {
-    /// Start of the paragraph's writing direction.
-    #[default]
-    Start,
-    /// Center within the supplied layout width.
-    Center,
-    /// End of the paragraph's writing direction.
-    End,
-    /// Distribute spacing to justify wrapped lines, excluding the final line.
-    Justify,
-}
+pub use crate::TextAlign as Alignment;
 /// Native paragraph presentation options beyond the basic glyph request.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LayoutOptions {

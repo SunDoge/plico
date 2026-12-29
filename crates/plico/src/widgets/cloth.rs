@@ -12,25 +12,15 @@ const SHADER: ShaderAsset =
     crate::shader_asset!("../../assets/materials/cloth.wgsl").read_backdrop();
 
 /// Fixed-step spring grid for a draggable sheet. Use the host frame clock.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, plico::Defaults)]
 pub struct ClothMotion {
+    #[initial([[0.; 3]; NODES])]
     displacement: [[f32; 3]; NODES],
+    #[initial([[0.; 3]; NODES])]
     velocity: [[f32; 3]; NODES],
     anchor: Option<[f32; 2]>,
     last: Option<Duration>,
     carry: f32,
-}
-
-impl Default for ClothMotion {
-    fn default() -> Self {
-        Self {
-            displacement: [[0.; 3]; NODES],
-            velocity: [[0.; 3]; NODES],
-            anchor: None,
-            last: None,
-            carry: 0.,
-        }
-    }
 }
 
 impl ClothMotion {

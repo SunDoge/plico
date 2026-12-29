@@ -34,7 +34,7 @@ struct ComponentCalls {
 }
 
 impl ComponentCalls {
-    fn site(&mut self) -> syn::Expr {
+    fn site(&mut self) -> Expr {
         let ordinal = self.next;
         self.next += 1;
         let namespace = &self.namespace;
@@ -170,6 +170,7 @@ fn is_ui_hook(method: &str) -> bool {
             | "memo"
             | "derived"
             | "local"
+            | "local_value"
             | "local_async"
             | "widget"
             | "container"
@@ -194,7 +195,7 @@ fn ui_callback_parameter(method: &str, argument: usize) -> Option<usize> {
             1,
         )
         | ("animated_list" | "tooltip_content", 2) => Some(0),
-        ("local" | "local_async", 1) => Some(1),
+        ("local" | "local_value" | "local_async", 1) => Some(1),
         _ => None,
     }
 }

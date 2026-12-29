@@ -1,11 +1,8 @@
 use super::{Preview, caret, copy, copy_all, drag, opened_url, pointer, preview};
-use plico_renderer::{FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerPhase, UiEvent};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[test]
 fn markdown_tables_share_intrinsic_columns_and_scroll_horizontally() {
-    use plico_renderer::WheelDeltaMode;
-
     let mut ui = preview(concat!(
         "| Left | Center | Right |\n",
         "| :--- | :---: | ---: |\n",
@@ -33,37 +30,44 @@ fn markdown_tables_share_intrinsic_columns_and_scroll_horizontally() {
     let (rect, _, range) = ui.scroll_viewports(ScrollAxis::Horizontal)[0];
     assert!((rect.width() - 225.).abs() < 0.5, "{rect:?}");
     assert!(range > 100.);
-    let position = Point {
-        x: rect.x0 + 30.,
-        y: rect.y0 + 20.,
-    };
-    assert!(
-        ui.source
-            .handle_event(UiEvent::scroll(position, [64., 0.], WheelDeltaMode::Pixel))
-            .handled
-    );
+    let position = Point::new(rect.x0 + 30., rect.y0 + 20.);
+    ui.handle_event(UiEvent::scroll_pixels(position, [64., 0.]))
+        .assert_handled();
     ui.frame();
     assert_eq!(ui.scroll_offsets(ScrollAxis::Horizontal), vec![64.]);
     assert_eq!(ui.text_bounds("After the table").unwrap().x0, 0.);
+}
+
+#[track_caller]
+fn copy_document(
+    ui: &mut TreeTester<Preview>,
+    markdown: &str,
+    anchor: (&str, usize),
+    plain: &str,
+) -> String {
+    let at = caret(ui, anchor.0, anchor.1);
+    for event in UiEvent::click(at) {
+        ui.handle_event(event);
+    }
+    let content = copy_all(&mut ui.source);
+    assert_eq!(content.text.as_deref(), Some(plain));
+    assert_eq!(
+        content.formats["text/markdown"],
+        markdown.trim_end().as_bytes()
+    );
+    content.html.unwrap()
 }
 
 #[test]
 fn markdown_table_copy_keeps_tabs_rows_alignment_and_complete_markup() {
     let markdown = "| 左 | Centered | Total |\n| :--- | :---: | ---: |\n| **Bold** | | `2` |\n| Bottom | End | 3 |\n";
     let mut ui = preview(markdown);
-    let at = caret(&ui, "Bold", 2);
-    ui.source.handle_event(pointer(PointerPhase::Down, at));
-    ui.source.handle_event(pointer(PointerPhase::Up, at));
-    let content = copy_all(&mut ui.source);
-    assert_eq!(
-        content.text.as_deref(),
-        Some("左\tCentered\tTotal\nBold\t\t2\nBottom\tEnd\t3")
+    let html = copy_document(
+        &mut ui,
+        markdown,
+        ("Bold", 2),
+        "左\tCentered\tTotal\nBold\t\t2\nBottom\tEnd\t3",
     );
-    assert_eq!(
-        content.formats["text/markdown"],
-        markdown.trim_end().as_bytes()
-    );
-    let html = content.html.as_deref().unwrap();
     assert!(
         html.contains("<table>")
             && html.contains("<strong>Bold</strong>")
@@ -84,11 +88,9 @@ fn open_table_columns_keep_their_width_when_streamed_markup_closes() {
     let mut ui = preview("| Name | Count |\n| --- | ---: |\n| **Tall letters");
     let width = |ui: &TreeTester<Preview>| ui.text_bounds("Name").unwrap().width();
     let initial = width(&ui);
-    ui.source.update(|view| view.stream.push("** | 2 |\n"));
-    ui.frame();
+    ui.update(|view| view.stream.push("** | 2 |\n"));
     assert!(width(&ui) >= initial - 0.05, "{initial} -> {}", width(&ui));
-    ui.source.update(|view| view.stream.finish());
-    ui.frame();
+    ui.update(|view| view.stream.finish());
     assert!(width(&ui) < initial - 1., "{initial} -> {}", width(&ui));
 }
 
@@ -112,16 +114,13 @@ fn table_header_link_is_named_and_activates_from_its_text_fragment() {
     );
     assert!(link.bounds[0] < link.bounds[2]);
     let at = caret(&ui, "Name", 2);
-    ui.source.handle_event(pointer(PointerPhase::Move, at));
+    ui.handle_event(pointer(PointerPhase::Move, at));
     assert_eq!(ui.source.pointer_cursor(), CursorStyle::Pointer);
-    ui.source.handle_event(pointer(PointerPhase::Down, at));
-    ui.source.handle_event(pointer(PointerPhase::Up, at));
+    ui.handle_event(pointer(PointerPhase::Down, at));
+    ui.handle_event(pointer(PointerPhase::Up, at));
     assert_eq!(opened_url(&mut ui), "https://example.org");
 
-    assert!(
-        ui.source
-            .handle_semantic_action(SemanticAction::Click { target: link.id })
-    );
+    assert!(ui.handle_action(SemanticAction::Click { target: link.id }));
     assert_eq!(opened_url(&mut ui), "https://example.org");
 }
 
@@ -135,19 +134,11 @@ fn tab_reveals_an_inline_link_inside_a_horizontally_scrolled_table() {
     ui.resize(160, 280);
     let offset = |ui: &TreeTester<Preview>| ui.scroll_offsets(ScrollAxis::Horizontal)[0];
     assert_eq!(offset(&ui), 0.);
-    assert!(
-        ui.source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                "Tab",
-                Modifiers::empty()
-            )))
-            .handled
-    );
+    ui.handle_event(UiEvent::key_down("Tab", Modifiers::empty()))
+        .assert_handled();
     ui.frame();
     assert!(offset(&ui) > 100., "offset = {}", offset(&ui));
-    ui.source
-        .handle_event(UiEvent::key_down("Enter", Modifiers::empty()));
+    ui.handle_event(UiEvent::key_down("Enter", Modifiers::empty()));
     assert_eq!(opened_url(&mut ui), "https://example.org");
 }
 
@@ -164,19 +155,12 @@ fn recursive_copy_preserves_quote_list_and_table_markdown_without_visual_markers
         "> | Row | 3 |\n",
     );
     let mut ui = preview(markdown);
-    let at = caret(&ui, "Section", 1);
-    ui.source.handle_event(pointer(PointerPhase::Down, at));
-    ui.source.handle_event(pointer(PointerPhase::Up, at));
-    let content = copy_all(&mut ui.source);
-    assert_eq!(
-        content.text.as_deref(),
-        Some("Section\nItem\nTask\nName\tCount\nRow\t3")
+    let html = copy_document(
+        &mut ui,
+        markdown,
+        ("Section", 1),
+        "Section\nItem\nTask\nName\tCount\nRow\t3",
     );
-    assert_eq!(
-        content.formats["text/markdown"],
-        markdown.trim_end().as_bytes()
-    );
-    let html = content.html.unwrap();
     assert!(
         html.contains("<blockquote>")
             && html.contains("<ol start=\"2\">")

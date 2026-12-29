@@ -1,7 +1,5 @@
 #![cfg(target_os = "android")]
 
-use std::time::Duration;
-
 use plico_renderer::platform::{EffectPayload, EffectQueue, EffectRequest};
 use plico_tree::prelude::*;
 
@@ -40,42 +38,36 @@ impl Counter {
             1 => plico::effects::voice_wave(),
             _ => plico::effects::edge_light(),
         };
-        column().width_full().height(280.).radius(20.).clip(true).background(Color::Literal(0x090b14))
-            .justify(Justify::Center).align(Align::Center).position(Position::Relative).show(ui, |ui| {
+        column().size(FULL, 280.).radius(20.).clip(true).background(Color::Literal(0x090b14)).center()
+            .position(Position::Relative).show(ui, |ui| {
                 if self.effect == 2 {
                     text("Edge light").color(Color::Literal(0xffffff)).font_size(24.).show(ui);
                 }
-                shader(&asset).absolute(0., 0.).size_full().values(&[self.intensity as f32, 0.1]).animated(true)
-                    .paused(self.paused).show(ui).expect("the bundled shader must validate");
+                shader(&asset).absolute_fill().values(&[self.intensity as f32, 0.1]).animated(true).paused(self.paused)
+                    .show(ui).expect("the bundled shader must validate");
             });
         text("Intensity").show(ui);
         slider("Intensity", &mut self.intensity, 0.0..=1.0).width_full().show(ui);
-        if button(if self.paused { "Play" } else { "Pause" }).show(ui).clicked() {
-            self.paused = !self.paused;
-        }
+        button(if self.paused { "Play" } else { "Pause" }).toggle_on_click(&mut self.paused).show(ui);
     }
 
     #[rustfmt::skip]
     fn show_components(&mut self, ui: &mut Ui<'_>) {
         switch("Dark appearance", &mut self.dark).show(ui);
         slider("Progress", &mut self.level, 0.0..=100.0).step(1.).width_full().show(ui);
-        progress(ui, "Completion", self.level as f32 / 100.);
+        progress_bar("Completion", self.level as f32 / 100.).heading(true).show(ui);
         divider().show(ui);
         checkbox("Show calendar", &mut self.show_calendar).show(ui);
         if self.show_calendar {
-            column().align(Align::Center).show(ui, |ui| {
-                calendar(&mut self.calendar.0).browse(true).show(ui);
-            });
+            column().align(Align::Center).child(calendar(&mut self.calendar.0).browse(true)).show(ui);
         }
     }
 
     #[rustfmt::skip]
     fn show_counter(&mut self, ui: &mut Ui<'_>) {
         fmt!("Count: {}", self.count).show(ui);
-        if button("Increment").show(ui).clicked() {
-            self.count += 1;
-        }
-        text_input("Note", &mut self.note).placeholder("Type a note").width_full().height(36.).show(ui);
+        button("Increment").on_click(|| self.count += 1).show(ui);
+        text_input("Note", &mut self.note).placeholder("Type a note").size(FULL, 36.).show(ui);
         fmt!("Note: {}", self.note).show(ui);
         slider("Level", &mut self.level, 0.0..=100.0).step(1.).width_full().show(ui);
         fmt!("Level: {}", self.level).show(ui);
@@ -89,13 +81,13 @@ impl Counter {
                 url: "https://github.com/SunDoge/plico".into(),
             });
         }
-        column().position(Position::Relative).width_full().height(24.).show(ui, |ui| {
+        column().position(Position::Relative).size(FULL, 24.).show(ui, |ui| {
             shader(&plico::shader_asset!("color_bands.wgsl")).size_full().show(ui)
                 .expect("the bundled shader must validate");
-            shader(&plico::shader_asset!("backdrop_channels.wgsl").read_backdrop()).absolute(0., 12.).width_full()
-                .height(12.).show(ui).expect("the bundled backdrop shader must validate");
+            shader(&plico::shader_asset!("backdrop_channels.wgsl").read_backdrop()).absolute(0., 12.)
+                .size(FULL, 12.).show(ui).expect("the bundled backdrop shader must validate");
         });
-        shader(&plico::effects::fluid_dots()).width_full().height(96.).animated(true).show(ui)
+        shader(&plico::effects::fluid_dots()).size(FULL, 96.).animated(true).show(ui)
             .expect("the bundled shader must validate");
     }
 }
@@ -106,11 +98,7 @@ impl TreeView for Counter {
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 
     #[component]

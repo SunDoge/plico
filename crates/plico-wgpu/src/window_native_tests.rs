@@ -1,7 +1,7 @@
 //! Native Linux window fixtures and swapchain lifecycle regressions.
 
 use super::*;
-use crate::render_fixture::render_against;
+use crate::render_fixture::{RenderFixture, SceneFixture};
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -56,7 +56,9 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         window.hide();
         window.show();
         let actual = window.surface_size();
-        let mut gpu = WgpuWindow::from_host(window, false).unwrap();
+        // This fixture exercises the managed swapchain's asynchronous acquire worker.
+        let mut gpu =
+            crate::with_external_gpu_queue(|| WgpuWindow::from_host(window, false)).unwrap();
         gpu.damage_enabled = true;
         // Put the real surface into the same 1x1 configuration as
         // macOS idle trim, without relying on a mocked configure call.
@@ -122,7 +124,7 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         );
         // Exercise Wayland's idle policy on the real X11 test target.
         let mut marked = Scene::new();
-        marked.fill_shape(Color::WHITE, &kurbo::Rect::new(10., 10., 30., 30.));
+        marked.fill_rect(Color::WHITE, [10., 10., 30., 30.]);
         assert!(gpu.present(&marked, Color::BLACK).unwrap());
         if gpu.config.usage.contains(wgpu::TextureUsages::COPY_DST) {
             assert!(gpu.present(&scene, Color::WHITE).unwrap());
@@ -196,10 +198,7 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         assert_eq!(gpu.maintenance_deadline(), Some(normal_trim_at));
 
         let mut changed = Scene::new();
-        changed.fill_shape(
-            Color::from_rgb8(255, 0, 0),
-            &kurbo::Rect::new(10., 10., 30., 30.),
-        );
+        changed.fill_rgb([255, 0, 0], [10., 10., 30., 30.]);
         assert!(gpu.present(&scene, Color::BLACK).unwrap());
         assert!(
             gpu.last_present_skipped(),
@@ -251,9 +250,8 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         );
         let (captured_size, pixels) = gpu.read_retained_rgba().unwrap().unwrap();
         assert_eq!(captured_size, [actual.width, actual.height]);
-        let mut reference = pollster::block_on(Renderer::new()).unwrap();
-        let expected = render_against(
-            &mut reference,
+        let mut reference = crate::render_fixture::fresh_renderer();
+        let expected = reference.render_against(
             &changed,
             [actual.width, actual.height],
             Color::BLACK.components,
@@ -265,10 +263,7 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
         // Exercise invalidation with a real blocked fetch and GPU
         // command encoder, not just a mock pending-state flag.
         let mut newer = Scene::new();
-        newer.fill_shape(
-            Color::from_rgb8(0, 255, 0),
-            &kurbo::Rect::new(50., 10., 80., 40.),
-        );
+        newer.fill_rgb([0, 255, 0], [50., 10., 80., 40.]);
         for operation in [
             "replace",
             "capture",
@@ -362,8 +357,7 @@ fn native_surface_resize_waits_for_presentation_and_uses_live_extent() {
             );
             assert!(!gpu.last_present_skipped());
             let pixels = gpu.read_retained_rgba().unwrap().unwrap().1;
-            let expected = render_against(
-                &mut reference,
+            let expected = reference.render_against(
                 &newer,
                 [actual.width, actual.height],
                 Color::BLACK.components,

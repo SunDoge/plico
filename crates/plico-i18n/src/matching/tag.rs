@@ -94,14 +94,11 @@ impl Candidate {
             && self.tag.id.variants == other.tag.id.variants
             && self.tag.extensions == other.tag.extensions
     }
-    pub fn exact_only(&self) -> bool {
-        self.tag.id == LanguageIdentifier::UNKNOWN
-    }
-    pub fn region(&self) -> &str {
-        self.max.region.as_ref().map_or("", |r| r.as_str())
-    }
-    pub fn script(&self) -> &str {
-        self.max.script.as_ref().map_or("", |s| s.as_str())
+    plico::field_getters! {
+        (&self);
+        exact_only: bool => self.tag.id == LanguageIdentifier::UNKNOWN,
+        region: &str => self.max.region.as_ref().map_or("", |r| r.as_str()),
+        script: &str => self.max.script.as_ref().map_or("", |s| s.as_str()),
     }
 }
 

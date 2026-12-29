@@ -3,37 +3,35 @@ import type { Selection } from "./compiled";
 const ignored = ["--ignored", "--skip", "profile_"];
 const serial = [...ignored, "--test-threads=1"];
 
+function gpuTarget(...targets: Selection["targets"]) {
+  return (title: string, ...args: string[]): Selection => ({
+    title, package: "plico-wgpu", targets, args,
+  });
+}
+
+const renderer = gpuTarget({ test: "renderer_gpu" });
+const library = gpuTarget("lib");
+const both = gpuTarget("lib", { test: "renderer_gpu" });
+
 export const gpuCases: Selection[] = [
-  {
-    title: "wgpu pixel snapping, analytic clips, shadows, and retained style motion",
-    package: "plico-wgpu",
-    targets: [{ test: "renderer_gpu" }],
-    args: ["pixel_snap::", "analytic_clips::", "shadow_pixels::", "style_presentation::", ...serial],
-  },
-  {
-    title: "wgpu SVG atlas preserves pixels through recolor, rotation, and atlas pressure",
-    package: "plico-wgpu",
-    targets: [{ test: "renderer_gpu" }],
-    args: ["svg_visibility::", ...serial],
-  },
-  {
-    title: "wgpu scroll damage matches full replay",
-    package: "plico-wgpu",
-    targets: ["lib"],
-    args: ["scene::scroll_damage_tests", "--include-ignored"],
-  },
-  {
-    title: "wgpu opacity groups crop and reuse rasters, and shadows skip their opaque center",
-    package: "plico-wgpu",
-    targets: ["lib"],
-    args: [
-      "opacity_only_reuses_layer",
-      "overlapping_opacity_group",
-      "continuous_outer_shadow",
-      "continuous_panel_culls_its_center",
-      ...serial,
-    ],
-  },
+  renderer(
+    "wgpu pixel snapping, analytic clips, shadows, and retained style motion",
+    "pixel_snap::", "analytic_clips::", "shadow_pixels::", "style_presentation::", ...serial,
+  ),
+  renderer(
+    "wgpu SVG atlas preserves pixels through recolor, rotation, and atlas pressure",
+    "svg_visibility::", ...serial,
+  ),
+  renderer("wgpu occlusion preserves covered images, layers and backdrop reads", "occlusion::", ...serial),
+  library("wgpu scroll damage matches full replay", "scene::scroll_damage_tests", "--include-ignored"),
+  library(
+    "wgpu opacity groups crop and reuse rasters, and shadows skip their opaque center",
+    "opacity_only_reuses_layer",
+    "overlapping_opacity_group",
+    "continuous_outer_shadow",
+    "renderer::occlusion::tests::",
+    ...serial,
+  ),
   {
     title: "desktop material, recording and interrupted motion pixels",
     package: "plico-desktop",
@@ -46,36 +44,19 @@ export const gpuCases: Selection[] = [
     targets: [{ test: "capture_wgpu" }],
     args: ["hosted_scene_fragments_match_full_paint_pixels", "--ignored"],
   },
-  {
-    title: "wgpu texture lifetime and eviction",
-    package: "plico-wgpu",
-    targets: ["lib"],
-    args: ["renderer::image_liveness_tests", "--include-ignored"],
-  },
-  {
-    title: "wgpu defers mipmaps until an image is minified",
-    package: "plico-wgpu",
-    targets: [{ test: "renderer_gpu" }],
-    args: ["image_mip_demand::", ...ignored],
-  },
-  {
-    title: "wgpu NV12 video pixels and retained compositing",
-    package: "plico-wgpu",
-    targets: [{ test: "renderer_gpu" }],
-    args: ["scene_nv12", "--ignored"],
-  },
+  library("wgpu texture lifetime and eviction", "renderer::image_liveness_tests", "--include-ignored"),
+  renderer("wgpu defers mipmaps until an image is minified", "image_mip_demand::", ...ignored),
+  renderer("wgpu NV12 video pixels and retained compositing", "scene_nv12", "--ignored"),
   {
     title: "capture reuses static GPU readbacks and invalidates mutable surfaces",
     package: "plico-desktop",
     targets: ["lib"],
     args: ["capture::retained", "--ignored"],
   },
-  {
-    title: "window idle and occlusion maintenance deadlines",
-    package: "plico-wgpu",
-    targets: ["lib"],
-    args: ["idle_resources_arm_once", "occlusion_shortens_idle_timeout"],
-  },
+  library(
+    "window idle and occlusion maintenance deadlines",
+    "idle_resources_arm_once", "occlusion_shortens_idle_timeout",
+  ),
   {
     title: "image sequences, video formats and soundtracks",
     package: "plico-render",
@@ -89,18 +70,14 @@ export const gpuCases: Selection[] = [
     args: ["--include-ignored"],
   },
   ...(process.platform === "linux"
-    ? [{
-      title: "positioned glyph atlas and native bitmaps preserve raster pixels",
-      package: "plico-wgpu",
-      targets: ["lib" as const, { test: "renderer_gpu" }],
-      args: [
+    ? [both(
+        "positioned glyph atlas and native bitmaps preserve raster pixels",
         "positioned_glyph_pressure_keeps_live_tiles",
         "positioned_glyph_cards_keep_rasters",
         "glyph_atlas::positioned_glyphs",
         "glyph_atlas::native_bitmaps_survive",
         ...ignored,
-      ],
-    }, {
+      ), {
       title: "Gallery Tree placement and Liquid Glass animation on wgpu",
       package: "gallery",
       directory: "apps" as const,

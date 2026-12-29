@@ -1,7 +1,6 @@
-use super::super::Output;
 #[cfg(feature = "wasm-host")]
 use super::Kind;
-use super::Node;
+use super::{super::Output, Node};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Patch {

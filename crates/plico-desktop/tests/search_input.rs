@@ -1,7 +1,4 @@
-use std::time::Duration;
-
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext, UiEvent};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 #[derive(Default)]
 struct Form {
     query: String,
@@ -16,15 +13,12 @@ impl TreeView for Form {
         self.fallback += 1;
         true
     }
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             if self.mount {
-                text_input("Search", &mut self.query)
-                    .autofocus(true)
-                    .disabled(self.disabled)
-                    .request_focus(std::mem::take(&mut self.request))
-                    .navigation(true)
-                    .show(ui);
+                text_input("Search", &mut self.query).autofocus(true).disabled(self.disabled)
+                    .request_focus(std::mem::take(&mut self.request)).navigation(true).show(ui);
             }
             button("Other").show(ui);
             let result = modal("Dialog", self.dialog).show(ui, |ui| {
@@ -74,14 +68,14 @@ fn autofocus_is_mount_scoped_explicit_request_and_focus_restore_are_one_shot() {
     assert!(s.focused().is_none());
 }
 
-fn key(value: &str, modifiers: plico_renderer::Modifiers) -> UiEvent {
+fn key(value: &str, modifiers: Modifiers) -> UiEvent {
     let committed_text =
         (modifiers.is_empty() && value.chars().count() == 1).then(|| value.to_owned());
     UiEvent::Key(plico_renderer::KeyEvent {
         code: value.into(),
         text: committed_text.clone(),
         text_with_all_modifiers: committed_text,
-        ..plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, value, modifiers)
+        ..plico_renderer::KeyEvent::logical(KeyPhase::Down, value, modifiers)
     })
 }
 #[test]
@@ -100,13 +94,14 @@ fn window_key_fallback_does_not_intercept_editing_composition_or_modal_input() {
     assert!(!s.handle_event(key("r", Modifiers::empty())).handled);
     assert_eq!(s.view().fallback, 0);
     let primary = Modifiers::PRIMARY;
-    assert!(s.handle_event(key("a", primary)).handled);
+    s.handle_event(key("a", primary)).assert_handled();
     assert_eq!(s.view().fallback, 0);
     s.handle_event(UiEvent::ime_preedit("input", None));
     assert!(!s.handle_event(key("F2", Modifiers::empty())).handled);
     assert_eq!(s.view().fallback, 0);
     s.handle_event(UiEvent::Ime(ImeEvent::Disabled));
-    assert!(s.handle_event(key("F2", Modifiers::empty())).handled);
+    s.handle_event(key("F2", Modifiers::empty()))
+        .assert_handled();
     assert_eq!(s.view().fallback, 1);
     s.update(|view| view.dialog = true);
     s.prepare_layout(&mut tcx, 400, 300).unwrap();

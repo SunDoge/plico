@@ -1,18 +1,13 @@
 //! Focus and accessibility nodes for links inside a single shaped paragraph.
+use crate::widget::prelude::*;
 use plico::{InlineLink, InlineLinkActivation};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-    platform::accessibility::SemanticRelations,
-};
+use plico_renderer::platform::accessibility::SemanticRelations;
 
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, Key, LayoutCx, NodeId, PaintCx,
-    Point, Size, Ui, Widget, WidgetSpec, style::resolve_color,
-};
+use crate::Point;
 
 pub(super) fn valid(text: &str, link: &InlineLink) -> bool {
     let range = link.range();
-    !range.is_empty() && text.is_char_boundary(range.start) && text.is_char_boundary(range.end)
+    !range.is_empty() && text.get(range).is_some()
 }
 
 pub(super) fn key(link: &InlineLink) -> Key {
@@ -126,11 +121,7 @@ impl WidgetSpec for LinkSpec<'_> {
             widget.description = self.description.map(str::to_owned);
         }
         (
-            if changed {
-                DirtyFlags::ACCESS
-            } else {
-                DirtyFlags::empty()
-            },
+            DirtyFlags::ACCESS.only_if(changed),
             std::mem::take(&mut widget.activated),
         )
     }
@@ -155,13 +146,7 @@ impl Widget for LinkTarget {
 
     fn on_event(&mut self, _: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
-            UiEvent::Key(key)
-                if key.phase == KeyPhase::Down
-                    && key.modifiers.is_empty()
-                    && matches!(key.key.as_str(), "Enter" | " " | "Space") =>
-            {
-                self.activate()
-            }
+            UiEvent::Key(key) if key.is_plain_press() && key.is_activation_key() => self.activate(),
             // Semantic clicks are dispatched to the node directly.
             UiEvent::Pointer(pointer)
                 if pointer.phase == PointerPhase::Up
@@ -176,17 +161,12 @@ impl Widget for LinkTarget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         if cx.focus_visible() {
             let rect = cx.rect().inflate(1., 1.).to_rounded_rect(2.);
-            scene.stroke_shape(
-                &kurbo::Stroke::new(1.),
-                resolve_color(cx.theme(), crate::Color::Accent),
-                &rect,
-            );
+            scene.stroke_shape(&kurbo::Stroke::new(1.), cx.color(Color::Accent), &rect);
         }
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Link;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Link, &self.label);
         if let Some(description) = &self.description {
             node.relations = Some(Box::new(SemanticRelations {
                 description: Some(description.clone()),

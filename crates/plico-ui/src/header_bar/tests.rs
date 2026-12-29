@@ -13,7 +13,7 @@ impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui) {
         column().size_full().show(ui, |ui| {
             if let Some(command) = self.bar.show(ui, |ui| {
-                button("Content").width_full().height(self.height).show(ui);
+                button("Content").size(FULL, self.height).show(ui);
             }) {
                 self.commands.push(command);
             }
@@ -144,7 +144,7 @@ fn title_drag_preserves_focus_and_never_steals_tools() {
     impl TreeView for Drag {
         #[component]
         fn show(&mut self, ui: &mut Ui) {
-            row().width_full().height(42.).show(ui, |ui| {
+            row().size(FULL, 42.).show(ui, |ui| {
                 self.clicked |= button("Tool").width(80.).show(ui).clicked();
                 if let Some(request) = window_drag_region(ui, "Move", |_| {}) {
                     self.commands.push(request);
@@ -157,7 +157,7 @@ fn title_drag_preserves_focus_and_never_steals_tools() {
     assert!(ui.view().clicked);
     assert!(ui.view().commands.is_empty());
     let focus = ui.semantics().focus;
-    let point = Point { x: 120., y: 20. };
+    let point = Point::new(120., 20.);
     for phase in [PointerPhase::Down, PointerPhase::Up, PointerPhase::Down] {
         ui.send_event(UiEvent::mouse_drag(phase, point, Modifiers::empty()));
         ui.frame();

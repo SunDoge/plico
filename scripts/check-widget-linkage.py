@@ -10,10 +10,28 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 # One lightweight program catches leaks from any of the shared implementations.
 # Positive controls prevent missing/renamed symbols from passing silently.
+# Each consumer links just its own artwork, even for assets defined side by side.
+SAKUGA = {
+    "sakuga_tabs": ('streak_tabs("Tabs", &["A", "B"], &mut 0).show(ui);', set()),
+    "sakuga_input": ('dust_input("Name", &mut String::new(), "").show(ui);', set()),
+    "sakuga_button": ('impact_button("OK", false).show(ui);', {"don.webp"}),
+    "sakuga_switch": ('splash_switch("On", &mut false).show(ui);', {"toggle.webp"}),
+    "sakuga_check": ('slash_checkbox("Yes", &mut false).show(ui);', {"zuza-dotted.svg"}),
+    "sakuga_radio": ('pop_radio(&["A", "B"], &mut 0).show(ui);', {"pon.webp"}),
+    "sakuga_rating": ('stars_rating("Score", &mut 0).show(ui);', {"pon.webp"}),
+    "sakuga_slider": ('speed_slider("Level", &mut 50.).show(ui);', {"shu.webp"}),
+    "sakuga_progress": ('storm_progress("Load", 0.4).show(ui);', {"don.webp", "gogo.webp"}),
+    "sakuga_tip": ('speech_tooltip("Help", "Hint").show(ui);', {"kachi-hollow.svg"}),
+    "sakuga_toast": ('let mut toast = StreakToast::default(); '
+                     'toast.notify("Done"); toast.show(ui, "Dismiss");', {"zuza.webp"}),
+}
 CASES = {
     "label": 'text("Label").show(ui);',
     "formatted": 'text_fmt(format_args!("Label {}", 1)).show(ui);',
     "button": 'button("Test").show(ui);',
+    "slider": 'slider("Level", &mut 0.5, 0. ..=1.).show(ui);',
+    "pages": 'plico_tree::widgets::page_control("Page", &mut 0, 5).show(ui);',
+    "channels": 'color_picker(&mut Color::rgba(255, 0, 0, 255)).show(ui);',
     "links": """
         let link = plico::InlineLink::web(0..5, "https://example.org", "Open").unwrap();
         text("Label").inline_links(&[link]).show_with_links(ui);
@@ -39,9 +57,9 @@ CASES = {
         });
     """,
     "table": """
-        data_table().rows(
+        data_table(0..8, plico::Key::from, |i| i.to_string()).show(
             ui, &mut Default::default(), &[plico::widgets::TableColumnSpec::new("Name")],
-            8, plico::Key::from, |i| i.to_string(), |ui, _, _| text("Value").show(ui),
+            |ui, _, _| text("Value").show(ui),
         );
     """,
     "tabs": """
@@ -121,12 +139,15 @@ CASES = {
     """,
     "remove": 'tag("Label").removable().show(ui);',
     "check": 'm3::checkbox("Active", &mut true).show(ui);',
+    **{name: f"use plico_sakuga::*; {body}" for name, (body, _) in SAKUGA.items()},
     "photo": 'avatar("Robin Chen").image(&plico::ImageAsset::new(b"")).show(ui);',
 }
 
 # Declaration-only probes miss code reached through layout, painting and
 # frame-source hooks. Keep the renderer CPU-only so wgpu's own WGSL frontend
-# cannot hide a shader leak from the tree.
+# cannot hide a shader leak from the tree. TreeTester also exercises the shared
+# draw_frame helper. Erasing the source there pulls in persisted_snapshot even
+# for text_frame, which must never link rmp_serde.
 FRAMES = {
     "text_frame": 'text("Label").show(ui);',
     "matched_frame": 'row().matched_geometry(7).show(ui, |_| {});',
@@ -143,9 +164,9 @@ PANEL_CASES = STRETCH_CASES | {"glass_button", "glass_panel", "glass_toolbar", "
 WGSL_CASES = PANEL_CASES | {"glass_tabs", "shader"}
 
 
-def libraries():
+def library_flags(*packages):
     build = subprocess.run(
-        ["cargo", "build", "--locked", "--release", "--timings", "--lib", "-p", "plico-material", "-p", "plico-ui",
+        ["cargo", "build", "--locked", "--release", "--timings", "--lib", *packages,
          "--message-format=json-render-diagnostics"],
         cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True,
     )
@@ -159,21 +180,34 @@ def libraries():
         for path in map(Path, msg["filenames"]):
             if path.suffix in (".rlib", ".so"):
                 directories.add(path.parent)
-            if name in ("plico", "plico_tree", "plico_material", "plico_ui") and path.suffix == ".rlib":
+            if name in ("plico", "plico_tree", "plico_material", "plico_ui", "plico_sakuga", "plico_kubai") and path.suffix == ".rlib":
                 paths[name] = path
-    return paths, directories
-
-
-def main():
-    libs, directories = libraries()
     flags = []
     for directory in sorted(directories):
         flags += ["-L", f"dependency={directory}"]
-    for name, path in libs.items():
+    for name, path in paths.items():
         flags += ["--extern", f"{name}={path}"]
+    return flags
+
+
+def link(binary, flags, source):
+    subprocess.run(
+        ["rustc", "--edition=2024", "-O", *flags, "-", "-o", binary],
+        cwd=ROOT, input=source, text=True, check=True,
+    )
+    subprocess.run([binary], check=True)
+    return subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
+
+
+def probe(*, lettering):
+    flags = library_flags("-p", "plico-material", "-p", "plico-ui", "-p", "plico-sakuga",
+                          *(["--features", "plico-sakuga/lettering"] if lettering else []))
+    assets = {p.name: p.read_bytes() for p in (ROOT / "crates/plico-sakuga/assets").iterdir() if p.is_file()}
     results = {}
     with tempfile.TemporaryDirectory() as directory:
         for name, body in (CASES | FRAMES).items():
+            if lettering and name not in SAKUGA:
+                continue
             binary = Path(directory) / name
             if name in FRAMES:
                 program = f"""
@@ -195,12 +229,7 @@ def main():
                 use plico_material as m3;
                 fn main() {{ {program} }}
             """
-            subprocess.run(
-                ["rustc", "--edition=2024", "-O", *flags, "-", "-o", binary],
-                cwd=ROOT, input=source, text=True, check=True,
-            )
-            subprocess.run([binary], check=True)
-            symbols = subprocess.check_output(["nm", "-C", "--defined-only", binary], text=True)
+            symbols = link(binary, flags, source)
             # Generic Vec and HashMap code can mention usvg as a type argument
             # after code folding. Only count functions owned by the parser.
             svg = re.search(r"^[\da-fA-F]+ [Tt] <?usvg::parser::", symbols, re.M) is not None
@@ -212,12 +241,25 @@ def main():
             stretch = re.search(r"::popup::glass::GlassPopup>?::paint\b", symbols) is not None
             links = "::text::inline_target::declare" in symbols
             storage = "rmp_serde::" in symbols
+            dots = re.search(r"::slider::pages::Dots>?::paint\b", symbols) is not None
+            channels = "::color_picker::paint::channel" in symbols
             subprocess.run(["strip", binary], check=True)
-            results[name] = dict(svg=svg, webp=raster, animation=animation,
+            expected = SAKUGA[name][1] if name in SAKUGA else set()
+            if not lettering:
+                expected = expected & {"toggle.webp"}
+            blob = binary.read_bytes()
+            embedded = {filename for filename, data in assets.items() if data in blob}
+            if embedded != expected:
+                raise SystemExit(f"{name}: expected Sakuga assets {expected}, linked {embedded}")
+            results[name] = dict(sakuga=sorted(embedded), svg=svg, webp=raster, animation=animation,
                                  wgsl=wgsl, panel=panel, stretch=stretch, links=links, storage=storage,
-                                 stripped_bytes=binary.stat().st_size)
+                                 dots=dots, channels=channels, stripped_bytes=binary.stat().st_size)
             print(name, results[name])
-            if svg != (name in SVG_CASES) or raster != (name == "photo"):
+            if dots != (name == "pages") or channels != (name == "channels"):
+                raise SystemExit(f"Unexpected slider painter linkage in {name}")
+            needs_svg = name in SVG_CASES or any(f.endswith(".svg") for f in expected)
+            needs_webp = name == "photo" or any(f.endswith(".webp") for f in expected)
+            if svg != needs_svg or raster != needs_webp:
                 raise SystemExit(f"Unexpected decoder linkage in {name}")
             if wgsl != (name in WGSL_CASES):
                 raise SystemExit(f"Unexpected WGSL parser linkage in {name}")
@@ -228,6 +270,41 @@ def main():
             if name in ("fixed", "many", "animated") and animation != (name == "animated"):
                 raise SystemExit(f"Unexpected animation linkage in {name}")
 
+    return results
+
+
+def kubai_probes():
+    # Isolate svg-raster from the CPU-only decoder probes above.
+    flags = library_flags("-p", "plico-kubai", "--features", "plico-renderer/svg-raster")
+    results = {}
+    with tempfile.TemporaryDirectory() as directory:
+        for family in ("line", "duotone", "layered"):
+            name = f"kubai_{family}"
+            binary = Path(directory) / name
+            symbols = link(binary, flags, f"""
+                use plico_tree::prelude::*;
+                fn main() {{
+                    let frame = plico_tree::TreeTester::render((24., 24.), |ui| {{
+                        plico_kubai::icon(plico_kubai::{family}::folder()).show(ui);
+                    }});
+                    std::hint::black_box(frame);
+                }}
+            """)
+            icons = set(re.findall(r"kubai_icons::(\w+)::icons_gen::(\w+)::ICON\b", symbols))
+            filters = "plico_renderer::svg::raster::render" in symbols
+            if icons != {(family, "folder")} or filters != (family == "layered"):
+                raise SystemExit(f"{name} linked {len(icons)} icons, SVG coverage rasterizer={filters}")
+            subprocess.run(["strip", binary], check=True)
+            results[name] = dict(icons=len(icons), svg_filters=filters, stripped_bytes=binary.stat().st_size)
+            print(name, results[name])
+    return results
+
+
+def main():
+    results = probe(lettering=False)
+    full = probe(lettering=True)
+    results.update({f"{name}_lettering": result for name, result in full.items()})
+    results.update(kubai_probes())
     # Measure within one build so compiler, standard library and linker costs cancel.
     growth = results["many"]["stripped_bytes"] - results["fixed"]["stripped_bytes"]
     report = ROOT / "reports" / "widget-linkage.json"

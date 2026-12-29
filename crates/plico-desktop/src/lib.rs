@@ -6,8 +6,8 @@ pub use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView,
 pub use plico_renderer::testing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_renderer::zoom::{ZoomController, ZoomSource};
-#[cfg(all(target_os = "linux", feature = "wayland"))]
-pub use plico_wgpu::with_private_gpu_queue;
+#[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
+pub use plico_wgpu::with_external_gpu_queue;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "gpu-host"))]
 mod capture;
@@ -26,6 +26,12 @@ pub use plico_platform::{
 pub use plico_shell::app::linux_webview;
 #[cfg(all(target_os = "macos", feature = "macos-webview"))]
 pub use plico_shell::app::macos_webview;
+#[cfg(any(
+    all(target_os = "linux", feature = "linux-webview"),
+    all(target_os = "macos", feature = "macos-webview"),
+    all(target_os = "windows", feature = "windows-webview")
+))]
+pub use plico_shell::app::webview;
 #[cfg(all(target_os = "windows", feature = "windows-webview"))]
 pub use plico_shell::app::windows_webview;
 #[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
@@ -66,13 +72,7 @@ pub fn run_tree_with_services<V: plico_tree::TreeView + 'static>(
     options: WindowOptions,
     services: DesktopServices,
 ) -> Result<(), DesktopError> {
-    // run_source creates an event loop without persistence extensions. Custom
-    // hosts using TreeSource::new / with_clock keep both checkpoint hooks.
-    let mut source =
-        plico_tree::TreeSource::transient_with_clock(view, plico::SystemClock::default());
-    if options.background.requires_alpha() {
-        source = source.with_transparent_background();
-    }
+    let source = plico_tree::TreeSource::for_window(view, &options);
     services.run_source(source, options)
 }
 

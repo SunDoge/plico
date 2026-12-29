@@ -1,10 +1,8 @@
-use plico::Modifiers;
 use plico_editor::{
     CodeEditorState, DiffLayout, DiffSide, DiffState,
     retained_diff::{InlineEditor, editable_diff_view, inline_editor},
 };
-use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 
 struct View(DiffState, InlineEditor);
 
@@ -46,9 +44,13 @@ impl HostedDiff {
 
     fn settle(&mut self) {
         for _ in 0..4 {
-            self.source
-                .render_frame(&mut self.scene, &mut self.text, (660, 360), 1.)
-                .unwrap();
+            draw_frame(
+                &mut self.source,
+                &mut self.scene,
+                &mut self.text,
+                (660, 360),
+                1.,
+            );
         }
         self.source.prepare_for_event(&mut self.text).unwrap();
     }
@@ -56,15 +58,11 @@ impl HostedDiff {
     fn position(&self, label: &str) -> Point {
         let snapshot = self.source.semantic_snapshot().unwrap();
         let node = snapshot
-            .exposed_nodes()
-            .into_iter()
+            .exposed()
             .find(|node| node.label.as_deref() == Some(label))
             .unwrap_or_else(|| panic!("missing {label}"));
         let [left, top, _, bottom] = node.bounds;
-        Point {
-            x: f64::from(left) + 1.,
-            y: f64::from(top + bottom) * 0.5,
-        }
+        Point::new(f64::from(left) + 1., f64::from(top + bottom) * 0.5)
     }
 
     fn click(&mut self, position: Point) {
@@ -76,7 +74,7 @@ impl HostedDiff {
     fn wheel(&mut self, position: Point, delta_x: f64, delta_y: f64) {
         self.source.dispatch(
             &mut self.text,
-            UiEvent::scroll(position, [delta_x, delta_y], WheelDeltaMode::Pixel),
+            UiEvent::scroll_pixels(position, [delta_x, delta_y]),
         );
         self.settle();
     }
@@ -102,17 +100,15 @@ fn clicking_the_new_text_edits_in_place_and_preserves_undo_for_both_layouts() {
         host.source.handle_event(UiEvent::ime_preedit("临时", None));
         host.settle();
         let ime = host.source.ime_state().unwrap();
-        assert_eq!(ime.marked_range_utf16, Some(5..7));
+        assert_eq!(ime.input.marked_range_utf16, Some(5..7));
         let marked = host.source.ime_query_bounds(5..7).unwrap();
         assert_eq!(marked.actual_range, Some(5..7));
         assert!(marked.value[2] - marked.value[0] > 1.);
         for offset in [5, 6, 7, 9] {
-            let [x, y, _, bottom] = host.source.ime_bounds_for_range(offset..offset).unwrap();
+            let [x, y, _, bottom] = host.source.ime_query_bounds(offset..offset).unwrap().value;
             assert_eq!(
-                host.source.ime_character_index_for_point(Point {
-                    x: x + 0.1,
-                    y: (y + bottom) * 0.5
-                }),
+                host.source
+                    .ime_character_index_for_point(Point::new(x + 0.1, (y + bottom) * 0.5)),
                 Some(offset)
             );
         }
@@ -142,10 +138,7 @@ fn wrap_navigation_preserves_column_selection_and_visual_home_end() {
     let new = format!("{line}\nunique tail\n");
     let mut host = HostedDiff::with_wrap("previous\nunique tail\n", &new, DiffLayout::Split, true);
     let point = host.position("New line 1");
-    host.click(Point {
-        x: point.x + 50.,
-        y: 8.,
-    });
+    host.click(Point::new(point.x + 50., 8.));
     host.key("Home", Modifiers::empty());
     assert_eq!(host.editor.selection(), [4, 4]);
     let first = host.source.ime_state().unwrap().cursor_area;
@@ -178,10 +171,7 @@ fn page_motion_reveals_the_caret_within_one_tall_wrapped_line() {
     let new = format!("{line}\nunique tail\n");
     let mut host = HostedDiff::with_wrap("before\nunique tail\n", &new, DiffLayout::Unified, true);
     let point = host.position("New line 1");
-    host.click(Point {
-        x: point.x + 55.,
-        y: 31.,
-    });
+    host.click(Point::new(point.x + 55., 31.));
     host.settle();
     assert!(host.source.ime_state().is_some());
     host.key("Home", Modifiers::empty());
@@ -222,10 +212,7 @@ fn unwrapped_caret_moves_the_pane_and_keeps_scrolled_text_clickable() {
             assert!(host.position("old value").x < old.x);
         }
 
-        host.click(Point {
-            x: caret[0] - 1.,
-            y: (caret[1] + caret[3]) * 0.5,
-        });
+        host.click(Point::new(caret[0] - 1., (caret[1] + caret[3]) * 0.5));
         assert_eq!(host.editor.selection(), [line.len(), line.len()]);
         host.key("Home", Modifiers::empty());
         assert_eq!(host.editor.selection(), [0, 0]);
@@ -290,16 +277,14 @@ fn projected_geometry_maps_the_suffix_after_a_multiline_composition_replacement(
         .handle_event(UiEvent::ime_preedit("😀", Some((4, 4))));
     host.settle();
     assert_eq!(
-        host.source.ime_text_for_range(4..9).as_deref(),
+        host.source.ime_query_text(4..9).map(|r| r.value).as_deref(),
         Some("a😀f\n")
     );
     for offset in [5, 8, 9, 10] {
-        let [x, y, _, bottom] = host.source.ime_bounds_for_range(offset..offset).unwrap();
+        let [x, y, _, bottom] = host.source.ime_query_bounds(offset..offset).unwrap().value;
         assert_eq!(
-            host.source.ime_character_index_for_point(Point {
-                x: x + 0.1,
-                y: (y + bottom) * 0.5
-            }),
+            host.source
+                .ime_character_index_for_point(Point::new(x + 0.1, (y + bottom) * 0.5)),
             Some(offset)
         );
     }

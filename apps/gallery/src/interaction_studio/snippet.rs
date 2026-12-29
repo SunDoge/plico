@@ -1,7 +1,5 @@
 //! A code sample switcher with one selection indicator and linewise copy feedback.
 
-use std::time::Duration;
-
 use plico_tree::{
     prelude::*,
     widgets::interaction::{interaction_card, sliding_segments},
@@ -37,7 +35,7 @@ impl Snippet {
         clipboard: &mut Option<String>,
     ) {
         let now = ui.now();
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let mut selected = phase.map_or(self.language, |p| if p < SWITCH { 2 } else { 0 });
         let duration = Animation::tween(Duration::from_millis(230), Easing::EaseOut);
         let tab = if let Some(p) = phase {
@@ -67,22 +65,20 @@ impl Snippet {
         }
 
         interaction_card(496.).height(367. + 39. * extra).padding(21.).gap(10.).show(ui, |ui| {
-            row().width_full().height(27.).align(Align::Center).gap(8.).show(ui, |ui| {
+            control_row(8.).size(FULL, 27.).show(ui, |ui| {
                 heading("Send your first event").grow(1.).show(ui);
                 caption("POST /v1/track").font_family("monospace").show(ui);
             });
             caption("The SDKs read PULSE_KEY from your environment.").show(ui);
             column().width_full().grow(1.).min_height(0.).padding(10.).gap(6.).background(Color::Surface)
                 .radius(12.).clip(true).show(ui, |ui| {
-                    row().width_full().height(30.).align(Align::Center).gap(8.).show(ui, |ui| {
+                    control_row(8.).size(FULL, 30.).show(ui, |ui| {
                         column().width(260.).max_width(Length::Percent(73.)).height_full().show(ui, |ui| {
                             sliding_segments(ui, &mut selected, LANGUAGES, tab, 30., &[]);
                         });
                         spacer().grow(1.).show(ui);
                         let copied = copy_age.is_some_and(|age| reduced || age >= LABEL);
-                        if component_view(|ui| copy_button(ui, copied, copy_age)).show(ui).clicked()
-                            && phase.is_none()
-                        {
+                        if copy_button(ui, copied, copy_age).clicked() && phase.is_none() {
                             *clipboard = Some(CODE[selected].into());
                             self.copied = Some(now);
                             ui.request_rebuild_at(now + Duration::from_millis(16));
@@ -109,9 +105,7 @@ impl Snippet {
                                     column().key(index).absolute(0., 0.).width_full().show(
                                         ui,
                                         |ui| {
-                                            component_view(|ui| {
-                                                code_rows(ui, index, active, progress, copy_age, reduced)
-                                            }).show(ui);
+                                            code_rows(ui, index, active, progress, copy_age, reduced);
                                         },
                                     );
                                 }
@@ -119,10 +113,8 @@ impl Snippet {
                         });
                 });
         });
-        if phase.is_none() && self.language != selected {
-            self.language = selected;
+        if phase.is_none() && ui.set_if_changed(&mut self.language, selected) {
             self.copied = None;
-            ui.request_rebuild();
         }
     }
 }
@@ -132,7 +124,7 @@ impl Snippet {
 fn copy_button(ui: &mut Ui<'_>, copied: bool, age: Option<f32>) -> Response {
     let label = if copied { "Copied" } else { "Copy" };
     let check = age.is_some_and(|p| p >= 0.06);
-    let visible_label = if ui.display_preferences().reduce_motion {
+    let visible_label = if ui.reduced_motion() {
         label
     } else {
         match age {
@@ -142,13 +134,13 @@ fn copy_button(ui: &mut Ui<'_>, copied: bool, age: Option<f32>) -> Response {
             _ => label,
         }
     };
-    button_base(label).width(75.).height(28.).radius(8.).padding_x(6.).align(Align::Center).justify(Justify::Center)
+    button_base(label).size(75., 28.).radius(8.).padding_x(6.).center()
         .background(if age.is_some() { Color::Panel } else { Color::Surface }).show_children(ui, |ui| {
-            row().gap(5.).align(Align::Center).show(ui, |ui| {
+            control_row(5.).show(ui, |ui| {
                 if check {
                     text("✓").font_size(13.).color(Color::Literal(0x5276c3)).semantic_hidden().show(ui);
                 } else {
-                    icon(&crate::icons::COPY).size(12., 12.).color(Color::Muted).show(ui);
+                    icon(&crate::icons::COPY).square(12.).color(Color::Muted).show(ui);
                 }
                 text(visible_label).font_size(11.).color(Color::Foreground).semantic_hidden().show(ui);
             });
@@ -186,7 +178,7 @@ fn code_rows(
             column().key(row).height(22.).position(Position::Relative).justify(Justify::Center)
                 .translate(0., if reduced { 0. } else { 3. * (1. - opacity) }).opacity(opacity).show(ui, |ui| {
                     if selection > 0. {
-                        box_().absolute(0., 1.).width(Length::Percent(100. * selection)).height(20.).radius(3.)
+                        box_().absolute(0., 1.).size(Length::Percent(100. * selection), 20.).radius(3.)
                             .background(Color::Rgba(0x94aff25f)).show(ui);
                     }
                     let code = text(line).font_family("monospace").font_size(CODE_FONT).spans(&quoted);
@@ -209,14 +201,11 @@ fn quoted_strings(line: &str) -> Vec<plico::TextSpan> {
         }
         if let Some((start, delimiter)) = open {
             if character == delimiter {
-                spans.push(plico::TextSpan {
-                    range: start..at + character.len_utf8(),
-                    weight: 550,
-                    italic: false,
-                    font_size_percent: None,
-                    strikethrough: false,
-                    color: Some(Color::Literal(0x4166aa)),
-                });
+                spans.push(plico::TextSpan::new(
+                    start..at + character.len_utf8(),
+                    550,
+                    Some(Color::Literal(0x4166aa)),
+                ));
                 open = None;
             }
         } else {

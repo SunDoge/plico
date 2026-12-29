@@ -1,9 +1,8 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::render_draws;
-use crate::target_fixture::color_target;
+use crate::prelude::*;
+use plico_wgpu::{image::ImageQuad, texture::color_target};
 
 use peniko::{ImageAlphaType, ImageData};
-use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 
 fn photo() -> ImageData {
     const SIDE: u32 = 896;
@@ -56,7 +55,7 @@ fn binding_images(count: usize, width: u32, height: u32) -> Vec<ImageQuad> {
 
 fn assert_cold_bindings(at_capacity: bool) {
     let size = [1024, 768];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let gpu = renderer.external_gpu_context();
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = color_target(&gpu.device, "image binding test target", size, format)
@@ -121,7 +120,7 @@ fn assert_cold_bindings(at_capacity: bool) {
 }
 
 #[plico_test::gpu("requires a working wgpu adapter with storage mip generation")]
-fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() {
+fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified(mut eager: Renderer) {
     let source = photo();
     let draw = |rect| {
         let mut image = ImageQuad::new(Quad::new(rect, [1.; 4]), source.clone());
@@ -131,8 +130,7 @@ fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() 
     let minified = draw([0., 0., 96., 96.]);
     let size = [128, 128];
     let background = [0.; 4];
-    let mut eager = pollster::block_on(Renderer::new()).unwrap();
-    let expected_minified = render_draws(&mut eager, &[Draw::Image(&minified)], size, background);
+    let expected_minified = eager.render_draws(&[Draw::Image(&minified)], size, background);
     assert_eq!(eager.frame_budget().command_buffers, 2);
     for (side, uv) in [
         (source.width as f32, [0., 0., 1., 1.]),
@@ -142,42 +140,36 @@ fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() 
     ] {
         let mut first = draw([0., 0., side, side]);
         first.uv = uv;
-        let expected = render_draws(&mut eager, &[Draw::Image(&first)], size, background);
-        let mut deferred = pollster::block_on(Renderer::new()).unwrap();
-        let actual = render_draws(&mut deferred, &[Draw::Image(&first)], size, background);
+        let expected = eager.render_draws(&[Draw::Image(&first)], size, background);
+        let mut deferred = crate::render_fixture::fresh_renderer();
+        let actual = deferred.render_draws(&[Draw::Image(&first)], size, background);
         assert_eq!(deferred.frame_budget().command_buffers, 1);
-        assert_eq!(actual, expected);
-        let uploads = deferred.image_cache_stats().2;
+        assert_pixels!(actual, expected, 0);
+        let uploads = deferred.image_uploads();
 
-        let actual_minified =
-            render_draws(&mut deferred, &[Draw::Image(&minified)], size, background);
+        let actual_minified = deferred.render_draws(&[Draw::Image(&minified)], size, background);
         assert_eq!(deferred.frame_budget().command_buffers, 2);
-        assert_eq!(deferred.image_cache_stats().2, uploads);
+        assert_eq!(deferred.image_uploads(), uploads);
         assert_eq!(actual_minified, expected_minified);
-        let warmed = render_draws(&mut deferred, &[Draw::Image(&minified)], size, background);
+        let warmed = deferred.render_draws(&[Draw::Image(&minified)], size, background);
         assert_eq!(deferred.frame_budget().command_buffers, 1);
         assert_eq!(warmed, expected_minified);
     }
 
-    let mut fractional = pollster::block_on(Renderer::new()).unwrap();
+    let mut fractional = crate::render_fixture::fresh_renderer();
     let fractional_image = draw([0.25, 0., source.width as f32, source.height as f32]);
-    render_draws(
-        &mut fractional,
-        &[Draw::Image(&fractional_image)],
-        size,
-        background,
-    );
+    fractional.render_draws(&[Draw::Image(&fractional_image)], size, background);
     assert_eq!(fractional.frame_budget().command_buffers, 2);
 
-    let mut one_axis = pollster::block_on(Renderer::new()).unwrap();
+    let mut one_axis = crate::render_fixture::fresh_renderer();
     let mut cropped = draw([0., 0., 400., 96.]);
     cropped.uv = [0.25, 0.125, 0.375, 0.25];
-    render_draws(&mut one_axis, &[Draw::Image(&cropped)], size, background);
+    one_axis.render_draws(&[Draw::Image(&cropped)], size, background);
     assert_eq!(one_axis.frame_budget().command_buffers, 2);
 }
 
 #[plico_test::gpu("requires a working wgpu adapter with storage mip generation")]
-fn adjacent_images_keep_independent_sampling_requests() {
+fn adjacent_images_keep_independent_sampling_requests(mut renderer: Renderer) {
     const WIDTH: usize = 192;
     let source = photo();
     let side = source.width as f32;
@@ -197,14 +189,13 @@ fn adjacent_images_keep_independent_sampling_requests() {
     ];
     let size = [WIDTH as u32, 96];
     let bg = [0.; 4];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let together = render_draws(&mut renderer, &draws, size, bg);
+    let together = renderer.render_draws(&draws, size, bg);
     assert_eq!(renderer.frame_budget().command_buffers, 2);
-    assert_eq!(renderer.image_cache_stats().2, 1);
+    assert_eq!(renderer.image_uploads(), 1);
 
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = crate::render_fixture::fresh_renderer();
     for (draw, x) in draws.into_iter().zip([0, 64, 128]) {
-        let separate = render_draws(&mut reference, &[draw], size, bg);
+        let separate = reference.render_draws(&[draw], size, bg);
         for (actual, expected) in together
             .as_chunks::<{ WIDTH * 4 }>()
             .0

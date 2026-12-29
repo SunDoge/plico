@@ -1,6 +1,7 @@
 <script>
   import Layers from '../lib/Layers.svelte';
   import { components } from '../lib/catalog.js';
+  import { release } from '../lib/release.js';
   const picks = ['switch', 'slider', 'tabs', 'liquid-glass'].map(slug => components.find(item => item.slug === slug));
 </script>
 
@@ -12,9 +13,12 @@
 <main class="overflow-hidden">
   <section class="wrap-site grid items-center pt-14 lg:grid-cols-[.94fr_1.06fr] lg:py-9">
     <div class="relative z-10">
-      <p class="eyebrow flex items-center gap-3"><span class="h-px w-7 bg-action"></span>Rust GUI framework</p>
+      <a class="group inline-flex items-center gap-2.5 text-sm font-medium text-action hover:text-action-hover" href="/components/nova/">
+        <span class="rounded-md bg-plate px-2 py-1 font-mono text-xs">{release}</span>
+        Try Nova controls <span aria-hidden="true" class="motion-safe:transition-transform group-hover:translate-x-1">→</span>
+      </a>
       <h1 class="mt-6 text-[clamp(2.4rem,5.9vw,5.1rem)] leading-[1.04] font-[650] tracking-[-0.07em]">Native apps.<br><span class="text-action">Written in Rust.</span></h1>
-      <p class="mt-6 max-w-[37ch] text-lg leading-relaxed tracking-tight text-muted sm:text-xl">Build desktop and web apps with Rust functions, a retained UI tree and GPU rendering.</p>
+      <p class="mt-6 max-w-[38ch] text-lg leading-relaxed tracking-tight text-muted sm:text-xl">Plico is a GPU-rendered GUI framework for desktop and web. Write your views as Rust functions and keep state in ordinary structs.</p>
       <div class="mt-8 flex flex-wrap gap-2 text-sm font-semibold">
         <a class="inline-flex items-center gap-3 rounded-[10px] bg-action px-3.5 py-3 sm:px-5 sm:py-3.5 text-white shadow-md shadow-blue-600/20 hover:bg-action-hover" href="/docs/">Get started <span aria-hidden="true">→</span></a>
         <a class="rounded-[10px] border border-line bg-white px-3.5 py-3 sm:px-5 sm:py-3.5 shadow-xs hover:border-action hover:text-action" href="/components/">Components</a>
@@ -60,7 +64,7 @@
     </div>
   </section>
   <section class="wrap-site grid gap-8 border-t border-line py-12 md:grid-cols-3">
-    {#each [['State and layout','Keep state in Rust and mount only visible rows.','/docs/tree/'],['Desktop services','Choose window controls, dialogs and notifications.','/docs/desktop/'],['Web rendering','Explore WebGPU, WebGL2 and the WASM build.','/docs/web/']] as [title, detail, href]}
+    {#each [['Build a component','Borrow props, keep local state and return a typed action.','/docs/components/'],['Desktop services','Choose which dialogs, notifications and background tasks your app needs.','/docs/desktop/'],['Web rendering','Run the same views in a browser with WebGPU or WebGL2.','/docs/web/']] as [title, detail, href]}
       <a {href} class="group"><h2 class="text-xl font-semibold tracking-tight group-hover:text-action">{title} →</h2><p class="mt-2 text-muted">{detail}</p></a>
     {/each}
   </section>

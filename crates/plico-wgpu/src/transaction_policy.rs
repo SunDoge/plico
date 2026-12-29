@@ -117,46 +117,42 @@ mod tests {
             committed_at: Some(time),
         }
     }
+    const INITIAL: [u32; 2] = [100, 100];
+    const RESIZED: [u32; 2] = [200, 100];
+
+    fn after_sync(epoch: u64) -> (TransactionPolicy, PassBoundary) {
+        let mut policy = TransactionPolicy::default();
+        policy.presented(INITIAL, true, epoch);
+        (
+            policy,
+            PassBoundary {
+                epoch,
+                committed_at: None,
+            },
+        )
+    }
+
     #[test]
     fn resize_after_sync_coalesces_until_a_fresh_tick_then_preserves_retry_permission() {
         let now = Instant::now();
         let interval = Duration::from_millis(8);
         let previous = now - interval;
-        let mut policy = TransactionPolicy::default();
-        policy.presented([100, 100], true, 0);
-        assert!(policy.defer(
-            [200, 100],
-            false,
-            tick(1, previous),
-            now,
-            interval,
-            pass(1, previous)
-        ));
+        let boundary = pass(1, previous);
+        let (mut policy, _) = after_sync(0);
+        let stale = tick(1, previous);
+        let fresh = tick(2, now + interval);
+        assert!(policy.defer(RESIZED, false, stale, now, interval, boundary));
         assert!(policy.defer(
             [250, 100],
             false,
-            tick(1, previous),
+            stale,
             now + interval * 3,
             interval,
-            pass(1, previous)
+            boundary
         ));
         assert_eq!(policy.stats(), [1, 0, 1]);
-        assert!(!policy.defer(
-            [250, 100],
-            false,
-            tick(2, now + interval),
-            now + interval,
-            interval,
-            pass(1, previous)
-        ));
-        assert!(!policy.defer(
-            [270, 100],
-            false,
-            tick(2, now + interval),
-            now + interval,
-            interval,
-            pass(1, previous)
-        ));
+        assert!(!policy.defer([250, 100], false, fresh, now + interval, interval, boundary));
+        assert!(!policy.defer([270, 100], false, fresh, now + interval, interval, boundary));
         policy.presented([270, 100], true, 1);
         assert!(!policy.deferred());
     }
@@ -166,23 +162,22 @@ mod tests {
         let interval = Duration::from_millis(16);
         let boundary = pass(1, now);
         let mut policy = TransactionPolicy::default();
-        assert!(!policy.defer([100, 100], false, None, now, interval, boundary));
-        policy.presented([100, 100], true, 0);
-        assert!(!policy.defer([200, 100], true, None, now, interval, boundary));
-        assert!(!policy.defer([100, 100], false, None, now, interval, boundary));
-        assert!(policy.defer([200, 100], false, None, now, interval, boundary));
-        assert!(!policy.defer([100, 100], false, None, now, interval, boundary));
-        policy.presented([100, 100], false, 0);
-        assert!(!policy.defer([200, 100], false, None, now, interval, boundary));
+        assert!(!policy.defer(INITIAL, false, None, now, interval, boundary));
+        policy.presented(INITIAL, true, 0);
+        assert!(!policy.defer(RESIZED, true, None, now, interval, boundary));
+        assert!(!policy.defer(INITIAL, false, None, now, interval, boundary));
+        assert!(policy.defer(RESIZED, false, None, now, interval, boundary));
+        assert!(!policy.defer(INITIAL, false, None, now, interval, boundary));
+        policy.presented(INITIAL, false, 0);
+        assert!(!policy.defer(RESIZED, false, None, now, interval, boundary));
     }
     #[test]
     fn fallback_deadline_is_stable_and_lifecycle_cancel_clears_it() {
         let now = Instant::now();
         let interval = Duration::from_millis(16);
-        let previous = now - interval;
-        let mut policy = TransactionPolicy::default();
-        policy.presented([100, 100], true, 0);
-        assert!(policy.defer([200, 100], false, None, now, interval, pass(1, previous)));
+        let boundary = pass(1, now - interval);
+        let (mut policy, _) = after_sync(0);
+        assert!(policy.defer(RESIZED, false, None, now, interval, boundary));
         assert_eq!(policy.deadline(), Some(now + interval));
         assert!(policy.defer(
             [250, 100],
@@ -190,17 +185,10 @@ mod tests {
             None,
             now + interval / 2,
             interval,
-            pass(1, previous)
+            boundary
         ));
         assert_eq!(policy.deadline(), Some(now + interval));
-        assert!(!policy.defer(
-            [250, 100],
-            false,
-            None,
-            now + interval,
-            interval,
-            pass(1, previous)
-        ));
+        assert!(!policy.defer([250, 100], false, None, now + interval, interval, boundary));
         policy.cancel();
         assert_eq!(policy.deadline(), None);
     }
@@ -208,108 +196,48 @@ mod tests {
     fn late_tick_before_commit_does_not_release_but_first_tick_after_commit_does() {
         let now = Instant::now();
         let interval = Duration::from_millis(8);
-        let mut policy = TransactionPolicy::default();
-        policy.presented([100, 100], true, 7);
-        let before = PassBoundary {
-            epoch: 7,
-            committed_at: None,
-        };
-        assert!(policy.defer(
-            [200, 100],
-            false,
-            tick(10, now - interval),
-            now,
-            interval,
-            before
-        ));
-        assert!(policy.defer(
-            [200, 100],
-            false,
-            tick(11, now + interval),
-            now + interval,
-            interval,
-            before
-        ));
-        let committed = pass(8, now + interval * 2);
-        assert!(policy.defer(
-            [200, 100],
-            false,
-            tick(11, now + interval),
-            now + interval * 2,
-            interval,
-            committed
-        ));
-        assert!(!policy.defer(
-            [200, 100],
-            false,
-            tick(12, now + interval * 3),
-            now + interval * 3,
-            interval,
-            committed
-        ));
+        let (mut policy, before) = after_sync(7);
+        let at = |n| now + interval * n;
+        let mut delayed =
+            |tick, time, boundary| policy.defer(RESIZED, false, tick, time, interval, boundary);
+        assert!(delayed(tick(10, now - interval), now, before));
+        assert!(delayed(tick(11, at(1)), at(1), before));
+        let committed = pass(8, at(2));
+        assert!(delayed(tick(11, at(1)), at(2), committed));
+        assert!(!delayed(tick(12, at(3)), at(3), committed));
     }
     #[test]
     fn overdue_fallback_yields_for_commit_without_adding_a_whole_extra_period() {
         let now = Instant::now();
         let interval = Duration::from_millis(16);
-        let mut policy = TransactionPolicy::default();
-        policy.presented([100, 100], true, 0);
-        let before = PassBoundary {
-            epoch: 0,
-            committed_at: None,
-        };
-        assert!(policy.defer([200, 100], false, None, now, interval, before));
-        assert!(policy.defer([200, 100], false, None, now + interval, interval, before));
+        let (mut policy, before) = after_sync(0);
+        assert!(policy.defer(RESIZED, false, None, now, interval, before));
+        assert!(policy.defer(RESIZED, false, None, now + interval, interval, before));
         assert_eq!(policy.deadline(), Some(now + interval * 2));
-        let committed = pass(1, now + interval + Duration::from_millis(1));
+        let delay = Duration::from_millis(1);
+        let committed = pass(1, now + interval + delay);
+        let deadline = now + interval * 2 + delay;
         assert!(policy.defer(
-            [200, 100],
+            RESIZED,
             false,
             None,
             now + interval * 2,
             interval,
             committed
         ));
-        assert_eq!(
-            policy.deadline(),
-            Some(now + interval * 2 + Duration::from_millis(1))
-        );
-        assert!(!policy.defer(
-            [200, 100],
-            false,
-            None,
-            now + interval * 2 + Duration::from_millis(1),
-            interval,
-            committed
-        ));
+        assert_eq!(policy.deadline(), Some(deadline));
+        assert!(!policy.defer(RESIZED, false, None, deadline, interval, committed));
     }
     #[test]
     fn changed_content_after_sync_in_the_same_pass_waits_without_being_dropped() {
         let now = Instant::now();
         let interval = Duration::from_millis(8);
-        let mut policy = TransactionPolicy::default();
-        policy.presented([100, 100], true, 3);
-        let old = PassBoundary {
-            epoch: 3,
-            committed_at: None,
-        };
-        assert!(policy.defer(
-            [100, 100],
-            false,
-            tick(1, now - interval),
-            now,
-            interval,
-            old
-        ));
-        assert!(!policy.defer(
-            [100, 100],
-            false,
-            tick(2, now + interval),
-            now + interval,
-            interval,
-            pass(4, now)
-        ));
-        policy.presented([100, 100], false, 4);
+        let (mut policy, old) = after_sync(3);
+        let first = tick(1, now - interval);
+        let next = tick(2, now + interval);
+        assert!(policy.defer(INITIAL, false, first, now, interval, old));
+        assert!(!policy.defer(INITIAL, false, next, now + interval, interval, pass(4, now)));
+        policy.presented(INITIAL, false, 4);
         assert_eq!(policy.stats(), [1, 1, 1]);
     }
 }

@@ -49,7 +49,7 @@ impl GalleryHost {
             Self::Full(host) => host.source.ime_state(),
             Self::Tree(host) => host.source.ime_state(),
         }?;
-        Some((state.client_id, state.cursor_area, state.purpose))
+        Some((state.client_id, state.cursor_area, state.input.purpose))
     }
 
     fn semantics(&self) -> Option<Arc<SemanticSnapshot>> {
@@ -114,6 +114,17 @@ impl Gallery {
     }
     pub fn renderer_name(&self) -> String {
         self.host.renderer_name().into()
+    }
+    /// Change the palette in place so controls keep their local state and focus.
+    pub fn set_preview_dark(&mut self, dark: bool) {
+        let host = match &mut self.host {
+            GalleryHost::Tree(host) => host,
+            #[cfg(feature = "gallery")]
+            GalleryHost::Full(_) => return,
+        };
+        host.source.update(|view| {
+            view.set_theme(plico::Theme::from_dark(dark));
+        });
     }
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.host.load_font(bytes);

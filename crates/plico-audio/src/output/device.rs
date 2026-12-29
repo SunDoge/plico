@@ -1,8 +1,6 @@
 use super::convert::Converter;
-use super::{
-    OutputError, Shared,
-    worker::{Command, Format, IdleFrames},
-};
+use super::worker::{Command, Format, IdleFrames};
+use super::{OutputError, Shared};
 use crate::{OUTPUT_RATE, mix_with_latency};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};

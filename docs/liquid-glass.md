@@ -257,7 +257,7 @@ renderer 选择 1／2／4／8 倍面积降采样，扣除 box filter 已贡献�
 
 快路径只允许框架嵌入的 Liquid Glass 源码使用；自定义 WGSL 不能声明内置语义。
 设备不支持 compute 或区域无法满足降采样尺寸约束时，自动退回通用路径。
-A/B 测试可调用 `Renderer::force_generic_backdrop(true)` 强制走通用路径。
+A/B 测试可调用 `renderer.override_paths(|o| o.generic_backdrop = true)` 强制走通用路径。
 固定滤波 workspace 按帧序号与规格跨帧复用，并纳入 layer-pool 统计和 idle trim。
 
 Gallery `effects-regular.json` 在 Intel ARL/Vulkan、同一 release binary 的交替测量中，
@@ -338,7 +338,7 @@ tracker 按绘制顺序传播背景变化到后续玻璃；重放时将相交玻
 自动保留独立路径。数组与 views 只属于本次编码；底层精确规格 texture 可从 renderer 的
 跨帧池复用，同帧不会复用，idle trim 统一释放。
 
-`Renderer::force_separate_backdrops(true)` 用于像素与性能 A/B，默认启用分组。
+`renderer.override_paths(|o| o.separate_backdrops = true)` 用于像素与性能 A/B，默认启用分组。
 `batch_stats()` 的 `backdrop_textures` 与 `backdrop_shared_reads` 记录本帧资源与读者；
 `backdrop_copies` 仍是 copy 次数，`backdrop_mip_passes` 统计实际 render/compute pass。
 最大 sigma 预算已按 device scale 转成物理值，含 1.5/2x 验证。

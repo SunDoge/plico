@@ -7,6 +7,7 @@ struct Preferences {
     visits: u32,
 }
 
+#[derive(Default)]
 struct App {
     preferences: Preferences,
     show_page: bool,
@@ -28,20 +29,14 @@ impl TreeView for App {
 }
 
 fn main() -> Result<(), serde_json::Error> {
-    let mut window = TreeTester::new(App {
-        preferences: Preferences::default(),
-        show_page: false,
-    });
-    window.source.update(App::visit);
-    window.frame();
+    let mut window = TreeTester::new(App::default());
+    window.update(App::visit);
     assert!(window.has_text("Visits: 1"));
 
-    window.source.update(|app| app.show_page = false);
-    window.frame();
+    window.update(|app| app.show_page = false);
     assert!(!window.has_text("Visits: 1"));
 
-    window.source.update(App::visit);
-    window.frame();
+    window.update(App::visit);
     assert!(window.has_text("Visits: 2"));
     let bytes = serde_json::to_vec(&window.view().preferences)?;
 

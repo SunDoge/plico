@@ -69,10 +69,7 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    fn matches_reads(
-        &self,
-        reads: &rustc_hash::FxHashMap<ShaderEffectId, Option<ReadKey>>,
-    ) -> bool {
+    fn matches_reads(&self, reads: &FxHashMap<ShaderEffectId, Option<ReadKey>>) -> bool {
         self.snapshots.iter().all(|key| {
             reads
                 .get(&key.effect)
@@ -127,7 +124,7 @@ pub(crate) struct Pool {
 impl Pool {
     pub fn prepare_frame(
         &mut self,
-        reads: &rustc_hash::FxHashMap<ShaderEffectId, Option<ReadKey>>,
+        reads: &FxHashMap<ShaderEffectId, Option<ReadKey>>,
         retained: &mut Vec<usize>,
     ) {
         self.carried.clear();

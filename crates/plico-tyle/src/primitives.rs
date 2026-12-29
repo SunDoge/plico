@@ -27,8 +27,8 @@ impl NativeComponents {
             let panel = modal(&props.title, props.open)
                 .width(props.width)
                 .radius(props.radius)
-                .padding(props.padding);
-            let panel = if props.alert { panel.alert() } else { panel };
+                .padding(props.padding)
+                .when(props.alert, |panel| panel.alert());
             let result = panel.show(ui, body);
             result.dismissed().then(|| props.dismiss.clone())
         })?;
@@ -66,7 +66,7 @@ impl NativeComponents {
     fn with_selection(
         mut self,
         name: &str,
-        make: for<'a> fn(&'a mut usize, &'a [&'a str]) -> plico_tree::widgets::Selection<'a>,
+        make: for<'a> fn(&'a mut usize, &'a [&'a str]) -> Selection<'a>,
     ) -> Result<Self, ScriptError> {
         self.register(name, move |ui, props: &ChoiceOptions| {
             if props.labels.is_empty() || props.actions.len() != props.labels.len() {
@@ -122,16 +122,13 @@ impl NativeComponents {
                     }
                 })
                 .collect();
-            ui.local(
-                || false,
-                |open, ui| {
-                    menu(&props.label, open)
-                        .width(props.width)
-                        .row_height(props.row_height)
-                        .show(ui, &items)
-                        .map(str::to_owned)
-                },
-            )
+            ui.local_value(false, |open, ui| {
+                menu(&props.label, open)
+                    .width(props.width)
+                    .row_height(props.row_height)
+                    .show(ui, &items)
+                    .map(str::to_owned)
+            })
         })?;
         Ok(self)
     }
@@ -147,6 +144,7 @@ struct MenuOptions {
 }
 
 #[crate::tyle_widget(factory = with_slider)]
+#[rustfmt::skip]
 fn range_input(
     ui: &mut Ui,
     label: &str,
@@ -156,15 +154,11 @@ fn range_input(
     step: f64,
     prefix: &str,
 ) -> Option<String> {
-    if !min.is_finite() || !max.is_finite() || max <= min || !step.is_finite() || !value.is_finite()
-    {
+    if !min.is_finite() || !max.is_finite() || max <= min || !step.is_finite() || !value.is_finite() {
         return None;
     }
     let initial = value.clamp(min, max);
     let mut current = initial;
-    slider(label, &mut current, min..=max)
-        .step(step)
-        .width_full()
-        .show(ui);
+    slider(label, &mut current, min..=max).step(step).width_full().show(ui);
     (current != initial).then(|| format!("{prefix}{current}"))
 }

@@ -2,7 +2,7 @@ use super::{Key, State, Toplevel};
 use plico_renderer::WindowCommand;
 use smithay_client_toolkit::reexports::csd_frame::DecorationsFrame;
 use smithay_client_toolkit::shell::xdg::window::DecorationMode;
-use wayland_client::{Connection, Dispatch, QueueHandle, protocol::wl_callback::WlCallback};
+use wayland_client::{QueueHandle, protocol::wl_callback::WlCallback};
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -35,15 +35,10 @@ impl ModeRequests {
 
 struct ModeSync(Key, Mode);
 
-impl Dispatch<WlCallback, ModeSync> for State {
-    fn event(
-        state: &mut Self,
-        callback: &WlCallback,
-        _: wayland_client::protocol::wl_callback::Event,
-        ModeSync(key, mode): &ModeSync,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+wayland_event!(
+    WlCallback,
+    ModeSync,
+    |state, callback, _, ModeSync(key, mode), _| {
         if let Some(window) = state.windows.get_mut(key) {
             window
                 .mode_requests
@@ -51,7 +46,7 @@ impl Dispatch<WlCallback, ModeSync> for State {
                 .take_if(|(_, current)| current == callback);
         }
     }
-}
+);
 
 impl Toplevel {
     pub(super) fn command(&mut self, command: WindowCommand, qh: &QueueHandle<State>) {
@@ -85,7 +80,7 @@ impl Toplevel {
                 }
                 window.set_title(title.clone());
             }
-            SetTitlebarOverlay(_) => {}
+            SetTitlebarOverlay(_) | SetWindowLevel(_) => {}
             SetDecorations(enabled) if enabled == self.options.decorations => {}
             SetDecorations(enabled) => {
                 self.frame = None;
@@ -99,7 +94,6 @@ impl Toplevel {
                 ));
             }
             // xdg-shell has no arbitrary stacking, unminimize or attention request.
-            SetWindowLevel(_) => {}
             StartDragging | Show | RequestAttention => unreachable!("handled by WaylandLoop"),
         }
     }

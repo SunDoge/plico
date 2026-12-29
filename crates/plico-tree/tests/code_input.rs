@@ -1,5 +1,4 @@
-use plico_renderer::UiEvent;
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Form {
@@ -10,11 +9,9 @@ struct Form {
 
 impl TreeView for Form {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        let r = one_time_code_input("Passcode", &mut self.code)
-            .alphanumeric(self.letters)
-            .autofocus(true)
-            .show(ui);
+        let r = one_time_code_input("Passcode", &mut self.code).alphanumeric(self.letters).autofocus(true).show(ui);
         self.completed += usize::from(r.completed);
     }
 }
@@ -26,9 +23,9 @@ fn send(ui: &mut TreeTester<Form>, e: UiEvent) {
 #[test]
 fn paste_overwrite_and_ime_share_one_editable_value() {
     let mut ui = TreeTester::new(Form::default());
-    use plico_renderer::{FrameSource, WidgetImePurpose};
+    use plico_renderer::WidgetImePurpose;
     assert_eq!(
-        ui.source.ime_state().unwrap().purpose,
+        ui.ime_input().purpose,
         WidgetImePurpose::OneTimeCode { numeric: true }
     );
     send(&mut ui, UiEvent::Paste("１２3-4a5".into()));
@@ -63,14 +60,11 @@ fn external_value_does_not_trigger_completion_and_pointer_targets_a_slot() {
 
 #[test]
 fn grouped_code_is_one_named_input_and_targets_the_same_slot_after_each_separator() {
-    struct Grouped(String);
-    impl TreeView for Grouped {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            one_time_code_input("", &mut self.0).group_size(2).show(ui);
-        }
+    #[component]
+    fn show(code: &mut String, ui: &mut Ui<'_>) {
+        one_time_code_input("", code).group_size(2).show(ui);
     }
-    let mut ui = TreeTester::new(Grouped("123456".into()));
+    let mut ui = TreeTester::new(TestState::new("123456".into(), show));
     ui.resize(300, 66);
     ui.frame();
     let snap = ui.semantics();
@@ -83,5 +77,5 @@ fn grouped_code_is_one_named_input_and_targets_the_same_slot_after_each_separato
     assert_eq!(named, ["6-digit code"]);
     ui.click_point(219., 30.);
     ui.type_text("9");
-    assert_eq!(ui.view().0, "123496");
+    assert_eq!(ui.view().model, "123496");
 }

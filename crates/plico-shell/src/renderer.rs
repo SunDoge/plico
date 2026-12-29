@@ -23,21 +23,14 @@ pub fn render_to_image(
     }
     #[cfg(feature = "wgpu")]
     {
-        let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).map_err(|e| {
-            crate::Error::Renderer {
-                message: e.to_string(),
-            }
-        })?;
+        let mut renderer = pollster::block_on(plico_wgpu::Renderer::new())
+            .map_err(|e| crate::Error::renderer(e.to_string()))?;
         let prepared = renderer
             .prepare_scene(scene, [width, height])
-            .map_err(|e| crate::Error::Renderer {
-                message: e.to_string(),
-            })?;
+            .map_err(|e| crate::Error::renderer(e.to_string()))?;
         let mut pixels = renderer
             .render_prepared(&prepared, [width, height], base_color.components, 0.)
-            .map_err(|e| crate::Error::Renderer {
-                message: e.to_string(),
-            })?;
+            .map_err(|e| crate::Error::renderer(e.to_string()))?;
         unpremultiply(&mut pixels);
         image::RgbaImage::from_raw(width, height, pixels)
             .context(crate::error::InvalidImageBufferSnafu { width, height })
@@ -45,9 +38,7 @@ pub fn render_to_image(
     #[cfg(not(feature = "wgpu"))]
     {
         let _ = (scene, width, height, base_color);
-        Err(crate::Error::Renderer {
-            message: "no offscreen renderer enabled".into(),
-        })
+        Err(crate::Error::renderer("no offscreen renderer enabled"))
     }
 }
 
@@ -95,19 +86,51 @@ pub(crate) fn write_png_file(
     file: &mut std::fs::File,
     path: &Path,
 ) -> crate::Result<()> {
-    let width = image.width();
-    let height = image.height();
-    image::codecs::png::PngEncoder::new(file)
-        .write_image(
-            image.as_raw(),
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )
-        .context(crate::error::SavePngSnafu {
+    write_rgba8_png(file, [image.width(), image.height()], image.as_raw()).context(
+        crate::error::SavePngSnafu {
             path: path.to_owned(),
-        })
+        },
+    )
 }
+
+/// Encode tightly packed straight-alpha RGBA for captures and native pasteboards.
+pub fn write_rgba8_png(
+    output: &mut dyn std::io::Write,
+    [width, height]: [u32; 2],
+    pixels: &[u8],
+) -> image::ImageResult<()> {
+    if pixels.is_empty() || plico_platform::rgba8_len(width, height) != Some(pixels.len()) {
+        return Err(image::ImageError::Parameter(
+            image::error::ParameterError::from_kind(
+                image::error::ParameterErrorKind::DimensionMismatch,
+            ),
+        ));
+    }
+    image::codecs::png::PngEncoder::new(output).write_image(
+        pixels,
+        width,
+        height,
+        image::ExtendedColorType::Rgba8,
+    )
+}
+
+/// Output profile shared by live window recording and offline preview captures.
+/// Both accept odd source dimensions and produce a streamable H.264 MP4.
+#[cfg(feature = "wgpu")]
+pub const RECORDING_MP4_ARGS: &[&str] = &[
+    "-vf",
+    "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "fast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+];
 
 #[cfg(test)]
 mod tests {
@@ -115,6 +138,16 @@ mod tests {
     use kurbo::{Affine, Rect};
 
     use std::sync::Arc;
+
+    #[test]
+    fn png_rejects_invalid_rasters_before_writing() {
+        for (size, bytes) in [([u32::MAX; 2], 4), ([0, 1], 0), ([1, 2], 4)] {
+            let mut output = Vec::new();
+            let result = write_rgba8_png(&mut output, size, &vec![0; bytes]);
+            assert!(matches!(result, Err(image::ImageError::Parameter(_))));
+            assert!(output.is_empty());
+        }
+    }
 
     #[test]
     fn rejects_unrepresentable_render_sizes_before_gpu_initialization() {
@@ -166,7 +199,7 @@ mod tests {
         let id = plico_renderer::ShaderEffectId::new();
 
         let mut text = plico_renderer::TextContext::new();
-        let mut first = crate::PaintContext::new_clipped(18.0, 10.0, 4.0, 1.0, &mut text);
+        let mut first = crate::PaintContext::new(18.0, 10.0, 1.0, &mut text).clipped(4.0);
         first.draw_shader_effect(id, source.clone(), 0.0, Arc::from([]));
         let first = render_to_image(&first.finish(), 18, 10, Color::BLACK).unwrap();
         assert_eq!(first.get_pixel(9, 5).0, [0, 255, 0, 255]);
@@ -193,7 +226,7 @@ mod tests {
         right.draw_shader_effect(id, source, 0., [0., 1., 0., 1.].into());
         let right = right.finish();
         let mut scene = Scene::new();
-        scene.append_scene(left, Affine::IDENTITY);
+        scene.append(left);
         scene.append_scene(right.clone(), Affine::translate((16., 0.)));
         let image = render_to_image(&scene, 32, 16, Color::BLACK).unwrap();
         assert_eq!(image.get_pixel(8, 8).0, [255, 0, 0, 255]);

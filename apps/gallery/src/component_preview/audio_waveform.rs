@@ -21,27 +21,14 @@ fn paint(index: &usize, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
     false
 }
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || 0,
-        |index, ui| {
-            column().width_full().gap(8.).show(ui, |ui| {
-                segmented(index, &["8 ms", "32 ms", "128 ms"])
-                    .aria_label("Waveform resolution")
-                    .show(ui);
-                column()
-                    .width_full()
-                    .height(140.)
-                    .group("Stereo amplitude waveform")
-                    .show(ui, |ui| {
-                        canvas(*index, paint)
-                            .size_full()
-                            .clip(true)
-                            .background(Color::Panel)
-                            .show(ui);
-                    });
-                fmt!("Stereo · 2 s · {} peak groups", peaks(*index).len()).show(ui);
-            });
-        },
-    );
+    ui.local_value(0, |index, ui| {
+        column().width_full().gap(8.).show(ui, |ui| {
+            segmented(index, &["8 ms", "32 ms", "128 ms"]).aria_label("Waveform resolution").show(ui);
+            column().size(FULL, 140.).group("Stereo amplitude waveform").child(
+                canvas(*index, paint).size_full().clip(true).background(Color::Panel)).show(ui);
+            fmt!("Stereo · 2 s · {} peak groups", peaks(*index).len()).show(ui);
+        });
+    });
 }

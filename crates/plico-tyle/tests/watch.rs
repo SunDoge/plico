@@ -40,8 +40,7 @@ fn file_save_wakes_host_and_failed_edits_leave_native_actions_live() {
                 break;
             }
         }
-        tester.source.update(|_| {});
-        tester.frame();
+        tester.update(|_| {});
     };
     save(&mut tester, "broken");
     assert!(tester.view().reload_error().is_some());
@@ -106,8 +105,7 @@ pub fn update(state: Counter, action: str) -> Counter {
             if !tester.view_mut().poll_updates() {
                 continue;
             }
-            tester.source.update(|_| {});
-            tester.frame();
+            tester.update(|_| {});
             if tester.has_text(expected) && tester.view().reload_error().is_some() == invalid {
                 break;
             }

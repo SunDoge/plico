@@ -1,8 +1,10 @@
 //! GPU-only consumer for the shared Plico shell; window events and input stay in the host.
-use crate::texture::buffer_dimension;
-use crate::{Error, Renderer, Result};
+#[path = "presentation/mod.rs"]
+mod presentation;
+use crate::{Error, Renderer, Result, texture::buffer_dimension};
 use peniko::Color;
 use plico_renderer::{Scene, TextContext};
+use presentation::{Strategy, Target};
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
 };
@@ -13,6 +15,9 @@ pub use gpu::WindowDeviceFactory;
 use gpu::{LossWatch, WindowDevice, WindowGpuPool};
 use std::rc::Rc;
 #[cfg(target_os = "windows")]
+#[path = "window_dxgi.rs"]
+mod dxgi;
+#[cfg(target_os = "windows")]
 #[path = "windows_composition.rs"]
 mod windows_composition;
 #[cfg(target_os = "windows")]
@@ -20,10 +25,7 @@ use windows_composition::Composition;
 #[cfg(target_os = "windows")]
 pub use windows_composition::WindowsUnderlay;
 
-#[cfg(all(
-    feature = "window",
-    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-))]
+#[cfg(all(not(desktop_target), feature = "window"))]
 use winit::window::Window;
 // Partial redraw is the normal policy; retain an explicit full-redraw escape hatch.
 fn damage_enabled(value: Option<&str>) -> bool {
@@ -137,10 +139,7 @@ pub trait SurfaceHost: HasDisplayHandle + HasWindowHandle + Send + Sync {
     }
 }
 
-#[cfg(all(
-    feature = "window",
-    not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-))]
+#[cfg(all(not(desktop_target), feature = "window"))]
 impl SurfaceHost for Arc<dyn Window> {
     fn surface_size(&self) -> dpi::PhysicalSize<u32> {
         self.as_ref().surface_size()
@@ -173,17 +172,14 @@ mod feedback;
 #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
 #[path = "window_flights.rs"]
 mod flights;
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+#[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
 #[path = "window_vulkan.rs"]
 mod vulkan;
 
-/// Run a Linux event loop without exporting devices or queues to widgets.
-/// Enables preserved swapchain images on eligible opaque Wayland Vulkan
-/// windows. Do not use for external GPU content. Custom factories and
-/// recording use the ordinary window path.
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
-pub fn with_private_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
-    WindowGpuPool::with_private_queue(run)
+/// Wrap the event loop when hosted widgets need the window device and queue.
+/// Opts out of private Vulkan (Linux) and DXGI (Windows) presentation.
+pub fn with_external_gpu_queue<T>(run: impl FnOnce() -> T) -> T {
+    WindowGpuPool::with_external_queue(run)
 }
 
 /// Window renderer without its own event loop or application state.
@@ -192,8 +188,10 @@ pub struct WgpuWindow {
     probe: Option<crate::FrameProbe>,
     #[cfg(all(feature = "profiling", feature = "surface"))]
     timings: crate::SurfaceTimings,
-    #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+    #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
     swap: Option<vulkan::Swap>,
+    #[cfg(target_os = "windows")]
+    swap: Option<dxgi::Swap>,
     renderer: Renderer,
     surface: Arc<wgpu::Surface<'static>>,
     gpu_pool: Rc<WindowGpuPool>,
@@ -237,26 +235,17 @@ pub struct WgpuWindow {
     transaction: Option<crate::macos_transaction::NativeTransaction>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     idle_resources: IdleResources,
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "system-text"
-    ))]
+    #[cfg(native_text)]
     text_scale: Option<u64>,
 }
 impl WgpuWindow {
     /// Use a custom device factory for windows opened by this event-loop scope.
     /// The returned device must support the supplied surface.
-    pub fn with_device_factory<T>(
-        factory: std::rc::Rc<crate::WindowDeviceFactory>,
-        run: impl FnOnce() -> T,
-    ) -> T {
+    pub fn with_device_factory<T>(factory: Rc<WindowDeviceFactory>, run: impl FnOnce() -> T) -> T {
         WindowGpuPool::with_factory(factory, run)
     }
 
-    #[cfg(all(
-        feature = "window",
-        not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-    ))]
+    #[cfg(all(not(desktop_target), feature = "window"))]
     pub fn new(window: Arc<dyn Window>, transparent: bool) -> Result<Self> {
         Self::from_host(Arc::new(window), transparent)
     }
@@ -314,13 +303,29 @@ impl WgpuWindow {
                 .entered();
         let config =
             Self::surface_configuration(&renderer, &surface, window.as_ref(), transparent)?;
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
-        let swap = (gpu_pool.private && wayland_clock && !transparent)
-            .then(|| vulkan::Swap::new(&device, &surface, &config, None))
-            .flatten();
-        #[cfg(not(all(target_os = "linux", feature = "wayland-presentation")))]
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        #[cfg(not(feature = "wayland-presentation"))]
+        let wayland_clock = false;
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
+        let swap = (gpu_pool.private
+            && ((wayland_clock && !transparent)
+                || window.display_handle().is_ok_and(|h| {
+                    matches!(
+                        h.as_raw(),
+                        RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)
+                    )
+                })))
+        .then(|| vulkan::Swap::new(&device, &surface, &config, None))
+        .flatten();
+        #[cfg(not(custom_swapchain))]
         let managed = true;
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(target_os = "windows")]
+        let swap = if gpu_pool.private && (!transparent || composition.is_some()) {
+            dxgi::Swap::new(&device, window.as_ref(), composition.as_ref(), &config)
+        } else {
+            None
+        };
+        #[cfg(custom_swapchain)]
         let managed = swap.is_none();
         window.set_opaque(!transparent);
         if managed {
@@ -341,7 +346,7 @@ impl WgpuWindow {
             .as_ref()
             .and_then(|_| crate::macos_transaction::NativeTransaction::new(&surface));
         Ok(Self {
-            #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+            #[cfg(custom_swapchain)]
             swap,
             #[cfg(all(feature = "profiling", feature = "surface"))]
             probe: None,
@@ -389,10 +394,7 @@ impl WgpuWindow {
             transaction,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             idle_resources: IdleResources::default(),
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                feature = "system-text"
-            ))]
+            #[cfg(native_text)]
             text_scale: None,
         })
     }
@@ -428,17 +430,14 @@ impl WgpuWindow {
                 })
                 .or_else(|| caps.formats.first().copied())
         }
-        .ok_or_else(|| Error::Surface {
-            message: "no compatible surface formats".into(),
+        .ok_or_else(|| Error::surface("no compatible surface formats"))?;
+        let alpha_mode = surface_alpha_mode(transparent, &caps.alpha_modes).ok_or_else(|| {
+            Error::surface(format!(
+                "premultiplied transparent window surface unavailable: backend {:?}, modes {:?}",
+                renderer.adapter_info().backend,
+                caps.alpha_modes,
+            ))
         })?;
-        let alpha_mode =
-            surface_alpha_mode(transparent, &caps.alpha_modes).ok_or_else(|| Error::Surface {
-                message: format!(
-                    "premultiplied transparent window surface unavailable: backend {:?}, modes {:?}",
-                    renderer.adapter_info().backend,
-                    caps.alpha_modes,
-                ),
-            })?;
         Ok(wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | if copy_present {
@@ -485,7 +484,7 @@ impl WgpuWindow {
             // Drop any prefetched drawable before wgpu unconfigures the old device.
             self.surface_acquire = None;
         }
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(custom_swapchain)]
         {
             self.swap = None;
         }
@@ -532,10 +531,7 @@ impl WgpuWindow {
                 ..Default::default()
             };
         }
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "system-text"
-        ))]
+        #[cfg(native_text)]
         {
             self.text_scale = None;
         }
@@ -616,12 +612,11 @@ impl WgpuWindow {
             worker.drain();
         }
     }
-    /// Adapter selected for this window; useful for native-backend diagnostics.
     /// Whether this surface was configured to composite transparent pixels.
     pub fn supports_transparency(&self) -> bool {
         self.config.alpha_mode != wgpu::CompositeAlphaMode::Auto
     }
-
+    /// Adapter selected for this window; useful for native-backend diagnostics.
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         self.renderer.adapter_info()
     }
@@ -636,24 +631,17 @@ impl WgpuWindow {
         if self.gpu_pool.private {
             return None;
         }
-        let mut context = self.renderer.external_gpu_context();
-        context.native_display = self
-            .window
-            .display_handle()
-            .ok()
-            .and_then(|handle| native_display(handle.as_raw()));
-        Some(plico_renderer::source::GpuContext::new("wgpu", context))
+        Some(plico_renderer::source::GpuContext::new(
+            "wgpu",
+            self.renderer.external_gpu_context(),
+        ))
     }
     /// Whether a background acquisition worker is installed. Useful for A/B
     /// diagnostics to distinguish requested configuration from a sync fallback.
     pub fn surface_prefetch_enabled(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.surface_acquire.is_some()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            false
+        cfg_select! {
+            target_arch = "wasm32" => false,
+            _ => self.surface_acquire.is_some(),
         }
     }
     /// Consume a readiness notification, not the acquired texture. The host
@@ -682,10 +670,7 @@ impl WgpuWindow {
     }
     /// Reinstall the native measure provider only when device scale/context changes.
     pub fn configure_text(&mut self, text: &mut TextContext) -> Result<()> {
-        #[cfg(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "system-text"
-        ))]
+        #[cfg(native_text)]
         {
             let scale = self.window.scale_factor();
             if self.text_scale != Some(scale.to_bits())
@@ -704,10 +689,7 @@ impl WgpuWindow {
             }
             Ok(())
         }
-        #[cfg(not(all(
-            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-            feature = "system-text"
-        )))]
+        #[cfg(not(native_text))]
         {
             let _ = text;
             Ok(())
@@ -722,12 +704,15 @@ impl WgpuWindow {
         self.config.width = width;
         self.config.height = height;
     }
+    fn content_extent(&self) -> [u32; 2] {
+        [self.config.width, self.config.height]
+    }
     fn surface_needs_fit(&self) -> bool {
         #[cfg(not(target_os = "macos"))]
         let restore = false;
         #[cfg(target_os = "macos")]
         let restore = self.idle_resources.trimmed;
-        self.configured_size != [self.config.width, self.config.height] || restore
+        self.configured_size != self.content_extent() || restore
     }
     fn create_window_surface(
         instance: &wgpu::Instance,
@@ -740,9 +725,7 @@ impl WgpuWindow {
         }
         instance
             .create_surface(SharedWindow(window))
-            .map_err(|error| Error::Surface {
-                message: error.to_string(),
-            })
+            .map_err(|error| Error::surface(error.to_string()))
     }
 
     #[cfg(target_os = "windows")]
@@ -802,15 +785,34 @@ impl WgpuWindow {
     }
 
     fn configure_window_surface(&mut self) -> Result<()> {
-        self.buffer_extent = [self.config.width, self.config.height];
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        self.allocate_surface(self.content_extent())
+    }
+
+    // Both exact and cropped buffers must be allocated by the active swapchain
+    // owner. Configuring wgpu while Vulkan owns the surface invalidates it.
+    fn allocate_surface(&mut self, extent: [u32; 2]) -> Result<()> {
+        let mut config = self.config.clone();
+        [config.width, config.height] = extent;
+        self.buffer_extent = extent;
+        #[cfg(all(target_os = "linux", feature = "vulkan-presentation"))]
         if let Some(old) = self.swap.take() {
-            self.swap = vulkan::Swap::new(&self.device, &self.surface, &self.config, Some(&old));
+            self.swap = vulkan::Swap::new(&self.device, &self.surface, &config, Some(&old));
             if self.swap.is_some() {
                 return Ok(());
             }
         }
-        self.renderer.configure_surface(&self.surface, &self.config);
+        #[cfg(target_os = "windows")]
+        if let Some(swap) = &mut self.swap {
+            match swap.resize(&config) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    tracing::warn!(%error,"retiring DXGI buffers after failed resize");
+                    self.swap = None;
+                    self.invalidate_presentation();
+                }
+            }
+        }
+        self.renderer.configure_surface(&self.surface, &config);
         #[cfg(target_os = "windows")]
         if let Some(composition) = &self.composition {
             composition.commit()?;
@@ -824,7 +826,7 @@ impl WgpuWindow {
             #[cfg(all(feature = "profiling", feature = "surface"))]
             let started = self.probe.map(|_| std::time::Instant::now());
             self.drain_surface_acquire();
-            let active = [self.config.width, self.config.height];
+            let active = self.content_extent();
             let crop = self.window.supports_buffer_crop()
                 && self.config.usage.contains(wgpu::TextureUsages::COPY_DST)
                 && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan;
@@ -835,22 +837,16 @@ impl WgpuWindow {
                 active
             };
             let reallocate = !crop || extent != self.buffer_extent;
-            if !crop {
-                self.configure_window_surface()?;
-            } else if reallocate {
-                let mut config = self.config.clone();
-                [config.width, config.height] = extent;
-                self.renderer.configure_surface(&self.surface, &config);
-                self.buffer_extent = extent;
+            if reallocate {
+                self.allocate_surface(extent)?;
             }
             #[cfg(all(feature = "profiling", feature = "surface"))]
             if let Some(started) = started {
-                self.timings.resized =
-                    self.configured_size != [self.config.width, self.config.height];
+                self.timings.resized = self.configured_size != active;
                 self.timings.surface_configure_ms =
                     reallocate.then(|| started.elapsed().as_secs_f64() * 1e3);
             }
-            self.configured_size = [self.config.width, self.config.height];
+            self.configured_size = active;
             #[cfg(target_os = "macos")]
             {
                 self.idle_resources.trimmed = false;
@@ -1026,18 +1022,20 @@ impl WgpuWindow {
                 }
                 Err(error) => {
                     self.surface_acquire = None;
-                    return Err(Error::Surface {
-                        message: error.to_string(),
-                    });
+                    return Err(Error::surface(error.to_string()));
                 }
             }
         }
         let plan = if self.pending_frame.is_some() {
             None
         } else {
+            #[cfg(custom_swapchain)]
+            let preserved = self.swap.is_some();
+            #[cfg(not(custom_swapchain))]
+            let preserved = false;
             Some(
                 self.renderer
-                    .plan_prepared_frame(prepared, self.damage_enabled),
+                    .plan_window_frame(prepared, self.damage_enabled, preserved),
             )
         };
         if plan.as_ref().is_some_and(|plan| plan.unchanged()) {
@@ -1066,9 +1064,7 @@ impl WgpuWindow {
                     // Disable the failed worker; the host's bounded recovery
                     // retry can use the original synchronous acquisition path.
                     self.surface_acquire = None;
-                    return Err(Error::Surface {
-                        message: error.to_string(),
-                    });
+                    return Err(Error::surface(error.to_string()));
                 }
             },
             _ => None,
@@ -1091,26 +1087,32 @@ impl WgpuWindow {
             self.retained_size = None;
             self.direct_frame = None;
         }
-        #[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
+        #[cfg(custom_swapchain)]
         if self.swap.is_some() {
             let plan = plan.expect("private presentation never prefetches");
             let result = self.present_preserved(plan, initial);
             if result.is_err() {
                 // An acquired image without a matching present cannot
                 // re-enter the rotation. Retire the entire generation.
+                #[cfg(target_os = "linux")]
                 self.retire_preserved(None)?;
+                #[cfg(target_os = "windows")]
+                self.fallback_dxgi()?;
             }
             return result;
         }
-        // Direct draws initialize the entire surface, restoring stationary
-        // strips for large partial updates. Recording requires a current
-        // offscreen target immediately after every present.
-        let direct = copy_present
-            && !cfg!(feature = "recording")
-            && !initial
-            && plan
-                .as_ref()
-                .is_some_and(|p| p.can_draw_direct(self.direct_frame.as_ref()));
+        let strategy = match plan.as_ref() {
+            Some(plan) if !initial && !cfg!(feature = "recording") => {
+                Target::managed(self.renderer.adapter_info().backend, &self.config).choose(
+                    self.config.format,
+                    self.renderer.default_material_active(),
+                    plan,
+                    self.direct_frame.as_ref(),
+                )
+            }
+            _ => Strategy::Offscreen,
+        };
+        let direct = strategy != Strategy::Offscreen;
         #[cfg(target_arch = "wasm32")]
         let prefetched = None;
         let mut prefetched = prefetched;
@@ -1148,14 +1150,10 @@ impl WgpuWindow {
             )) = &early
             {
                 let view = frame.texture.create_view(&Default::default());
-                let encoder = self.renderer.encode_scene_target(
-                    &plan,
-                    Some(crate::renderer::Drawable {
-                        view: &view,
-                        updates: None,
-                        preserved: false,
-                    }),
-                )?;
+                if strategy == Strategy::Full {
+                    plan.require_full_redraw();
+                }
+                let encoder = strategy.encode(&mut self.renderer, &plan, &view)?;
                 direct_frame = Some(plan);
                 encoder
             } else {
@@ -1213,9 +1211,7 @@ impl WgpuWindow {
             }
             other => {
                 self.renderer.abandon_scene_frame(encoder);
-                return Err(Error::Surface {
-                    message: format!("acquire failed: {other:?}"),
-                });
+                return Err(Error::surface(format!("acquire failed: {other:?}")));
             }
         };
         if direct_frame.is_some() {
@@ -1295,18 +1291,6 @@ impl WgpuWindow {
     }
 }
 
-fn native_display(handle: RawDisplayHandle) -> Option<crate::NativeDisplay> {
-    match handle {
-        RawDisplayHandle::Xlib(handle) => handle
-            .display
-            .map(|display| crate::NativeDisplay::X11(display.as_ptr() as usize)),
-        RawDisplayHandle::Wayland(handle) => Some(crate::NativeDisplay::Wayland(
-            handle.display.as_ptr() as usize,
-        )),
-        _ => None,
-    }
-}
-
 impl WgpuWindow {
     /// Supply the host's display-link epoch and sampled interval. None uses
     /// a deadline fallback, useful for hosts without CADisplayLink integration.
@@ -1324,35 +1308,23 @@ impl WgpuWindow {
     }
     /// Waiting for a display boundary, distinct from drawable acquisition.
     pub fn presentation_deferred(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            self.transaction.as_ref().is_some_and(|tx| tx.deferred())
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
+        cfg_select! {
+            target_os = "macos" => self.transaction.as_ref().is_some_and(|tx| tx.deferred()),
+            _ => false,
         }
     }
     /// A one-shot fallback deadline; absent when the host supplies display ticks.
     pub fn presentation_deadline(&self) -> Option<std::time::Instant> {
-        #[cfg(target_os = "macos")]
-        {
-            self.transaction.as_ref().and_then(|tx| tx.deadline())
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            None
+        cfg_select! {
+            target_os = "macos" => self.transaction.as_ref().and_then(|tx| tx.deadline()),
+            _ => None,
         }
     }
     /// Synchronized submits, immediate submits and new display deferrals.
     pub fn transaction_stats(&self) -> Option<[u64; 3]> {
-        #[cfg(target_os = "macos")]
-        {
-            self.transaction.as_ref().map(|tx| tx.stats())
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            None
+        cfg_select! {
+            target_os = "macos" => self.transaction.as_ref().map(|tx| tx.stats()),
+            _ => None,
         }
     }
     fn cancel_transaction_wait(&mut self) {
@@ -1366,13 +1338,9 @@ impl WgpuWindow {
     /// or if unavailable. Observer ordering follows MyGO's CA commit boundary.
     /// This is observation only: same-pass frames can contain legitimate input.
     pub fn presentation_pass_stats(&self) -> Option<[u64; 4]> {
-        #[cfg(target_os = "macos")]
-        {
-            self.frame_pass.as_ref().and_then(|pass| pass.snapshot())
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            None
+        cfg_select! {
+            target_os = "macos" => self.frame_pass.as_ref().and_then(|pass| pass.snapshot()),
+            _ => None,
         }
     }
     /// Encoders built while waiting, reused for presentation, and abandoned.
@@ -1397,8 +1365,7 @@ impl WgpuWindow {
         self.present_skipped
     }
     pub fn last_damage_coverage(&self) -> f64 {
-        self.renderer
-            .scene_damage_coverage([self.config.width, self.config.height])
+        self.renderer.scene_damage_coverage(self.content_extent())
     }
     /// Begin profiling a single present call.
     #[cfg(all(feature = "profiling", feature = "surface"))]
@@ -1432,13 +1399,9 @@ impl WgpuWindow {
         if self.acquire_pending {
             return None;
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        {
-            self.idle_resources.deadline
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            None
+        cfg_select! {
+            any(target_os = "macos", target_os = "linux") => self.idle_resources.deadline,
+            _ => None,
         }
     }
     /// Release idle resources when due without rendering or requesting a frame.

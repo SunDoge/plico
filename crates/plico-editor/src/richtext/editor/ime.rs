@@ -13,10 +13,7 @@ impl RichTextEditor {
         let text = self.view().text;
         let (a, start) = text.utf16_boundary(range.start.min(range.end));
         let (b, end) = text.utf16_boundary(range.start.max(range.end));
-        Some(plico::ImeRangeResult {
-            value: text.text_in(a..b),
-            actual_range: Some(start..end),
-        })
+        Some(plico::ImeRangeResult::new(text.text_in(a..b), start..end))
     }
 
     /// The shaped document includes the virtual replacement during preedit.
@@ -72,10 +69,7 @@ impl RichTextEditor {
                 actual.end = end;
             }
         }
-        Some(plico::ImeRangeResult {
-            value: [x, y, right, bottom],
-            actual_range: Some(actual),
-        })
+        Some(plico::ImeRangeResult::new([x, y, right, bottom], actual))
     }
 
     pub(super) fn input_method_state(&self) -> Option<WidgetImeState> {
@@ -105,36 +99,15 @@ impl RichTextEditor {
         } else {
             caret + byte_at(&after, anchor.min(end) - head)
         };
-        const MAX: usize = 3999;
-        let keep = (MAX / 2).max(MAX.saturating_sub(after.len()));
-        let from = before.ceil_char_boundary(caret.saturating_sub(keep));
-        let cursor = caret - from;
-        let mut surrounding = before[from..].to_owned();
-        surrounding.push_str(&after[..after.floor_char_boundary((MAX - cursor).min(after.len()))]);
-        let (a, h, marked) = if composing {
-            let base = text.utf16_offset(left);
-            let mark = &self.composition.text;
-            let units = |scalar| base + mark[..byte_at(mark, scalar)].encode_utf16().count();
-            (
-                units(self.composition.anchor),
-                units(self.composition.cursor),
-                Some(base..base + mark.encode_utf16().count()),
-            )
-        } else {
-            (text.utf16_offset(anchor), text.utf16_offset(head), None)
-        };
+        let mut context = plico::TextInputSnapshot::around(&before, &after, anchor_byte);
+        self.composition
+            .apply_selection(&mut context, selection, |index| text.utf16_offset(index));
+        context.multiline = true;
+        context.completion = true;
+        context.spellcheck = true;
         Some(WidgetImeState {
             cursor_area,
-            surrounding_anchor: anchor_byte.saturating_sub(from).min(surrounding.len()),
-            surrounding_cursor: cursor,
-            surrounding_text: surrounding,
-            selection_utf16: a.min(h)..a.max(h),
-            selection_reversed: h < a,
-            marked_range_utf16: marked,
-            purpose: plico_renderer::WidgetImePurpose::Normal,
-            multiline: true,
-            completion: true,
-            spellcheck: true,
+            input: context,
         })
     }
 }

@@ -12,7 +12,6 @@ impl Renderer {
             &self.queue,
             &target.texture,
             target.size,
-            crate::readback::Layout::rgba(target.size).pitch,
             reuse,
         )
     }
@@ -108,7 +107,7 @@ impl Renderer {
         } else {
             None
         };
-        layout.copy(&mut encoder, &texture, &readback);
+        layout.copy(&mut encoder, texture.as_image_copy(), &readback);
         let submit_started = Instant::now();
         let submission = if includes_frame {
             let submission = self.submit_timed_frame_commands(encoder, timing_slot)?;

@@ -34,12 +34,11 @@ mod desktop {
     }
 
     impl TreeView for Picture {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.declarations += 1;
             let [width, height] = self.size;
-            hosted(&self.surface)
-                .size(width as f32, height as f32)
-                .show(ui);
+            hosted(&self.surface).size(width as f32, height as f32).show(ui);
         }
     }
 
@@ -79,15 +78,9 @@ mod desktop {
         let gpu = renderer.external_gpu_context();
         source.set_gpu_context(Some(GpuContext::new("wgpu", gpu.clone())));
         let format = wgpu::TextureFormat::Bgra8Unorm;
-        let destination = plico_wgpu::texture::create_2d(
-            &gpu.device,
-            Some("Video profile"),
-            plico_wgpu::texture::extent_2d(size),
-            1,
-            format,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        )
-        .create_view(&Default::default());
+        let destination =
+            plico_wgpu::texture::color_target(&gpu.device, "Video profile", size, format)
+                .create_view(&Default::default());
         let mut text = TextContext::new();
         let mut scene = Scene::new();
         source.prepare_layout(&mut text, size[0], size[1]).unwrap();
@@ -141,7 +134,7 @@ mod desktop {
             samples.len(),
             media_times[0],
             media_times.last().unwrap(),
-            renderer.image_cache_stats().2,
+            renderer.image_uploads(),
             renderer.image_binding_stats().1,
         );
         for (stage, name) in [

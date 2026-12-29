@@ -1,7 +1,5 @@
 //! The checkout example uses local payment fixtures and a retained card picker.
 
-use std::time::Duration;
-
 use plico_tree::{prelude::*, widgets::interaction::interaction_card};
 
 use super::{action, beat, caption, heading};
@@ -49,24 +47,16 @@ enum Payment {
     Paid,
 }
 
+#[derive(plico::Defaults)]
 pub(super) struct Checkout {
+    #[initial(FIRST_CARD)]
     selected: usize,
     choosing: bool,
     added: bool,
+    #[initial(1)]
     year: usize,
+    #[initial(Payment::Ready)]
     payment: Payment,
-}
-
-impl Default for Checkout {
-    fn default() -> Self {
-        Self {
-            selected: FIRST_CARD,
-            choosing: false,
-            added: false,
-            year: 1,
-            payment: Payment::Ready,
-        }
-    }
 }
 
 impl Checkout {
@@ -91,12 +81,12 @@ impl Checkout {
                 (selected, choosing, payment)
             });
         let motion = if let Some(p) = phase {
-            if ui.display_preferences().reduce_motion { f32::from(choosing) } else { recorded_picker_progress(p) }
+            if ui.reduced_motion() { f32::from(choosing) } else { recorded_picker_progress(p) }
         } else {
             ui.animate_to(f32::from(choosing), Animation::tween(Duration::from_millis(220), Easing::EaseOut))
         };
         let busy = matches!(payment, Payment::Processing(_));
-        let motion_enabled = !ui.display_preferences().reduce_motion;
+        let motion_enabled = !ui.reduced_motion();
         let recorded = phase.filter(|_| motion_enabled);
         let declined = recorded.map_or(f32::from(matches!(payment, Payment::Declined)), |p| {
             beat(p, DECLINED - 0.01, 0.18) * (1. - beat(p, SELECT_CARD, 0.10))
@@ -120,24 +110,22 @@ impl Checkout {
         }
         interaction_card(432.).height(428.).radius(12.).padding(0.).gap(0.).clip(true).show(ui, |ui| {
             row().size_full().gap(0.).show(ui, |ui| {
-                component_view(|ui| summary(ui, &mut self.year)).show(ui);
-                column().width(0.).grow(1.).height_full().min_width(0.).padding(16.).gap(6.).show(ui, |ui| {
+                summary(ui, &mut self.year);
+                column().flex_width().height_full().min_width(0.).padding(16.).gap(6.).show(ui, |ui| {
                     heading("Pay with card").font_size(14.).show(ui);
                     caption("Email").font_size(10.).show(ui);
                     text("studio@example.com").font_size(10.).show(ui);
                     divider().show(ui);
                     caption("Payment method").font_size(10.).show(ui);
 
-                    if let Some(choice) = component_view(|ui| {
-                        payment_cards(ui, selected, self.added, choosing, motion, card_press)
-                    }).show(ui) {
+                    if let Some(choice) = payment_cards(ui, selected, self.added, choosing, motion, card_press) {
                         self.selected = choice;
                         self.added |= choice == 3;
                         self.choosing = false;
                         self.payment = Payment::Ready;
                         ui.request_rebuild();
                     }
-                    row().width_full().height(24.).align(Align::Center).show(ui, |ui| {
+                    row().size(FULL, 24.).align(Align::Center).show(ui, |ui| {
                         if choosing {
                             caption("Choose a card").font_size(10.).grow(1.).show(ui);
                         } else {
@@ -155,20 +143,17 @@ impl Checkout {
                     let button_shade = recorded.map_or(28., |p| {
                         45. - 11. * loading - 11. * beat(p, SELECT_CARD + 0.26, 0.12)
                     });
-                    if component_view(|ui| submit_button(ui, busy, busy || waiting_for_card, button_shade, loading,
-                        unavailable, sheen)).show(ui) {
+                    if submit_button(ui, busy, busy || waiting_for_card, button_shade, loading, unavailable, sheen) {
                         let until = now + Duration::from_millis(650);
                         self.payment = Payment::Processing(until);
                         ui.request_rebuild_at(until);
                         ui.request_rebuild();
                     }
                     if declined > 0.005 {
-                        column().width_full().height(25. * declined).padding_x(7.).radius(5.).clip(true)
-                            .justify(Justify::Center).opacity(declined)
-                            .background(Color::Literal(0xfbecee)).show(ui, |ui| {
-                                text("Visa • 4242 was declined").font_size(10.).color(Color::Literal(0x902338))
-                                    .show(ui);
-                            });
+                        column().size(FULL, 25. * declined).padding_x(7.).radius(5.).clip(true).justify(Justify::Center)
+                            .opacity(declined).background(Color::Literal(0xfbecee))
+                            .child(text("Visa • 4242 was declined").font_size(10.).color(Color::Literal(0x902338))
+                        ).show(ui);
                     } else if matches!(payment, Payment::Paid) {
                         text("Payment confirmed").font_size(11.).color(Color::Success).show(ui);
                     }
@@ -191,12 +176,10 @@ fn recorded_picker_progress(phase: f32) -> f32 {
 #[rustfmt::skip]
 fn summary(ui: &mut Ui<'_>, year: &mut usize) {
     let annual = *year == 1;
-    column().width(Length::Percent(43.)).height_full().min_width(0.).padding(16.).gap(7.)
+    column().size(Length::Percent(43.), FULL).min_width(0.).padding(16.).gap(7.)
         .background(Color::Surface).show(ui, |ui| {
-            column().size(21., 21.).align(Align::Center).justify(Justify::Center).radius(7.)
-                .background(Color::Panel).show(ui, |ui| {
-                    text("✦").font_size(12.).color(Color::Literal(0x587cae)).show(ui);
-                });
+            column().square(21.).center().radius(7.).background(Color::Panel)
+                .child(text("✦").font_size(12.).color(Color::Literal(0x587cae))).show(ui);
             caption("Subscribe to Studio Ultra").font_size(10.).show(ui);
             row().width_full().align(Align::End).gap(4.).show(ui, |ui| {
                 heading(if annual { "$2,400.00" } else { "$250.00" }).font_size(23.).show(ui);
@@ -218,7 +201,7 @@ fn summary(ui: &mut Ui<'_>, year: &mut usize) {
                         .background(if active { Color::Panel } else { Color::Surface })
                 },
                 |ui, label, active| {
-                    row().gap(3.).align(Align::Center).show(ui, |ui| {
+                    control_row(3.).show(ui, |ui| {
                         text(label).font_size(9.).color(if active { Color::Foreground } else { Color::Muted })
                             .show(ui);
                         if active && label == "Yearly" {
@@ -259,7 +242,7 @@ fn payment_cards(
     card_press: f32,
 ) -> Option<usize> {
     let mut result = None;
-    column().width_full().height(143.).position(Position::Relative).show(ui, |ui| {
+    column().size(FULL, 143.).position(Position::Relative).show(ui, |ui| {
         for index in (0..4).filter(|&i| i != selected).chain(std::iter::once(selected))
         {
             let active = index == selected;
@@ -271,20 +254,18 @@ fn payment_cards(
             let width = 100. - 51.5 * progress;
             let height = 139. - 70. * progress;
             let y = 4.5 + slot_y * progress + if index == 0 { card_press } else { 0. };
-            let mut tile = column().key(index).absolute(Length::Percent(slot_x * progress), y)
-                .width(Length::Percent(width)).height(height).radius(7.).clip(true)
-                .opacity(if active { 1. } else { progress });
-            if index == 3 && !added {
-                tile = tile.background(Color::Surface).border(1., Color::Border);
-            }
-            tile.show(ui, |ui| {
+            column().key(index).absolute(Length::Percent(slot_x * progress), y).size(Length::Percent(width), height)
+                .radius(7.).clip(true).opacity(if active { 1. } else { progress })
+                .when(index == 3 && !added, |tile| {
+                tile.background(Color::Surface).border(1., Color::Border)
+            }).show(ui, |ui| {
                 if index == 3 && !added {
-                    column().size_full().align(Align::Center).justify(Justify::Center).gap(2.).show(ui, |ui| {
+                    column().size_full().center().gap(2.).show(ui, |ui| {
                         text("+").font_size(16.).show(ui);
                         caption("Add card").font_size(10.).show(ui);
                     });
                 } else {
-                    component_view(|ui| card_face(ui, index, progress)).show(ui);
+                    card_face(ui, index, progress);
                 }
                 if choosing && progress > 0.55 {
                     let name = if index == 3 && !added {
@@ -292,9 +273,7 @@ fn payment_cards(
                     } else {
                         format!("{} ending {}", CARDS[index].brand, CARDS[index].digits)
                     };
-                    if button_base(name).absolute(0., 0.).size_full().show(ui).clicked() {
-                        result = Some(index);
-                    }
+                    button_base(name).absolute_fill().on_click(|| result = Some(index)).show(ui);
                 }
             });
         }
@@ -311,12 +290,12 @@ fn card_face(ui: &mut Ui<'_>, index: usize, progress: f32) {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = shader(&plico::shader_asset!(
             "../../assets/shaders/interaction/card-prism.wgsl"
-        )).absolute(0., 0.).size_full().values(&[index as f32]).show(ui);
+        )).absolute_fill().values(&[index as f32]).show(ui);
         column().size_full().padding(11. - 6. * progress).padding_top(15. - 10. * progress)
             .justify(Justify::SpaceBetween).show(ui, |ui| {
                 row().width_full().align(Align::Center).show(ui, |ui| {
-                    column().size(20. - 9. * progress, 15. - 6. * progress).radius(3.)
-                        .background(Color::Literal(0xd0ba7e)).border(1., Color::Literal(0xd8cc9f)).show(ui, |_| {});
+                    box_().size(20. - 9. * progress, 15. - 6. * progress).radius(3.)
+                        .background(Color::Literal(0xd0ba7e)).border(1., Color::Literal(0xd8cc9f)).show(ui);
                     spacer().grow(1.).show(ui);
                     text(card.brand).font_size(12. - 5. * progress).weight(750).color(ink).show(ui);
                 });
@@ -339,28 +318,25 @@ fn submit_button(
     let label = if busy { "Processing…" } else { "Subscribe" };
     let surface = gray(shade + (237. - shade) * unavailable);
     let ink = gray(255. - 112. * unavailable);
-    button_base(label).width_full().height(36.).radius(8.).clip(true).disabled(disabled).background(surface)
+    button_base(label).size(FULL, 36.).radius(8.).clip(true).disabled(disabled).background(surface)
         .position(Position::Relative).show_children(ui, |ui| {
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(progress) = sheen {
                 let _ = shader(&plico::shader_asset!(
                 "../../assets/shaders/interaction/processing-sheen.wgsl"
-            )).absolute(0., 0.).size_full().values(&[progress, shade / 255.]).show(ui);
+            )).absolute_fill().values(&[progress, shade / 255.]).show(ui);
             }
             #[cfg(target_arch = "wasm32")]
             let _ = sheen;
             if loading < 0.995 {
-                row().absolute(0., 0.).size_full().align(Align::Center).justify(Justify::Center).gap(5.)
-                    .opacity(1. - loading).show(ui, |ui| {
-                        svg(&crate::icons::LOCK).size(12., 12.).color(ink).show(ui);
-                        text("Subscribe").font_size(13.).color(ink).semantic_hidden().show(ui);
-                    });
+                row().absolute_fill().center().gap(5.).opacity(1. - loading).show(ui, |ui| {
+                    svg(&crate::icons::LOCK).square(12.).color(ink).show(ui);
+                    text("Subscribe").font_size(13.).color(ink).semantic_hidden().show(ui);
+                });
             }
             if loading > 0.005 {
-                row().absolute(0., 0.).size_full().align(Align::Center).justify(Justify::Center)
-                    .opacity(loading).show(ui, |ui| {
-                        text("Processing…").font_size(13.).color(ink).semantic_hidden().show(ui);
-                    });
+                row().absolute_fill().center().opacity(loading).child(
+                    text("Processing…").font_size(13.).color(ink).semantic_hidden()).show(ui);
             }
         }).clicked()
 }

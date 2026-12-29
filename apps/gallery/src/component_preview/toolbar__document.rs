@@ -5,8 +5,8 @@ use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || (false, [false; 3], 0, false, ""),
+    ui.local_value(
+        (false, [false; 3], 0, false, ""),
         |(menu, styles, view, inspector, status), ui| {
             column().width_full().gap(8.).show(ui, |ui| {
                 toolbar().aria_label("Document").show(ui, |ui| {
@@ -16,9 +16,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         Some(SplitAction::Menu(index)) => *status = options[index],
                         None => {}
                     }
-                    if button("Open").ghost().show(ui).clicked() {
-                        *status = "Opened";
-                    }
+                    button("Open").ghost().on_click(|| *status = "Opened").show(ui);
                     row().group("Style").gap(4.).show(ui, |ui| {
                         for (label, on) in ["Bold", "Italic", "Underline"].into_iter().zip(styles) {
                             ui.keyed(label, |ui| toggle_button(label, on).show(ui));

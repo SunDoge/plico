@@ -1,13 +1,8 @@
 #![cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 
-use std::time::Duration;
-
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico::VirtualClock;
-use plico_renderer::{
-    FrameSource, Scene, SemanticAction, SemanticRole, TextContext, UiEvent, WindowMetrics,
-};
-use plico_tree::{TreeSource, prelude::*};
+
+use plico_tree::testing::prelude::*;
 
 struct Counting {
     gallery: RetainedGallery,
@@ -125,10 +120,9 @@ fn animated_theme_reuses_scene_and_accepts_events_without_stale_geometry() {
             .any(|n| n.label.as_deref() == Some(expected.as_str()))
     );
 
-    source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..Default::default()
-    }));
+    source.handle_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     frame(&mut source, &mut text, &mut scene);
     assert!(!source.has_anim());
     assert!(source.handle_semantic_action(SemanticAction::Click {

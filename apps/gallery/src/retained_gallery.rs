@@ -5,7 +5,7 @@ pub use scenario::ScenarioState;
 
 use plico::Localizer;
 use plico_renderer::platform::{EffectPayload, EffectQueue};
-use plico_tree::{Component, Theme, TreeView, Ui, component, component_view};
+use plico_tree::{Theme, TreeView, Ui, component};
 
 use crate::{
     Page, calendar::CalendarPage, charts::ChartPage, data_table::TableState, glass::Glass,
@@ -128,8 +128,7 @@ impl TreeView for RetainedGallery {
             return true;
         }
         if self.shell.navigation.page() == Page::Mines
-            && event.phase == plico::KeyPhase::Down
-            && event.modifiers.is_empty()
+            && event.is_plain_press()
             && self.mines.playing
             && matches!(
                 event.key.as_str(),
@@ -149,10 +148,7 @@ impl TreeView for RetainedGallery {
             self.mines_key = Some(event.key.as_str().to_owned());
             return true;
         }
-        if self.shell.navigation.page() == Page::Game2048
-            && event.phase == plico::KeyPhase::Down
-            && event.modifiers.is_empty()
-        {
+        if self.shell.navigation.page() == Page::Game2048 && event.is_plain_press() {
             self.game2048.time = now;
             return self.game2048.key(event.key.as_str());
         }
@@ -173,107 +169,75 @@ impl TreeView for RetainedGallery {
 
 impl RetainedGallery {
     #[component]
+    #[rustfmt::skip]
     fn show_content(&mut self, ui: &mut Ui<'_>) {
         if self.interaction_studio.presentation
             && self.shell.navigation.page() == Page::InteractionStudio
         {
-            component_view(|ui| self.interaction_studio.show(ui)).show(ui);
+            self.interaction_studio.show(ui);
             return;
         }
         if self.motion_wall.presentation && self.shell.navigation.page() == Page::MotionWall {
-            component_view(|ui| self.motion_wall.show_retained(ui, ui.viewport_width())).show(ui);
+            self.motion_wall.show_retained(ui, ui.viewport_width());
             return;
         }
         let collapsed = self.shell.navigation.collapsed;
         let history = self.shell.navigation.history_available();
         let mut pattern_action = None;
         self.shell.show(ui, |ui, page, language| match page {
-            Page::Workspace => {
-                component_view(|ui| self.workspace.show_retained(ui, language)).show(ui)
-            }
-            Page::ComponentBrowser => component_view(|ui| self.browser.show(ui, language)).show(ui),
-            Page::Calendar => component_view(|ui| self.calendar.show(ui, language)).show(ui),
-            Page::Controls => component_view(|ui| self.controls.show(ui, language)).show(ui),
-            Page::Layout => component_view(|ui| self.layout.show(ui, language)).show(ui),
-            Page::Lists => component_view(|ui| self.lists.show(ui, language)).show(ui),
-            Page::TreeView => component_view(|ui| self.tree.show(ui, language)).show(ui),
-            Page::Markdown => {
-                component_view(|ui| self.markdown_chat.show_retained(ui, language)).show(ui)
-            }
-            Page::DiffViewer => component_view(|ui| {
+            Page::Workspace => self.workspace.show_retained(ui, language),
+            Page::ComponentBrowser => self.browser.show(ui, language),
+            Page::Calendar => self.calendar.show(ui, language),
+            Page::Controls => self.controls.show(ui, language),
+            Page::Layout => self.layout.show(ui, language),
+            Page::Lists => self.lists.show(ui, language),
+            Page::TreeView => self.tree.show(ui, language),
+            Page::Markdown => self.markdown_chat.show_retained(ui, language),
+            Page::DiffViewer => {
                 #[cfg(not(target_arch = "wasm32"))]
                 self.diff_viewer.show_retained(ui);
                 #[cfg(target_arch = "wasm32")]
-                plico_tree::widgets::text("The diff viewer is available in the desktop gallery.")
-                    .show(ui);
-            })
-            .show(ui),
-            Page::NodeEditor => component_view(|ui| self.node_editor.show_retained(ui)).show(ui),
-            Page::DataTable => component_view(|ui| self.table.show_retained(ui, language)).show(ui),
-            Page::Charts => component_view(|ui| self.charts.show(ui)).show(ui),
-            Page::Localization => {
-                component_view(|ui| self.localization.show(ui, language)).show(ui)
+                plico_tree::widgets::text("The diff viewer is available in the desktop gallery.").show(ui);
             }
-            Page::Glass => component_view(|ui| self.glass.show_retained(ui, language)).show(ui),
-            Page::BlackHole => {
-                component_view(|ui| crate::black_hole::retained::page(ui, &mut self.black_hole))
-                    .show(ui)
+            Page::NodeEditor => self.node_editor.show_retained(ui),
+            Page::DataTable => self.table.show_retained(ui, language),
+            Page::Charts => self.charts.show(ui),
+            Page::Localization => self.localization.show(ui, language),
+            Page::Glass => self.glass.show_retained(ui, language),
+            Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
+            Page::Game2048 => self.game2048.show_retained(ui, language),
+            Page::Mines => {
+                self.mines.show_retained(ui, collapsed, self.mines_key.take().as_deref())
             }
-            Page::Game2048 => {
-                component_view(|ui| self.game2048.show_retained(ui, language)).show(ui)
-            }
-            Page::Mines => component_view(|ui| {
-                self.mines
-                    .show_retained(ui, collapsed, self.mines_key.take().as_deref())
-            })
-            .show(ui),
-            Page::ShaderPlayground => component_view(|ui| self.shaders.show(ui)).show(ui),
-            Page::Motion => component_view(|ui| self.motion.show(ui, language)).show(ui),
-            Page::InteractionStudio => {
-                component_view(|ui| self.interaction_studio.show(ui)).show(ui)
-            }
-            Page::Patterns => {
-                component_view(|ui| pattern_action = self.patterns.show_retained(ui, history))
-                    .show(ui)
-            }
-            Page::LiquidGlass | Page::LiquidGlassShowcase => component_view(|ui| {
+            Page::ShaderPlayground => self.shaders.show(ui),
+            Page::Motion => self.motion.show(ui, language),
+            Page::InteractionStudio => self.interaction_studio.show(ui),
+            Page::Patterns => pattern_action = self.patterns.show_retained(ui, history),
+            Page::LiquidGlass | Page::LiquidGlassShowcase => {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 12.;
                 let catalog = crate::i18n::catalog(language);
                 let label = catalog.text("liquid-glass-autoplay", "Autoplay animations");
                 let heading = catalog.text("liquid-glass-showcase", "Liquid Glass Showcase");
-                self.liquid_showcase.show_retained(
-                    ui,
-                    ui.viewport_width() - sidebar - inset,
-                    page == Page::LiquidGlassShowcase,
-                    heading.as_ref(),
-                    label.as_ref(),
-                );
-            })
-            .show(ui),
-            Page::MotionWall => component_view(|ui| {
+                self.liquid_showcase.show_retained(ui, ui.viewport_width() - sidebar - inset,
+                    page == Page::LiquidGlassShowcase, heading.as_ref(), label.as_ref());
+            }
+            Page::MotionWall => {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 6.;
-                self.motion_wall
-                    .show_retained(ui, ui.viewport_width() - sidebar - inset);
-            })
-            .show(ui),
-            Page::Effects => component_view(|ui| self.effects.show_retained(ui)).show(ui),
-            Page::ComponentKit => {
-                component_view(|ui| self.component_kit.show_retained(ui)).show(ui)
+                self.motion_wall.show_retained(ui, ui.viewport_width() - sidebar - inset);
             }
-            Page::CuiShowcase => component_view(|ui| self.cui_showcase.show_retained(ui)).show(ui),
-            Page::SakugaVfx => component_view(crate::sakuga::retained_page).show(ui),
-            Page::Images => component_view(|ui| {
+            Page::Effects => self.effects.show_retained(ui),
+            Page::ComponentKit => self.component_kit.show_retained(ui),
+            Page::CuiShowcase => self.cui_showcase.show_retained(ui),
+            Page::SakugaVfx => crate::sakuga::retained_page(ui),
+            Page::KubaiIcons => crate::kubai::show(ui, language, collapsed),
+            Page::Images => {
                 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
                 self.images.show(ui, language);
                 #[cfg(not(all(feature = "host", not(target_arch = "wasm32"))))]
-                plico_tree::widgets::text(
-                    "Network image playback is available in the desktop gallery.",
-                )
-                .show(ui);
-            })
-            .show(ui),
+                plico_tree::widgets::text("Network image playback is available in the desktop gallery.").show(ui);
+            }
         });
         if let Some(action) = pattern_action {
             use crate::patterns::NavigationAction;

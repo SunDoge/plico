@@ -163,11 +163,7 @@ impl Tree {
             "Space" => " ",
             typed => typed,
         };
-        let mut chars = typed.chars();
-        let ch = chars.next()?;
-        if chars.next().is_some() || ch.is_control() || (ch.is_whitespace() && ch != ' ') {
-            return None;
-        }
+        let ch = PrefixSearch::character(typed)?;
         let (menu, _) = self.focused_menu()?;
         let now = self.inner.event_time;
         let mut search = self
@@ -183,18 +179,9 @@ impl Tree {
         let active = items
             .iter()
             .position(|&item| Some(item) == self.inner.focused);
-        let next = search.find(typed, now, active, items.len(), |index, prefix| {
-            self.inner
-                .pod(items[index])
-                .widget_ref::<crate::widgets::ButtonWidget>()
-                .is_some_and(|button| {
-                    button
-                        .aria_label
-                        .as_deref()
-                        .unwrap_or(&button.label)
-                        .to_lowercase()
-                        .starts_with(prefix)
-                })
+        let next = search.find(ch, now, active, items.len(), |index| {
+            let button = self.inner.pod(items[index]).widget_ref::<ButtonWidget>()?;
+            Some(button.aria_label.as_deref().unwrap_or(&button.label))
         });
         self.inner.menu_search = Some((menu, search));
         if let Some(index) = next {

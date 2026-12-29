@@ -81,11 +81,7 @@ where
     );
     let dir = output.parent().unwrap_or(Path::new("."));
     let intermediate = tempfile::NamedTempFile::new_in(dir)
-        .map_err(|source| Error::Io {
-            operation: "reserve GStreamer video",
-            path: dir.into(),
-            source,
-        })?
+        .map_err(Error::io("reserve GStreamer video", dir))?
         .into_temp_path();
     let mut track = Track::new(num, den, frames.from);
     {
@@ -158,11 +154,9 @@ where
         pipeline.start()?;
         pipeline.finish()
     } else {
-        intermediate.persist(output).map_err(|err| Error::Io {
-            operation: "move encoded GStreamer video",
-            path: output.into(),
-            source: err.error,
-        })?;
+        intermediate
+            .persist(output)
+            .map_err(|err| Error::io("move encoded GStreamer video", output)(err.error))?;
         Ok(())
     }
 }

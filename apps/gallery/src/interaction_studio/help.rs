@@ -1,7 +1,5 @@
 //! FAQ with a single answer height shared between the rehearsed transitions.
 
-use std::time::Duration;
-
 use plico::TextSpan;
 use plico_tree::{
     prelude::*,
@@ -75,7 +73,7 @@ pub(super) fn show(ui: &mut Ui<'_>, open: &mut [bool; 5], phase: Option<f32>) {
                     }
                     item.show(ui, |ui| {
                         column().width_full().max_width(323.).min_height(PANEL_EXTENT - padding).show(ui, |ui| {
-                            component_view(|ui| answer(ui, ANSWERS[index])).show(ui);
+                            answer(ui, ANSWERS[index]);
                         });
                     });
                 });
@@ -120,24 +118,12 @@ fn sample(timeline: &mut plico::TimelinePass<'_>) -> HelpPose {
 }
 
 #[component]
+#[rustfmt::skip]
 fn answer(ui: &mut Ui<'_>, (value, lead, hint): (&str, &str, &str)) {
-    let hint = value
-        .find(hint)
-        .map_or(0..0, |start| start..start + hint.len());
-    let span = |range, weight, color| TextSpan {
-        range,
-        weight,
-        color: Some(color),
-        italic: false,
-        strikethrough: false,
-        font_size_percent: None,
-    };
-    text(value)
-        .font_size(15.)
-        .color(Color::Muted)
-        .spans(&[
-            span(0..lead.len(), 650, Color::Foreground),
-            span(hint, 640, Color::Literal(0x4273b4)),
-        ])
-        .show(ui);
+    let hint = value.find(hint).map_or(0..0, |start| start..start + hint.len());
+    let span = |range, weight, color| TextSpan::new(range, weight, Some(color));
+    text(value).font_size(15.).color(Color::Muted).spans(&[
+        span(0..lead.len(), 650, Color::Foreground),
+        span(hint, 640, Color::Literal(0x4273b4)),
+    ]).show(ui);
 }

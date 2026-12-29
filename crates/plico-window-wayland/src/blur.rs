@@ -1,7 +1,7 @@
 //! One manager per display, one effect per blurred surface.
 use super::*;
 use plico_platform::window::WindowBackground;
-use wayland_client::{Dispatch, QueueHandle, WEnum, globals::GlobalList};
+use wayland_client::{QueueHandle, WEnum, globals::GlobalList};
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1::{
         Capability, Event, ExtBackgroundEffectManagerV1 as Manager,
@@ -43,48 +43,39 @@ impl Drop for BlurManager {
     }
 }
 
-impl Dispatch<Manager, ()> for State {
-    fn event(
-        state: &mut Self,
-        manager: &Manager,
-        event: Event,
-        _: &(),
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-    ) {
-        let Event::Capabilities { flags } = event else {
-            return;
-        };
-        let supported = match flags {
-            WEnum::Value(flags) => flags.bits(),
-            WEnum::Unknown(bits) => bits,
-        } & Capability::Blur.bits()
-            != 0;
-        let Some(blur) = &mut state.blur else { return };
-        let BlurManager::Standard {
-            proxy,
-            supported: previous,
-        } = blur
-        else {
-            return;
-        };
-        if manager != proxy || *previous == supported {
-            return;
-        }
-        *previous = supported;
-        for window in state
-            .windows
-            .values_mut()
-            .filter(|window| window.options.background == WindowBackground::Blurred)
-        {
-            window.blur = blur.create(window.surface.role.wl_surface(), qh);
-            if window.configured {
-                window.sync_regions(&state.compositor);
-                window.dirty = true;
-            }
+wayland_event!(Manager, (), |state, manager, event, _, qh| {
+    let Event::Capabilities { flags } = event else {
+        return;
+    };
+    let supported = match flags {
+        WEnum::Value(flags) => flags.bits(),
+        WEnum::Unknown(bits) => bits,
+    } & Capability::Blur.bits()
+        != 0;
+    let Some(blur) = &mut state.blur else { return };
+    let BlurManager::Standard {
+        proxy,
+        supported: previous,
+    } = blur
+    else {
+        return;
+    };
+    if manager != proxy || *previous == supported {
+        return;
+    }
+    *previous = supported;
+    for window in state
+        .windows
+        .values_mut()
+        .filter(|window| window.options.background == WindowBackground::Blurred)
+    {
+        window.blur = blur.create(window.surface.role.wl_surface(), qh);
+        if window.configured {
+            window.sync_regions(&state.compositor);
+            window.dirty = true;
         }
     }
-}
+});
 pub enum Blur {
     Kde(OrgKdeKwinBlur),
     Standard(Effect),

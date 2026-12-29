@@ -99,3 +99,22 @@ pub enum Error {
     #[snafu(display("ffmpeg failed: {message}"))]
     Ffmpeg { message: String },
 }
+
+impl Error {
+    pub(crate) fn io<'a>(
+        operation: &'static str,
+        path: &'a std::path::Path,
+    ) -> impl Fn(std::io::Error) -> Self + Copy + 'a {
+        move |source| Self::Io {
+            operation,
+            path: path.to_owned(),
+            source,
+        }
+    }
+    #[cold]
+    pub(crate) fn composition(message: impl Into<String>) -> Self {
+        Self::InvalidComposition {
+            message: message.into(),
+        }
+    }
+}

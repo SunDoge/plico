@@ -1,8 +1,8 @@
 //! Paint-only selection indicator, shared by all toolbar tabs.
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc};
 
 use plico::{
-    Animation, Easing, Motion, ValueChannel,
+    Motion, ValueChannel,
     drawing::{Drawing, Rect, RoundedRect},
 };
 use plico_tree::prelude::*;
@@ -21,6 +21,7 @@ impl PartialEq for Indicator {
     }
 }
 
+#[rustfmt::skip]
 pub(super) fn indicator(ui: &mut Ui<'_>, index: usize, count: usize) {
     ui.local(
         || Rc::new(RefCell::new(None)),
@@ -34,10 +35,7 @@ pub(super) fn indicator(ui: &mut Ui<'_>, index: usize, count: usize) {
                     channels: Rc::clone(channels),
                 },
                 paint,
-            )
-            .absolute(0., 0.)
-            .size_full()
-            .show(ui);
+            ).absolute(0., 0.).size_full().show(ui);
         },
     );
 }
@@ -45,12 +43,8 @@ pub(super) fn indicator(ui: &mut Ui<'_>, index: usize, count: usize) {
 fn paint(state: &Indicator, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
     let [x, alpha] = state.target;
     let mut channels = state.channels.borrow_mut();
-    let [position, opacity] = channels.get_or_insert_with(|| {
-        [
-            ValueChannel::new(x, frame.now),
-            ValueChannel::new(alpha, frame.now),
-        ]
-    });
+    let [position, opacity] =
+        channels.get_or_insert_with(|| [ValueChannel::new(x), ValueChannel::new(alpha)]);
     let motion = Animation::tween(
         Duration::from_millis(u64::from(Motion::Quick.duration_ms())),
         Easing::EaseOut,

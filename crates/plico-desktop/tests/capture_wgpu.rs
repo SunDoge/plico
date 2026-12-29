@@ -1,8 +1,7 @@
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
 use plico_desktop::{CaptureOptions, CaptureSession, PreviewScenario, capture};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, TextContext};
-use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, hosted, text};
+use plico_renderer::{FrameSource, TextContext, testing::draw_frame};
+use plico_tree::prelude::{Component, TreeSource, TreeView, Ui, button, column, hosted, text};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -22,10 +21,7 @@ impl TreeView for Demo {
         ui.request_animation_frame();
         column().padding(12.).gap(8.).show(ui, |ui| {
             text(format!("Count {} · 日本語", self.count)).show(ui);
-            if button("Increment").show(ui).clicked() {
-                self.count += 1;
-                ui.request_rebuild();
-            }
+            button("Increment").on_click(|| self.count += 1).show(ui);
         });
     }
 }
@@ -146,12 +142,7 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
         image_canvas::{ImageCanvas, ImageCanvasState},
     };
     use std::sync::Arc;
-    struct Canvas(Rc<RefCell<ImageCanvas>>);
-    impl TreeView for Canvas {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            hosted(&self.0).width(100.).height(100.).show(ui);
-        }
-    }
+
     let scenario: PreviewScenario<()> =
         serde_json::from_str(r#"{"viewport":{"width":100,"height":100,"scale":1.25}}"#).unwrap();
     let image = scenario
@@ -164,7 +155,12 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
                 vec![],
             );
             TreeSource::with_clock(
-                Canvas(Rc::new(RefCell::new(ImageCanvas::new(state)))),
+                plico_tree::testing::TestState::new(
+                    Rc::new(RefCell::new(ImageCanvas::new(state))),
+                    |state: &mut Rc<RefCell<ImageCanvas>>, ui| {
+                        hosted(&*state).square(100.).show(ui);
+                    },
+                ),
                 clock,
             )
         })
@@ -177,8 +173,7 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
 fn hosted_scene_fragments_match_full_paint_pixels() {
     use plico::{DisplayPreferences, VirtualClock};
     use plico_renderer::{
-        PaintCommand, PaintContext, Point, Scene, UiEvent, WheelDeltaMode, Widget,
-        WidgetRasterImage,
+        PaintCommand, PaintContext, Point, Scene, UiEvent, Widget, WidgetRasterImage,
     };
     use plico_tree::prelude::{Color, box_, row, scroll};
 
@@ -189,36 +184,21 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
     }
 
     impl TreeView for Board {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size(216., 160.)
-                .padding(7.)
-                .clip(true)
-                .radius(15.)
-                .opacity(0.8)
-                .background(Color::Surface)
-                .show(ui, |ui| {
+            column().size(216., 160.).padding(7.).clip(true).radius(15.).opacity(0.8)
+                .background(Color::Surface).show(ui, |ui| {
                     for key in 0..70_u64 {
                         if key == 8 {
-                            hosted(&self.picture)
-                                .key("picture")
-                                .revision(self.picture_revision)
-                                .size(188., 80.)
-                                .shrink(0.)
-                                .clip(true)
-                                .radius(12.)
-                                .show(ui);
+                            hosted(&self.picture).key("picture").revision(self.picture_revision).size(188., 80.)
+                                .shrink(0.).clip(true).radius(12.).show(ui);
                             row().size(188., 28.).gap(8.).shrink(0.).show(ui, |ui| {
                                 for pane in 0..2_u64 {
                                     scroll().key(pane).size(90., 28.).show(ui, |ui| {
                                         for stripe in 0..5_u64 {
                                             let color =
                                                 0x29ac9c + ((stripe + pane) as u32 * 0x180000);
-                                            box_()
-                                                .key(stripe)
-                                                .height(16.)
-                                                .shrink(0.)
-                                                .background(Color::Literal(color))
+                                            box_().key(stripe).height(16.).shrink(0.).background(Color::Literal(color))
                                                 .show(ui);
                                         }
                                     });
@@ -226,15 +206,8 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
                             });
                         }
                         row().key(key).height(5.).shrink(0.).show(ui, |ui| {
-                            let color = if key == self.selected {
-                                0xe0a05d
-                            } else {
-                                0xbac0e3
-                            };
-                            box_()
-                                .size(112., 4.)
-                                .background(Color::Literal(color))
-                                .show(ui);
+                            let color = if key == self.selected { 0xe0a05d } else { 0xbac0e3 };
+                            box_().size(112., 4.).background(Color::Literal(color)).show(ui);
                         });
                     }
                 });
@@ -261,20 +234,16 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
             },
             VirtualClock::default(),
         );
-        source.tree.set_display_preferences(DisplayPreferences {
-            reduce_motion: true,
-            ..DisplayPreferences::default()
-        });
+        source
+            .tree
+            .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
         source
     }
 
     fn scroll_pair(source: &mut TreeSource<Board>, delta: f64) {
         for x in [32., 132.] {
-            let response = source.handle_event(UiEvent::scroll(
-                Point { x, y: 140. },
-                [0., delta],
-                WheelDeltaMode::Pixel,
-            ));
+            let response =
+                source.handle_event(UiEvent::scroll_pixels(Point::new(x, 140.), [0., delta]));
             assert!(response.handled);
         }
     }
@@ -282,10 +251,7 @@ fn hosted_scene_fragments_match_full_paint_pixels() {
     fn stripe_y(scene: &Scene, red: u8) -> f64 {
         let color = peniko::Color::from_rgb8(red, 0xac, 0x9c);
         scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| {
+            .find_command_map(|command| {
                 let PaintCommand::Fill {
                     brush: peniko::Brush::Solid(brush),
                     shape,

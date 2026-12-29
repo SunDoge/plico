@@ -1,6 +1,5 @@
 //! Native line-break opportunities and retained-context intrinsic measurement.
 use super::*;
-use crate::paragraph_geometry::hard_lines;
 use objc2_core_foundation::{
     CFStringTokenizer, CFStringTokenizerTokenType, kCFStringTokenizerUnitLineBreak,
 };
@@ -22,36 +21,13 @@ impl Paragraph {
         request: &Request<'_>,
         spans: &[StyleSpan],
     ) -> Result<[f64; 2]> {
-        if !request.valid_paragraph() || !valid_style_spans(request.text, spans) {
-            return Err(Error::InvalidRequest);
-        }
-        if hard_lines(request.text).take(4097).count() > 4096 {
-            return Err(Error::Wrapping);
-        }
         let mut minimum = 0f64;
         let mut maximum = 0f64;
-        for (content, _) in hard_lines(request.text) {
-            let part = Request {
-                text: &request.text[content.clone()],
-                ..*request
-            };
+        for (_, _, part, part_spans) in request.sections(spans)? {
             if part.text.is_empty() {
                 continue;
             }
             // Keep the face alive explicitly; attributes retain it as well.
-            let part_spans = spans
-                .iter()
-                .filter_map(|span| {
-                    let start = span.range.start.max(content.start);
-                    let end = span.range.end.min(content.end);
-                    (start < end).then(|| StyleSpan {
-                        range: start - content.start..end - content.start,
-                        size: span.size,
-                        style: span.style,
-                        color: span.color,
-                    })
-                })
-                .collect::<Vec<_>>();
             let (_font, attributed) = Line::attributed_styled(&part, &part_spans)?;
             let indices = TextIndices::new(part.text);
             let units = indices.utf16(part.text.len()).ok_or(Error::Metrics)?;
@@ -74,13 +50,13 @@ impl Paragraph {
                 if start == end {
                     return Ok(0.);
                 }
-                if start > end
-                    || end > units
-                    || indices.byte(start).is_none()
-                    || indices.byte(end).is_none()
-                {
-                    return Err(Error::Metrics);
-                }
+                snafu::ensure!(
+                    start <= end
+                        && end <= units
+                        && indices.byte(start).is_some()
+                        && indices.byte(end).is_some(),
+                    super::MetricsSnafu
+                );
                 // SAFETY: Validated scalar boundaries in this typesetter's
                 // original UTF-16 string. Null metric outputs are optional.
                 let (width, trailing) = unsafe {
@@ -99,12 +75,10 @@ impl Paragraph {
                         },
                     )
                 };
-                if [width, trailing]
-                    .iter()
-                    .any(|v| !v.is_finite() || *v < 0. || *v > 1e9)
-                {
-                    return Err(Error::Metrics);
-                }
+                snafu::ensure!(
+                    [width, trailing].iter().all(|v| (0. ..=1e9).contains(v)),
+                    super::MetricsSnafu
+                );
                 Ok((width - trailing).max(0.))
             };
             maximum = maximum.max(measure(0, units, false)?);
@@ -130,9 +104,7 @@ impl Paragraph {
                     .checked_add(u32::try_from(range.length).map_err(|_| Error::Metrics)?)
                     .filter(|next| *next > start && *next <= units)
                     .ok_or(Error::Metrics)?;
-                if start < end {
-                    return Err(Error::Metrics);
-                }
+                snafu::ensure!(start >= end, super::MetricsSnafu);
                 // Gaps are measured too: no source content disappears if native
                 // tokenization omits a separator or returns no tokens at all.
                 minimum = minimum
@@ -181,11 +153,8 @@ mod tests {
     #[test]
     fn intrinsic_measurement_uses_tracking_and_validates_style() {
         let normal = Paragraph::measure_intrinsic(&Request::new("NNNN NNNN")).unwrap();
-        let tracked = Paragraph::measure_intrinsic(&Request {
-            letter_spacing: 2.,
-            ..Request::new("NNNN NNNN")
-        })
-        .unwrap();
+        let tracked =
+            Paragraph::measure_intrinsic(&Request::new("NNNN NNNN").letter_spacing(2.)).unwrap();
         assert!(tracked[0] > normal[0] && tracked[1] > normal[1]);
         assert!(
             Paragraph::measure_intrinsic(&Request {

@@ -1,11 +1,7 @@
-use std::time::Duration;
-
-use kurbo::{Rect, Shape};
+use kurbo::Shape;
 use peniko::Brush;
-use plico::{Animation, Easing, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
-use plico_tree::{Size, TreeTester, prelude::*};
+
+use plico_tree::testing::prelude::*;
 
 const TWEEN: Animation = Animation::tween(Duration::from_millis(200), Easing::Linear);
 
@@ -19,31 +15,18 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
         if self.mounted {
             column().align(Align::Start).show(ui, |ui| {
-                if button("Animated")
-                    .key("box")
-                    .width(if self.expanded { 300. } else { 100. })
-                    .height(if self.expanded { 80. } else { 40. })
-                    .background(Color::Literal(if self.expanded {
-                        0x0000ff
-                    } else {
-                        0xff0000
-                    }))
-                    .radius(if self.expanded { 20. } else { 4. })
-                    .opacity(if self.expanded { 0.5 } else { 1. })
-                    .animate_style(if self.spring {
-                        Animation::SMOOTH
-                    } else {
-                        TWEEN
-                    })
-                    .show(ui)
-                    .clicked()
-                {
-                    self.clicks += 1;
-                }
+                button("Animated").key("box").size(
+                    if self.expanded { 300. } else { 100. },
+                    if self.expanded { 80. } else { 40. },
+                ).background(Color::Literal(if self.expanded { 0x0000ff } else { 0xff0000 }))
+                    .radius(if self.expanded { 20. } else { 4. }).opacity(if self.expanded { 0.5 } else { 1. })
+                    .animate_style(if self.spring { Animation::SMOOTH } else { TWEEN }).on_click(|| self.clicks += 1)
+                    .show(ui);
             });
         }
     }
@@ -55,22 +38,14 @@ fn tester() -> TreeTester<Demo> {
             mounted: true,
             ..Default::default()
         },
-        Size::new(600., 300.),
+        (600., 300.),
     )
 }
 
-fn bounds<V: TreeView>(ui: &TreeTester<V>, label: &str) -> Rect {
-    let [left, top, right, bottom] = ui.find(label).unwrap().bounds.map(f64::from);
-    Rect::new(left, top, right, bottom)
-}
-
 fn face(ui: &TreeTester<Demo>) -> peniko::Color {
-    let rect = bounds(ui, "Animated");
+    let rect = ui.expect("Animated").rect();
     ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
+        .find_command_map(|command| match command {
             PaintCommand::Fill {
                 brush: Brush::Solid(color),
                 shape,
@@ -91,15 +66,14 @@ fn face(ui: &TreeTester<Demo>) -> peniko::Color {
 #[test]
 fn layout_style_and_hits_share_current_animated_geometry() {
     let mut ui = tester();
-    let id = ui.find("Animated").unwrap().id;
-    ui.source.update(|view| view.expanded = true);
-    ui.frame();
-    assert_eq!(bounds(&ui, "Animated").width(), 100.);
+    let id = ui.expect("Animated").id;
+    ui.update(|view| view.expanded = true);
+    assert_eq!(ui.expect("Animated").rect().width(), 100.);
     assert!(ui.source.tree.target_motion_pending(id));
     let declarations = ui.view().declarations;
 
     ui.advance(Duration::from_millis(100));
-    let midpoint = bounds(&ui, "Animated");
+    let midpoint = ui.expect("Animated").rect();
     assert_eq!(midpoint.size(), kurbo::Size::new(200., 60.));
     let color = face(&ui);
     assert!((color.components[3] - 0.75).abs() < 0.001);
@@ -111,16 +85,14 @@ fn layout_style_and_hits_share_current_animated_geometry() {
     assert_eq!(ui.view().clicks, 0);
     ui.click_point(150., 10.);
     assert_eq!(ui.view().clicks, 1);
-    assert_eq!(bounds(&ui, "Animated"), midpoint);
+    assert_eq!(ui.expect("Animated").rect(), midpoint);
     ui.advance(Duration::from_secs(1));
-    assert_eq!(bounds(&ui, "Animated").width(), 300.);
+    assert_eq!(ui.expect("Animated").rect().width(), 300.);
     assert!(!ui.source.tree.target_motion_pending(id));
 
-    ui.source.update(|view| view.expanded = false);
-    ui.frame();
+    ui.update(|view| view.expanded = false);
     assert!(ui.source.has_anim());
-    ui.source.update(|view| view.mounted = false);
-    ui.frame();
+    ui.update(|view| view.mounted = false);
     assert!(!ui.source.has_anim());
     assert!(!ui.source.tree.target_motion_pending(id));
 }
@@ -128,51 +100,41 @@ fn layout_style_and_hits_share_current_animated_geometry() {
 #[test]
 fn reduced_motion_snaps_layout_and_paint() {
     let mut ui = tester();
-    ui.source.update(|view| view.expanded = true);
-    ui.frame();
+    ui.update(|view| view.expanded = true);
     assert!(ui.source.has_anim());
     ui.set_reduced_motion(true);
-    assert_eq!(bounds(&ui, "Animated").width(), 300.);
+    assert_eq!(ui.expect("Animated").rect().width(), 300.);
     assert_eq!(face(&ui).components[3], 0.5);
     assert!(!ui.source.has_anim());
 }
 
 #[test]
 fn animated_spacing_reflows_children_and_updates_semantic_bounds() {
+    #[derive(Default)]
     struct Spacing {
         expanded: bool,
         calls: usize,
     }
 
     impl TreeView for Spacing {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.calls += 1;
-            column()
-                .width(300.)
-                .padding(if self.expanded { 20. } else { 0. })
-                .gap(if self.expanded { 40. } else { 0. })
-                .animate_style(TWEEN)
-                .show(ui, |ui| {
+            column().width(300.).padding(if self.expanded { 20. } else { 0. }).gap(if self.expanded { 40. } else { 0. })
+                .animate_style(TWEEN).show(ui, |ui| {
                     button("First").show(ui);
                     button("Second").show(ui);
                 });
         }
     }
 
-    let mut ui = TreeTester::with_viewport(
-        Spacing {
-            expanded: false,
-            calls: 0,
-        },
-        Size::new(600., 300.),
-    );
-    ui.source.update(|view| view.expanded = true);
-    ui.frame();
+    let mut ui = TreeTester::with_viewport(Spacing::default(), (600., 300.));
+    ui.update(|view| view.expanded = true);
     let calls = ui.view().calls;
     ui.advance(Duration::from_millis(100));
-    let first = bounds(&ui, "First");
+    let first = ui.expect("First").rect();
     assert_eq!(first.origin(), kurbo::Point::new(10., 10.));
-    assert_eq!(bounds(&ui, "Second").y0 - first.y1, 20.);
+    assert_eq!(ui.expect("Second").rect().y0 - first.y1, 20.);
     assert_eq!(ui.view().calls, calls);
 }
 
@@ -197,7 +159,7 @@ fn input_after_long_idle_starts_a_new_transition_instead_of_finishing_it() {
     let width = |source: &mut TreeSource<Demo>| {
         let snapshot = source.semantics();
         let [left, _, right, _] = snapshot
-            .expect_node(plico_renderer::SemanticRole::Button, "Animated")
+            .expect_node(SemanticRole::Button, "Animated")
             .bounds;
         right - left
     };
@@ -210,45 +172,34 @@ fn input_after_long_idle_starts_a_new_transition_instead_of_finishing_it() {
 
 #[test]
 fn events_automatically_settle_text_declared_before_the_handler() {
-    #[derive(Default)]
-    struct Counter(u32);
-
-    impl TreeView for Counter {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                text(format!("Count: {}", self.0)).show(ui);
-                if button("Increment").show(ui).clicked() {
-                    self.0 += 1;
-                }
-            });
-        }
-    }
-
-    let mut ui = TreeTester::new(Counter::default());
+    let mut ui = TreeTester::new(TestState::new(Default::default(), |state: &mut u32, ui| {
+        column().show(ui, |ui| {
+            text(format!("Count: {}", *state)).show(ui);
+            button("Increment").on_click(|| *state += 1).show(ui);
+        });
+    }));
     ui.click("Increment");
-    assert_eq!(ui.view().0, 1);
+    assert_eq!(ui.view().model, 1);
     assert!(ui.has_text("Count: 1"));
     ui.frame();
-    assert_eq!(ui.view().0, 1);
+    assert_eq!(ui.view().model, 1);
 }
 
 #[test]
 fn retarget_starts_from_the_presented_style() {
     let mut ui = tester();
-    ui.source.update(|view| view.expanded = true);
-    ui.frame();
+    ui.update(|view| view.expanded = true);
     ui.advance(Duration::from_millis(100));
-    let midpoint = bounds(&ui, "Animated");
+    let midpoint = ui.expect("Animated").rect();
     let color = face(&ui);
 
-    ui.source.update(|view| view.expanded = false);
-    ui.frame();
-    assert_eq!(bounds(&ui, "Animated"), midpoint);
+    ui.update(|view| view.expanded = false);
+    assert_eq!(ui.expect("Animated").rect(), midpoint);
     assert_eq!(face(&ui), color);
     ui.advance(Duration::from_millis(100));
-    assert_eq!(bounds(&ui, "Animated").width(), 150.);
+    assert_eq!(ui.expect("Animated").rect().width(), 150.);
     ui.advance(Duration::from_millis(100));
-    assert_eq!(bounds(&ui, "Animated").width(), 100.);
+    assert_eq!(ui.expect("Animated").rect().width(), 100.);
     assert!(!ui.source.has_anim());
 }
 
@@ -256,36 +207,32 @@ fn retarget_starts_from_the_presented_style() {
 fn spring_style_reversal_keeps_momentum_and_lands_on_the_original_style() {
     let ms = Duration::from_millis;
     let mut ui = tester();
-    let original = bounds(&ui, "Animated");
+    let original = ui.expect("Animated").rect();
     let original_color = face(&ui);
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.spring = true;
         view.expanded = true;
     });
-    ui.frame();
     ui.advance(ms(80));
-    let before_reverse = bounds(&ui, "Animated");
+    let before_reverse = ui.expect("Animated").rect();
     let before_color = face(&ui);
 
-    ui.source.update(|view| view.expanded = false);
-    ui.frame();
-    assert_eq!(bounds(&ui, "Animated"), before_reverse);
+    ui.update(|view| view.expanded = false);
+    assert_eq!(ui.expect("Animated").rect(), before_reverse);
     assert_eq!(face(&ui), before_color);
     ui.advance(ms(8));
-    assert!(bounds(&ui, "Animated").width() > before_reverse.width());
+    assert!(ui.expect("Animated").rect().width() > before_reverse.width());
 
     ui.advance(ms(72));
-    let before_reopen = bounds(&ui, "Animated");
-    ui.source.update(|view| view.expanded = true);
-    ui.frame();
-    assert_eq!(bounds(&ui, "Animated"), before_reopen);
+    let before_reopen = ui.expect("Animated").rect();
+    ui.update(|view| view.expanded = true);
+    assert_eq!(ui.expect("Animated").rect(), before_reopen);
     ui.advance(ms(8));
-    assert!(bounds(&ui, "Animated").width() < before_reopen.width());
+    assert!(ui.expect("Animated").rect().width() < before_reopen.width());
 
-    ui.source.update(|view| view.expanded = false);
-    ui.frame();
+    ui.update(|view| view.expanded = false);
     ui.advance(ms(2000));
-    assert_eq!(bounds(&ui, "Animated"), original);
+    assert_eq!(ui.expect("Animated").rect(), original);
     assert_eq!(face(&ui), original_color);
     assert!(!ui.source.has_anim());
 }
@@ -295,29 +242,25 @@ fn style_spring_carries_each_axis_into_a_third_pose() {
     struct Panel(usize);
 
     impl TreeView for Panel {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let (width, height) = [(100., 40.), (300., 160.), (160., 210.), (270., 190.)][self.0];
-            column().align(Align::Start).show(ui, |ui| {
-                button("Panel")
-                    .size(width, height)
-                    .animate_style(Animation::SMOOTH)
-                    .show(ui);
-            });
+            column().align(Align::Start).child(
+                button("Panel").size(width, height).animate_style(Animation::SMOOTH),
+            ).show(ui);
         }
     }
 
     let observe = |ui: &TreeTester<Panel>| {
-        let panel = bounds(ui, "Panel");
+        let panel = ui.expect("Panel").rect();
         [panel.width(), panel.height()]
     };
     let ms = Duration::from_millis;
     let mut ui = TreeTester::new(Panel(0));
-    ui.source.update(|view| view.0 = 1);
-    ui.frame();
+    ui.update(|view| view.0 = 1);
     let approach = ui.trace_motion(&[ms(92), ms(100)], observe);
     let incoming = approach[0].velocity_to(&approach[1]).unwrap();
-    ui.source.update(|view| view.0 = 2);
-    ui.frame();
+    ui.update(|view| view.0 = 2);
     let handoff = ui.trace_motion(&[ms(0), ms(8), ms(65), ms(160), ms(250), ms(1800)], observe);
     assert_eq!(approach[1], handoff[0]);
     let outgoing = handoff[0].velocity_to(&handoff[1]).unwrap();
@@ -333,24 +276,19 @@ fn style_spring_carries_each_axis_into_a_third_pose() {
 
     // A coarser presentation schedule gives the same position at matching instants.
     let mut coarse = TreeTester::new(Panel(0));
-    coarse.source.update(|view| view.0 = 1);
-    coarse.frame();
+    coarse.update(|view| view.0 = 1);
     coarse.advance(ms(100));
-    coarse.source.update(|view| view.0 = 2);
-    coarse.frame();
+    coarse.update(|view| view.0 = 2);
     let coarse = coarse.trace_motion(&[ms(0), ms(160), ms(1800)], observe);
     assert_eq!(coarse, [handoff[0], handoff[3], handoff[5]]);
 
     // Once the axes have split, a subsequent takeover still keeps both velocities.
-    ui.source.update(|view| view.0 = 0);
-    ui.frame();
+    ui.update(|view| view.0 = 0);
     ui.advance(ms(100));
-    ui.source.update(|view| view.0 = 1);
-    ui.frame();
+    ui.update(|view| view.0 = 1);
     let approach = ui.trace_motion(&[ms(32), ms(40)], observe);
     assert!(approach[0].velocity_to(&approach[1]).unwrap()[1] < 0.);
-    ui.source.update(|view| view.0 = 3);
-    ui.frame();
+    ui.update(|view| view.0 = 3);
     let handoff = ui.trace_motion(&[ms(0), ms(8)], observe);
     assert_eq!(approach[1], handoff[0]);
     assert!(handoff[0].velocity_to(&handoff[1]).unwrap()[1] < 0.);
@@ -367,6 +305,7 @@ fn delayed_style_takeover_keeps_following_the_previous_curve() {
     }
 
     impl TreeView for Panel {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let (width, animation) = match self.pose {
                 0 => (100., self.first),
@@ -379,12 +318,7 @@ fn delayed_style_takeover_keeps_following_the_previous_curve() {
                     },
                 ),
             };
-            column().align(Align::Start).show(ui, |ui| {
-                button("Panel")
-                    .size(width, 40.)
-                    .animate_style(animation)
-                    .show(ui);
-            });
+            column().align(Align::Start).child(button("Panel").size(width, 40.).animate_style(animation)).show(ui);
         }
     }
 
@@ -392,18 +326,16 @@ fn delayed_style_takeover_keeps_following_the_previous_curve() {
     for first in [Animation::SMOOTH, TWEEN] {
         let started = || {
             let mut ui = TreeTester::new(Panel { pose: 0, first });
-            ui.source.update(|view| view.pose = 1);
-            ui.frame();
+            ui.update(|view| view.pose = 1);
             ui.advance(ms(100));
             ui
         };
         let mut continued = started();
         let mut interrupted = started();
-        interrupted.source.update(|view| view.pose = 2);
-        interrupted.frame();
+        interrupted.update(|view| view.pose = 2);
 
         let checkpoints = [ms(0), ms(16), ms(40), ms(50), ms(66), ms(140), ms(1600)];
-        let width = |ui: &TreeTester<Panel>| [bounds(ui, "Panel").width()];
+        let width = |ui: &TreeTester<Panel>| [ui.expect("Panel").rect().width()];
         let reference = continued.trace_motion(&checkpoints, width);
         let changed = interrupted.trace_motion(&checkpoints, width);
         assert_eq!(&changed[..4], &reference[..4]);
@@ -416,29 +348,22 @@ fn delayed_style_takeover_keeps_following_the_previous_curve() {
 
 #[test]
 fn container_color_and_group_opacity_samples_skip_layout() {
-    struct Surface(bool);
-    impl TreeView for Surface {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size(140., 80.)
-                .opacity(if self.0 { 0.5 } else { 1. })
-                .background(Color::Literal(if self.0 { 0x0000ff } else { 0xff0000 }))
-                .animate_style(TWEEN)
-                .show(ui, |ui| {
-                    text("Group content").show(ui);
-                });
-        }
+    #[rustfmt::skip]
+    fn fading_group(state: &mut bool, ui: &mut Ui<'_>) {
+        column().size(140., 80.).opacity(if *state { 0.5 } else { 1. })
+            .background(Color::Literal(if *state { 0x0000ff } else { 0xff0000 })).animate_style(TWEEN)
+            .child(text("Group content")).show(ui);
     }
 
-    let mut ui = TreeTester::with_viewport(Surface(false), Size::new(200., 120.));
-    ui.source.update(|view| view.0 = true);
-    ui.frame();
+    let mut ui = TreeTester::render_with((200., 120.), false, fading_group);
+    ui.set_model(true);
     ui.advance(Duration::from_millis(100));
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
-    let scene = ui.scene.flattened();
-    assert!(scene.commands.iter().any(|command| {
-        matches!(command, PaintCommand::PushLayer { alpha, .. } if *alpha == 0.75)
-    }));
+    plico_renderer::assert_draws!(
+        ui.scene,
+        PaintCommand::PushLayer { alpha, .. }
+            if *alpha == 0.75
+    );
     ui.advance(Duration::from_millis(100));
     assert!(!ui.source.has_anim());
 }

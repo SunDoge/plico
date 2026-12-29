@@ -1,13 +1,8 @@
 //! Width-based toolbar overflow following MyGO ui/toolbar.go at e577a4d7.
 
+use crate::widget::prelude::*;
 use plico::{AttachmentPoint, Direction, Motion, icons};
-use plico_renderer::{SemanticNode, SemanticPopup, SemanticRole};
-
-use crate::{
-    Align, BoxConstraints, BoxStyle, Color, LayoutCx, NodeId, Size, Ui, Widget, WidgetSpec,
-    impl_box_style_methods,
-    widget::{AccessCx, DirtyFlags},
-};
+use plico_renderer::SemanticPopup;
 
 use super::{ButtonWidget, ToggleWidget, button, column, divider, popup::Portal};
 
@@ -26,8 +21,7 @@ pub fn toolbar() -> Toolbar {
     }
     .width_full()
     .min_width(0.)
-    .padding_x(8.)
-    .padding_y(6.)
+    .padding([6., 8.])
     .gap(8.)
     .radius(8.)
     .background(Color::Panel)
@@ -38,15 +32,14 @@ pub fn toolbar() -> Toolbar {
 impl Toolbar {
     impl_box_style_methods!(style);
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
+    plico::builder_setters! { aria_label(label: impl Into<String>) => label = label.into(); }
+
+    child_component!(C::Response);
 
     /// Keep controls mounted when they move into or out of the overflow menu.
     /// Configure `.wrap(true)` to keep all controls inline across multiple rows.
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-        ui.local(|| false, |open, ui| self.declare(ui, open, body))
+        ui.local_value(false, |open, ui| self.declare(ui, open, body))
     }
 
     #[rustfmt::skip]
@@ -58,7 +51,7 @@ impl Toolbar {
     ) -> R {
         let direction = ui.env::<Direction>().copied().unwrap_or(self.style.direction);
         self.style.direction = direction;
-        let chevron = if direction == Direction::Rtl { &icons::CHEVRONS_LEFT } else { &icons::CHEVRONS_RIGHT };
+        let chevron = if direction.is_rtl() { &icons::CHEVRONS_LEFT } else { &icons::CHEVRONS_RIGHT };
         let disabled = self.style.disabled;
         let (bar, (), (result, anchor, response)) = ui.container(self, |ui| {
             let result = ui.provide(ToolbarButtons, body);
@@ -210,6 +203,7 @@ fn collect_commands(ui: &Ui<'_>, id: NodeId, out: &mut Vec<Command>) {
     }
 }
 
+#[derive(Default)]
 pub struct ToolbarWidget {
     pub(crate) last_focus: Option<NodeId>,
     pub(crate) style: BoxStyle,
@@ -282,21 +276,16 @@ impl Widget for ToolbarWidget {
         crate::shared_layout::run(self.taffy_style(), cx, constraints, &children).0
     }
 
-    crate::widget::impl_taffy_box_style!(Row);
-
-    crate::widget::impl_paint_children!(style);
+    crate::widget::impl_taffy_box_style!(Row, paint);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Toolbar;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Toolbar, &self.label);
         node.disabled = self.style.disabled;
     }
 
     fn is_inert(&self) -> bool {
         self.style.disabled
     }
-
-    crate::impl_widget_any!();
 }
 
 fn natural_width(cx: &mut LayoutCx<'_>, id: NodeId, available: f32) -> f32 {
@@ -317,26 +306,8 @@ fn natural_width(cx: &mut LayoutCx<'_>, id: NodeId, available: f32) -> f32 {
 }
 
 impl WidgetSpec for Toolbar {
-    type Widget = ToolbarWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            ToolbarWidget {
-                style: self.style,
-                label: self.label,
-                hidden: Vec::new(),
-                last_focus: None,
-                widths: Vec::new(),
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut widget.style, self.style, DirtyFlags::ALL);
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
-        (dirty, ())
-    }
+    retain_fields!(ToolbarWidget {
+        ALL => style;
+        ACCESS => label;
+    });
 }

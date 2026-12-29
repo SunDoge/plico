@@ -8,7 +8,8 @@
 - Copyright (c) 2026 MyGo contributors
 - License: MIT, retained in `mygo-LICENSE`
 
-The translated implicit equation and its constants follow that source. Plico's
+The CPU implementation and the shared shader in `src/continuous_corner.wgsl`
+use the same curve for glass and analytic coverage. The translated implicit equation and its constants follow that source. Plico's
 adaptive contour tracing, interpolation parameter and bounded translation-free
 cache are its own integration. MyGO is not a build or runtime dependency.
 

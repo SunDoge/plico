@@ -53,14 +53,20 @@ impl ComponentPreview {
         }
     }
 
+    /// Keep the host's appearance while applying the example's design system.
+    pub fn theme(self, base: Theme) -> Theme {
+        let slug = self.slug();
+        if slug == "nova" || slug.starts_with("nova--") {
+            plico_ui::nova::theme(base.is_dark())
+        } else {
+            base
+        }
+    }
+
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut plico_tree::Ui<'_>) {
         use plico_tree::prelude::*;
-        column()
-            .size_full()
-            .padding(16.)
-            .center()
-            .background(Color::Surface)
-            .show(ui, PREVIEWS[self.0].1);
+        column().size_full().padding(16.).center().background(Color::Surface).show(ui, PREVIEWS[self.0].1);
     }
 }
 
@@ -77,7 +83,7 @@ impl PreviewView {
 
 impl plico_tree::TreeView for PreviewView {
     fn theme(&self) -> Theme {
-        self.theme
+        self.preview.theme(self.theme)
     }
 
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {

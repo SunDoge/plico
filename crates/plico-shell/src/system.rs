@@ -30,10 +30,7 @@ pub(crate) mod wayland_dialog;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
 #[cfg(feature = "dialogs")]
 pub(crate) fn failed(error: impl std::fmt::Display) -> crate::EffectResult {
-    crate::EffectResult::Error {
-        code: crate::EffectErrorCode::PlatformFailure,
-        message: error.to_string(),
-    }
+    crate::EffectErrorCode::PlatformFailure.with_message(error.to_string())
 }
 
 #[cfg(feature = "notifications")]

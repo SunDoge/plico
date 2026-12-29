@@ -10,6 +10,7 @@ LINUX = "x86_64-unknown-linux-gnu"
 # Each invocation selects one consumer. Selecting several would unify features.
 BUDGETS = {
     ("plico-ui", LINUX): 172,
+    ("plico-sakuga", LINUX): 172,
     ("plico-desktop", LINUX): 370,
     ("plico-desktop", "x86_64-pc-windows-msvc"): 273,
     ("plico-desktop", "aarch64-apple-darwin"): 255,
@@ -25,11 +26,12 @@ UNUSED_LAYOUT_FEATURES = {
 }
 
 
-def packages(root, target, *, headless_tests=False):
+def packages(root, target, *, headless_tests=False, all_features=False):
     edges = "normal,build,dev" if headless_tests else "normal,build"
     tree = subprocess.check_output([
         "cargo", "tree", "--locked", "--color", "never", "--target", target,
         "-p", root, "--edges", edges, "--prefix", "none", "--format", "{p}|{f}",
+        *(["--all-features"] if all_features else []),
         *(["--no-default-features"] if headless_tests else []),
     ], cwd=ROOT, text=True)
     graph = set()
@@ -43,45 +45,63 @@ def packages(root, target, *, headless_tests=False):
     return graph, layout_features
 
 
-def graph_report(graph, layout):
-    return {
-        "packages": sorted(" ".join(p) for p in graph),
-        "taffy_features": sorted(layout),
-    }
-
-
 def main():
     failures = []
     report = {}
-    for (root, target), limit in BUDGETS.items():
-        graph, layout = packages(root, target)
+
+    def check(label, deps, *, denied, required=(), limit=None):
+        graph, layout = deps
         names = {name for name, _ in graph}
+        report[label] = {
+            "packages": sorted(" ".join(p) for p in graph),
+            "taffy_features": sorted(layout),
+        }
+        budget = "" if limit is None else f"/{limit}"
+        print(f"{label}: {len(graph)}{budget} packages")
+        missing = set(required) - names
+        if missing:
+            failures.append(f"{label} missing expected packages {sorted(missing)}")
+        if denied & names:
+            failures.append(f"{label} pulled in optional packages {sorted(denied & names)}")
+        if limit is not None:
+            report[label]["limit"] = limit
+            if len(graph) > limit:
+                failures.append(f"{label} has {len(graph)} packages, budget {limit}")
+
+    for (root, target), limit in BUDGETS.items():
+        deps = packages(root, target)
         label = f"{root}/{target}"
         required = {root, "plico-tree", "plico-renderer"}
         denied = OPTIONAL.copy()
-        if root == "plico-ui":
+        if root != "plico-sakuga":
+            denied.add("plico-sakuga")
+        else:
+            denied.add("plico-ui")
+        if root in {"plico-ui", "plico-sakuga"}:
             denied.update(HOST)
+            _, layout = deps
             unused = layout & UNUSED_LAYOUT_FEATURES
             if unused:
                 failures.append(f"{label} enabled unused Taffy features {sorted(unused)}")
         else:
             required.update(HOST)
-        print(f"{label}: {len(graph)}/{limit} packages")
-        report[label] = {"limit": limit, **graph_report(graph, layout)}
-        if required - names:
-            failures.append(f"{label} missing expected packages {sorted(required - names)}")
-        if denied & names:
-            failures.append(f"{label} pulled in optional packages {sorted(denied & names)}")
-        if len(graph) > limit:
-            failures.append(f"{label} has {len(graph)} packages, budget {limit}")
+        check(label, deps, required=required, denied=denied, limit=limit)
+
     # A dev-dependency is compiled even when its only user is a gated example.
-    graph, layout = packages("gallery", LINUX, headless_tests=True)
-    report["gallery/headless-tests"] = graph_report(graph, layout)
-    forbidden = HOST | {"pollster", "tracing-subscriber", "usage-rs"}
-    leaked = forbidden & {name for name, _ in graph}
-    print(f"gallery/headless-tests: {len(graph)} packages")
-    if leaked:
-        failures.append(f"headless Gallery tests pulled in host or probe packages {sorted(leaked)}")
+    check(
+        "gallery/headless-tests", packages("gallery", LINUX, headless_tests=True),
+        denied=HOST | {"pollster", "tracing-subscriber", "usage-rs"},
+    )
+    # The desktop example owns the window. Even NV12 playback needs no host.
+    check(
+        f"plico-video/{LINUX}", packages("plico-video", LINUX, all_features=True),
+        required={"gstreamer", "plico-wgpu"}, denied={"plico-shell", "plico-desktop", "glow"},
+    )
+    for target in ("aarch64-linux-android", "aarch64-apple-ios", "wasm32-unknown-unknown"):
+        check(
+            f"plico-video/{target}", packages("plico-video", target, all_features=True),
+            denied=HOST | {"gstreamer", "glow"},
+        )
     output = ROOT / "reports/ui-dependencies.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")

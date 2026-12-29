@@ -85,14 +85,14 @@ fn visible_gallery_poll_loads_local_gif_and_memory_warning_releases_decoded_cach
         events
             .recv_timeout(timeout)
             .expect("published frame wakes host");
-        assert!(matches!(
+        std::assert_matches!(
             surface.status(),
             ImageLoadStatus::Ready {
                 size: [2.0, 2.0],
                 frames: 1,
                 ..
             }
-        ));
+        );
     }
     thread.join().unwrap();
 }

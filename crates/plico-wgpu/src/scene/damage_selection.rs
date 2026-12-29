@@ -152,10 +152,12 @@ impl PreparedScene {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Renderer;
-    use crate::render_fixture::render_on_white;
+    use crate::{
+        Renderer,
+        render_fixture::{RenderFixture, SceneFixture},
+    };
     use kurbo::Affine;
-    use peniko::Color;
+
     use plico_renderer::Scene;
 
     #[plico_test::gpu]
@@ -166,21 +168,18 @@ mod tests {
     }
 
     fn check_damage_blocks(mixed_clips: bool) {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut renderer = crate::render_fixture::fresh_renderer();
         let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 2048., 4096.));
+        scene.clip_rect([0., 0., 2048., 4096.]);
         for row in 0..256 {
             for col in 0..128 {
                 let x = f64::from(col) * 16.;
                 let y = f64::from(row) * 16.;
                 let distinct_clip = mixed_clips && col % 64 == 63;
                 if distinct_clip {
-                    scene.push_clip(&Rect::new(x, y, x + 12., y + 11.));
+                    scene.clip_rect([x, y, x + 12., y + 11.]);
                 }
-                scene.fill_shape(
-                    Color::from_rgb8(88, 145, 193),
-                    &Rect::new(x, y, x + 12., y + 12.),
-                );
+                scene.fill_rgb([88, 145, 193], [x, y, x + 12., y + 12.]);
                 if distinct_clip {
                     scene.pop_layer();
                 }
@@ -212,19 +211,15 @@ mod tests {
     }
 
     #[plico_test::gpu]
-    fn retained_damage_index_preserves_pixels_and_reuses_snapshot() {
+    fn retained_damage_index_preserves_pixels_and_reuses_snapshot(mut renderer: Renderer) {
         let size = [336, 240];
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut body = Scene::new();
-        body.push_clip(&Rect::new(8., 8., 328., 232.));
+        body.clip_rect([8., 8., 328., 232.]);
         for row in 0..32 {
             for col in 0..64 {
                 let x = f64::from(col) * 5.;
                 let y = f64::from(row) * 6.5;
-                body.fill_shape(
-                    Color::from_rgb8(84, 128, 171),
-                    &Rect::new(x, y, x + 3., y + 4.),
-                );
+                body.fill_rgb([84, 128, 171], [x, y, x + 3., y + 4.]);
             }
         }
         body.pop_layer();
@@ -234,10 +229,7 @@ mod tests {
                 let y = 34. + f64::from(frame % 6) * 31.;
                 let mut scene = Scene::new();
                 scene.append_cached_scene(body.clone(), Affine::IDENTITY);
-                scene.fill_shape(
-                    Color::from_rgba8(234, 131, 61, 185),
-                    &Rect::new(x, y, x + 12., y + 11.),
-                );
+                scene.fill_rgba([234, 131, 61, 185], [x, y, x + 12., y + 11.]);
                 scene
             })
             .collect();
@@ -245,14 +237,12 @@ mod tests {
         let retained = first.replay_runs[0].scene.clone();
         assert_eq!(retained.draws.len(), 2048);
 
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let mut oracle = crate::render_fixture::fresh_renderer();
         for indexed in [false, true] {
             renderer.invalidate_scene_damage();
             for frame in &frames {
                 retained.damage_visited.set(indexed);
-                let actual = render_on_white(&mut renderer, frame, size, true);
-                let expected = render_on_white(&mut oracle, frame, size, false);
-                assert_eq!(actual, expected, "indexed={indexed}");
+                renderer.assert_replay(&mut oracle, frame, size, [1.; 4], indexed);
             }
         }
         assert!(retained.damage_blocks.get().is_some());

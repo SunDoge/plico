@@ -3,18 +3,14 @@
 
 use plico_tree::prelude::*;
 
+#[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || false,
-        |removed, ui| {
-            if *removed {
-                button("Restore tag")
-                    .show(ui)
-                    .on_click(ui, || *removed = false);
-            } else if tag("Rust").removable().show(ui) {
-                *removed = true;
-                ui.request_rebuild();
-            }
-        },
-    );
+    ui.local_value(false, |removed, ui| {
+        if *removed {
+            button("Restore tag").on_click(|| *removed = false).show(ui);
+        } else if tag("Rust").removable().show(ui) {
+            *removed = true;
+            ui.request_rebuild();
+        }
+    });
 }

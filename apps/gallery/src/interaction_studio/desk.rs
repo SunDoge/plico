@@ -1,8 +1,6 @@
 //! Document previews, a drop stack and reusable folder artwork.
 
-use std::time::Duration;
-
-use plico::{PinnedRect, SpringOptions};
+use plico::PinnedRect;
 use plico_tree::{prelude::*, widgets::interaction::interaction_card};
 
 use crate::demo_photos::PHOTO_LIBRARY;
@@ -21,11 +19,7 @@ const FOLDERS: [(&str, usize, u32, u32); 3] = [
 ];
 const FILMED_DOCUMENTS: u8 = 0b01101;
 const DROP_AT: f32 = 0.61;
-const FOLDER_SPRING: SpringOptions = SpringOptions {
-    duration: Duration::from_millis(225),
-    bounce: 0.12,
-    ..SpringOptions::SMOOTH
-};
+const FOLDER_SPRING: SpringOptions = SpringOptions::perceptual(Duration::from_millis(225), 0.12);
 
 #[derive(Clone, Copy)]
 struct StackPose {
@@ -75,12 +69,10 @@ impl Desk {
         let scripted = phase.is_some();
         let done = phase.is_some_and(|p| p >= DROP_AT);
         let moving = phase.is_some() && !done;
-        let reduce_motion = ui.display_preferences().reduce_motion;
+        let reduce_motion = ui.reduced_motion();
         let now = ui.now();
         let running_drop = self.drop_started.map(|start| now.saturating_sub(start).as_secs_f32());
-        if !scripted && !reduce_motion && running_drop.is_some_and(|age| age < 0.64) {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(!scripted && !reduce_motion && running_drop.is_some_and(|age| age < 0.64));
         let mut destination = None;
         let mut undo = false;
         let recorded_drop = phase.filter(|_| done).map(|_| (FILMED_DOCUMENTS, 1));
@@ -88,32 +80,31 @@ impl Desk {
 
         interaction_card(514.).height(464.).padding(0.).gap(0.).elevation(Elevation::NONE).background(DESK)
             .position(Position::Relative).show(ui, |ui| {
-                row().width_full().height(49.).padding_x(14.).gap(9.).align(Align::Center)
-                    .translate(0., -9.).show(ui, |ui| {
-                        text("Desk").font_size(12.).weight(700).color(INK).show(ui);
-                        if let Some((files, folder)) = last_drop {
-                            fmt!(
+                control_row(9.).size(FULL, 49.).padding_x(14.).translate(0., -9.).show(ui, |ui| {
+                    text("Desk").font_size(12.).weight(700).color(INK).show(ui);
+                    if let Some((files, folder)) = last_drop {
+                        fmt!(
                         "{} files moved to {}",
                         files.count_ones(),
                         FOLDERS[folder].0
                     ).font_size(10.).color(Color::Literal(0x767367)).show(ui);
-                            if action("Undo").height(24.).padding_x(7.).font_size(10.)
-                                .background(Color::Literal(0xe1dfd3)).show(ui).clicked()
-                            {
-                                undo = true;
-                            }
-                        } else if moving {
-                            text("Moving 3 files").font_size(10.).color(Color::Literal(0x767367)).show(ui);
+                        if action("Undo").height(24.).padding_x(7.).font_size(10.)
+                            .background(Color::Literal(0xe1dfd3)).show(ui).clicked()
+                        {
+                            undo = true;
                         }
-                    });
+                    } else if moving {
+                        text("Moving 3 files").font_size(10.).color(Color::Literal(0x767367)).show(ui);
+                    }
+                });
 
                 drag_drop_scope::<usize, _>(ui, |ui| {
-                    row().width_full().height(166.).padding_x(12.).gap(7.).show(ui, |ui| {
+                    row().size(FULL, 166.).padding_x(12.).gap(7.).show(ui, |ui| {
                         for (i, name) in NAMES.into_iter().enumerate() {
                             let removed = self.packed[i].is_some()
                                 || (scripted && FILMED_DOCUMENTS & (1 << i) != 0);
                             let selected = self.selected & (1 << i) != 0;
-                            column().key(i).width(0.).grow(1.).gap(6.).align(Align::Center).show(ui, |ui| {
+                            column().key(i).flex_width().gap(6.).align(Align::Center).show(ui, |ui| {
                                 if removed {
                                     box_().size(79., 107.).radius(5.).border(1., Color::Literal(0xe3e0d3))
                                         .show(ui);
@@ -121,22 +112,18 @@ impl Desk {
                                     text(DETAILS[i]).font_size(9.).color(Color::Literal(0xb8b5a9)).show(ui);
                                 } else {
                                     drag_source(i).show(ui, |ui| {
-                                        component_view(|ui| paper(ui, Some(i), 79., 107.)).show(ui);
+                                        paper(ui, Some(i), 79., 107.);
                                     });
-                                    if action(name).height(23.).padding_x(4.).font_size(10.)
+                                    action(name).height(23.).padding_x(4.).font_size(10.)
                                         .background(if selected { Color::Literal(0xd0dfd4) } else { DESK })
-                                        .text_color(INK).show(ui).clicked()
-                                    {
-                                        self.selected ^= 1 << i;
-                                        ui.request_rebuild();
-                                    }
+                                        .text_color(INK).on_click(|| self.selected ^= 1 << i).show(ui);
                                     text(DETAILS[i]).font_size(9.).color(Color::Literal(0x807d6f)).show(ui);
                                 }
                             });
                         }
                     });
                     spacer().height(14.).show(ui);
-                    row().width_full().height(162.).padding_x(13.).gap(10.).translate(0., 7.).show(ui, |ui| {
+                    row().size(FULL, 162.).padding_x(13.).gap(10.).translate(0., 7.).show(ui, |ui| {
                         for (index, (name, base, rear, front)) in
                             FOLDERS.into_iter().enumerate()
                         {
@@ -153,12 +140,10 @@ impl Desk {
                             } else {
                                 (loaded > 0).then(|| StackPose::sample(1., true, 0))
                             };
-                            let (node, clicked) = column().key(index).width(0.).grow(1.).height_full()
+                            let (node, clicked) = column().key(index).flex_width().height_full()
                                 .translate(0., stack.map_or(0., |pose| pose.lift)).position(Position::Relative)
                                 .show_id(ui, |ui| {
-                                component_view(|ui| {
-                                    folder_tile(ui, name, base + loaded, rear, front, stack)
-                                }).show(ui)
+                                folder_tile(ui, name, base + loaded, rear, front, stack)
                             });
                             if let Some(doc) = drop_target_for::<usize>(ui, node).dropped {
                                 let bit = 1 << doc;
@@ -210,38 +195,37 @@ fn folder_tile(
 ) -> bool {
     let mut clicked = false;
     column().size_full().position(Position::Relative).show(ui, |ui| {
-        column().absolute(0., 18.).width(Length::Percent(46.)).height(25.).radius(8.)
-            .background(Color::Literal(rear)).show(ui, |_| {});
-        column().absolute(0., 31.).width_full().height(113.).radius(12.).background(Color::Literal(rear))
-            .show(ui, |_| {});
+        box_().absolute(0., 18.).size(Length::Percent(46.), 25.).radius(8.).background(Color::Literal(rear))
+            .show(ui);
+        box_().absolute(0., 31.).size(FULL, 113.).radius(12.).background(Color::Literal(rear)).show(ui);
         for slot in 0..3 {
             column().key(slot).absolute(
                 Length::Percent(9. + 18. * slot as f32),
                 18. + 5. * slot as f32,
-            ).width(58.).height(73.).show(ui, |ui| {
-                component_view(|ui| paper(ui, None, 58., 73.)).show(ui);
+            ).size(58., 73.).show(ui, |ui| {
+                paper(ui, None, 58., 73.);
             });
         }
         if let Some(pose) = stack {
-            column().absolute(Length::Percent(19.), 0.).width(100.).height_full().show(ui, |ui| {
-                component_view(|ui| drop_stack(ui, pose)).show(ui);
+            column().absolute(Length::Percent(19.), 0.).size(100., FULL).show(ui, |ui| {
+                drop_stack(ui, pose);
             });
         }
-        column().absolute(0., 62.).width_full().height(84.).radius(10.).clip(true).show(ui, |ui| {
+        column().absolute(0., 62.).size(FULL, 84.).radius(10.).clip(true).show(ui, |ui| {
             let _ = backdrop_blur(BackdropBlur {
                 radius: 8.,
                 tint: Color::Literal(front),
                 tint_opacity: 0.36,
-            }).absolute(0., 0.).size_full().show(ui);
+            }).absolute_fill().show(ui);
             #[cfg(not(target_arch = "wasm32"))]
             let _ = shader(&plico::shader_asset!(
                 "../../assets/shaders/interaction/folder-shell.wgsl"
-            )).absolute(0., 0.).size_full().values(&[
+            )).absolute_fill().values(&[
                 ((front >> 16) & 255) as f32 / 255.,
                 ((front >> 8) & 255) as f32 / 255.,
                 (front & 255) as f32 / 255.,
             ]).show(ui);
-            row().absolute(0., 57.).width_full().height(24.).padding_x(10.).align(Align::Center).show(ui, |ui| {
+            row().absolute(0., 57.).size(FULL, 24.).padding_x(10.).align(Align::Center).show(ui, |ui| {
                 text(name).font_size(11.).weight(620).color(INK).grow(1.).show(ui);
                 if let Some(pose) = stack.filter(|pose| pose.count != 0) {
                     let before = count.saturating_sub(pose.count as usize).to_string();
@@ -252,7 +236,7 @@ fn folder_tile(
                 }
             });
         });
-        clicked = button_base(name).absolute(0., 18.).width_full().height(128.).show(ui).clicked();
+        clicked = button_base(name).absolute(0., 18.).size(FULL, 128.).show(ui).clicked();
     });
     clicked
 }
@@ -273,24 +257,22 @@ fn drop_stack(ui: &mut Ui<'_>, pose: StackPose) {
     };
     column().pinned_rect(placement).show(ui, |ui| {
         for (slot, x, y) in [(0, 2., 0.), (1, 8., 8.)] {
-            column().key(slot).absolute(x, y).width(68.).height(98.).show(ui, |ui| {
-                component_view(|ui| paper(ui, None, 68., 98.)).show(ui);
+            column().key(slot).absolute(x, y).size(68., 98.).show(ui, |ui| {
+                paper(ui, None, 68., 98.);
             });
         }
-        column().absolute(18., 16.).width(71.).height(94.).padding(5.).gap(3.).radius(4.).background(WHITE)
+        column().absolute(18., 16.).size(71., 94.).padding(5.).gap(3.).radius(4.).background(WHITE)
             .elevation(Elevation::SUBTLE).show(ui, |ui| {
                 image(PHOTO_LIBRARY[1].1).width_full().height(52.).fit(ImageFit::Cover).radius(1.).show(ui);
-                row().width_full().height(25.).gap(3.).show(ui, |ui| {
-                    image(PHOTO_LIBRARY[2].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
-                    image(PHOTO_LIBRARY[3].1).width(0.).grow(1.).height_full().fit(ImageFit::Cover).show(ui);
+                row().size(FULL, 25.).gap(3.).show(ui, |ui| {
+                    image(PHOTO_LIBRARY[2].1).flex_width().height_full().fit(ImageFit::Cover).show(ui);
+                    image(PHOTO_LIBRARY[3].1).flex_width().height_full().fit(ImageFit::Cover).show(ui);
                 });
             });
         if pose.badge > 0.005 {
-            column().absolute(79., 8.).size(20., 20.).radius(10.).align(Align::Center).justify(Justify::Center)
-                .opacity(pose.badge).border(1., Color::Literal(0xf8f7f1))
-                .background(Color::Literal(0x292924)).show(ui, |ui| {
-                    text(pose.count.to_string()).font_size(10.).color(WHITE).semantic_hidden().show(ui);
-                });
+            column().absolute(79., 8.).square(20.).radius(10.).center().opacity(pose.badge)
+                .border(1., Color::Literal(0xf8f7f1)).background(Color::Literal(0x292924)).child(
+                    text(pose.count.to_string()).font_size(10.).color(WHITE).semantic_hidden()).show(ui);
         }
     });
 }
@@ -303,20 +285,19 @@ fn paper(ui: &mut Ui<'_>, document: Option<usize>, width: f32, height: f32) {
             for i in 0..if document == Some(1) {
                 8
             } else if document == Some(0) { 3 } else { 7 } {
-                box_().key(i).width(Length::Percent(if i % 3 == 2 { 76. } else { 100. })).height(1.)
+                box_().key(i).size(Length::Percent(if i % 3 == 2 { 76. } else { 100. }), 1.)
                     .background(Color::Literal(0xdedbd2)).show(ui);
             }
             if let Some(i) = document.filter(|&i| matches!(i, 0 | 1 | 3)) {
                 if i == 1 {
-                    column().width_full().height(43.).radius(3.).clip(true)
-                        .background(Color::Literal(0x65a5ad)).show(ui, |ui| {
-                            #[cfg(not(target_arch = "wasm32"))]
-                            let _ = shader(&plico::shader_asset!(
+                    column().size(FULL, 43.).radius(3.).clip(true).background(Color::Literal(0x65a5ad)).show(ui, |ui| {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let _ = shader(&plico::shader_asset!(
                         "../../assets/shaders/interaction/swatches.wgsl"
                     )).size_full().values(&[3.]).show(ui);
-                            #[cfg(target_arch = "wasm32")]
-                            let _ = ui;
-                        });
+                        #[cfg(target_arch = "wasm32")]
+                        let _ = ui;
+                    });
                 } else {
                     image(PHOTO_LIBRARY[i + 1].1).width_full().height(if height > 80. { 54. } else { 36. })
                         .fit(ImageFit::Cover).radius(3.).show(ui);

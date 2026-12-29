@@ -46,23 +46,36 @@ pub(crate) fn compute(
     })
 }
 
-/// Single-target pass with a vertex-buffer-free fullscreen triangle.
+/// Create a single-target, vertex-buffer-free pass from a WGSL module with
+/// `vs` and `fs` entry points. Slots are specified in shader group order.
 pub fn fullscreen_color(
     device: &wgpu::Device,
     label: &str,
-    layout: &wgpu::PipelineLayout,
-    shader: &wgpu::ShaderModule,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    source: std::borrow::Cow<'_, str>,
+    target: (wgpu::TextureFormat, Option<wgpu::BlendState>),
+) -> wgpu::RenderPipeline {
+    fullscreen_with_entries(device, label, layouts, source, target, ("vs", "fs"), &[])
+}
+
+pub(crate) fn fullscreen_with_entries(
+    device: &wgpu::Device,
+    label: &str,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    source: std::borrow::Cow<'_, str>,
     target: (wgpu::TextureFormat, Option<wgpu::BlendState>),
     entry_points: (&str, &str),
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
+    let shader = shader_module(device, label, source);
+    let layout = layout(device, Some(label), layouts);
     #[cfg(all(feature = "profiling", feature = "surface"))]
     let _timer = crate::window_profile::PipelineTimer::start();
     color_pipeline(
         device,
         label,
-        layout,
-        shader,
+        &layout,
+        &shader,
         target,
         entry_points,
         constants,

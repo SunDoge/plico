@@ -1,10 +1,8 @@
 //! Wheel, touch and overlay scrollbar interaction.
-use plico_renderer::{
-    GesturePhase, PointerButton, PointerId, PointerPhase, PointerType, UiEvent, WheelDeltaMode,
-};
+use crate::widget::prelude::*;
+use plico_renderer::{GesturePhase, PointerId, PointerType, WheelDeltaMode};
 
 use super::{ScrollAxis, ScrollWidget};
-use crate::widget::{EventCx, EventResult};
 
 #[derive(Clone, Copy)]
 pub(super) struct ScrollbarDrag {
@@ -24,7 +22,7 @@ pub(super) struct TouchDrag {
 }
 
 impl ScrollWidget {
-    fn defer_snap(&mut self, now: std::time::Duration, result: EventResult) -> EventResult {
+    fn defer_snap(&mut self, now: Duration, result: EventResult) -> EventResult {
         if result.handled && self.snap.is_some() {
             self.clear_snap_anchor();
             self.snap_at = Some(now + super::snap::QUIET);
@@ -100,7 +98,8 @@ impl ScrollWidget {
                 } else {
                     None
                 };
-                let normal_delta = if notch.is_some() { 0. } else { along_delta };
+                let snapping = notch.is_some();
+                let normal_delta = if snapping { 0. } else { along_delta };
                 let (mut result, mut used) = if smooth {
                     let used = self.queue_wheel(
                         [normal_delta, if cross_tracked { 0. } else { cross_delta }],
@@ -126,16 +125,13 @@ impl ScrollWidget {
                         ],
                     )
                 };
-                if let Some(notch) = &notch
+                if let Some(notch) = notch
                     && notch.handled
                 {
                     used[0] = along_delta;
-                    result.handled = true;
-                    result.request_rebuild |= notch.request_rebuild;
-                    result.request_layout |= notch.request_layout;
-                    result.request_paint |= notch.request_paint;
+                    result.merge(notch);
                 }
-                if used[0] != 0. && notch.is_none() {
+                if used[0] != 0. && !snapping {
                     self.clear_snap_anchor();
                 }
                 if used != [0.; 2] {
@@ -155,15 +151,13 @@ impl ScrollWidget {
                     let (x, y) = self.axis.orient(cross, along);
                     route.remaining = Some(kurbo::Vec2::new(x, y));
                 }
-                if notch.is_none() && !smooth && (self.primary.offset != previous || interrupted) {
+                if !snapping && !smooth && (self.primary.offset != previous || interrupted) {
                     self.defer_snap(cx.now, result)
                 } else {
                     result
                 }
             }
-            UiEvent::Key(event)
-                if event.phase == plico_renderer::KeyPhase::Down && event.modifiers.is_empty() =>
-            {
+            UiEvent::Key(event) if event.is_plain_press() => {
                 let delta = match (event.key.as_str(), self.axis) {
                     ("ArrowUp", ScrollAxis::Vertical) => -40.,
                     ("ArrowDown", ScrollAxis::Vertical) => 40.,
@@ -238,16 +232,11 @@ impl ScrollWidget {
                                 && let Some(result) =
                                     self.snap_notch(delta, cx.now, cx.smooth_wheel)
                             {
-                                return EventResult {
-                                    handled: true,
-                                    ..result
-                                };
+                                return result.consumed();
                             }
-                            let result = self.scroll_axis_to(axis, position.offset + delta);
-                            let result = EventResult {
-                                handled: true,
-                                ..result
-                            };
+                            let result = self
+                                .scroll_axis_to(axis, position.offset + delta)
+                                .consumed();
                             if axis == self.axis {
                                 self.defer_snap(cx.now, result)
                             } else {
@@ -283,10 +272,7 @@ impl ScrollWidget {
                         drag.offset += f64::from(change) * f64::from(drag.range);
                         drag.pointer = along;
                         self.drag = Some(drag);
-                        EventResult {
-                            handled: true,
-                            ..self.scroll_axis_to(axis, drag.offset as f32)
-                        }
+                        self.scroll_axis_to(axis, drag.offset as f32).consumed()
                     }
                     PointerPhase::Move
                         if self
@@ -319,10 +305,7 @@ impl ScrollWidget {
                         let along = main_origin - self.logical_delta(main as f32);
                         let across =
                             cross_origin - self.axis_delta(self.axis.other(), cross as f32);
-                        EventResult {
-                            handled: true,
-                            ..self.scroll_axes_to(along, across)
-                        }
+                        self.scroll_axes_to(along, across).consumed()
                     }
                     PointerPhase::Up | PointerPhase::Cancel
                         if let Some(drag) = self.drag.take() =>

@@ -1,5 +1,4 @@
 use super::*;
-use plico_renderer::{KeyEvent, KeyPhase};
 use wayland_protocols::wp::primary_selection::zv1::server::{
     zwp_primary_selection_device_manager_v1::{
         self as manager, ZwpPrimarySelectionDeviceManagerV1 as Manager,
@@ -80,21 +79,18 @@ impl Host for Editor {
 
 #[test]
 fn multiple_seats_publish_primary_from_the_same_input_batch() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
-        advertise(&handle);
-        advertise_primary(&handle);
-        for _ in 0..2 {
-            handle.create_global::<SeatServer, WlSeat, _>(5, ());
-        }
-        handle.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
-        dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
-        state.primary_selections
-    });
+    let (mut driver, worker) =
+        spawn_compositor(move |mut display, mut handle, server, shutdown| {
+            advertise(&handle);
+            advertise_primary(&handle);
+            for _ in 0..2 {
+                handle.create_global::<SeatServer, WlSeat, _>(5, ());
+            }
+            handle.insert_client(server, Arc::new(())).unwrap();
+            let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
+            dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
+            state.primary_selections
+        });
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(key, WindowOptions::new().decorations(false))
@@ -107,15 +103,12 @@ fn multiple_seats_publish_primary_from_the_same_input_batch() {
     let window = state.windows.get_mut(&key).unwrap();
     window.configured = true;
     for (seat, text) in [(0, "first"), (1, "second")] {
-        window.input_from(seat).push(UiEvent::Key(KeyEvent::logical(
-            KeyPhase::Down,
-            text,
-            plico::Modifiers::empty(),
-        )));
+        window
+            .input_from(seat)
+            .push(UiEvent::key_down(text, plico::Modifiers::empty()));
     }
     driver.tick(key, &mut Editor::default()).unwrap();
     driver.sync_outputs().unwrap();
-    drop(stop);
 
-    assert_eq!(worker.join().unwrap(), [0, 1]);
+    assert_eq!(worker.finish(), [0, 1]);
 }

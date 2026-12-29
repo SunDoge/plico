@@ -6,12 +6,7 @@ pub fn clipboard_text() -> String {
 }
 #[tyle::export]
 pub fn set_clipboard(text: String) {
-    CLIPBOARD.with_borrow_mut(|c| {
-        c.replace(plico::ClipboardContent {
-            text: Some(text),
-            ..Default::default()
-        })
-    });
+    CLIPBOARD.with_borrow_mut(|c| c.replace(plico::ClipboardContent::text(text)));
 }
 #[derive(tyle::Tyle)]
 pub struct ClipboardData {
@@ -58,19 +53,14 @@ pub fn clipboard_data() -> ClipboardData {
             .formats
             .iter()
             .next()
-            .map(|(m, b)| (m.clone(), b.iter().copied().map(u32::from).collect()))
-            .unwrap_or_default();
-        let (width, height, rgba) = data
-            .image
-            .as_ref()
-            .map(|i| {
-                (
-                    i.width,
-                    i.height,
-                    i.rgba.iter().copied().map(u32::from).collect(),
-                )
-            })
-            .unwrap_or_default();
+            .map_or_default(|(m, b)| (m.clone(), b.iter().copied().map(u32::from).collect()));
+        let (width, height, rgba) = data.image.as_ref().map_or_default(|i| {
+            (
+                i.width,
+                i.height,
+                i.rgba.iter().copied().map(u32::from).collect(),
+            )
+        });
         ClipboardData {
             text: data.text.clone().unwrap_or_default(),
             html: data.html.clone().unwrap_or_default(),

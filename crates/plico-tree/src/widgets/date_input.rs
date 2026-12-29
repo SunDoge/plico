@@ -1,6 +1,7 @@
 //! Date field with an attached browse calendar, following MyGO ui/date.go.
 
-use std::{borrow::Cow, rc::Rc};
+use crate::BuilderExt;
+use std::borrow::Cow;
 
 use plico::{CalendarDate, CalendarState, Direction, Localizer, WeekStart};
 use plico_renderer::{SemanticPopup, SemanticRole};
@@ -16,26 +17,22 @@ use super::{
 use crate::{Color, Length, Ui};
 
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(label, date)]
 pub struct DateInput<'a> {
     label: Cow<'a, str>,
     date: &'a mut CalendarDate,
     caption: Option<Cow<'a, str>>,
     locale: Option<&'a dyn Localizer>,
     week_start: Option<WeekStart>,
+    #[initial(Length::Auto)]
     width: Length,
+    #[initial(true)]
     close_on_same_date: bool,
 }
 
 pub fn date_input<'a>(label: impl Into<Cow<'a, str>>, date: &'a mut CalendarDate) -> DateInput<'a> {
-    DateInput {
-        label: label.into(),
-        date,
-        caption: None,
-        locale: None,
-        week_start: None,
-        width: Length::Auto,
-        close_on_same_date: true,
-    }
+    DateInput::with_defaults(label.into(), date)
 }
 
 struct State {
@@ -76,28 +73,19 @@ impl<'a> DateInput<'a> {
         ui.local(|| State::new(day), |state, ui| self.declare(ui, state))
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, state: &mut State) -> bool {
         let date = *self.date;
         if date != state.last {
             state.reset_calendar(date);
         }
-        let inherited = ui.env::<Rc<dyn Localizer>>().cloned();
-        let locale = self
-            .locale
-            .or(inherited.as_deref())
-            .unwrap_or_else(|| plico::english());
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let inherited = ui.inherited_localizer();
+        let locale = self.locale.or(inherited.as_deref()).unwrap_or_else(|| plico::english());
+        let direction = ui.direction();
         let value = locale.short_date(date);
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let (anchor, clicked) = date_trigger(
-            ui,
-            &self.label,
-            &value,
-            self.caption.as_deref(),
-            self.width,
-            state.open,
-        );
+        let (anchor, clicked) = date_trigger(ui, &self.label, &value, self.caption.as_deref(), self.width, state.open);
         let opened = clicked && !state.open;
         if clicked {
             state.open = opened;
@@ -106,27 +94,15 @@ impl<'a> DateInput<'a> {
             }
             ui.request_rebuild();
         }
-        let popup = Portal::below(
-            &self.label,
-            SemanticRole::Dialog,
-            anchor,
-            direction,
-            Some(month_width(ui) + spacing * 6. + 2.),
-            spacing,
-        );
-        let picked = popup
-            .show(ui, &mut state.open, |ui| {
-                let response = calendar(&mut state.calendar)
-                    .locale(locale)
-                    .week_start(self.week_start.unwrap_or_else(|| locale.week_start()))
-                    .browse(true)
-                    .request_focus(opened)
-                    .reset_cursor(opened)
-                    .show(ui);
-                let close = response.changed || (response.day_selected && self.close_on_same_date);
-                (response.day_selected, close)
-            })
-            .unwrap_or(false);
+        let popup = Portal::below(&self.label, SemanticRole::Dialog, anchor, direction,
+            Some(month_width(ui) + spacing * 6. + 2.), spacing);
+        let picked = popup.show(ui, &mut state.open, |ui| {
+            let response = calendar(&mut state.calendar).locale(locale)
+                .week_start(self.week_start.unwrap_or_else(|| locale.week_start())).browse(true)
+                .request_focus(opened).reset_cursor(opened).show(ui);
+            let close = response.changed || (response.day_selected && self.close_on_same_date);
+            (response.day_selected, close)
+        }).unwrap_or(false);
         if picked && let Some(day) = state.calendar.selected() {
             *self.date = day;
             state.last = day;
@@ -135,6 +111,9 @@ impl<'a> DateInput<'a> {
     }
 }
 
+leaf_component!(DateInput<'_> => bool);
+
+#[rustfmt::skip]
 pub(super) fn date_trigger(
     ui: &mut Ui<'_>,
     label: &str,
@@ -143,28 +122,16 @@ pub(super) fn date_trigger(
     width: Length,
     open: bool,
 ) -> (crate::NodeId, bool) {
-    let direction = ui.env::<Direction>().copied().unwrap_or_default();
+    let direction = ui.direction();
     let metrics = ui.theme().metrics;
     let spacing = f32::from(metrics.spacing);
-    let button = choice_trigger(label, metrics)
-        .aria_value(value)
-        .popup(SemanticPopup::Dialog, open)
-        .gap(spacing * 2.)
-        .width(width);
-    let button = if caption.is_none() {
-        button.min_width(spacing * 32.5)
-    } else {
-        button
-    };
+    let button = choice_trigger(label, metrics).aria_value(value).popup(SemanticPopup::Dialog, open).gap(spacing * 2.)
+        .width(width).when(caption.is_none(), |button| button.min_width(spacing * 32.5));
     let (anchor, response) = button.show_children_id(ui, |ui| {
-        if caption.is_none() && direction == Direction::Rtl {
+        if caption.is_none() && direction.is_rtl() {
             calendar_icon(ui, spacing * 3.5);
         }
-        text(caption.unwrap_or(value))
-            .grow(1.)
-            .ellipsis(true)
-            .semantic_hidden()
-            .show(ui);
+        text(caption.unwrap_or(value)).grow(1.).ellipsis(true).semantic_hidden().show(ui);
         if caption.is_none() && direction == Direction::Ltr {
             calendar_icon(ui, spacing * 3.5);
         }
@@ -172,11 +139,9 @@ pub(super) fn date_trigger(
     (anchor, response.clicked())
 }
 
+#[rustfmt::skip]
 fn calendar_icon(ui: &mut Ui<'_>, size: f32) {
-    canvas(size, draw_calendar_icon)
-        .size(size, size)
-        .shrink(0.)
-        .show(ui);
+    canvas(size, draw_calendar_icon).square(size).shrink(0.).show(ui);
 }
 
 fn draw_calendar_icon(size: &f32, _: CanvasFrame, drawing: &mut plico::drawing::Drawing) -> bool {

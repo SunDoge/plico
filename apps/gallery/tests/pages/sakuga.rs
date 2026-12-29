@@ -3,22 +3,23 @@ use plico_renderer::{
     KeyEvent, KeyPhase, Modifiers, PaintCommand, Point, PointerPhase, SemanticRole,
     SemanticToggleState, UiEvent,
 };
-use plico_tree::{Size, Theme, TreeTester};
+use plico_tree::{Theme, TreeTester};
 use std::time::Duration;
 
 fn preview(slug: &str) -> TreeTester<PreviewView> {
     let view = ComponentPreview::from_slug(slug)
         .unwrap()
         .tree_view(Theme::light());
-    TreeTester::with_viewport(view, Size::new(350., 278.))
+    TreeTester::with_viewport(view, (350., 278.))
 }
 
 fn key(ui: &mut TreeTester<PreviewView>, key: &str) {
     for phase in [KeyPhase::Down, KeyPhase::Up] {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::Key(KeyEvent::logical(phase, key, Modifiers::empty())),
-        );
+        ui.dispatch_without_frame(UiEvent::Key(KeyEvent::logical(
+            phase,
+            key,
+            Modifiers::empty(),
+        )));
     }
     ui.frame();
 }
@@ -26,9 +27,9 @@ fn key(ui: &mut TreeTester<PreviewView>, key: &str) {
 #[test]
 fn storm_progress_keeps_the_stepped_slider_stable_during_autoplay() {
     let mut ui = preview("progress--sakuga-storm");
-    let initial = ui.find("Upload completion").unwrap();
+    let initial = ui.expect("Upload completion");
     let has_lettering = |ui: &TreeTester<PreviewView>| {
-        ui.scene.flattened().commands.iter().any(|command| {
+        ui.scene.any_command(|command| {
             matches!(
                 command,
                 PaintCommand::Fill {
@@ -43,7 +44,7 @@ fn storm_progress_keeps_the_stepped_slider_stable_during_autoplay() {
     let mut previous = 0.;
     for _ in 0..210 {
         ui.advance(Duration::from_millis(17));
-        let slider = ui.find("Upload completion").unwrap();
+        let slider = ui.expect("Upload completion");
         assert_eq!(slider.id, initial.id);
         assert_eq!(slider.bounds, initial.bounds);
         let value = slider.numeric_value.unwrap();
@@ -66,20 +67,20 @@ fn storm_progress_keeps_the_stepped_slider_stable_during_autoplay() {
 fn slash_checkbox_keeps_its_keyboard_focus_with_a_custom_ring() {
     let mut ui = preview("checkbox--sakuga-slash");
     let focus_ring = |ui: &TreeTester<PreviewView>| {
-        ui.scene.flattened().commands.iter().any(|command| matches!(command,
+        ui.scene.any_command(|command| matches!(command,
             PaintCommand::Stroke { brush: peniko::Brush::Solid(color), style, .. }
                 if *color == peniko::Color::from_rgb8(0xff, 0x5f, 0xa8) && (style.width - 2.5).abs() < 1e-6))
     };
     assert!(!focus_ring(&ui));
     key(&mut ui, "Tab");
-    let checkbox = ui.find("Remember me").unwrap();
-    assert_eq!(ui.semantics().focus, Some(checkbox.id));
+    let checkbox = ui.expect("Remember me");
+    ui.assert_focused(checkbox.id);
     assert_eq!(checkbox.states.checked, Some(SemanticToggleState::Off));
     assert!(focus_ring(&ui));
 
     key(&mut ui, " ");
-    let checkbox = ui.find("Remember me").unwrap();
-    assert_eq!(ui.semantics().focus, Some(checkbox.id));
+    let checkbox = ui.expect("Remember me");
+    ui.assert_focused(checkbox.id);
     assert_eq!(checkbox.states.checked, Some(SemanticToggleState::On));
 }
 
@@ -87,7 +88,7 @@ fn slash_checkbox_keeps_its_keyboard_focus_with_a_custom_ring() {
 fn slash_checkbox_keeps_the_first_impact_during_a_quick_uncheck() {
     let mut ui = preview("checkbox--sakuga-slash");
     let has_lettering = |ui: &TreeTester<PreviewView>| {
-        ui.scene.flattened().commands.iter().any(|command| {
+        ui.scene.any_command(|command| {
             matches!(
                 command,
                 PaintCommand::Svg { .. }
@@ -106,7 +107,7 @@ fn slash_checkbox_keeps_the_first_impact_during_a_quick_uncheck() {
     ui.advance(Duration::from_millis(120));
     assert!(has_lettering(&ui));
     assert_eq!(
-        ui.find("Remember me").unwrap().states.checked,
+        ui.expect("Remember me").states.checked,
         Some(SemanticToggleState::Off)
     );
     ui.advance(Duration::from_secs(1));
@@ -130,11 +131,11 @@ fn speech_tooltip_opens_immediately_and_retains_its_exit() {
         ui.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     let painted = |ui: &TreeTester<PreviewView>| {
-        ui.scene.flattened().commands.iter().any(
+        ui.scene.any_command(
             |command| matches!(command, PaintCommand::GlyphRun { glyphs, .. } if glyphs.len() > 3),
         )
     };
-    let help = ui.find("Help").unwrap();
+    let help = ui.expect("Help");
     let [left, top, right, bottom] = help.bounds;
     let (x, y) = (f64::from(left + right) / 2., f64::from(top + bottom) / 2.);
     assert_eq!(visible_bounds(&ui), [0.; 4]);
@@ -145,14 +146,14 @@ fn speech_tooltip_opens_immediately_and_retains_its_exit() {
     assert_eq!(tip_bottom, top - 16.);
     ui.advance(Duration::from_millis(175));
     assert!(painted(&ui));
-    assert!(ui.scene.flattened().commands.iter().any(|command| matches!(
-        command,
+    plico_renderer::assert_draws!(
+        ui.scene,
         PaintCommand::Svg { .. }
             | PaintCommand::FilteredPicture {
                 source: plico_renderer::PictureSource::RotatedSvg(..),
                 ..
             }
-    )));
+    );
     move_to(&mut ui, 10., 10.);
     assert_eq!(visible_bounds(&ui), [0.; 4]);
     assert!(painted(&ui));
@@ -160,34 +161,29 @@ fn speech_tooltip_opens_immediately_and_retains_its_exit() {
     assert!(!painted(&ui));
 
     key(&mut ui, "Tab");
-    assert_eq!(ui.semantics().focus, Some(help.id));
+    ui.assert_focused(help.id);
     assert_eq!(visible_bounds(&ui)[3], tip_bottom);
     key(&mut ui, "Escape");
     assert_eq!(visible_bounds(&ui), [0.; 4]);
-    assert_eq!(ui.semantics().focus, Some(help.id));
+    ui.assert_focused(help.id);
     assert!(ui.settle_for(70, Duration::from_millis(16)));
 }
 
 fn sprite_poses(ui: &TreeTester<PreviewView>) -> Vec<[f64; 6]> {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Fill {
-                brush: peniko::Brush::Image(_),
-                transform,
-                ..
-            } => Some(transform.as_coeffs()),
-            _ => None,
-        })
-        .collect()
+    ui.scene.collect_commands(|command| match command {
+        PaintCommand::Fill {
+            brush: peniko::Brush::Image(_),
+            transform,
+            ..
+        } => Some(transform.as_coeffs()),
+        _ => None,
+    })
 }
 
 #[test]
 fn splash_switch_samples_the_sprite_sheet_without_replacing_the_hit_box() {
     let mut ui = preview("switch--sakuga-splash");
-    let original = ui.find("Notifications").unwrap();
+    let original = ui.expect("Notifications");
     let rest = sprite_poses(&ui);
     assert_eq!(rest.len(), 1);
     ui.click_button("Notifications");
@@ -197,7 +193,7 @@ fn splash_switch_samples_the_sprite_sheet_without_replacing_the_hit_box() {
     let later = sprite_poses(&ui);
     assert_ne!(early, rest);
     assert_ne!(later, early);
-    let node = ui.find("Notifications").unwrap();
+    let node = ui.expect("Notifications");
     assert_eq!((node.id, node.bounds), (original.id, original.bounds));
     assert_eq!(node.states.checked, Some(SemanticToggleState::On));
 
@@ -205,7 +201,7 @@ fn splash_switch_samples_the_sprite_sheet_without_replacing_the_hit_box() {
     ui.advance(Duration::from_millis(450));
     assert_eq!(sprite_poses(&ui), rest);
     assert_eq!(
-        ui.find("Notifications").unwrap().states.checked,
+        ui.expect("Notifications").states.checked,
         Some(SemanticToggleState::Off)
     );
     assert!(!ui.frame_pending());
@@ -214,13 +210,13 @@ fn splash_switch_samples_the_sprite_sheet_without_replacing_the_hit_box() {
 #[test]
 fn impact_button_keeps_its_hit_box_and_retires_the_activation_artwork() {
     let mut ui = preview("button--sakuga-impact");
-    let initial = ui.find("Confirm").unwrap();
+    let initial = ui.expect("Confirm");
     assert!(sprite_poses(&ui).is_empty());
     ui.click_button("Confirm");
     ui.advance(Duration::from_millis(420));
     assert_eq!(sprite_poses(&ui).len(), 1);
     assert!(ui.has_text("✓"));
-    let active = ui.find("Confirm").unwrap();
+    let active = ui.expect("Confirm");
     assert_eq!((active.id, active.bounds), (initial.id, initial.bounds));
     ui.advance(Duration::from_millis(1500));
     assert!(sprite_poses(&ui).is_empty());
@@ -257,15 +253,12 @@ fn streak_toast_announces_once_and_supports_dismiss_and_timeout() {
 #[test]
 fn speed_slider_shows_the_release_artwork_without_moving_the_hit_box() {
     let mut ui = preview("slider--sakuga-speed");
-    let initial = ui.find("Volume").unwrap();
+    let initial = ui.expect("Volume");
     let [left, top, right, bottom] = initial.bounds;
     let send = |ui: &mut TreeTester<PreviewView>, phase, x| {
         ui.dispatch_event(UiEvent::mouse(
             phase,
-            Point {
-                x,
-                y: f64::from((top + bottom) * 0.5),
-            },
+            Point::new(x, f64::from((top + bottom) * 0.5)),
             Some(plico_renderer::PointerButton::Primary),
             u32::from(phase != PointerPhase::Up),
             Modifiers::empty(),
@@ -277,7 +270,7 @@ fn speed_slider_shows_the_release_artwork_without_moving_the_hit_box() {
     send(&mut ui, PointerPhase::Up, f64::from(right + 15.));
     ui.advance(Duration::from_millis(120));
     assert_eq!(sprite_poses(&ui).len(), 1);
-    let slider = ui.find("Volume").unwrap();
+    let slider = ui.expect("Volume");
     assert_eq!((slider.id, slider.bounds), (initial.id, initial.bounds));
     assert_eq!(slider.numeric_value, Some(100.));
     ui.advance(Duration::from_millis(850));
@@ -287,14 +280,14 @@ fn speed_slider_shows_the_release_artwork_without_moving_the_hit_box() {
 #[test]
 fn pop_radio_keeps_keyboard_selection_and_plays_activation_art() {
     let mut ui = preview("radio--sakuga-pop");
-    let medium = ui.find("Medium").unwrap();
+    let medium = ui.expect("Medium");
     key(&mut ui, "Tab");
-    assert_eq!(ui.semantics().focus, Some(ui.find("Small").unwrap().id));
+    ui.assert_focused(ui.expect("Small").id);
     key(&mut ui, "ArrowDown");
     ui.advance(Duration::from_millis(150));
-    assert_eq!(ui.semantics().focus, Some(medium.id));
+    ui.assert_focused(medium.id);
     assert_eq!(
-        ui.find("Medium").unwrap().states.checked,
+        ui.expect("Medium").states.checked,
         Some(SemanticToggleState::On)
     );
     assert_eq!(sprite_poses(&ui).len(), 1);
@@ -305,44 +298,44 @@ fn pop_radio_keeps_keyboard_selection_and_plays_activation_art() {
 #[test]
 fn stars_rating_animates_without_replacing_its_slider_and_clears_on_repeat() {
     let mut ui = preview("rating--sakuga-stars");
-    let initial = ui.find("Rating").unwrap();
+    let initial = ui.expect("Rating");
     assert_eq!(initial.numeric_value, Some(0.));
     let [_, top, right, bottom] = initial.bounds;
 
     ui.click_point(right - 10., (top + bottom) / 2.);
     ui.advance(Duration::from_millis(350));
-    let rated = ui.find("Rating").unwrap();
+    let rated = ui.expect("Rating");
     assert_eq!((rated.id, rated.bounds), (initial.id, initial.bounds));
     assert_eq!(rated.numeric_value, Some(5.));
     assert_eq!(sprite_poses(&ui).len(), 1);
 
     ui.click_point(right - 10., (top + bottom) / 2.);
-    assert_eq!(ui.find("Rating").unwrap().numeric_value, Some(0.));
+    assert_eq!(ui.expect("Rating").numeric_value, Some(0.));
     key(&mut ui, "ArrowRight");
-    assert_eq!(ui.find("Rating").unwrap().numeric_value, Some(1.));
+    assert_eq!(ui.expect("Rating").numeric_value, Some(1.));
 }
 
 #[test]
 fn dust_input_animates_focus_and_keeps_text_edits_when_motion_settles() {
     let mut ui = preview("text-input--sakuga-dust");
-    let input = ui.find("Message").unwrap();
+    let input = ui.expect("Message");
     key(&mut ui, "Tab");
-    assert_eq!(ui.semantics().focus, Some(input.id));
+    ui.assert_focused(input.id);
     assert!(ui.frame_pending());
     assert!(ui.settle_for(40, Duration::from_millis(16)));
 
     ui.type_text("hello");
     assert!(ui.frame_pending());
     ui.advance(Duration::from_millis(60));
-    let edited = ui.find("Message").unwrap();
+    let edited = ui.expect("Message");
     assert_eq!(edited.id, input.id);
     assert_eq!(edited.value.as_deref(), Some("hello"));
-    let dust_strokes = ui.scene.flattened().commands.iter().any(|command| {
+    let dust_strokes = ui.scene.any_command(|command| {
         matches!(command,
             PaintCommand::Stroke { brush: peniko::Brush::Solid(color), style, .. }
             if *color == peniko::Color::from_rgb8(0x5a, 0x4f, 0xd8) && (style.width - 1.08).abs() < 0.01)
     });
     assert!(dust_strokes);
     assert!(ui.settle_for(40, Duration::from_millis(16)));
-    assert_eq!(ui.find("Message").unwrap().bounds, input.bounds);
+    assert_eq!(ui.expect("Message").bounds, input.bounds);
 }

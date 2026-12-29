@@ -5,9 +5,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
             services_demo::Application::default(),
             service::TaskService::new(),
         ),
-        plico_desktop::WindowOptions::new()
-            .title("Plico · Task workspace")
-            .initial_inner_size(620, 520)
+        plico_desktop::WindowOptions::titled("Plico · Task workspace", 620, 520)
             .min_inner_size(520, 480),
         plico_desktop::DesktopServices::interactive(),
     )

@@ -98,10 +98,7 @@ impl Widget for PageWidget {
 
     fn taffy_style(&self) -> taffy::Style {
         if self.pose.hidden {
-            return taffy::Style {
-                display: taffy::Display::None,
-                ..Default::default()
-            };
+            return crate::style::hidden();
         }
         taffy::Style {
             position: taffy::Position::Absolute,
@@ -134,14 +131,7 @@ impl Widget for PageWidget {
                 &BoxStyle {
                     background: Some(Color::Surface),
                     elevation: self.pose.shadow.then_some(crate::Elevation {
-                        ambient: Some(plico::BoxShadow {
-                            offset_x: 0.,
-                            offset_y: 0.,
-                            blur: 16.,
-                            spread: 0.,
-                            opacity: 0.15,
-                            color: Color::Literal(0x000000),
-                        }),
+                        ambient: Some(plico::BoxShadow::new([0., 0.], 16., 0.15)),
                         contact: None,
                     }),
                     ..Default::default()
@@ -172,8 +162,7 @@ impl Widget for PageWidget {
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some(title) = &self.title {
-            node.role = SemanticRole::Group;
-            node.label = Some(title.clone());
+            node.set_role_and_label(SemanticRole::Group, title);
             node.states.focus_target = self.pose.active;
         }
     }
@@ -201,12 +190,8 @@ impl WidgetSpec for Page<'_> {
     fn update(self, widget: &mut PageWidget) -> (DirtyFlags, ()) {
         let old = std::mem::replace(&mut widget.pose, self.pose);
         let mut dirty = DirtyFlags::empty();
-        if old.hidden != self.pose.hidden {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if old.offset != self.pose.offset {
-            dirty |= DirtyFlags::PLACEMENT;
-        }
+        dirty |= DirtyFlags::LAYOUT_PAINT.only_if(old.hidden != self.pose.hidden);
+        dirty |= DirtyFlags::PLACEMENT.only_if(old.offset != self.pose.offset);
         if old.opacity != self.pose.opacity
             || old.stacked != self.pose.stacked
             || old.shadow != self.pose.shadow
@@ -218,9 +203,7 @@ impl WidgetSpec for Page<'_> {
             widget.title = self.title.map(str::to_owned);
             dirty |= DirtyFlags::ACCESS;
         }
-        if old.active != self.pose.active {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::ACCESS.only_if(old.active != self.pose.active);
         (dirty, ())
     }
 }

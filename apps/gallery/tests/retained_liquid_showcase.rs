@@ -1,11 +1,11 @@
 mod support;
-use support::{center, mount};
+use support::mount;
 
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
-use plico_tree::{Size, TreeTester};
+use plico_renderer::{SemanticAction, SemanticRole};
+use plico_tree::TreeTester;
 
 #[path = "retained_liquid_showcase/autoplay.rs"]
 mod autoplay;
@@ -24,8 +24,7 @@ fn gallery(page: Page) -> TreeTester<RetainedGallery> {
 #[test]
 fn large_exhibition_mounts_original_specimens() {
     let mut ui = gallery(Page::LiquidGlass);
-    assert!(ui.has_text("Glass that bends the page."));
-    assert!(ui.has_text("Istanbul"));
+    ui.assert_texts(&["Glass that bends the page.", "Istanbul"]);
     ui.activate(SemanticRole::Button, "Play");
     assert!(ui.find("Pause").is_some());
     ui.activate(SemanticRole::Button, "Deploy to production");
@@ -69,15 +68,13 @@ fn centered_showcase_panels_throw_in_opposite_directions_then_return_to_the_trig
         ui.advance(Duration::from_millis(144));
         let (growing, expanded) = morph_face(&ui).expect("morphing panel");
         assert!(expanded && growing[3] - growing[1] > anchor[3] - anchor[1] + 24.);
-        assert!(ui.scene.flattened().commands.iter().any(|command| {
-            matches!(
-                command,
-                PaintCommand::PushLayer {
-                    filter: Some(_),
-                    ..
-                }
-            )
-        }));
+        plico_renderer::assert_draws!(
+            ui.scene,
+            PaintCommand::PushLayer {
+                filter: Some(_),
+                ..
+            }
+        );
 
         ui.advance(Duration::from_millis(1150));
         let (settled, _) = morph_face(&ui).unwrap();
@@ -100,16 +97,16 @@ fn bounds(ui: &TreeTester<RetainedGallery>, role: SemanticRole, label: &str) -> 
 }
 
 fn tap(ui: &mut TreeTester<RetainedGallery>, bounds: [f32; 4]) {
-    let point = center(bounds);
+    let point = plico_renderer::Point::center_of(bounds);
     for event in plico_renderer::UiEvent::click(point) {
-        assert!(ui.source.dispatch(&mut ui.text, event).handled);
+        ui.dispatch_without_frame(event).assert_handled();
     }
     ui.frame();
 }
 
 fn morph_face(ui: &TreeTester<RetainedGallery>) -> Option<([f32; 4], bool)> {
     use plico_renderer::PaintCommand;
-    ui.scene.flattened().commands.iter().find_map(|command| {
+    ui.scene.find_command_map(|command| {
         let PaintCommand::Shader { effect, transform } = command else {
             return None;
         };
@@ -139,8 +136,7 @@ fn exhibition_places_glass_choices_and_reuses_four_distinct_menu_commands() {
     let express = bounds(&ui, SemanticRole::Option, "Express");
     assert!((express[3] - express[1] - 40.).abs() < 1.);
     assert!(
-        ui.semantics()
-            .expect_node(SemanticRole::Option, "Pickup (closed today)")
+        ui.node(SemanticRole::Option, "Pickup (closed today)")
             .disabled
     );
     tap(&mut ui, express);
@@ -182,7 +178,7 @@ fn exhibition_places_glass_choices_and_reuses_four_distinct_menu_commands() {
 
 fn stretched_face(ui: &TreeTester<RetainedGallery>) -> Option<(f32, f32)> {
     use plico_renderer::PaintCommand;
-    ui.scene.flattened().commands.iter().find_map(|command| {
+    ui.scene.find_command_map(|command| {
         let PaintCommand::Shader { effect, transform } = command else {
             return None;
         };
@@ -198,9 +194,10 @@ fn stretched_face(ui: &TreeTester<RetainedGallery>) -> Option<(f32, f32)> {
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
 #[plico_test::gpu]
-fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu() {
+fn showcase_renders_centered_morph_and_staggered_rows_through_wgpu(
+    mut renderer: plico_wgpu::Renderer,
+) {
     let mut ui = gallery(Page::LiquidGlassShowcase);
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     let mut render = |ui: &TreeTester<RetainedGallery>| {
         renderer
             .render_scene(&ui.scene, [1920, 1750], [1.; 4], false)
@@ -256,58 +253,41 @@ fn liquid_gpu_frame_budget() {
 
 #[cfg(feature = "wgpu")]
 #[plico_test::gpu]
-fn matched_surface_handoff_keeps_pixels_on_reversal() {
+fn matched_surface_handoff_keeps_pixels_on_reversal(mut renderer: plico_wgpu::Renderer) {
     use plico_tree::prelude::*;
-    struct Surface(bool);
-    impl TreeView for Surface {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            row()
-                .size_full()
-                .key(self.0)
-                .background(Color::Literal(0x204060))
-                .show(ui, |ui| {
-                    let panel = column()
-                        .absolute(10., 10.)
-                        .size(100., 60.)
-                        .matched_geometry(42)
-                        .animate_layout(Animation::tween(
-                            Duration::from_millis(200),
-                            Easing::Linear,
-                        ));
-                    let panel = if self.0 {
-                        panel.radius(24.).material(LiquidGlass::default())
-                    } else {
-                        panel.radius(4.).background(Color::Literal(0xff8844))
-                    };
-                    panel.show(ui, |_| {});
-                });
-        }
+    #[rustfmt::skip]
+    fn show(alternate: &mut bool, ui: &mut Ui<'_>) {
+        row().size_full().key(*alternate).background(Color::Literal(0x204060)).show(ui, |ui| {
+            let panel = column().absolute(10., 10.).size(100., 60.).matched_geometry(42)
+                .animate_layout(Animation::tween(Duration::from_millis(200), Easing::Linear));
+            let panel = if *alternate {
+                panel.radius(24.).material(LiquidGlass::default())
+            } else {
+                panel.radius(4.).background(Color::Literal(0xff8844))
+            };
+            panel.show(ui, |_| {});
+        });
     }
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
-    let mut draw = |ui: &TreeTester<Surface>| {
+    let mut draw = |ui: &TreeTester<plico_tree::testing::TestState<bool>>| {
         renderer
             .render_scene(&ui.scene, [120, 80], [1.; 4], false)
             .unwrap()
     };
-    let mut ui = TreeTester::with_viewport(Surface(false), Size::new(120., 80.));
+    let mut ui = TreeTester::render_with((120., 80.), false, show);
     let solid = draw(&ui);
-    ui.source.update(|v| v.0 = true);
-    ui.frame();
+    ui.set_model(true);
     assert!(draw(&ui) == solid, "first frame differs from solid panel");
     ui.advance(Duration::from_millis(100));
     let midpoint = draw(&ui);
     assert!(solid != midpoint);
-    ui.source.update(|v| v.0 = false);
-    ui.frame();
+    ui.set_model(false);
     assert!(draw(&ui) == midpoint, "material jumped on reversal");
     ui.advance(Duration::from_millis(200));
     assert!(draw(&ui) == solid, "last frame differs from solid panel");
-    ui.source.update(|v| v.0 = true);
-    ui.frame();
+    ui.set_model(true);
     ui.advance(Duration::from_millis(200));
     let glass = draw(&ui);
     assert!(glass != solid && glass != midpoint);
-    ui.source.update(|v| v.0 = false);
-    ui.frame();
+    ui.set_model(false);
     assert!(draw(&ui) == glass, "first frame differs from glass panel");
 }

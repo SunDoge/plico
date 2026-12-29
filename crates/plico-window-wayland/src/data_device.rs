@@ -127,15 +127,10 @@ struct OfferData {
     action: Option<DndAction>,
 }
 
-impl Dispatch<WlDataOffer, Mutex<OfferData>> for State {
-    fn event(
-        state: &mut Self,
-        offer: &WlDataOffer,
-        event: wl_data_offer::Event,
-        data: &Mutex<OfferData>,
-        _: &Connection,
-        _: &Queue,
-    ) {
+wayland_event!(
+    WlDataOffer,
+    Mutex<OfferData>,
+    |state, offer, event, data, _| {
         match event {
             wl_data_offer::Event::Offer { mime_type } => data.lock().unwrap().types.push(mime_type),
             wl_data_offer::Event::Action {
@@ -149,7 +144,7 @@ impl Dispatch<WlDataOffer, Mutex<OfferData>> for State {
             _ => {}
         }
     }
-}
+);
 
 impl Dispatch<WlDataDevice, ()> for State {
     wayland_client::event_created_child!(State, WlDataDevice, [

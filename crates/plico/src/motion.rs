@@ -33,13 +33,7 @@ pub struct Animation {
 
 impl Default for Animation {
     fn default() -> Self {
-        Self {
-            duration: Duration::ZERO,
-            ease: Easing::EaseOut,
-            spring: SpringOptions::default(),
-            delay: Duration::ZERO,
-            non_motion: false,
-        }
+        Self::spring(SpringOptions::default())
     }
 }
 
@@ -51,14 +45,16 @@ impl Animation {
         delay: Duration::ZERO,
         non_motion: false,
     };
-    pub const SNAPPY: Self = Self {
-        spring: SpringOptions::SNAPPY,
-        ..Self::SMOOTH
-    };
-    pub const BOUNCY: Self = Self {
-        spring: SpringOptions::BOUNCY,
-        ..Self::SMOOTH
-    };
+    pub const SNAPPY: Self = Self::spring(SpringOptions::SNAPPY);
+    pub const BOUNCY: Self = Self::spring(SpringOptions::BOUNCY);
+
+    /// Use the same spring for presentation, layout or an animated value.
+    pub const fn spring(spring: SpringOptions) -> Self {
+        Self {
+            spring,
+            ..Self::SMOOTH
+        }
+    }
 
     pub const fn tween(duration: Duration, ease: Easing) -> Self {
         Self {
@@ -76,7 +72,7 @@ impl Animation {
 }
 
 /// Perceptual or physical parameters for an analytic damped spring.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SpringOptions {
     /// Perceived undamped period. Defaults to 500 ms when zero.
     pub duration: Duration,
@@ -96,10 +92,7 @@ pub struct SpringOptions {
 
 impl SpringOptions {
     /// MyGO's default spring for replacing text, icons and images.
-    pub const CONTENT_REPLACEMENT: Self = Self {
-        duration: Duration::from_millis(350),
-        ..Self::SMOOTH
-    };
+    pub const CONTENT_REPLACEMENT: Self = Self::perceptual(Duration::from_millis(350), 0.);
     pub const SMOOTH: Self = Self {
         duration: Duration::from_millis(500),
         bounce: 0.,
@@ -117,6 +110,25 @@ impl SpringOptions {
         bounce: 0.3,
         ..Self::SMOOTH
     };
+
+    /// Specify a period and overshoot without mixing physical and perceptual settings.
+    pub const fn perceptual(duration: Duration, bounce: f64) -> Self {
+        Self {
+            duration,
+            bounce,
+            ..Self::SMOOTH
+        }
+    }
+
+    /// A unit-mass spring. Clear the default period so the solver uses the supplied coefficients.
+    pub const fn physical(stiffness: f64, damping: f64) -> Self {
+        Self {
+            duration: Duration::ZERO,
+            stiffness,
+            damping,
+            ..Self::SMOOTH
+        }
+    }
 
     /// Resolve perceptual settings to physical parameters for the shared solver.
     ///
@@ -229,20 +241,6 @@ impl SpringOptions {
     }
 }
 
-impl Default for SpringOptions {
-    fn default() -> Self {
-        Self {
-            duration: Duration::ZERO,
-            bounce: 0.,
-            mass: 0.,
-            stiffness: 0.,
-            damping: 0.,
-            precision: 0.,
-            velocity: 0.,
-        }
-    }
-}
-
 /// Physical coefficients of an analytic damped oscillator.
 ///
 /// Pass coefficients directly to retained motion, or use
@@ -304,25 +302,25 @@ pub struct ValueChannel {
     ease: Easing,
     spring: SpringPhysics,
     pending: Option<Pending>,
-    jumped: bool,
 }
 
 impl ValueChannel {
-    pub fn new(value: f32, now: Duration) -> Self {
+    /// Start at rest. The first sample that changes the target starts the clock,
+    /// even if the widget has been mounted for a long time.
+    pub fn new(value: f32) -> Self {
         Self {
             value: f64::from(value),
             velocity: 0.,
             target: f64::from(value),
-            at: now,
+            at: Duration::ZERO,
             moving: false,
             curve: false,
             from: f64::from(value),
-            started_at: now,
+            started_at: Duration::ZERO,
             duration: Duration::ZERO,
             ease: Easing::EaseOut,
             spring: SpringOptions::default().physics(),
             pending: None,
-            jumped: false,
         }
     }
 
@@ -330,7 +328,7 @@ impl ValueChannel {
     /// momentum and any scheduled target.
     pub fn map_range(mut self, start: f32, end: f32) -> Self {
         if start == end {
-            return Self::new(start, self.at);
+            return Self::new(start);
         }
         let start = f64::from(start);
         let span = f64::from(end) - start;
@@ -349,6 +347,11 @@ impl ValueChannel {
             }
         }
         self
+    }
+
+    /// The last sampled value, without advancing the channel or changing its target.
+    pub fn value(&self) -> f32 {
+        self.value as f32
     }
 
     pub fn sample(
@@ -385,7 +388,7 @@ impl ValueChannel {
         {
             self.spring = animation.spring.physics();
         }
-        (self.value as f32, self.moving || self.pending.is_some())
+        (self.value(), self.active())
     }
 
     pub(crate) fn active(self) -> bool {
@@ -408,13 +411,11 @@ impl ValueChannel {
         self.at = now;
         self.moving = false;
         self.pending = None;
-        self.jumped = false;
     }
 
     fn retarget(&mut self, target: f64, animation: Animation) {
         self.target = target;
         self.moving = true;
-        self.jumped = false;
         if animation.duration.is_zero() {
             self.curve = false;
             self.spring = animation.spring.physics();
@@ -567,8 +568,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn delay_starts_when_the_target_changes_even_after_a_long_idle() {
+        let ms = Duration::from_millis;
+        let motion = Animation {
+            delay: ms(50),
+            ..Animation::tween(ms(200), Easing::Linear)
+        };
+        let mut channel = ValueChannel::new(10.);
+        let at = Duration::from_secs(600);
+        assert_eq!(channel.sample(at, 20., motion, false), (10., true));
+        assert_eq!(channel.sample(at + ms(50), 20., motion, false), (10., true));
+        assert_eq!(
+            channel.sample(at + ms(150), 20., motion, false),
+            (15., true)
+        );
+        assert_eq!(
+            channel.sample(at + ms(151), 30., motion, true),
+            (30., false)
+        );
+    }
+
+    #[test]
     fn analytic_spring_is_independent_of_frame_partitioning() {
-        let mut one = ValueChannel::new(0., Duration::ZERO);
+        let mut one = ValueChannel::new(0.);
         let mut split = one;
         one.sample(Duration::ZERO, 100., Animation::BOUNCY, false);
         split.sample(Duration::ZERO, 100., Animation::BOUNCY, false);
@@ -590,16 +612,9 @@ mod tests {
     #[test]
     fn a_spring_cannot_come_to_rest_only_on_one_frame_schedule() {
         let ms = Duration::from_millis;
-        let options = SpringOptions {
-            duration: ms(350),
-            bounce: 0.6,
-            ..SpringOptions::default()
-        };
-        let animation = Animation {
-            spring: options,
-            ..Animation::SMOOTH
-        };
-        let mut continuous = ValueChannel::new(0., Duration::ZERO);
+        let options = SpringOptions::perceptual(ms(350), 0.6);
+        let animation = Animation::spring(options);
+        let mut continuous = ValueChannel::new(0.);
         continuous.sample(Duration::ZERO, 1., animation, false);
         let mut skipped_frame = continuous;
 
@@ -623,7 +638,7 @@ mod tests {
     #[test]
     fn retarget_between_frames_preserves_the_sampled_position_and_velocity() {
         let ms = Duration::from_millis;
-        let mut channel = ValueChannel::new(0., Duration::ZERO);
+        let mut channel = ValueChannel::new(0.);
         channel.sample(Duration::ZERO, 100., Animation::SMOOTH, false);
         channel.sample(ms(120), 100., Animation::SMOOTH, false);
         let mut uninterrupted = channel;
@@ -645,7 +660,7 @@ mod tests {
     fn public_spring_sampling_matches_the_retained_channel() {
         let options = SpringOptions::BOUNCY;
         let elapsed = Duration::from_millis(360);
-        let mut channel = ValueChannel::new(0., Duration::ZERO);
+        let mut channel = ValueChannel::new(0.);
         channel.sample(Duration::ZERO, 1., Animation::BOUNCY, false);
         let retained = channel.sample(elapsed, 1., Animation::BOUNCY, false).0;
         let sampled = options.progress(elapsed);

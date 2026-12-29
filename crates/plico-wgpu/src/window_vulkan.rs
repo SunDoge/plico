@@ -1,12 +1,10 @@
-//! Preserved images for private Wayland Vulkan windows. Like GDK 4.18.6
+//! Preserved images for private Linux Vulkan windows. Like GDK 4.18.6
 //! (gdkvulkancontext.c), disable clipping and repair each image separately.
 //! wgpu owns rendering and transitions, but never configures this surface
 //! while the native swapchain is live.
+use super::presentation::{Images, SwapImage};
 use super::{WgpuWindow, WindowDevice};
-use crate::{
-    Result,
-    scene::{SceneFramePlan, image_history::ImageHistory},
-};
+use crate::{Result, scene::SceneFramePlan};
 use ash::{khr::swapchain, vk};
 use std::sync::Arc;
 use wgpu::hal::api::Vulkan;
@@ -35,22 +33,13 @@ impl Drop for Owner {
 }
 
 // A view belongs to one imported image, not to the frame that acquired it.
-// Some images only receive copies before the next resize and need no view.
-struct SwapImage {
-    view: Option<wgpu::TextureView>,
-    texture: wgpu::Texture,
-}
-
 pub(super) struct Swap {
-    history: ImageHistory,
     incremental_present: bool,
-    #[cfg(test)]
-    pub(super) capture: Option<(crate::readback::Layout, wgpu::Buffer)>,
     // Acquisition starts before we know the image index. Rotate by frame,
     // independently of the presentation semaphores indexed by image.
     frame: usize,
     consumed: Vec<Option<wgpu::SubmissionIndex>>,
-    images: Vec<SwapImage>,
+    pub(super) images: Images,
     owner: Arc<Owner>,
     queue: vk::Queue,
     device: wgpu::Device,
@@ -59,7 +48,7 @@ pub(super) struct Swap {
 impl Drop for Swap {
     fn drop(&mut self) {
         // Drain before reusing this native surface with another swapchain.
-        self.images.clear();
+        self.images.buffers.clear();
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 }
@@ -67,7 +56,10 @@ impl Drop for Swap {
 impl Swap {
     #[cfg(all(test, feature = "window", not(feature = "recording")))]
     pub(super) fn cached_views(&self) -> impl Iterator<Item = &wgpu::TextureView> {
-        self.images.iter().filter_map(|image| image.view.as_ref())
+        self.images
+            .buffers
+            .iter()
+            .filter_map(|image| image.view.as_ref())
     }
 
     pub(super) fn new(
@@ -76,11 +68,23 @@ impl Swap {
         cfg: &wgpu::SurfaceConfiguration,
         old: Option<&Self>,
     ) -> Option<Self> {
-        if cfg.format != wgpu::TextureFormat::Rgba8Unorm
-            || !cfg.usage.contains(wgpu::TextureUsages::COPY_DST)
-        {
-            return None;
-        }
+        let format = match cfg.format {
+            wgpu::TextureFormat::Rgba8Unorm
+                if cfg.usage.contains(wgpu::TextureUsages::COPY_DST) =>
+            {
+                vk::Format::R8G8B8A8_UNORM
+            }
+            wgpu::TextureFormat::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
+            _ => return None,
+        };
+        let alpha = match cfg.alpha_mode {
+            wgpu::CompositeAlphaMode::Auto | wgpu::CompositeAlphaMode::Opaque => {
+                vk::CompositeAlphaFlagsKHR::OPAQUE
+            }
+            wgpu::CompositeAlphaMode::PreMultiplied => vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED,
+            wgpu::CompositeAlphaMode::Inherit => vk::CompositeAlphaFlagsKHR::INHERIT,
+            _ => return None,
+        };
         let dev = &gpu.device;
         // SAFETY: the pool chose a presentation-capable device from this
         // instance. No wgpu acquisition, configuration or exported queue can
@@ -103,7 +107,7 @@ impl Swap {
             let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_DST;
             #[cfg(test)]
             let usage = usage | vk::ImageUsageFlags::TRANSFER_SRC;
-            let format = vk::Format::R8G8B8A8_UNORM;
+
             let space = vk::ColorSpaceKHR::SRGB_NONLINEAR;
             let present_mode = match cfg.present_mode {
                 wgpu::PresentMode::Mailbox => vk::PresentModeKHR::MAILBOX,
@@ -111,9 +115,7 @@ impl Swap {
                 _ => return None,
             };
             if !caps.supported_usage_flags.contains(usage)
-                || !caps
-                    .supported_composite_alpha
-                    .contains(vk::CompositeAlphaFlagsKHR::OPAQUE)
+                || !caps.supported_composite_alpha.contains(alpha)
                 || (caps.current_extent.width != u32::MAX && extent != caps.current_extent)
                 || !(caps.min_image_extent.width..=caps.max_image_extent.width).contains(&cfg.width)
                 || !(caps.min_image_extent.height..=caps.max_image_extent.height)
@@ -140,7 +142,7 @@ impl Swap {
                 .image_array_layers(1)
                 .image_usage(usage)
                 .pre_transform(caps.current_transform)
-                .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
+                .composite_alpha(alpha)
                 .present_mode(present_mode)
                 .clipped(false);
             let swap = loader.create_swapchain(&create, None).ok()?;
@@ -167,34 +169,19 @@ impl Swap {
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST;
             #[cfg(test)]
             let image_usage = image_usage | wgpu::TextureUsages::COPY_SRC;
-            let desc = wgpu::TextureDescriptor {
-                label: Some("Plico preserved Wayland image"),
+            let desc = crate::texture::descriptor_2d(
+                Some("Plico preserved Vulkan image"),
                 size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: cfg.format,
-                usage: image_usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            };
+                1,
+                cfg.format,
+                image_usage,
+            );
             let hal_usage = wgpu::TextureUses::COLOR_TARGET
                 | wgpu::TextureUses::PRESENT
                 | wgpu::TextureUses::COPY_DST;
             #[cfg(test)]
             let hal_usage = hal_usage | wgpu::TextureUses::COPY_SRC;
-            let haldesc = wgpu::hal::TextureDescriptor {
-                label: desc.label,
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: desc.dimension,
-                format: desc.format,
-                usage: hal_usage,
-                memory_flags: wgpu::hal::MemoryFlags::empty(),
-                texture_binding_view_dimension: None,
-                view_formats: Vec::new(),
-            };
+            let haldesc = crate::texture::hal_descriptor(&desc, hal_usage);
             let incremental_present = d
                 .enabled_device_extensions()
                 .contains(&ash::khr::incremental_present::NAME);
@@ -226,16 +213,13 @@ impl Swap {
                     ),
                 })
                 .collect();
-            tracing::debug!("using preserved Wayland Vulkan images");
+            tracing::debug!("using preserved Vulkan images");
             Some(Self {
-                history: Default::default(),
                 incremental_present,
-                #[cfg(test)]
-                capture: None,
                 frame: 0,
                 consumed: vec![None; owner.acquires.len()],
                 queue,
-                images,
+                images: Images::new(images),
                 owner,
                 device: dev.clone(),
             })
@@ -259,7 +243,7 @@ impl Swap {
         let mut rects = [vk::RectLayerKHR::default(); 8];
         let region;
         let mut regions;
-        if self.incremental_present && self.history.has_baseline() {
+        if self.incremental_present && self.images.history.has_baseline() {
             let mut hints = [wgpu::Rect::default(); 8];
             let damage = present_rects(renderer.presentation_damage(&mut hints), &mut rects);
             if !damage.is_empty() {
@@ -343,14 +327,7 @@ impl WgpuWindow {
         mut plan: SceneFramePlan,
         initial: bool,
     ) -> Result<bool> {
-        let primed = if initial {
-            let encoder = self.renderer.prime_scene_plan(plan.clone())?;
-            self.initial_frame_ready = true;
-            self.window.show();
-            Some(encoder)
-        } else {
-            None
-        };
+        let primed = self.prime_preserved(&plan, initial)?;
         let swap = self.swap.as_mut().unwrap();
         #[cfg(feature = "profiling")]
         let started = self.probe.map(|_| std::time::Instant::now());
@@ -367,51 +344,14 @@ impl WgpuWindow {
             self.timings.acquire_ms = Some(started.elapsed().as_secs_f64() * 1e3);
         }
         let slot = index as usize;
-        let image = &mut swap.images[slot];
-        let texture = &image.texture;
-        let direct = !initial && plan.supports_preserved_target();
-        let mut encoder = if direct {
-            let repaired = swap.history.repair(slot, &plan);
-            let view = image
-                .view
-                .get_or_insert_with(|| texture.create_view(&Default::default()));
-            self.renderer.encode_scene_target(
-                &repaired,
-                Some(crate::renderer::Drawable {
-                    view,
-                    updates: None,
-                    preserved: true,
-                }),
-            )?
-        } else {
-            // Backdrop reads need a sampleable target, not a new swapchain.
-            // Direct frames may have changed arbitrary parts of the window
-            // since the last offscreen draw, across multiple image rotations.
-            let mut encoder = if let Some(encoder) = primed {
-                encoder
-            } else {
-                if self.direct_frame.is_some() {
-                    plan.require_full_redraw();
-                }
-                self.renderer.encode_scene_target(&plan, None)?
-            };
-            self.renderer.encode_present_copy(&mut encoder, texture);
-            encoder
-        };
-        // Unlike read_retained_rgba, sample the actual acquired image
-        // before presentation, including pixels preserved from older frames.
-        #[cfg(test)]
-        if let Some((layout, buffer)) = &swap.capture {
-            layout.copy(&mut encoder, texture, buffer);
-        }
-        encoder.transition_resources(
-            std::iter::empty(),
-            std::iter::once(wgpu::TextureTransition {
-                texture,
-                selector: None,
-                state: wgpu::TextureUses::PRESENT,
-            }),
-        );
+        let (encoder, direct) = swap.images.encode(
+            &mut self.renderer,
+            slot,
+            &mut plan,
+            self.direct_frame.is_some(),
+            primed,
+            &mut |_| {},
+        )?;
         let o = &swap.owner;
         let sem = o.signals[slot];
         let pending = PendingSync {
@@ -432,7 +372,9 @@ impl WgpuWindow {
         drop(pending);
         swap.consumed[swap.frame] = submitted;
         swap.frame = (swap.frame + 1) % swap.consumed.len();
+        #[cfg(feature = "wayland-presentation")]
         self.flights.submitted(&self.device.queue);
+        #[cfg(feature = "wayland-presentation")]
         if let Some(feedback) = &mut self.feedback {
             feedback.request(
                 #[cfg(feature = "profiling")]
@@ -450,9 +392,7 @@ impl WgpuWindow {
         if let Err(error) = result {
             return self.retire_preserved(Some(error));
         }
-        swap.history.presented(slot, &mut plan);
-        self.retained_size = Some([self.config.width, self.config.height]);
-        self.direct_frame = direct.then_some(plan);
+        self.finish_preserved(slot, plan, direct);
         Ok(true)
     }
 }

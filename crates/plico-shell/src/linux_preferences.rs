@@ -237,7 +237,7 @@ fn watch(service: Weak<Service>, destination: String) -> zbus::Result<()> {
     // Build the async-io connection inside our own worker, even when another
     // application dependency also enables zbus's Tokio feature.
     futures_lite::future::block_on(async {
-        let connection = zbus::Connection::session().await?;
+        let connection = Connection::session().await?;
         if let Some(owner) = service.upgrade() {
             *owner.connection.lock().unwrap() = Some(connection.clone());
         } else {
@@ -247,7 +247,7 @@ fn watch(service: Weak<Service>, destination: String) -> zbus::Result<()> {
     })
 }
 fn read_settings(
-    connection: zbus::Connection,
+    connection: Connection,
     destination: String,
 ) -> futures_util::future::BoxFuture<'static, zbus::Result<(Settings, String)>> {
     use futures_util::FutureExt;
@@ -267,15 +267,14 @@ fn read_settings(
         let sender = reply
             .header()
             .sender()
-            .map(|name| name.to_string())
-            .unwrap_or_default();
+            .map_or_default(|name| name.to_string());
         Ok((reply.body().deserialize()?, sender))
     }
     .boxed()
 }
 async fn watch_async(
     service: Weak<Service>,
-    connection: zbus::Connection,
+    connection: Connection,
     destination: String,
 ) -> zbus::Result<()> {
     use futures_util::{FutureExt, StreamExt};
@@ -478,7 +477,7 @@ mod tests {
             #[cfg(test)]
             observer_ready: AtomicBool::new(false),
             #[cfg(test)]
-            settings_seen: std::sync::atomic::AtomicUsize::new(0),
+            settings_seen: AtomicUsize::new(0),
         });
         let wakes = Arc::new(AtomicUsize::new(0));
         let count = wakes.clone();

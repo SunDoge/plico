@@ -95,7 +95,7 @@ fn lost_focus_discards_composition_and_clipboard_uses_selection() {
     e.focus_changed(true);
     let mut tcx = TextContext::new();
     prepare(&mut e, &mut tcx);
-    assert_eq!(e.ime_state().unwrap().selection_utf16, 0..5);
+    assert_eq!(e.ime_state().unwrap().input.selection_utf16, 0..5);
     e.handle_event(&UiEvent::ime_preedit("临时", None));
     e.focus_changed(false);
     assert!(e.ime_state().is_none());
@@ -111,13 +111,7 @@ fn click_hit_testing_uses_shaped_positions_after_edit_without_paint() {
     prepare(&mut e, &mut tcx);
     e.handle_event(&UiEvent::TextInput("XYZ".into()));
     e.prepare_for_event(&mut tcx);
-    e.handle_event(&UiEvent::mouse(
-        PointerPhase::Down,
-        Point { x: 60., y: 15. },
-        Some(PointerButton::Primary),
-        1,
-        Modifiers::empty(),
-    ));
+    e.handle_event(&PointerButton::Primary.at(PointerPhase::Down, Point::new(60., 15.)));
     assert_eq!(s.selection(), [0, 0]);
     e.handle_event(&UiEvent::TextInput("!".into()));
     assert_eq!(s.text(), "!XYZabc世界");
@@ -196,18 +190,21 @@ fn native_queries_bound_context_and_preserve_absolute_composition_offsets() {
     prepare(&mut editor, &mut TextContext::new());
     editor.handle_event(&UiEvent::ime_preedit("😀拼", Some((7, 4))));
     let snapshot = editor.ime_state().unwrap();
-    assert!(snapshot.surrounding_text.len() < 4000);
+    assert!(snapshot.input.surrounding_text.len() < 4000);
     assert_eq!(
-        &snapshot.surrounding_text[snapshot.surrounding_cursor..],
+        &snapshot.input.surrounding_text[snapshot.input.surrounding_cursor..],
         "右"
     );
-    assert_eq!(snapshot.selection_utf16, base + 2..base + 3);
-    assert!(snapshot.selection_reversed);
-    assert_eq!(snapshot.marked_range_utf16, Some(base..base + 3));
+    assert_eq!(snapshot.input.selection_utf16, base + 2..base + 3);
+    assert!(snapshot.input.selection_reversed);
+    assert_eq!(snapshot.input.marked_range_utf16, Some(base..base + 3));
     let result = editor.ime_query_text(base + 1..base + 3).unwrap();
     assert_eq!(result.value, "😀拼");
     assert_eq!(result.actual_range, Some(base..base + 3));
-    assert_eq!(editor.ime_text_for_range(0..3).as_deref(), Some("左😀"));
+    assert_eq!(
+        editor.ime_query_text(0..3).map(|r| r.value).as_deref(),
+        Some("左😀")
+    );
 }
 
 #[test]
@@ -222,24 +219,24 @@ fn ime_geometry_uses_visible_lines_and_virtual_utf16_offsets() {
     prepare(&mut editor, &mut text);
     editor.handle_event(&UiEvent::ime_preedit("😀拼", Some((4, 4))));
     editor.prepare_for_event(&mut text);
-    assert!(editor.ime_bounds_for_range(0..1).is_none());
+    assert!(editor.ime_query_bounds(0..1).is_none());
     let mark = editor.ime_query_bounds(start + 1..start + 3).unwrap();
     assert_eq!(mark.actual_range, Some(start..start + 3));
     assert!(mark.value[2] - mark.value[0] > 1.);
     for offset in [start, start + 2, start + 3] {
-        let [x, y, _, bottom] = editor.ime_bounds_for_range(offset..offset).unwrap();
+        let [x, y, _, bottom] = editor.ime_query_bounds(offset..offset).unwrap().value;
         assert_eq!(
-            editor.ime_character_index_for_point(Point {
-                x: f64::from(x + 0.1),
-                y: f64::from((y + bottom) * 0.5)
-            }),
+            editor.ime_character_index_for_point(Point::new(
+                f64::from(x + 0.1),
+                f64::from((y + bottom) * 0.5)
+            )),
             Some(offset)
         );
     }
     let cross = editor.ime_query_bounds(start..start + 5).unwrap();
     assert_eq!(cross.actual_range, Some(start..start));
     state.insert("different");
-    assert!(editor.ime_bounds_for_range(start..start + 1).is_none());
+    assert!(editor.ime_query_bounds(start..start + 1).is_none());
 }
 
 #[test]
@@ -271,7 +268,7 @@ fn overview_scroll_drag_semantic_revision_and_pinned_header() {
     let pointer = |phase, y| {
         UiEvent::mouse(
             phase,
-            Point { x: 570., y },
+            Point::new(570., y),
             Some(PointerButton::Primary),
             1,
             Modifiers::empty(),

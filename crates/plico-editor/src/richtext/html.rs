@@ -38,11 +38,7 @@ impl Text {
 }
 
 fn quote_depth(style: &ParagraphStyle) -> u8 {
-    if style.quote {
-        style.quote_depth.max(1)
-    } else {
-        0
-    }
+    style.effective_quote_depth()
 }
 
 fn write_blocks(html: &mut String, mut paragraphs: &[&Paragraph], quote: u8, theme: Theme) {
@@ -389,11 +385,7 @@ impl Import {
             }
             "ul" | "ol" => {
                 self.flush();
-                self.lists.push(if tag == "ol" {
-                    ListKind::Numbers
-                } else {
-                    ListKind::Bullets
-                });
+                self.lists.push(ListKind::ordered(tag == "ol"));
                 self.children(node, &run, depth);
                 self.lists.pop();
                 self.flush();

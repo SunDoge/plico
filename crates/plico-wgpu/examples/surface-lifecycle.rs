@@ -6,7 +6,7 @@ mod memory;
 use kurbo::Rect;
 use peniko::Color;
 use plico_renderer::{Scene, WakeCallback};
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(desktop_target)]
 use plico_wgpu::SurfaceHost;
 use plico_wgpu::WgpuWindow;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -24,7 +24,7 @@ use std::{
 #[cfg(target_os = "linux")]
 #[path = "surface-lifecycle/x11.rs"]
 mod x11;
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(desktop_target))]
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -69,7 +69,7 @@ impl Phase {
     }
 }
 struct Native {
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    #[cfg(not(desktop_target))]
     window: Arc<dyn Window>,
     #[cfg(target_os = "linux")]
     window: Arc<x11::Drawable>,
@@ -83,14 +83,14 @@ struct Native {
 }
 impl Native {
     fn request_redraw(&self) {
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        #[cfg(not(desktop_target))]
         self.window.request_redraw();
     }
     fn request_resize(&mut self, width: f64, height: f64) {
         let before = self.window.surface_size();
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         let result = self.driver.resize(self.key, width as u32, height as u32);
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        #[cfg(not(desktop_target))]
         let result = self
             .window
             .request_surface_size(LogicalSize::new(width, height).into());
@@ -177,7 +177,7 @@ impl Probe {
                 memory::report("initial")?;
                 self.phase = Phase::Warmup;
                 self.warmup_start = Some(Instant::now());
-                #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+                #[cfg(not(desktop_target))]
                 native.window.focus_window();
                 native.request_redraw();
             }
@@ -240,7 +240,7 @@ impl Probe {
                 }
                 self.phase = Phase::Hidden;
                 native.gpu.prepare_hide();
-                #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+                #[cfg(not(desktop_target))]
                 native.window.set_visible(false);
                 #[cfg(target_os = "windows")]
                 {
@@ -350,7 +350,7 @@ impl Probe {
         Ok(())
     }
 }
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(desktop_target))]
 impl ApplicationHandler for Probe {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.native.is_some() || self.phase == Phase::Done {
@@ -484,23 +484,11 @@ impl Probe {
                         }
                         self.phase = Phase::AfterHide;
                         native.gpu.invalidate_presentation();
-                        #[cfg(not(any(
-                            target_os = "linux",
-                            target_os = "macos",
-                            target_os = "windows"
-                        )))]
+                        #[cfg(not(desktop_target))]
                         native.window.set_visible(true);
-                        #[cfg(any(
-                            target_os = "linux",
-                            target_os = "macos",
-                            target_os = "windows"
-                        ))]
+                        #[cfg(desktop_target)]
                         native.window.show();
-                        #[cfg(not(any(
-                            target_os = "linux",
-                            target_os = "macos",
-                            target_os = "windows"
-                        )))]
+                        #[cfg(not(desktop_target))]
                         native.window.focus_window();
                         native.request_redraw();
                     }
@@ -552,9 +540,9 @@ fn main() -> Result<(), CheckError> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let driver = NativeLoop::connect().map_err(error)?;
     memory::report("startup")?;
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    #[cfg(not(desktop_target))]
     let event_loop = EventLoop::builder().build().map_err(error)?;
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    #[cfg(not(desktop_target))]
     let proxy = event_loop.create_proxy();
     #[cfg(target_os = "linux")]
     let thread = std::thread::current();
@@ -563,7 +551,7 @@ fn main() -> Result<(), CheckError> {
         native: None,
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         wake: driver.wake(),
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        #[cfg(not(desktop_target))]
         wake: Arc::new(move || proxy.wake_up()),
         #[cfg(target_os = "linux")]
         wake: Arc::new(move || thread.unpark()),
@@ -580,7 +568,7 @@ fn main() -> Result<(), CheckError> {
         idle_pass_stats: None,
         old_extent: [0; 2],
     };
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    #[cfg(not(desktop_target))]
     event_loop.run_app(probe).map_err(error)?;
     #[cfg(target_os = "linux")]
     run_native(probe)?;
@@ -595,7 +583,7 @@ fn main() -> Result<(), CheckError> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg(desktop_target)]
 fn run_native(
     mut probe: Probe,
     #[cfg(any(target_os = "macos", target_os = "windows"))] mut driver: NativeLoop,
@@ -607,13 +595,15 @@ fn run_native(
         driver
             .open(
                 key,
-                plico_renderer::WindowOptions::new()
-                    .title("Plico native surface lifecycle check")
-                    .initial_inner_size(640, 420),
+                plico_renderer::WindowOptions::titled(
+                    "Plico native surface lifecycle check",
+                    640,
+                    420,
+                ),
             )
             .map_err(error)?;
         driver
-            .surface_parent(key)
+            .surface_host(key)
             .ok_or_else(|| error("missing native surface"))?
     };
     #[cfg(target_os = "linux")]

@@ -3,8 +3,6 @@
 mod effects;
 mod setup;
 
-use std::time::Duration;
-
 use plico_tree::{prelude::*, widgets::reveal};
 
 use super::{
@@ -16,7 +14,7 @@ impl Mines {
     #[rustfmt::skip]
     pub(crate) fn show_retained(&mut self, ui: &mut Ui<'_>, collapsed: bool, key: Option<&str>) {
         self.time = ui.now();
-        self.reduced_motion = ui.display_preferences().reduce_motion;
+        self.reduced_motion = ui.reduced_motion();
         self.columns = self.columns.clamp(1, 64);
         self.rows = self.rows.clamp(1, 64);
         self.mine_count = self.mine_count.min(Self::maximum_mines(self.columns, self.rows));
@@ -29,7 +27,7 @@ impl Mines {
         let [width, height] = ui.viewport_size();
         let width = (width - if collapsed { 68. } else { 224. } - 48.).max(240.);
         let height = (height - 100.).max(300.);
-        column().width_full().height(0.).grow(1.).min_height(0.).background(PAGE).radius(16.).clip(true).show(ui, |ui| {
+        column().width_full().flex_height().min_height(0.).background(PAGE).radius(16.).clip(true).show(ui, |ui| {
             if self.playing {
                 self.retained_board(ui, width, height);
             } else {
@@ -51,7 +49,7 @@ impl Mines {
         }
         column().size_full().padding(board.margin).gap(16.).show(ui, |ui| {
             self.retained_toolbar(ui, board.compact, width);
-            column().width_full().height(0.).grow(1.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+            column().width_full().flex_height().center().show(ui, |ui| {
                 column().size(board.width, board.height).shrink(0.).radius(16.).background(PANEL).border(1., LINE)
                     .elevation(elevation(4., 18., 0.05)).show(ui, |ui| {
                         self.retained_cells(ui, board, result);
@@ -71,29 +69,19 @@ impl Mines {
     #[rustfmt::skip]
     #[component]
     fn retained_toolbar(&mut self, ui: &mut Ui<'_>, compact: bool, width: f32) {
-        row().width_full().height(40.).align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
-            if component_view(|ui| {
-                action(ui, if compact { "←" } else { "←  Sizes" }, if compact { 40. } else { 96. }, 40., false)
-            }).show(ui)
-            {
+        row().size(FULL, 40.).align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
+            if action(ui, if compact { "←" } else { "←  Sizes" }, if compact { 40. } else { 96. }, 40., false) {
                 self.playing = false;
                 ui.request_rebuild();
             }
             row().gap(10.).show(ui, |ui| {
-                component_view(|ui| {
-                    chip(ui, &FLAG, &format!("{}", self.mine_count as isize - self.flags() as isize),
-                        if compact { 76. } else { 96. })
-                }).show(ui);
+                chip(ui, &FLAG, &format!("{}", self.mine_count as isize - self.flags() as isize),
+                    if compact { 76. } else { 96. });
                 if width > 350. {
-                    component_view(|ui| {
-                        chip(ui, &CLOCK, &stamp(self.elapsed().as_secs()), if compact { 94. } else { 106. })
-                    }).show(ui);
+                    chip(ui, &CLOCK, &stamp(self.elapsed().as_secs()), if compact { 94. } else { 106. });
                 }
             });
-            if component_view(|ui| {
-                action(ui, if compact { "↻" } else { "New game" }, if compact { 40. } else { 116. }, 40., false)
-            }).show(ui)
-            {
+            if action(ui, if compact { "↻" } else { "New game" }, if compact { 40. } else { 116. }, 40., false) {
                 self.restart();
                 ui.request_rebuild();
             }
@@ -126,9 +114,9 @@ impl Mines {
             } else {
                 0xcbd1c8
             };
-            let builder = button_base(label).key(index).absolute(x, y).size(board.tile, board.tile)
-                .radius(board.tile * 0.2).padding(0.).focus_ring_color(Color::Rgba(0)).track_hover().track_press()
-                .secondary_clicks().disabled(result);
+            let builder = button_base(label).key(index).absolute(x, y).square(board.tile).radius(board.tile * 0.2)
+                .padding(0.).focus_ring_color(Color::Rgba(0)).track_hover().track_press().secondary_clicks()
+                .disabled(result);
             let pressure = if revealed {
                 0.
             } else {
@@ -179,14 +167,14 @@ impl Mines {
             if response.hovered() {
                 self.hovered = Some(index);
             }
-            if response.response.focused() {
+            if response.focused() {
                 focused = Some(index);
             }
-            if response.response.pressed() {
+            if response.pressed() {
                 pressed = Some(index);
             }
-            if response.response.secondary_clicked() || response.clicked() {
-                activate = Some((index, response.response.secondary_clicked()));
+            if response.secondary_clicked() || response.clicked() {
+                activate = Some((index, response.secondary_clicked()));
             }
         }
         if self.pressed_cell != pressed || self.hovered != previous_hover {
@@ -207,9 +195,7 @@ impl Mines {
                 self.cursor = index;
                 self.reveal(index)
             };
-            if changed {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(changed);
         }
     }
 
@@ -222,9 +208,8 @@ impl Mines {
         let card_width = 340_f32.min((width - 48.).max(220.));
         column().absolute((board.width - card_width) / 2., (board.height - 232.) / 2.)
             .translate(0., (1. - progress) * 18.).size(card_width, 232.).opacity(progress).radius(22.).background(PANEL)
-            .border(1., LINE).elevation(elevation(12., 48., 0.15)).align(Align::Center).justify(Justify::Center)
-            .gap(12.).show(ui, |ui| {
-                svg(if self.status == Status::Won { &FLAG } else { &MINE }).size(44., 44.).show(ui);
+            .border(1., LINE).elevation(elevation(12., 48., 0.15)).center().gap(12.).show(ui, |ui| {
+                svg(if self.status == Status::Won { &FLAG } else { &MINE }).square(44.).show(ui);
                 crate::page::title(if self.status == Status::Won { "Field cleared" } else { "Boom." }).color(INK)
                     .show(ui);
                 fmt!(
@@ -235,17 +220,11 @@ impl Mines {
                 self.mine_count
             ).font_size(12.).color(MUTED).show(ui);
                 row().gap(10.).show(ui, |ui| {
-                    if component_view(|ui| {
-                        action(ui, "Change size", (card_width - 50.) / 2., 40., false)
-                    }).show(ui)
-                    {
+                    if action(ui, "Change size", (card_width - 50.) / 2., 40., false) {
                         self.playing = false;
                         ui.request_rebuild();
                     }
-                    if component_view(|ui| {
-                        action(ui, "Play again", (card_width - 50.) / 2., 40., true)
-                    }).show(ui)
-                    {
+                    if action(ui, "Play again", (card_width - 50.) / 2., 40., true) {
                         self.restart();
                         ui.request_rebuild();
                     }
@@ -301,30 +280,26 @@ impl Board {
 }
 
 fn elevation(y: f32, blur: f32, opacity: f32) -> Elevation {
-    Elevation {
-        contact: Some(shadow(y, blur, opacity)),
-        ambient: None,
-    }
+    Elevation::contact(shadow(y, blur, opacity))
 }
 
 #[rustfmt::skip]
 fn action(ui: &mut Ui<'_>, label: &str, width: f32, height: f32, primary: bool) -> bool {
-    button_base(label).size(width, height).padding(0.).radius(14.).align(Align::Center).justify(Justify::Center)
+    button_base(label).size(width, height).padding(0.).radius(14.).center()
         .background(if primary { ACCENT } else { PANEL })
         .hover_background(if primary { Color::Literal(0x7caa9a) } else { Color::Literal(0xffffff) })
         .pressed_background(if primary { Color::Literal(0x557f71) } else { HIDDEN })
         .border(if primary { 0. } else { 1. }, LINE)
-        .elevation(if primary { elevation(4., 16., 0.18) } else { elevation(2., 8., 0.06) }).show_children(ui, |ui| {
-            text(label).font_size(14.).weight(600).color(if primary { Color::Literal(0xffffff) } else { INK })
-                .semantic_hidden().show(ui);
-        }).clicked()
+        .elevation(if primary { elevation(4., 16., 0.18) } else { elevation(2., 8., 0.06) }).child(
+        text(label).font_size(14.).weight(600).color(if primary { Color::Literal(0xffffff) } else { INK })
+            .semantic_hidden(),
+    ).show(ui).clicked()
 }
 
 #[rustfmt::skip]
 fn chip(ui: &mut Ui<'_>, icon_asset: &plico::SvgAsset, value: &str, width: f32) {
-    row().size(width, 40.).radius(12.).background(PANEL).border(1., LINE).align(Align::Center).justify(Justify::Center)
-        .gap(8.).show(ui, |ui| {
-            svg(icon_asset).size(18., 18.).show(ui);
-            text(value).font_size(15.).weight(600).color(INK).show(ui);
-        });
+    row().size(width, 40.).radius(12.).background(PANEL).border(1., LINE).center().gap(8.).show(ui, |ui| {
+        svg(icon_asset).square(18.).show(ui);
+        text(value).font_size(15.).weight(600).color(INK).show(ui);
+    });
 }

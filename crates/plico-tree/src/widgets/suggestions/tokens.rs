@@ -1,9 +1,9 @@
+use crate::Component;
 use std::{borrow::Cow, collections::HashMap};
 
-use crate::widgets::{
-    InputNavigation, button_base, field_frame::field_row, icon, row, text, text_input,
-};
-use crate::{Align, Color, Length, Ui};
+use crate::widgets::field_frame::field_row;
+use crate::widgets::{InputNavigation, button_base, control_row, icon, text, text_input};
+use crate::{Color, Length, Ui};
 
 use super::{Suggestions, ranked_matches};
 
@@ -51,31 +51,19 @@ impl<'a> TokenField<'a> {
         )
     }
 
+    #[rustfmt::skip]
     fn declare(self, ui: &mut Ui<'_>, draft: &mut String, suggestions: &mut Suggestions) -> bool {
         let metrics = ui.theme().metrics;
         let gap = f32::from(metrics.spacing);
         let suggested = !self.options.is_empty();
-        let (field, response) = field_row(metrics)
-            .width(self.width)
-            .max_width(Length::Percent(100.))
-            .padding(gap)
-            .gap(gap)
-            .wrap(true)
-            .show_id(ui, |ui| {
-                let remove = chips(ui, self.tokens, gap);
-                let (id, input) = text_input(self.label.as_ref(), draft)
-                    .key("editor")
-                    .placeholder(self.placeholder)
-                    .suggestions(suggested)
-                    .embedded_field(metrics)
-                    .padding_zero()
-                    .width(0.)
-                    .grow(1.)
-                    .min_width(gap * 20.)
-                    .height(f32::from(metrics.control_height) - gap)
-                    .show_id(ui);
-                (id, input, remove)
-            });
+        let (field, response) = field_row(metrics).width(self.width).max_width(Length::Percent(100.)).padding(gap)
+            .gap(gap).wrap(true).show_id(ui, |ui| {
+            let remove = chips(ui, self.tokens, gap);
+            let (id, input) = text_input(self.label.as_ref(), draft).key("editor").placeholder(self.placeholder)
+                .suggestions(suggested).embedded_field(metrics).padding(0.).flex_width().min_width(gap * 20.)
+                .height(f32::from(metrics.control_height) - gap).show_id(ui);
+            (id, input, remove)
+        });
         let (editor, input, remove) = response.inner;
 
         let mut changed = false;
@@ -100,8 +88,7 @@ impl<'a> TokenField<'a> {
         if input.navigation() == Some(InputNavigation::EmptyBackspace) {
             changed |= self.tokens.pop().is_some();
         }
-        let options = if suggested && input.focused && !input.composing && !draft.trim().is_empty()
-        {
+        let options = if suggested && input.focused && !input.composing && !draft.trim().is_empty() {
             ranked_matches(self.options, draft, |label| {
                 !self.tokens.iter().any(|value| value == label)
             })
@@ -119,47 +106,27 @@ impl<'a> TokenField<'a> {
             suggestions.close();
             draft_changed = true;
         }
-        if changed || draft_changed {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(changed || draft_changed);
         changed
     }
 }
 
+leaf_component!(TokenField<'_> => bool);
+
+#[rustfmt::skip]
 fn chips(ui: &mut Ui<'_>, tokens: &[String], gap: f32) -> Option<usize> {
     let mut removed = None;
     let mut seen = HashMap::new();
     let radius = f32::from(ui.theme().metrics.radius);
     for (index, token) in tokens.iter().enumerate() {
         let occurrence = seen.entry(token).or_insert(0usize);
-        let clicked = row()
-            .key((token, *occurrence))
-            .padding_left(gap * 2.)
-            .padding_right(gap)
-            .padding_y(gap * 0.25)
-            .gap(gap)
-            .radius(radius)
-            .background(Color::ControlPressed)
-            .align(Align::Center)
-            .shrink(0.)
-            .show(ui, |ui| {
+        let clicked = control_row(gap).key((token, *occurrence)).padding_left(gap * 2.).padding_right(gap)
+            .padding_y(gap * 0.25).radius(radius).background(Color::ControlPressed).shrink(0.).show(ui, |ui| {
                 text(token.as_str()).show(ui);
-                button_base(ui.localizer().remove_token(token))
-                    .keep_focus()
-                    .size(gap * 3.5, gap * 3.5)
-                    .padding(0.)
-                    .radius(gap)
-                    .hover_background(Color::ControlHover)
-                    .center()
-                    .show_children(ui, |ui| {
-                        icon(&plico::icons::X)
-                            .size(gap * 2., gap * 2.)
-                            .color(Color::Muted)
-                            .show(ui);
-                    })
-                    .clicked()
-            })
-            .inner;
+                button_base(ui.localizer().remove_token(token)).keep_focus().size(gap * 3.5, gap * 3.5).padding(0.)
+                    .radius(gap).hover_background(Color::ControlHover).center().child(
+                        icon(&plico::icons::X).size(gap * 2., gap * 2.).color(Color::Muted)).show(ui).clicked()
+            }).inner;
         *occurrence += 1;
         if clicked {
             removed = Some(index);

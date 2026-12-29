@@ -46,55 +46,48 @@ impl InlineEditor {
         Some((row, caret.region.map(|region| [region.start, region.end])))
     }
 
+    #[rustfmt::skip]
     pub(super) fn show(&self, ui: &mut Ui<'_>, list: NodeId, cells: Vec<Cell>, height: f32) {
         let projection = self.projection.clone();
         let measured = self.measured.clone();
-        hosted(&self.editor)
-            .absolute(0., 0.)
-            .width_full()
-            .height(height)
-            .observe_layout(move |rect| {
-                let changes = if measure_horizontal(&cells, &measured, rect) {
-                    WidgetChanges::HOST_VIEW
-                } else {
-                    WidgetChanges::empty()
-                };
-                let mut projection = projection.0.lock().unwrap();
-                let lines = rect(list).into_iter().flat_map(|viewport| {
-                    cells
-                        .iter()
-                        .filter(|cell| cell.edit)
-                        .filter_map(move |cell| {
-                            let area = rect(cell.node)?;
-                            let bounds = area.intersect(viewport);
-                            (bounds.width() > 0. && bounds.height() > 0.).then_some(VisibleLine {
-                                number: cell.number,
-                                bounds: [
-                                    bounds.x0 as f32,
-                                    bounds.y0 as f32,
-                                    bounds.x1 as f32,
-                                    bounds.y1 as f32,
-                                ],
-                                origin: [area.x0 as f32 + 7., area.y0 as f32],
-                                size: [(area.width() as f32 - 14.).max(1.), area.height() as f32],
-                                row_top: area.y0 as f32,
-                                background: cell.background,
-                                foreground: cell.foreground,
-                                accent: cell.accent,
-                                wrap: cell.wrap,
-                                horizontal: cell.horizontal,
-                            })
-                        })
-                });
-                // Stable layout leaves the cached editor scene intact.
-                if lines.clone().eq(projection.lines.iter().copied()) {
-                    return changes;
-                }
-                projection.lines.clear();
-                projection.lines.extend(lines);
-                changes | WidgetChanges::REDRAW
-            })
-            .show(ui);
+        hosted(&self.editor).absolute(0., 0.).size(FULL, height).observe_layout(move |rect| {
+            let changes = if measure_horizontal(&cells, &measured, rect) {
+                WidgetChanges::HOST_VIEW
+            } else {
+                WidgetChanges::empty()
+            };
+            let mut projection = projection.0.lock().unwrap();
+            let lines = rect(list).into_iter().flat_map(|viewport| {
+                cells.iter().filter(|cell| cell.edit).filter_map(move |cell| {
+                    let area = rect(cell.node)?;
+                    let bounds = area.intersect(viewport);
+                    (bounds.width() > 0. && bounds.height() > 0.).then_some(VisibleLine {
+                        number: cell.number,
+                        bounds: [
+                            bounds.x0 as f32,
+                            bounds.y0 as f32,
+                            bounds.x1 as f32,
+                            bounds.y1 as f32,
+                        ],
+                        origin: [area.x0 as f32 + 7., area.y0 as f32],
+                        size: [(area.width() as f32 - 14.).max(1.), area.height() as f32],
+                        row_top: area.y0 as f32,
+                        background: cell.background,
+                        foreground: cell.foreground,
+                        accent: cell.accent,
+                        wrap: cell.wrap,
+                        horizontal: cell.horizontal,
+                    })
+                })
+            });
+            // Stable layout leaves the cached editor scene intact.
+            if lines.clone().eq(projection.lines.iter().copied()) {
+                return changes;
+            }
+            projection.lines.clear();
+            projection.lines.extend(lines);
+            changes | WidgetChanges::REDRAW
+        }).show(ui);
     }
 }
 
@@ -142,7 +135,7 @@ pub(super) fn has_horizontal_bars(state: &DiffState) -> bool {
 #[rustfmt::skip]
 pub(super) fn horizontal_bars(ui: &mut Ui<'_>, state: &mut DiffState, height: f32) {
     let gutter = crate::diff::gutter_width(state) + crate::diff::indicator_width(state) + 7.;
-    let moved = row().width_full().height(height).shrink(0.).show(ui, |ui| {
+    let moved = row().size(FULL, height).shrink(0.).show(ui, |ui| {
         if state.hunk_actions {
             box_().width(2.).shrink(0.).show(ui);
         }
@@ -181,14 +174,15 @@ fn horizontal_bar(
 ) -> Option<f32> {
     // The scrollbar viewport can snap to an adjacent logical pixel during flex layout.
     const SCROLL_ROUNDING: f32 = 1.01;
-    column().width(0.).grow(1.).height(height).padding_left(gutter).padding_right(7.)
+    column().flex_width().height(height).padding_left(gutter).padding_right(7.)
         .background(Color::Surface).show(ui, |ui| {
             let limit = pane.limit();
             if limit <= 0. {
                 return None;
             }
-            scroll().axis(ScrollAxis::Horizontal).width_full().height(height).track_offset().aria_label(label)
-                .show_with_viewport(ui, |ui, offset, max, _| {
+            scroll().axis(ScrollAxis::Horizontal).size(FULL, height).track_offset().aria_label(label)
+                .show_with_viewport(ui, |ui, port| {
+                let (offset, max) = (port.offset, port.max);
                 let offset = if max > 0. { offset / max * limit } else { 0. };
                 let changed = (offset - pane.bar_observed).abs() > SCROLL_ROUNDING;
                 pane.bar_observed = offset;
@@ -200,8 +194,8 @@ fn horizontal_bar(
                     pane.bar_offset = offset;
                     moved = Some(offset);
                 }
-                box_().width(pane.content + crate::projection::SIDEWAYS_END_PADDING).height(height).show(ui);
+                box_().size(pane.content + crate::projection::SIDEWAYS_END_PADDING, height).show(ui);
                 moved
-            })
+            }).inner
         }).inner
 }

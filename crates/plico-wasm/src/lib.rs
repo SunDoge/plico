@@ -7,10 +7,7 @@ use rkyv::{
 };
 
 /// Write the archive directly into a caller-owned transfer buffer.
-pub fn write_archive<'b, T>(
-    value: &T,
-    output: &'b mut [u8],
-) -> std::result::Result<usize, ArchiveError>
+pub fn write_archive<'b, T>(value: &T, output: &'b mut [u8]) -> Result<usize, ArchiveError>
 where
     T: for<'a> rkyv::Serialize<HighSerializer<Buffer<'b>, ArenaHandle<'a>, ArchiveError>>,
 {

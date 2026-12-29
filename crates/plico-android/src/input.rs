@@ -57,23 +57,9 @@ impl<S: FrameSource> Host<S> {
                 .touches
                 .get(&id)
                 .map_or(self.touches.is_empty(), |e| e.properties.primary);
-            let contact = PointerEvent {
-                phase,
-                position: Point {
-                    x: p.x() as f64 / scale,
-                    y: p.y() as f64 / scale,
-                },
-                button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-                buttons: u32::from(phase != PointerPhase::Up),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties {
-                    id,
-                    primary,
-                    pointer_type: PointerType::Touch,
-                    pressure: Some(p.pressure() as f64),
-                    ..Default::default()
-                },
-            };
+            let position = Point::new(p.x() as f64 / scale, p.y() as f64 / scale);
+            let mut contact = PointerEvent::touch(phase, position, id, primary);
+            contact.properties.pressure = Some(p.pressure() as f64);
             if phase == PointerPhase::Up {
                 self.touches.remove(&id);
             } else {
@@ -95,11 +81,12 @@ impl<S: FrameSource> Host<S> {
             return true;
         }
         let meta = event.meta_state();
-        let mut modifiers = Modifiers::empty();
-        modifiers.set(Modifiers::CONTROL, meta.ctrl_on());
-        modifiers.set(Modifiers::SHIFT, meta.shift_on());
-        modifiers.set(Modifiers::ALT, meta.alt_on());
-        modifiers.set(Modifiers::META, meta.meta_on());
+        let modifiers = Modifiers::from_pressed(
+            meta.shift_on(),
+            meta.ctrl_on(),
+            meta.alt_on(),
+            meta.meta_on(),
+        );
         let shortcut = modifiers.primary_shortcut();
         let mut text = None;
         let logical = match code {

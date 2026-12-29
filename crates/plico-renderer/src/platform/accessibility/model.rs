@@ -286,6 +286,8 @@ pub struct SemanticStates {
 
 #[derive(Debug, Clone, PartialEq)]
 /// One node in a window's platform-neutral semantic tree.
+#[derive(plico::Defaults)]
+#[required(id, role, label, bounds)]
 pub struct SemanticNode {
     /// Stable identifier within the snapshot's window.
     pub id: u64,
@@ -322,27 +324,58 @@ pub struct SemanticNode {
 }
 
 impl SemanticNode {
+    /// Logical bounds in window coordinates.
+    pub fn rect(&self) -> kurbo::Rect {
+        let [x0, y0, x1, y1] = self.bounds.map(f64::from);
+        kurbo::Rect::new(x0, y0, x1, y1)
+    }
+
+    /// Describe a named control, retaining the label allocation between projections.
+    pub fn set_role_and_label(&mut self, role: SemanticRole, label: &str) {
+        self.role = role;
+        label.clone_into(self.label.get_or_insert_default());
+    }
+
+    /// Publish one numeric control's value and bounds together. Continuous
+    /// indicators omit the step while adjustable controls expose it.
+    pub fn set_numeric_range(
+        &mut self,
+        value: f64,
+        bounds: std::ops::RangeInclusive<f64>,
+        step: Option<f64>,
+    ) {
+        self.numeric_value = Some(value);
+        self.min_numeric_value = Some(*bounds.start());
+        self.max_numeric_value = Some(*bounds.end());
+        self.numeric_value_step = step;
+    }
+
+    // The test transport also needs the count when a selector is ambiguous or missing.
+    pub(crate) fn match_in<'a>(
+        nodes: impl Iterator<Item = &'a Self>,
+        role: SemanticRole,
+        label: &str,
+        occurrence: Option<usize>,
+    ) -> Result<&'a Self, usize> {
+        let matches = nodes.filter(|n| n.role == role && n.label.as_deref() == Some(label));
+        let mut first = None;
+        let mut count = 0;
+        for node in matches {
+            if occurrence == Some(count) {
+                return Ok(node);
+            }
+            first.get_or_insert(node);
+            count += 1;
+        }
+        first
+            .filter(|_| occurrence.is_none() && count == 1)
+            .ok_or(count)
+    }
+
     /// An enabled leaf without values, relationships or interaction states.
     #[inline]
     pub fn new(id: u64, role: SemanticRole, label: Option<String>, bounds: [f32; 4]) -> Self {
-        Self {
-            id,
-            role,
-            label,
-            bounds,
-            disabled: false,
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            children: Vec::new(),
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            states: Default::default(),
-        }
+        Self::with_defaults(id, role, label, bounds)
     }
 }
 
@@ -379,7 +412,7 @@ pub struct SemanticSnapshot {
     pub input_text: std::collections::BTreeMap<u64, SemanticText>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, plico::Defaults)]
 /// Accessible text of a widget, independent of the current viewport.
 pub struct SemanticText {
     /// Document revision used to reject stale selection actions.
@@ -391,6 +424,7 @@ pub struct SemanticText {
     /// Widget content origin in logical window coordinates.
     pub origin: [f32; 2],
     /// Viewport zoom applied to widget-local geometry.
+    #[initial(1.)]
     pub scale: f32,
     /// A custom handler can activate links outside the desktop URL policy.
     pub custom_links: bool,
@@ -523,6 +557,15 @@ pub struct SemanticTextAttachment {
 }
 
 impl SemanticSnapshot {
+    /// Construct a tree in source order with the given children of the window root.
+    pub fn from_nodes(nodes: Vec<SemanticNode>, root_children: Vec<u64>) -> Self {
+        Self {
+            nodes,
+            root_children,
+            ..Self::default()
+        }
+    }
+
     /// Return the node ids attached directly below the platform accessibility
     /// root after modal isolation is applied.
     pub fn exposed_root_children(&self) -> Vec<u64> {
@@ -534,13 +577,25 @@ impl SemanticSnapshot {
     /// source order. While a modal is active, background nodes remain in the
     /// immutable snapshot for diagnostics but are not exposed here.
     pub fn exposed_nodes(&self) -> Vec<&SemanticNode> {
-        self.exposed_node_indices()
-            .map(|index| &self.nodes[index])
-            .collect()
+        self.exposed().collect()
+    }
+
+    /// Traverse exposed nodes without allocating an additional vector of references.
+    pub fn exposed(&self) -> impl DoubleEndedIterator<Item = &SemanticNode> {
+        self.exposed_node_indices().map(|i| &self.nodes[i])
+    }
+
+    /// Exposed nodes matching an exact accessible name in source order.
+    pub fn named<'a>(
+        &'a self,
+        label: &'a str,
+    ) -> impl DoubleEndedIterator<Item = &'a SemanticNode> {
+        self.exposed()
+            .filter(move |node| node.label.as_deref() == Some(label))
     }
 
     /// Indices of exposed nodes in source order, valid for this snapshot only.
-    pub fn exposed_node_indices(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn exposed_node_indices(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
         let mut stack = self.exposed_root_children();
         stack.reverse();
         let mut by_id = self
@@ -569,8 +624,7 @@ impl SemanticSnapshot {
 
     /// Browser resource for an enabled slot reachable from the accessibility root.
     pub fn embedded_view_for_focus(&self, target: u64) -> Option<crate::platform::EmbeddedViewKey> {
-        self.exposed_nodes()
-            .into_iter()
+        self.exposed()
             .find(|node| node.id == target && node.role == SemanticRole::WebView && !node.disabled)?
             .states
             .embedded_view
@@ -586,17 +640,7 @@ impl SemanticSnapshot {
         label: &str,
         occurrence: Option<usize>,
     ) -> Option<&SemanticNode> {
-        let mut matches = self
-            .exposed_nodes()
-            .into_iter()
-            .filter(|node| node.role == role && node.label.as_deref() == Some(label));
-        match occurrence {
-            Some(index) => matches.nth(index),
-            None => {
-                let node = matches.next()?;
-                matches.next().is_none().then_some(node)
-            }
-        }
+        SemanticNode::match_in(self.exposed(), role, label, occurrence).ok()
     }
 }
 
@@ -715,45 +759,35 @@ mod tests {
 
     #[test]
     fn exposed_nodes_follow_reachable_source_order_and_isolate_a_modal() {
-        let mut snapshot = SemanticSnapshot {
-            nodes: vec![node(1, &[]), node(2, &[3]), node(3, &[]), node(4, &[])],
-            root_children: vec![1, 2],
-            ..SemanticSnapshot::default()
-        };
+        let mut snapshot = SemanticSnapshot::from_nodes(
+            vec![node(1, &[]), node(2, &[3]), node(3, &[]), node(4, &[])],
+            vec![1, 2],
+        );
         assert_eq!(snapshot.exposed_root_children(), [1, 2]);
         assert_eq!(
-            snapshot
-                .exposed_nodes()
-                .into_iter()
-                .map(|node| node.id)
-                .collect::<Vec<_>>(),
+            snapshot.exposed().map(|node| node.id).collect::<Vec<_>>(),
             [1, 2, 3]
         );
 
         snapshot.modal_root = Some(2);
         assert_eq!(snapshot.exposed_root_children(), [2]);
         assert_eq!(
-            snapshot
-                .exposed_nodes()
-                .into_iter()
-                .map(|node| node.id)
-                .collect::<Vec<_>>(),
+            snapshot.exposed().map(|node| node.id).collect::<Vec<_>>(),
             [2, 3]
         );
     }
 
     #[test]
     fn exposed_indices_tolerate_repeated_and_dangling_child_links() {
-        let snapshot = SemanticSnapshot {
-            nodes: vec![
+        let snapshot = SemanticSnapshot::from_nodes(
+            vec![
                 node(2, &[]),
                 node(1, &[2, 2, 3]),
                 node(1, &[4, 4, 9]),
                 node(4, &[1]),
             ],
-            root_children: vec![1, 9],
-            ..Default::default()
-        };
+            vec![1, 9],
+        );
         assert_eq!(
             snapshot.exposed_node_indices().collect::<Vec<_>>(),
             [1, 2, 3]
@@ -766,11 +800,7 @@ mod tests {
         let mut nodes = vec![node(1, &children)];
         nodes.extend(children.into_iter().map(|id| node(id, &[])));
         nodes.push(node(642, &[]));
-        let snapshot = SemanticSnapshot {
-            nodes,
-            root_children: vec![1],
-            ..Default::default()
-        };
+        let snapshot = SemanticSnapshot::from_nodes(nodes, vec![1]);
         assert_eq!(snapshot.exposed_node_indices().count(), 641);
     }
 
@@ -781,17 +811,17 @@ mod tests {
         first.label = Some("Save".into());
         let mut second = first.clone();
         second.id = 2;
-        let snapshot = SemanticSnapshot {
-            nodes: vec![first, second],
-            root_children: vec![1, 2],
-            ..SemanticSnapshot::default()
-        };
+        let snapshot = SemanticSnapshot::from_nodes(vec![first, second], vec![1, 2]);
 
         assert!(
             snapshot
                 .node_by_role(SemanticRole::Button, "Save", None)
                 .is_none()
         );
+        let save = crate::testing::Target::new("button", "Save");
+        assert!(save.resolve(&snapshot).is_err());
+        assert!(save.clone().nth(2).resolve(&snapshot).is_err());
+        assert_eq!(save.nth(1).resolve(&snapshot).unwrap().id, 2);
         // An ambiguous lookup must not pass an absence assertion.
         assert!(
             std::panic::catch_unwind(|| {

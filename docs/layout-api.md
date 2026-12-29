@@ -14,7 +14,7 @@
 use plico_tree::{prelude::*, widgets::Flex};
 
 fn toolbar() -> Flex {
-    row().width_full().align(Align::Center).gap(8.).padding_x(12.)
+    control_row(8.).width_full().padding_x(12.)
 }
 
 fn actions(dirty: bool) -> impl Component<Response = bool> {
@@ -35,10 +35,27 @@ fn editor(ui: &mut Ui<'_>, dirty: bool) -> bool {
 `.show(ui, children)` 返回 `InnerResponse`。`.inner` 是子闭包的返回值，
 `.response` 是容器自己的交互结果。组件可以把一次点击或一个业务动作交还给调用方。
 
+`BuilderExt` 提供条件组合。比如 `toolbar().when(compact, |bar| bar.height(28.))`
+只在紧凑模式下设置高度。带参数的可选样式用
+`.when_some(hint, |btn, label| btn.tooltip(label))`，没有值时保留原有配置。
+两个方法都直接返回同一个类型的构建器，可以传入自己的样式函数。
+
+`control_row(gap)` 将一行内的控件垂直居中。它返回与 `row()` 相同的 `Flex`，
+可以继续设置 `wrap`、`key` 等属性，不增加容器节点。`text()` 与 `fmt!()`
+共用文字样式、截断、可访问性和段落设置。动态文字也能使用 `.line_height()`、
+`.status()` 和 `.semantic_hidden()`。
+
 ## 尺寸与边距
 
 `width`、`height`、`min_width`、`max_width`、`min_height` 和 `max_height`
-接受逻辑像素、`percent(50.)` 或 `AUTO`。`.width_full()` 等价于 `.width_percent(100.)`。
+接受逻辑像素、`percent(50.)`、`FULL` 或 `AUTO`。两条轴可以使用不同的单位。
+例如 `.size(FULL, 44.)` 占满父容器宽度，高度为 44 个逻辑像素。
+宽高相等时可以写 `.square(16.)`，图标和 SVG 也支持这一写法。它只设置尺寸，不改变圆角或 Flex 收缩规则。
+`.width_full()` 等价于 `.width_percent(100.)`。
+在横向容器中用 `.flex_width()` 从零宽度开始分配剩余空间，在纵向容器中用
+`.flex_height()` 从零高度开始分配。它们分别组合了 `.width(0.)` 或 `.height(0.)`
+与 `.grow(1.)`，保留最小尺寸约束。需要不同权重可以继续调用 `.grow(weight)`。
+背景或浮层可用 `.absolute_fill()` 从父容器左上角覆盖可用区域，不占用布局空间。
 后设置的尺寸覆盖同一轴的前一个值。`.aspect_ratio(2.)` 表示宽高比为 2∶1。
 
 ```rust
@@ -50,7 +67,7 @@ fn summary(ui: &mut Ui<'_>) {
     row()
         .width(percent(100.))
         .max_width(640.)
-        .padding_edges(Edges::new(12., 20., 16., 20.))
+        .padding([12., 20., 16., 20.])
         .align(Align::Center)
         .gap(8.)
         .show(ui, |ui| {
@@ -62,7 +79,9 @@ fn summary(ui: &mut Ui<'_>) {
 }
 ```
 
-- `padding` 和 `gap` 使用逻辑像素。`Edges::new` 的参数依次是上、右、下、左。
+- `padding` 和 `gap` 使用逻辑像素。传单个值可设置四边，`.padding([6., 12.])`
+  表示上下 6、左右 12。四个值按上、右、下、左排列，与 `Edges::new` 一致。
+  已有 `Edges<f32>` 可以直接传给 `.padding(edges)`。
   `padding_x` 和 `padding_y` 分别设置水平和垂直内边距。
 - `margin_left(AUTO)` 在从左向右的行中占用剩余空间，常用来把操作区推向行尾。
 - `.absolute(left, top)` 或 `.absolute_bottom_right(right, bottom)` 将子项放在容器内指定位置。
@@ -125,9 +144,9 @@ fn workspace(ui: &mut Ui<'_>) {
 在不同容器间移动的同一元素可以设置窗口内唯一的 `.matched_geometry(key)`。
 
 尺寸、基线、换行、命名区域和缩放后的重新布局由
-[Flex 用例](../crates/plico-tree/tests/flex_layout.rs) 和
-[Grid 用例](../crates/plico-tree/tests/grid_layout.rs) 验证。
+[Flex 用例](../crates/plico-tree/tests/layout/flex.rs) 和
+[Grid 用例](../crates/plico-tree/tests/layout/grid.rs) 验证。
 
 ```sh
-bun run test:rust -p plico-tree --test flex_layout --test grid_layout
+bun run test:rust -p plico-tree --test layout
 ```

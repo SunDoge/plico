@@ -16,15 +16,15 @@ mod test_fixture;
 mod text_positions;
 
 use super::{Document, Text, sequence::Tree};
+use crate::composition::Composition;
 use clipboard::Clipboard;
 use layout::{Shaped, padding, shape};
 use parley::{Affinity, Cursor};
 use plico::{FrameTime, Theme};
-use plico_renderer::platform::EffectQueue;
 use plico_renderer::{
     MultiClickSettings, PaintContext, Point, SemanticRole, TextContext, UiEvent, Widget,
     WidgetAccessibility, WidgetChanges, WidgetEventResult, WidgetGeometry, WidgetImeState,
-    WidgetRasterImage,
+    WidgetRasterImage, platform::EffectQueue,
 };
 use plico_text_core::ParagraphHeights;
 use std::{
@@ -40,14 +40,6 @@ struct Measured {
     shaped: Option<Shaped>,
 }
 
-#[derive(Default)]
-struct Composition {
-    anchor: usize,
-    text: String,
-    cursor: usize,
-    decorations: Vec<(Range<usize>, plico_renderer::preedit::PreeditStyle)>,
-}
-
 struct View {
     composition_base: Option<(Text, [usize; 2])>,
     text: Text,
@@ -60,12 +52,15 @@ type LinkHandler = Box<dyn FnMut(&str)>;
 
 /// Native attributed text editor. The document owns text, selection and
 /// history; this surface owns its viewport, composition and shaped paragraphs.
+#[derive(plico::Defaults)]
+#[required(document)]
 pub struct RichTextEditor {
     document: Document,
     accessibility_text: RefCell<Option<accessibility::CachedText>>,
     clipboard: Clipboard,
     effects: EffectQueue,
     menu: menu::EditMenu,
+    #[initial(true)]
     markdown_shortcuts: bool,
     read_only: bool,
     read_only_changed: bool,
@@ -82,9 +77,11 @@ pub struct RichTextEditor {
     visible: Range<usize>,
     visible_tops: Vec<f64>,
     scroll: f64,
+    #[initial(true)]
     reveal: bool,
     focused: bool,
     pointer_selection: input::PointerSelection,
+    #[initial(Affinity::Downstream)]
     affinity: Affinity,
     preferred_x: Option<f32>,
     caret: Option<[f32; 4]>,
@@ -99,42 +96,7 @@ pub struct RichTextEditor {
 
 impl RichTextEditor {
     pub fn new(document: Document) -> Self {
-        Self {
-            document,
-            accessibility_text: RefCell::new(None),
-            clipboard: Clipboard::default(),
-            effects: EffectQueue::default(),
-            menu: menu::EditMenu::default(),
-            markdown_shortcuts: true,
-            read_only: false,
-            read_only_changed: false,
-            theme: Theme::default(),
-            size: [0.; 2],
-            layout_width: 0.,
-            heights: ParagraphHeights::default(),
-            measured: BTreeMap::new(),
-            shaped_indices: BTreeSet::new(),
-            shown: None,
-            shown_epoch: 0,
-            prepared_composition: None,
-            font_generation: None,
-            visible: 0..0,
-            visible_tops: Vec::new(),
-            scroll: 0.,
-            reveal: true,
-            focused: false,
-            pointer_selection: input::PointerSelection::default(),
-            affinity: Affinity::Downstream,
-            preferred_x: None,
-            caret: None,
-            last_selection: None,
-            composition: Composition::default(),
-            link_handler: None,
-            link_command: None,
-            pressed_link: None,
-            now: Duration::ZERO,
-            images: HashMap::new(),
-        }
+        Self::with_defaults(document)
     }
 
     pub fn document(&self) -> &Document {
@@ -555,14 +517,8 @@ impl Widget for RichTextEditor {
     fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
         self.query_document(range)
     }
-    fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
-        self.query_document(range).map(|result| result.value)
-    }
     fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f32; 4]>> {
         self.query_bounds(range)
-    }
-    fn ime_bounds_for_range(&self, range: Range<usize>) -> Option<[f32; 4]> {
-        self.query_bounds(range).map(|result| result.value)
     }
     fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
         let text = self.query_layout()?;

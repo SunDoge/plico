@@ -1,7 +1,7 @@
 //! Label dragging, following MyGO ui/scrub.go @ 492277acc (licenses/mygo-MIT.txt).
-use crate::{DirtyFlags, EventCx, EventResult, Ui, Widget, WidgetSpec, style::BoxStyle};
-use plico::{CursorStyle, Direction, NumberFormat};
-use plico_renderer::{PointerButton, PointerId, PointerPhase, PointerType, UiEvent};
+use crate::widget::prelude::*;
+use plico::{CursorStyle, NumberFormat};
+use plico_renderer::{PointerId, PointerType};
 use std::ops::RangeInclusive;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
@@ -42,7 +42,7 @@ pub fn scrub_area(value: &mut f64, range: RangeInclusive<f64>, step: f64) -> Scr
 }
 
 impl ScrubArea<'_> {
-    crate::impl_box_style_methods!(style);
+    impl_box_style_methods!(style);
 
     pub fn vertical(mut self, enabled: bool) -> Self {
         self.options.vertical = enabled;
@@ -54,9 +54,16 @@ impl ScrubArea<'_> {
         }
         self
     }
-    pub fn show(mut self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) -> ScrubResponse {
-        self.options.rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
-        let (_, response, ()) = ui.container(self, children);
+    child_component!(ScrubResponse);
+
+    /// Mount the content and return the gesture response. The content result is discarded.
+    pub fn show<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> ScrubResponse {
+        self.options.rtl = ui.direction().is_rtl();
+        let (_, response, _) = ui.container(self, children);
         response
     }
 }
@@ -68,6 +75,8 @@ struct Drag {
     fraction: f64,
 }
 
+#[derive(plico::Defaults)]
+#[required(style, options, value)]
 pub struct ScrubWidget {
     style: BoxStyle,
     options: Options,
@@ -83,14 +92,7 @@ impl WidgetSpec for ScrubArea<'_> {
 
     fn mount(self) -> (ScrubWidget, ScrubResponse) {
         (
-            ScrubWidget {
-                style: self.style,
-                options: self.options,
-                drag: None,
-                value: *self.value,
-                changed: false,
-                committed: None,
-            },
+            ScrubWidget::with_defaults(self.style, self.options, *self.value),
             ScrubResponse::default(),
         )
     }
@@ -120,9 +122,7 @@ impl WidgetSpec for ScrubArea<'_> {
 }
 
 impl Widget for ScrubWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-    crate::widget::impl_paint_children!(style);
-    crate::impl_widget_any!();
+    crate::widget::impl_taffy_box_style!(Column, paint);
 
     fn interactive(&self) -> bool {
         !self.style.disabled && self.options.format.is_some()

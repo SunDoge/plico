@@ -1,30 +1,20 @@
 //! Deterministic work budgets, independent of CPU speed and refresh rate.
 use super::{Duration, TreeTester, TreeView};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, plico::Defaults)]
 pub struct MotionBudget {
+    #[initial(120)]
     pub frames: usize,
+    #[initial(Duration::from_millis(16))]
     pub interval: Duration,
     pub layouts: usize,
+    #[initial(usize::MAX)]
     pub paints: usize,
     pub text_requests: u32,
     pub text_misses: u32,
     /// Maximum absolute change in any observed coordinate per sample.
+    #[initial(f64::INFINITY)]
     pub step: f64,
-}
-
-impl Default for MotionBudget {
-    fn default() -> Self {
-        Self {
-            frames: 120,
-            interval: Duration::from_millis(16),
-            layouts: 0,
-            paints: usize::MAX,
-            text_requests: 0,
-            text_misses: 0,
-            step: f64::INFINITY,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

@@ -92,17 +92,16 @@ pub(crate) fn retain_teardown_events(events: &mut WindowEvents) {
 
 #[test]
 fn queued_release_is_cancelled_once_without_replaying_the_press() {
-    use plico_renderer::{Point, PointerButton, PointerEvent, PointerProperties};
+    use plico_renderer::{Point, PointerButton};
     let mut events = WindowEvents::default();
     for phase in [PointerPhase::Down, PointerPhase::Up, PointerPhase::Cancel] {
-        events.push(UiEvent::Pointer(PointerEvent {
+        events.push(UiEvent::mouse(
             phase,
-            position: Point { x: 8., y: 9. },
-            button: Some(PointerButton::Primary),
-            buttons: PointerButton::Primary.mask(),
-            modifiers: Default::default(),
-            properties: PointerProperties::default(),
-        }));
+            Point::new(8., 9.),
+            Some(PointerButton::Primary),
+            PointerButton::Primary.mask(),
+            Default::default(),
+        ));
     }
     retain_teardown_events(&mut events);
     let [event] = events.0.as_slice() else {

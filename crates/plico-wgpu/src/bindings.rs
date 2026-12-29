@@ -1,10 +1,11 @@
 //! Helpers for renderer bindings whose shader slots are consecutive.
-use wgpu::util::DeviceExt;
 use wgpu::{
     BindGroup, BindGroupLayout, BindingResource, BindingType, Buffer, Device, ShaderStages,
-    TextureViewDimension,
+    TextureViewDimension, util::DeviceExt,
 };
 
+pub const TEXTURE_2D: BindingType = sampled(TextureViewDimension::D2, false);
+pub const FILTERABLE_2D: BindingType = sampled(TextureViewDimension::D2, true);
 pub const UNIFORM: BindingType = uniform_slot(None);
 
 pub const fn uniform_slot(min_binding_size: Option<wgpu::BufferSize>) -> BindingType {
@@ -25,12 +26,74 @@ pub const fn sampled(view_dimension: TextureViewDimension, filterable: bool) -> 
     }
 }
 
+pub fn uniform_buffer(device: &Device, label: Option<&str>, size: u64) -> Buffer {
+    copy_target(device, label, size, wgpu::BufferUsages::UNIFORM)
+}
+
+pub fn readback_buffer(device: &Device, label: Option<&str>, size: u64) -> Buffer {
+    copy_target(device, label, size, wgpu::BufferUsages::MAP_READ)
+}
+
+fn copy_target(
+    device: &Device,
+    label: Option<&str>,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label,
+        size,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 pub fn uniform(device: &Device, label: Option<&str>, initial: &impl bytemuck::Pod) -> Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label,
         contents: bytemuck::bytes_of(initial),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     })
+}
+
+/// All inputs of a fullscreen effect are visible to its fragment shader.
+pub fn fragment_layout<const N: usize>(
+    device: &Device,
+    label: &str,
+    slots: [BindingType; N],
+) -> BindGroupLayout {
+    layout(
+        device,
+        Some(label),
+        slots.map(|ty| (ShaderStages::FRAGMENT, ty)),
+    )
+}
+
+pub fn bilinear_sampler(device: &Device, label: &str) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some(label),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+pub(crate) fn sampled_group(
+    device: &Device,
+    label: Option<&str>,
+    layout: &BindGroupLayout,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> BindGroup {
+    group(
+        device,
+        label,
+        layout,
+        [
+            BindingResource::TextureView(view),
+            BindingResource::Sampler(sampler),
+        ],
+    )
 }
 
 /// Bindings appear in WGSL order, with no gaps in their binding numbers.

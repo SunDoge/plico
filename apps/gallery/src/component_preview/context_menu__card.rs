@@ -43,7 +43,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 MenuItem::new(Action::Delete, "Delete").disabled(card.pinned),
             ];
             let radius = f32::from(ui.theme().metrics.radius);
-            let target = row().group("Card").gap(4.).align(Align::Center).padding(2.).padding_left(12.).radius(radius)
+            let target = control_row(4.).group("Card").padding(2.).padding_left(12.).radius(radius)
                 .border(1., Color::Border);
             column().align(Align::Start).show(ui, |ui| {
                 let (button, context) =

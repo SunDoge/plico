@@ -9,8 +9,8 @@ use std::time::Duration;
 use kurbo::{Affine, Point as KurboPoint, Rect, TranslateScale};
 use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties, PointerType,
-    Scene, SemanticNode, SemanticRole, SemanticSnapshot, TextContext, UiEvent,
+    KeyPhase, Layer, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties,
+    PointerType, Scene, SemanticNode, SemanticRole, SemanticSnapshot, TextContext, UiEvent,
 };
 use std::sync::Arc;
 
@@ -23,6 +23,7 @@ use crate::{
     },
 };
 
+mod arena;
 mod context_menu;
 mod gesture;
 pub use gesture::GestureAxis;
@@ -57,30 +58,18 @@ impl Widget for RootWidget {
         }
         viewport
     }
-
-    crate::widget::impl_paint_children!();
-
-    crate::impl_widget_any!();
 }
 
 /// Transparent wrapper for explicit scopes and memoized subtrees.
+#[derive(Default)]
 pub(crate) struct PassThroughWidget {
     pub(crate) dep: Option<Box<dyn Any>>,
-}
-
-impl PassThroughWidget {
-    pub(crate) fn scope() -> Self {
-        Self { dep: None }
-    }
 }
 
 impl Widget for PassThroughWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
-            size: taffy::Size {
-                width: taffy::Dimension::percent(1.0),
-                height: taffy::Dimension::percent(1.0),
-            },
+            size: taffy::Size::from_percent(1.0, 1.0),
             ..taffy::Style::DEFAULT
         }
     }
@@ -97,10 +86,6 @@ impl Widget for PassThroughWidget {
         }
         constraints.constrain(Size::new(max_w, max_h))
     }
-
-    crate::widget::impl_paint_children!();
-
-    crate::impl_widget_any!();
 }
 
 /// Retained slot for one mounted [`Widget`] node.
@@ -155,22 +140,18 @@ fn append_presented(scene: &mut Scene, content: Scene, transform: Affine, opacit
     if opacity <= 0. {
         return;
     }
-    if blur > 0. {
-        scene.push_filtered_layer(
-            opacity,
-            transform,
-            plico_renderer::filter::GaussianBlur {
-                sigma: blur,
-                edge: plico_renderer::filter::BlurEdge::Transparent,
-            },
-        );
-        scene.append_cached_scene(content, transform);
-        scene.pop_layer();
-    } else if opacity == 1. {
-        scene.append_cached_scene(content, transform);
-    } else {
-        scene.push_opacity_layer(opacity);
-        scene.append_cached_scene(content, transform);
+    let isolate = opacity != 1. || blur > 0.;
+    if isolate {
+        let mut layer = Layer::new(opacity);
+        if blur > 0. {
+            layer = layer
+                .transform(transform)
+                .blur(plico_renderer::filter::GaussianBlur::new(blur));
+        }
+        scene.push_layer(layer);
+    }
+    scene.append_cached_scene(content, transform);
+    if isolate {
         scene.pop_layer();
     }
 }
@@ -286,13 +267,9 @@ struct SecondaryPress {
 /// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
 pub(crate) type LayoutObserver = Box<dyn Fn(&TreeInner) -> bool>;
 
+#[derive(Default)]
 pub(crate) struct TreeInner {
-    pods: Vec<Option<WidgetPod>>,
-    // Local keys are needed for checkpoints even before a parent's pending children are published.
-    checkpoint_local_keys: Vec<Key>,
-    free: Vec<usize>,
-    layout_pool: crate::shared_layout::LayoutPool,
-    pub(crate) root: NodeId,
+    arena: arena::PodArena,
     pub(crate) storage: Option<Box<crate::persisted_state::StateStorage>>,
     pub(crate) memo_generation: u64,
     pub(crate) inspector_picker: Option<crate::widgets::inspector::picker::PickerTarget>,
@@ -327,6 +304,7 @@ pub(crate) struct TreeInner {
     pub(crate) removed: usize,
     pub(crate) duplicate_keys: usize,
     pub(crate) first_duplicate: Option<(NodeId, Key, &'static str)>,
+    pub(crate) image_cache: crate::widgets::image::DecodeCache,
     pub(crate) svg_cache: plico_renderer::svg::SvgCache,
     pub(crate) layout_runs: usize,
     measurements: FxHashMap<NodeId, crate::layout_measurements::LayoutMeasurements>,
@@ -385,193 +363,23 @@ pub(crate) struct TreeInner {
     pub(crate) window_maximized: bool,
     pub(crate) window_fullscreen: bool,
     pub(crate) window_occluded: bool,
-    pub(crate) rebuild_inbox: std::sync::Arc<crate::rebuild::RebuildInbox>,
+    pub(crate) rebuild_inbox: Arc<crate::rebuild::RebuildInbox>,
     pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
     pub(crate) animation_requested: bool,
     pub(crate) animation_owners: Vec<NodeId>,
     pub(crate) declaration_requested: bool,
-    pub(crate) rebuild_at: Option<std::time::Duration>,
+    pub(crate) rebuild_at: Option<Duration>,
 }
 
 impl TreeInner {
     fn new() -> Self {
-        let root = NodeId::allocate(0);
         Self {
-            pods: vec![Some(Self::new_pod(
-                root,
-                None,
-                0,
-                TypeId::of::<RootWidget>(),
-                Box::new(RootWidget),
-            ))],
-            checkpoint_local_keys: vec![Key::pos(0)],
-            free: Vec::new(),
-            layout_pool: Default::default(),
-            root,
-            storage: None,
-            memo_generation: 0,
-            inspector_picker: None,
-            hovered: None,
-            gestures: Default::default(),
-            pressed: None,
-            pressed_pointer: PointerProperties::default(),
-            secondary_pressed: None,
-            pointer_position: None,
-            scrollbar_hover: Vec::new(),
-            scrollbar_hover_scratch: Vec::new(),
-            focused: None,
-            focus_restored_from_popup: None,
-            scoped_shortcuts: HashMap::new(),
-            accessibility: Default::default(),
-            pending_shortcut: None,
-            pending_inline_event: None,
-            pending_urls: Default::default(),
-            pending_dialogs: Default::default(),
-            focus_reveal: None,
-            scroll_reveal: None,
-            option_focus: None,
-            focus_revision: 0,
-            focus_rebuild_revision: 0,
             window_focused: true,
             focus_visible: true,
-            multi_click_settings: Default::default(),
-            presentation_lead: Duration::ZERO,
-            event_time: Duration::ZERO,
-            visited: 0,
-            created: 0,
-            removed: 0,
-            duplicate_keys: 0,
-            first_duplicate: None,
-            svg_cache: Default::default(),
-            layout_runs: 0,
-            measurements: FxHashMap::default(),
-            measuring: false,
-            deferred_placements: 0,
-            placement_roots: HashSet::new(),
-            placement_visits: 0,
-            matches: Default::default(),
-            layout_active: Default::default(),
-            position_scope: None,
-            layout_window: None,
-            layout_instant: false,
-            live: Default::default(),
-            presentation_motions: FxHashMap::default(),
-            style_motions: FxHashMap::default(),
-            animate_scroll: false,
-            wheel_motions: HashSet::new(),
-            layout_needs_rebuild: false,
-            layout_observers: Vec::new(),
-            layout_observers_pending: false,
-            paint_runs: 0,
-            paint_deadlines: HashMap::new(),
-            pointer_paint: Vec::new(),
-            due_paint: Vec::new(),
-            overlays: Vec::new(),
-            overlay_target_rects: HashMap::new(),
-            overlay_layout_runs: 0,
-            image_flights: Vec::new(),
-            modal_openers: HashMap::new(),
-            shortcut_capture: None,
-            hover_groups: Default::default(),
-            pointer_groups: Default::default(),
-            preview_anchors: Default::default(),
-            popup_controls: HashMap::new(),
-            menu_search: None,
-            overflow_openers: HashMap::new(),
-            relocated_popups: HashMap::new(),
-            native_drags: Default::default(),
-            native_drops: Default::default(),
-            native_menus: Default::default(),
-            hosted: Default::default(),
-            embedded_views: Default::default(),
-            semantics_revision: 0,
-            announcements: Vec::new(),
-            format_buf: String::new(),
-            canvas_drawing: Default::default(),
-            env: EnvStack::default(),
             viewport: Size::new(800., 600.),
-            fractional_layout: false,
-            visibility: Default::default(),
-            local_states: Default::default(),
-            tooltips: Default::default(),
-            text_selection: Default::default(),
-            display_preferences: DisplayPreferences::default(),
-            window_maximized: false,
-            window_fullscreen: false,
-            window_occluded: false,
-            rebuild_inbox: Default::default(),
-            safe_area: Edges::all(0.),
             device_scale: 1.,
-            animation_requested: false,
-            animation_owners: Vec::new(),
-            declaration_requested: false,
-            rebuild_at: None,
-        }
-    }
-
-    pub(crate) fn alloc_pod(
-        &mut self,
-        parent: Option<NodeId>,
-        identity: crate::key::ChildIdentity,
-        widget_type: TypeId,
-        widget: Box<dyn Widget>,
-    ) -> NodeId {
-        self.created += 1;
-        let slot = self.free.pop().unwrap_or(self.pods.len());
-        let id = NodeId::allocate(slot);
-        let mut pod = Self::new_pod(id, parent, identity.scope, widget_type, widget);
-        pod.taffy = self.layout_pool.acquire();
-        if slot == self.pods.len() {
-            self.pods.push(Some(pod));
-            self.checkpoint_local_keys.push(identity.key);
-        } else {
-            self.pods[slot] = Some(pod);
-            self.checkpoint_local_keys[slot] = identity.key;
-        }
-        id
-    }
-
-    pub(crate) fn checkpoint_key(&self, id: NodeId, scope: u64) -> Key {
-        crate::key::ChildIdentity {
-            key: self.checkpoint_local_keys[id.slot()],
-            scope,
-        }
-        .encoded_key()
-    }
-
-    fn new_pod(
-        id: NodeId,
-        parent: Option<NodeId>,
-        scope: u64,
-        widget_type: TypeId,
-        widget: Box<dyn Widget>,
-    ) -> WidgetPod {
-        let presentation = widget.presentation();
-        WidgetPod {
-            id,
-            scope,
-            parent,
-            widget_type,
-            presentation,
-            text_rest: presentation.translation(),
-            widget: Some(widget),
-            children: Vec::new(),
-            duplicate_children: false,
-            hit_axis: Default::default(),
-            origin: Point::ZERO,
-            layout_rest: Point::ZERO,
-            layout_motion: None,
-            size: Size::ZERO,
-            layout_hidden: false,
-            style_motion_active: false,
-            world_rect: Rect::ZERO,
-            world_scale: 1.,
-            dirty: DirtyFlags::ALL,
-            last_constraints: None,
-            taffy: Default::default(),
-            cached_scene: None,
-            last_paint_state: (false, false, false, false),
+            ..Default::default()
         }
     }
 
@@ -612,7 +420,7 @@ impl TreeInner {
         }
         let mut current = Some(id);
         while let Some(nid) = current {
-            let Some(pod) = self.pods.get_mut(nid.slot()).and_then(Option::as_mut) else {
+            let Some(pod) = self.arena.get_mut(nid) else {
                 break;
             };
             if flags.contains(DirtyFlags::LAYOUT) {
@@ -643,7 +451,7 @@ impl TreeInner {
         {
             self.inspector_picker = None;
         }
-        if let Some(pod) = self.pods[id.slot()].take() {
+        if let Some(pod) = self.arena.remove(id) {
             self.measurements.remove(&id);
             self.removed += 1;
             self.live.remove(id);
@@ -658,8 +466,6 @@ impl TreeInner {
             if !self.paint_deadlines.is_empty() {
                 self.paint_deadlines.remove(&id);
             }
-            self.layout_pool.release(pod.taffy);
-            self.free.push(id.slot());
             if self.hovered == Some(id) {
                 self.hovered = None;
             }
@@ -729,14 +535,6 @@ impl TreeInner {
     }
 
     #[inline]
-    pub(crate) fn get_pod(&self, id: NodeId) -> Option<&WidgetPod> {
-        self.pods
-            .get(id.slot())?
-            .as_ref()
-            .filter(|pod| pod.id == id)
-    }
-
-    #[inline]
     pub(crate) fn mounted_widget(&self, id: NodeId) -> Option<&dyn Widget> {
         self.get_pod(id)?.as_widget()
     }
@@ -747,21 +545,8 @@ impl TreeInner {
     }
 
     #[inline]
-    pub(crate) fn pod(&self, id: NodeId) -> &WidgetPod {
-        let pod = self.pods[id.slot()].as_ref().expect("valid NodeId");
-        assert_eq!(pod.id, id, "stale or foreign layout handle");
-        pod
-    }
-
-    #[inline]
-    pub(crate) fn pod_mut(&mut self, id: NodeId) -> &mut WidgetPod {
-        let pod = self.pods[id.slot()].as_mut().expect("valid NodeId");
-        assert_eq!(pod.id, id, "stale or foreign layout handle");
-        pod
-    }
-
-    pub(crate) fn node_count(&self) -> usize {
-        self.pods.len() - self.free.len()
+    pub(crate) fn get_widget_mut<W: Widget>(&mut self, id: NodeId) -> Option<&mut W> {
+        self.arena.get_mut(id)?.widget_mut()
     }
 
     pub(crate) fn rect_of(&self, id: NodeId) -> Option<Rect> {
@@ -797,7 +582,7 @@ impl TreeInner {
             motion.hide();
             self.layout_active.remove(&child);
         }
-        self.mark_dirty(child, DirtyFlags::PAINT | DirtyFlags::ACCESS);
+        self.mark_dirty(child, DirtyFlags::PAINT_ACCESS);
         if hidden {
             self.release_input(child);
         }
@@ -856,10 +641,8 @@ impl TreeInner {
     pub(crate) fn taffy_style_of(&self, child: NodeId) -> taffy::Style {
         let pod = self.pod(child);
         if pod.widget_type == TypeId::of::<PassThroughWidget>() {
-            self.scope_child_style(pod).unwrap_or(taffy::Style {
-                display: taffy::Display::None,
-                ..taffy::Style::DEFAULT
-            })
+            self.scope_child_style(pod)
+                .unwrap_or_else(crate::style::hidden)
         } else {
             pod.as_widget()
                 .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
@@ -1065,11 +848,10 @@ impl TreeInner {
             self.paint_deadlines.remove(&id);
         }
         self.image_flights.retain(|(node, _)| *node != id);
-        let widget = match self.pod_mut(id).take_widget() {
-            Some(w) => w,
-            None => return,
+        let Some(widget) = self.pod_mut(id).take_widget() else {
+            return;
         };
-        let local_rect = Rect::new(0., 0., f64::from(size.width), f64::from(size.height));
+        let local_rect = size.to_rect();
         let mut local_scene = Scene::new();
         {
             let mut cx = PaintCx {
@@ -1197,7 +979,7 @@ impl TreeInner {
                 return Some(hit);
             }
         }
-        self.hit_node(self.root, point, query)
+        self.hit_node(self.root(), point, query)
     }
 
     fn tooltip_at(&self, point: KurboPoint) -> Option<(NodeId, Option<crate::tooltip::InlineTip>)> {
@@ -1243,7 +1025,7 @@ impl TreeInner {
             && let Some(layer) = self.tooltips.inline_preview_node()
             && self.get_pod(layer).is_some()
         {
-            self.mark_dirty(layer, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+            self.mark_dirty(layer, DirtyFlags::LAYOUT_PAINT);
         }
         changed || inline_changed || focus_changed
     }
@@ -1254,8 +1036,7 @@ impl TreeInner {
         let pod = self.focused_widget()?;
         let index = TextWidget::focused_inline_index(pod.as_widget()?)?;
         let paragraph = self.get_widget::<TextWidget>(pod.parent?)?;
-        let rect =
-            crate::visibility::clipped_bounds(self, id, pod.world_rect, crate::Edges::all(0.))?;
+        let rect = crate::visibility::clipped_bounds(self, id, pod.world_rect, Edges::all(0.))?;
         paragraph.inline_tip_for_index(id, index, rect)
     }
 
@@ -1462,38 +1243,6 @@ impl TreeInner {
         }
     }
 
-    pub(crate) fn observe_pointer_down(
-        &mut self,
-        id: NodeId,
-        ev: &plico_renderer::PointerEvent,
-        now: Duration,
-    ) {
-        let pod = self.pod(id);
-        let rect = pod.event_rect();
-        let local = pod.event_point(KurboPoint::from(ev.position));
-        let ev = PointerEvent {
-            position: plico_renderer::Point::from(local),
-            ..*ev
-        };
-        let multi_click_settings = self.multi_click_settings;
-        let Some(mut widget) = self.pod_mut(id).take_widget() else {
-            return;
-        };
-        let mut request_focus = None;
-        let mut cx = EventCx {
-            node_id: id,
-            rect,
-            focused: self.focused == Some(id),
-            request_focus: &mut request_focus,
-            multi_click_settings,
-            now,
-            wheel_route: None,
-            smooth_wheel: false,
-        };
-        widget.observe_pointer_down(&mut cx, &ev);
-        self.pod_mut(id).restore_widget(widget);
-    }
-
     pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
         self.focused
             .filter(|_| self.window_focused)
@@ -1610,7 +1359,7 @@ impl TreeInner {
             self.pod_mut(node).restore_widget(widget);
             if moved != kurbo::Vec2::ZERO {
                 bounds = bounds - moved * scale;
-                self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+                self.mark_dirty(node, DirtyFlags::LAYOUT_PAINT);
                 changed = true;
             }
         }
@@ -1647,11 +1396,7 @@ impl TreeInner {
                 self.mark_dirty(id, DirtyFlags::PAINT);
             }
         }
-        EventResult {
-            request_rebuild: rebuild,
-            request_paint: true,
-            ..EventResult::IGNORED
-        }
+        EventResult::BUBBLE_PAINT.with_rebuild(rebuild)
     }
 
     fn notify_focus(&mut self, id: NodeId, focused: bool) {
@@ -1727,9 +1472,8 @@ impl TreeInner {
         let event = normalized.as_ref().unwrap_or(event);
         let focused = self.window_focused && self.focused == Some(id);
         let mut request_focus = None;
-        let mut widget = match self.pod_mut(id).take_widget() {
-            Some(w) => w,
-            None => return EventResult::IGNORED,
+        let Some(mut widget) = self.pod_mut(id).take_widget() else {
+            return EventResult::IGNORED;
         };
         let mut result = {
             let mut cx = EventCx {
@@ -1769,16 +1513,7 @@ impl TreeInner {
         }
         let pod = self.pod_mut(id);
         pod.restore_widget(widget);
-        let mut dirty = DirtyFlags::empty();
-        if result.request_paint {
-            dirty.insert(DirtyFlags::PAINT);
-        }
-        if result.request_layout {
-            dirty.insert(DirtyFlags::LAYOUT);
-        }
-        if !dirty.is_empty() {
-            self.mark_dirty(id, dirty);
-        }
+        self.mark_dirty(id, result.dirty_flags());
         if let Some(target) = request_focus {
             self.set_focus(Some(target));
         }
@@ -1881,7 +1616,7 @@ impl Tree {
             return false;
         }
         self.inner.safe_area = insets;
-        self.inner.mark_dirty(self.inner.root, DirtyFlags::ALL);
+        self.inner.mark_dirty(self.inner.root(), DirtyFlags::ALL);
         self.needs_rebuild = true;
         true
     }
@@ -1895,7 +1630,7 @@ impl Tree {
 
     fn invalidate_paint(&mut self) {
         self.needs_paint = true;
-        for pod in self.inner.pods.iter_mut().flatten() {
+        for pod in self.inner.arena.iter_mut() {
             pod.dirty.insert(DirtyFlags::PAINT);
             pod.cached_scene = None;
         }
@@ -1904,7 +1639,7 @@ impl Tree {
     /// Report each painted, still-mounted invalid SVG source and color once.
     pub fn svg_diagnostics(&self) -> impl Iterator<Item = Arc<str>> + '_ {
         let mut seen = HashSet::new();
-        self.inner.pods.iter().flatten().filter_map(move |pod| {
+        self.inner.arena.iter().filter_map(move |pod| {
             let widget = pod.widget_ref::<crate::widgets::SvgWidget>()?;
             let (color, error) = widget.parse_error(&self.theme)?;
             seen.insert((widget.markup(), color)).then_some(error)
@@ -1913,36 +1648,22 @@ impl Tree {
 
     /// Report invalid declarations on mounted shader surfaces.
     pub fn shader_diagnostics(&self) -> impl Iterator<Item = &str> {
-        self.inner.pods.iter().flatten().filter_map(|pod| {
+        self.inner.arena.iter().filter_map(|pod| {
             pod.widget_ref::<crate::widgets::ShaderWidget>()?
                 .diagnostic()
         })
     }
 
-    pub fn last_created_nodes(&self) -> usize {
-        self.inner.created
-    }
-
-    pub fn last_layout_runs(&self) -> usize {
-        self.inner.layout_runs
-    }
-
-    /// World geometry visited during the last layout and presentation sample.
-    pub fn last_placement_visits(&self) -> usize {
-        self.inner.placement_visits
-    }
-
-    /// Cumulative count of overlay roots whose layout callback ran.
-    pub fn overlay_layout_runs(&self) -> usize {
-        self.inner.overlay_layout_runs
-    }
-
-    pub fn last_paint_runs(&self) -> usize {
-        self.inner.paint_runs
-    }
-
-    pub fn theme(&self) -> &Theme {
-        &self.theme
+    plico::field_getters! {
+        (&self);
+        last_created_nodes: usize => self.inner.created,
+        last_layout_runs: usize => self.inner.layout_runs,
+        /// World geometry visited during the last layout and presentation sample.
+        last_placement_visits: usize => self.inner.placement_visits,
+        /// Cumulative count of overlay roots whose layout callback ran.
+        overlay_layout_runs: usize => self.inner.overlay_layout_runs,
+        last_paint_runs: usize => self.inner.paint_runs,
+        theme: &Theme => &self.theme,
     }
 
     pub fn set_time(&mut self, time: FrameTime) {
@@ -1964,8 +1685,9 @@ impl Tree {
         self.needs_rebuild |= previous != self.inner.tooltips.shown_custom();
     }
 
+    /// Keep declarations that read viewport_size in sync with the logical frame.
     pub fn set_viewport(&mut self, viewport: Size) {
-        self.inner.viewport = viewport;
+        self.needs_rebuild |= crate::widget::replace_if_changed(&mut self.inner.viewport, viewport);
     }
 
     pub fn animation_requested(&self) -> bool {
@@ -2012,20 +1734,12 @@ impl Tree {
             })
     }
 
-    pub fn rebuild_at(&self) -> Option<std::time::Duration> {
-        self.inner.rebuild_at
-    }
-
-    pub fn time(&self) -> FrameTime {
-        self.time
-    }
-
-    pub fn focused(&self) -> Option<NodeId> {
-        self.inner.focused
-    }
-
-    pub fn hovered(&self) -> Option<NodeId> {
-        self.inner.hovered
+    plico::field_getters! {
+        (&self);
+        rebuild_at: Option<Duration> => self.inner.rebuild_at,
+        time: FrameTime,
+        focused: Option<NodeId> => self.inner.focused,
+        hovered: Option<NodeId> => self.inner.hovered,
     }
 
     /// Last presented window-space rectangle. Returns `None` before layout or once
@@ -2037,7 +1751,7 @@ impl Tree {
     /// Portion of a mounted node inside the viewport and its clipping ancestors.
     /// Returns `None` before layout, for removed nodes, and for fully clipped nodes.
     pub fn visible_rect_of(&self, id: NodeId) -> Option<Rect> {
-        crate::visibility::clipped_bounds(&self.inner, id, self.rect_of(id)?, crate::Edges::all(0.))
+        crate::visibility::clipped_bounds(&self.inner, id, self.rect_of(id)?, Edges::all(0.))
     }
 
     /// Execute one immediate declaration pass against the retained tree.
@@ -2059,7 +1773,7 @@ impl Tree {
         self.inner.focus_restored_from_popup = None;
         self.inner.rebuild_at = None;
         self.inner.local_states.begin_declaration();
-        let root = self.inner.root;
+        let root = self.inner.root();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root);
         build(&mut ui);
         ui.finish_parent();
@@ -2164,8 +1878,8 @@ impl Tree {
     fn invalidate_layout(&mut self) {
         self.needs_paint = true;
         self.inner.measurements.clear();
-        for pod in self.inner.pods.iter_mut().flatten() {
-            pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        for pod in self.inner.arena.iter_mut() {
+            pod.dirty |= DirtyFlags::LAYOUT_PAINT;
             pod.taffy.invalidate();
         }
     }
@@ -2176,14 +1890,14 @@ impl Tree {
             || !self.inner.placement_roots.is_empty()
             || self
                 .inner
-                .pod(self.inner.root)
+                .pod(self.inner.root())
                 .dirty
                 .contains(DirtyFlags::LAYOUT)
     }
 
     fn layout_geometry(&mut self, text: &mut TextContext, viewport: Size) {
         let before = self.inner.layout_runs;
-        let root = self.inner.root;
+        let root = self.inner.root();
         let constraints = BoxConstraints::tight(viewport);
         self.inner
             .layout_node_direct(root, constraints, text, &self.theme);
@@ -2303,7 +2017,7 @@ impl Tree {
             // available only if the subtree was clean. Any concurrent child
             // invalidation (including a second timer) drops it via mark_dirty.
             let pod = self.inner.pod_mut(id);
-            let previous = if pod.dirty.intersects(DirtyFlags::LAYOUT | DirtyFlags::PAINT) {
+            let previous = if pod.dirty.intersects(DirtyFlags::LAYOUT_PAINT) {
                 None
             } else {
                 pod.cached_scene.take()
@@ -2336,15 +2050,10 @@ impl Tree {
         let transform = Affine::scale(self.inner.device_scale);
         if paint_surface {
             let bg = resolve_color(&self.theme, crate::Color::Surface);
-            let bounds = Rect::new(
-                0.,
-                0.,
-                f64::from(viewport.width),
-                f64::from(viewport.height),
-            );
+            let bounds = viewport.to_rect();
             scene.fill_transformed(transform, bg, &bounds);
         }
-        let root = self.inner.root;
+        let root = self.inner.root();
         self.inner
             .paint_node_direct(root, transform, scene, text, &self.theme);
         self.inner
@@ -2383,7 +2092,7 @@ impl Tree {
         let mut nodes = Vec::new();
         let mut root_children = Vec::new();
         let modal_root = self.inner.active_modal().map(NodeId::raw);
-        self.project_semantics(self.inner.root, false, &mut nodes, &mut root_children);
+        self.project_semantics(self.inner.root(), false, &mut nodes, &mut root_children);
         for &overlay in &self.inner.overlays {
             if self.inner.relocated_popups.contains_key(&overlay) {
                 self.project_semantics(overlay, false, &mut nodes, &mut root_children);
@@ -2516,7 +2225,6 @@ impl Tree {
             self.inner.mark_dirty(node, DirtyFlags::PAINT);
         }
         self.inner.pointer_paint = nodes;
-        self.needs_paint = true;
         true
     }
 
@@ -2525,6 +2233,7 @@ impl Tree {
         let revision = self.inner.focus_rebuild_revision;
         let mut result = self.dispatch_event(event);
         result.request_rebuild |= revision != self.inner.focus_rebuild_revision;
+        self.record_event_requests(&result);
         result
     }
 
@@ -2562,7 +2271,6 @@ impl Tree {
         if let UiEvent::Key(key) = event
             && let Some(reply) = self.inner.capture_shortcut(key)
         {
-            self.needs_rebuild = true;
             return reply;
         }
         // The active IME client gets Escape before transient overlays.
@@ -2576,8 +2284,6 @@ impl Tree {
         {
             let result = self.inner.dispatch_to(target, event);
             if result.handled {
-                self.needs_paint |= result.request_paint;
-                self.needs_rebuild |= result.request_rebuild;
                 return result;
             }
         }
@@ -2587,12 +2293,16 @@ impl Tree {
             return result;
         }
         let closed = self.light_dismiss_popups(event);
-        if self.inner.tooltips.is_empty() {
-            let mut result = self.handle_widget_event(event);
-            result.request_paint |= pointer_redraw;
-            result.request_rebuild |= closed;
-            return result;
-        }
+        let mut result = if self.inner.tooltips.is_empty() {
+            self.handle_widget_event(event)
+        } else {
+            self.dispatch_with_tooltips(event)
+        };
+        result.request_paint |= pointer_redraw;
+        result.with_rebuild(closed)
+    }
+
+    fn dispatch_with_tooltips(&mut self, event: &UiEvent) -> EventResult {
         let previous_tip = self.inner.tooltips.shown_custom();
         let target = match event {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
@@ -2614,19 +2324,12 @@ impl Tree {
             .tooltips
             .input(event, target, self.inner.event_time)
         {
-            self.needs_paint = true;
-            return EventResult {
-                request_paint: true,
-                request_rebuild: previous_tip != self.inner.tooltips.shown_custom(),
-                ..EventResult::HANDLED
-            };
+            return EventResult::REPAINT
+                .with_rebuild(previous_tip != self.inner.tooltips.shown_custom());
         }
         let mut result = self.handle_widget_event(event);
-        result.request_paint |= pointer_redraw;
-        result.request_rebuild |= closed;
         result.request_paint |= self.inner.refresh_tooltips();
         result.request_rebuild |= previous_tip != self.inner.tooltips.shown_custom();
-        self.needs_paint |= result.request_paint;
         result
     }
 
@@ -2669,7 +2372,6 @@ impl Tree {
                 widget.dismiss_overlay();
             }
         }
-        self.needs_rebuild |= dismissed;
         dismissed
     }
 
@@ -2698,7 +2400,7 @@ impl Tree {
             .inner
             .focused
             .into_iter()
-            .chain(self.inner.pods.iter().flatten().map(|pod| pod.id))
+            .chain(self.inner.arena.iter().map(|pod| pod.id))
             .find(|&id| {
                 text_input(id).is_some_and(|input| input.handles_find_shortcut())
                     && modal.is_none_or(|modal| self.inner.contains_node(modal, id))
@@ -2741,7 +2443,7 @@ impl Tree {
                     });
                     return EventResult::HANDLED;
                 }
-                let result = self.dispatch_to_widget(owner, event);
+                let result = self.inner.dispatch_to(owner, event);
                 if result.handled {
                     self.inner.secondary_pressed = Some(SecondaryPress {
                         owner,
@@ -2752,36 +2454,27 @@ impl Tree {
                 result
             }
             PointerPhase::Up => match self.inner.secondary_pressed.take() {
-                Some(press) if press.click => {
-                    if hit == Some(press.owner)
+                Some(press) if press.click => EventResult::handled(
+                    hit == Some(press.owner)
                         && self
-                            .apply_widget_action(press.owner, |widget| widget.activate_secondary())
-                    {
-                        EventResult::REBUILD
-                    } else {
-                        EventResult::HANDLED
-                    }
-                }
-                Some(press) => self.dispatch_to_widget(press.owner, event),
+                            .apply_widget_action(press.owner, |widget| widget.activate_secondary()),
+                ),
+                Some(press) => self.inner.dispatch_to(press.owner, event),
                 None => hit.map_or(EventResult::IGNORED, |owner| {
-                    self.dispatch_to_widget(owner, event)
+                    self.inner.dispatch_to(owner, event)
                 }),
             },
             _ => hit.map_or(EventResult::IGNORED, |owner| {
-                self.dispatch_to_widget(owner, event)
+                self.inner.dispatch_to(owner, event)
             }),
         }
     }
 
+    // Record the final result once, plus any intermediate replies that fall
+    // through to another handler (selection and unconsumed keys).
     fn record_event_requests(&mut self, result: &EventResult) {
         self.needs_rebuild |= result.request_rebuild;
-        self.needs_paint |= result.request_paint;
-    }
-
-    fn dispatch_to_widget(&mut self, target: NodeId, event: &UiEvent) -> EventResult {
-        let result = self.inner.dispatch_to(target, event);
-        self.record_event_requests(&result);
-        result
+        self.needs_paint |= result.request_paint || result.request_layout;
     }
 
     pub(crate) fn blocks_predictive_back(&self) -> bool {
@@ -2826,7 +2519,6 @@ impl Tree {
         });
         if let Some(hit) = scoped {
             self.inner.pending_shortcut = Some(hit);
-            self.needs_rebuild = true;
             true
         } else {
             false
@@ -2840,33 +2532,31 @@ impl Tree {
                 if ev.button == Some(PointerButton::Secondary) {
                     return self.handle_secondary_pointer(event, ev, pt);
                 }
-                if ev.properties.pointer_type == plico_renderer::PointerType::Touch
+                if ev.properties.pointer_type == PointerType::Touch
                     && let Some(result) = self.inner.route_contacts(ev)
                 {
-                    self.record_event_requests(&result);
                     return result;
                 }
                 if let Some(result) = self.caption_pointer(ev, pt) {
                     return result;
                 }
-                if let Some(result) = self.inner.select_with_pointer(ev, pt) {
-                    self.record_event_requests(&result);
-                    if result.handled || self.inner.pointer_target(pt).is_none() {
+                let selection = self.inner.select_with_pointer(ev, pt);
+                let hit = self.inner.pointer_target(pt);
+                if let Some(result) = selection {
+                    if result.handled || hit.is_none() {
                         return result;
                     }
+                    self.record_event_requests(&result);
                 }
-                let hit = self.inner.pointer_target(pt);
                 let scrollbar_redraw = match ev.phase {
                     PointerPhase::Leave | PointerPhase::Cancel => {
                         self.inner.update_scrollbar_hover(None)
                     }
-                    PointerPhase::Down
-                        if ev.properties.pointer_type == plico_renderer::PointerType::Touch =>
-                    {
+                    PointerPhase::Down if ev.properties.pointer_type == PointerType::Touch => {
                         self.inner.update_scrollbar_hover(None)
                     }
                     PointerPhase::Move | PointerPhase::Enter | PointerPhase::Down
-                        if ev.properties.pointer_type != plico_renderer::PointerType::Touch =>
+                        if ev.properties.pointer_type != PointerType::Touch =>
                     {
                         self.inner.update_scrollbar_hover(hit.map(|id| (id, pt)))
                     }
@@ -2887,8 +2577,7 @@ impl Tree {
                         result
                     }
                     PointerPhase::Down => {
-                        let is_touch =
-                            ev.properties.pointer_type == plico_renderer::PointerType::Touch;
+                        let is_touch = ev.properties.pointer_type == PointerType::Touch;
                         if ev.button != Some(PointerButton::Primary) && !is_touch {
                             return EventResult::IGNORED;
                         }
@@ -2902,17 +2591,10 @@ impl Tree {
                         }
                         self.inner.set_pointer_focus(hit, pt);
                         let mut result = hover;
+                        result.request_paint = true;
                         if let Some(target) = hit {
-                            let r = self.inner.dispatch_to(target, event);
+                            result.merge(self.inner.dispatch_to(target, event).consumed());
                             self.inner.begin_gesture(target, ev);
-                            result = EventResult {
-                                handled: true,
-                                request_paint: true,
-                                request_rebuild: r.request_rebuild || result.request_rebuild,
-                                ..r
-                            };
-                        } else {
-                            result.request_paint = true;
                         }
                         result
                     }
@@ -2922,16 +2604,13 @@ impl Tree {
                         if let Some(id) = pressed {
                             self.inner.mark_press_observers(id);
                         }
-                        let target = pressed.or(hit);
-                        let mut result =
-                            target.map_or(EventResult::IGNORED, |target| EventResult {
-                                request_paint: true,
-                                ..self.inner.dispatch_to(target, event)
-                            });
+                        let mut result = EventResult::IGNORED;
+                        if let Some(target) = pressed.or(hit) {
+                            result = self.inner.dispatch_to(target, event);
+                            result.request_paint = true;
+                        }
                         if ev.phase == PointerPhase::Cancel {
-                            let hover = self.inner.set_hovered(None);
-                            result.request_rebuild |= hover.request_rebuild;
-                            result.request_paint |= hover.request_paint;
+                            result.merge(self.inner.set_hovered(None));
                         }
                         result
                     }
@@ -2940,15 +2619,12 @@ impl Tree {
                             self.inner.pressed.map_or(EventResult::IGNORED, |target| {
                                 self.inner.dispatch_to(target, event)
                             });
-                        let hover = self.inner.set_hovered(None);
-                        result.request_paint |= hover.request_paint;
-                        result.request_rebuild |= hover.request_rebuild;
+                        result.merge(self.inner.set_hovered(None));
                         result
                     }
                     PointerPhase::Enter => EventResult::IGNORED,
                 };
                 result.request_paint |= scrollbar_redraw;
-                self.record_event_requests(&result);
                 result
             }
             UiEvent::Key(ev) => {
@@ -2964,10 +2640,7 @@ impl Tree {
                 if let Some(result) = self.handle_find_shortcut(ev) {
                     return result;
                 }
-                if ev.phase == KeyPhase::Down
-                    && ev.modifiers.is_empty()
-                    && self.move_menu_focus(ev.key.as_str())
-                {
+                if ev.is_plain_press() && self.move_menu_focus(ev.key.as_str()) {
                     return EventResult::REPAINT;
                 }
                 if ev.phase == KeyPhase::Down
@@ -2976,7 +2649,6 @@ impl Tree {
                 {
                     let r = self.inner.dispatch_to(overlay_id, event);
                     if r.handled {
-                        self.record_event_requests(&r);
                         return r;
                     }
                 }
@@ -2990,8 +2662,6 @@ impl Tree {
                     {
                         let result = self.inner.dispatch_to(id, event);
                         if result.handled {
-                            self.needs_rebuild |= result.request_rebuild;
-                            self.needs_paint |= result.request_paint || result.request_layout;
                             return result;
                         }
                     }
@@ -3014,17 +2684,14 @@ impl Tree {
                                         .filter(|&id| !self.inner.is_inert(id))
                                         .unwrap_or(opener);
                                     self.inner.set_focus(Some(restore));
-                                    self.needs_rebuild = true;
                                     break menu;
                                 }
                             }
                         })
                         .or_else(|| self.dismiss_dialog_popover_on_tab());
-                    let mut moved = self.move_focus(ev.modifiers.shift(), None, popup);
+                    let moved = self.move_focus(ev.modifiers.shift(), None, popup);
                     if popup.is_some() {
-                        self.needs_rebuild = true;
-                        moved.handled = true;
-                        moved.request_rebuild = true;
+                        return moved.consumed().with_rebuild(true);
                     }
                     if moved.handled {
                         return moved;
@@ -3034,15 +2701,15 @@ impl Tree {
                     return EventResult::REPAINT;
                 }
                 if let Some(result) = self.inner.select_with_key(ev) {
-                    self.needs_paint |= result.request_paint;
                     return result;
                 }
                 let mut result = EventResult::IGNORED;
                 if let Some(target) = self.inner.focused {
-                    let r = self.dispatch_to_widget(target, event);
+                    let r = self.inner.dispatch_to(target, event);
                     if r.handled {
                         return r;
                     }
+                    self.record_event_requests(&r);
                     result = r;
                 }
                 if self.activate_scoped_shortcut(ev) {
@@ -3052,8 +2719,7 @@ impl Tree {
                     return r;
                 }
                 if self.spatial_focus
-                    && ev.phase == KeyPhase::Down
-                    && ev.modifiers.is_empty()
+                    && ev.is_plain_press()
                     && let Some(reply) = self.spatial_arrow(ev.key.as_str(), event)
                 {
                     return reply;
@@ -3063,21 +2729,22 @@ impl Tree {
                 }
                 let mut key_targets = Vec::new();
                 self.inner
-                    .collect_window_key_targets(self.inner.root, &mut key_targets);
+                    .collect_window_key_targets(self.inner.root(), &mut key_targets);
                 for target in key_targets {
                     if Some(target) == self.inner.focused {
                         continue;
                     }
-                    let r = self.dispatch_to_widget(target, event);
+                    let r = self.inner.dispatch_to(target, event);
                     if r.handled {
                         return r;
                     }
+                    self.record_event_requests(&r);
                 }
                 result
             }
             UiEvent::Wheel(ev) => {
                 let pt = KurboPoint::from(ev.position);
-                let mut boundary = self.inner.root;
+                let mut boundary = self.inner.root();
                 let mut next = None;
                 for &overlay in self.inner.overlays.iter().rev() {
                     if let Some(hit) = self.inner.wheel_target(overlay, pt) {
@@ -3127,8 +2794,6 @@ impl Tree {
                     wheel.delta_x = remaining.x;
                     wheel.delta_y = remaining.y;
                 }
-                self.needs_rebuild |= result.request_rebuild;
-                self.needs_paint |= result.request_paint || result.request_layout;
                 result
             }
             UiEvent::EmbeddedViewTabExit(exit) => {
@@ -3149,14 +2814,11 @@ impl Tree {
                         let position = self.inner.pointer_position.unwrap_or_default();
                         result = self.inner.dispatch_to(
                             pressed,
-                            &UiEvent::Pointer(PointerEvent {
-                                phase: PointerPhase::Cancel,
-                                position: plico_renderer::Point::from(position),
-                                button: None,
-                                buttons: 0,
-                                modifiers: plico::Modifiers::empty(),
-                                properties: self.inner.pressed_pointer,
-                            }),
+                            &UiEvent::Pointer(PointerEvent::cancel(
+                                plico_renderer::Point::from(position),
+                                self.inner.pressed_pointer,
+                                plico::Modifiers::empty(),
+                            )),
                         );
                         result.request_paint = true;
                     }
@@ -3168,7 +2830,7 @@ impl Tree {
                 }
                 let mut key_targets = Vec::new();
                 self.inner
-                    .collect_window_key_targets(self.inner.root, &mut key_targets);
+                    .collect_window_key_targets(self.inner.root(), &mut key_targets);
                 for target in key_targets {
                     if Some(target) != self.inner.focused {
                         self.inner.notify_focus(target, *focused);
@@ -3177,8 +2839,6 @@ impl Tree {
                 }
                 result.request_rebuild |= notified;
                 result.request_paint |= notified;
-                self.needs_rebuild |= result.request_rebuild;
-                self.needs_paint |= result.request_paint;
                 result
             }
             UiEvent::Gesture(gesture) => {
@@ -3197,7 +2857,7 @@ impl Tree {
                             } else {
                                 self.inner.pair_owner(target, target).unwrap_or(target)
                             };
-                            self.dispatch_to_widget(target, event)
+                            self.inner.dispatch_to(target, event)
                         },
                     );
                 }
@@ -3208,7 +2868,7 @@ impl Tree {
                         .and_then(|pt| self.inner.pointer_target(pt))
                     && let Some(owner) = self.inner.pair_owner(target, target)
                 {
-                    return self.dispatch_to_widget(owner, event);
+                    return self.inner.dispatch_to(owner, event);
                 }
                 let target = self.inner.hovered.or(self.inner.pressed).or_else(|| {
                     self.inner.pointer_position.and_then(|pt| {
@@ -3217,21 +2877,13 @@ impl Tree {
                     })
                 });
                 if let Some(target) = target {
-                    let r = self.inner.dispatch_to(target, event);
-                    if r.request_rebuild {
-                        self.needs_rebuild = true;
-                    }
-                    if r.request_paint || r.request_layout {
-                        self.needs_paint = true;
-                    }
-                    return r;
+                    return self.inner.dispatch_to(target, event);
                 }
                 EventResult::IGNORED
             }
             UiEvent::TextInput(_) | UiEvent::Ime(_) | UiEvent::Paste(_) => {
                 if let Some(target) = self.inner.focused {
-                    let r = self.dispatch_to_widget(target, event);
-                    return r;
+                    return self.inner.dispatch_to(target, event);
                 }
                 EventResult::IGNORED
             }
@@ -3245,7 +2897,7 @@ impl Tree {
         from: Option<plico::EmbeddedViewKey>,
         skip: Option<NodeId>,
     ) -> EventResult {
-        let focus_root = self.inner.active_modal().unwrap_or(self.inner.root);
+        let focus_root = self.inner.active_modal().unwrap_or(self.inner.root());
         let mut focusables = Vec::new();
         self.inner.collect_focusable(focus_root, &mut focusables);
         if let Some(skip) = skip {
@@ -3289,14 +2941,12 @@ impl Tree {
         EventResult::REPAINT
     }
 
-    /// Internal mount root used by backends projecting the widget hierarchy.
-    pub fn root(&self) -> NodeId {
-        self.inner.root
-    }
-
-    /// Whether the last declaration requested another pass.
-    pub fn declaration_requested(&self) -> bool {
-        self.needs_rebuild
+    plico::field_getters! {
+        (&self);
+        /// Internal mount root used by backends projecting the widget hierarchy.
+        root: NodeId => self.inner.root(),
+        /// Whether the last declaration requested another pass.
+        declaration_requested: bool => self.needs_rebuild,
     }
 
     /// Identity scopes do not create a host layout element.
@@ -3309,6 +2959,12 @@ impl Tree {
     /// Read a mounted widget for a host-owned native projection.
     pub fn mounted_widget(&self, id: NodeId) -> Option<&dyn Widget> {
         self.inner.mounted_widget(id)
+    }
+
+    /// Read the retained widget by identity. A stale id or different widget type
+    /// returns `None`, without scanning other instances or exposing a mutable pod.
+    pub fn get_widget<W: Widget>(&self, id: NodeId) -> Option<&W> {
+        self.inner.get_widget(id)
     }
 
     /// Iterate over a mounted node's children in declaration order.
@@ -3352,37 +3008,21 @@ impl Tree {
                 .as_widget_mut()
                 .expect("mounted widget"),
         );
-        self.needs_rebuild |= result.request_rebuild;
-        let mut dirty = DirtyFlags::empty();
-        if result.request_paint {
-            dirty.insert(DirtyFlags::PAINT);
-        }
-        if result.request_layout {
-            dirty.insert(DirtyFlags::LAYOUT);
-        }
-        if !dirty.is_empty() {
-            self.needs_paint = true;
-            self.inner.mark_dirty(id, dirty);
-        }
+        self.record_event_requests(&result);
+        self.inner.mark_dirty(id, result.dirty_flags());
         result.handled
     }
 
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
-        self.find_widget_by(|_, widget| pred(widget))
+        self.widgets().find_map(|(id, w)| pred(w).then_some(id))
     }
 
-    pub(crate) fn find_widget_by<W: Widget>(
-        &self,
-        pred: impl Fn(NodeId, &W) -> bool,
-    ) -> Option<NodeId> {
-        for pod in self.inner.pods.iter().flatten() {
-            if let Some(w) = pod.widget_ref::<W>()
-                && pred(pod.id, w)
-            {
-                return Some(pod.id);
-            }
-        }
-        None
+    /// Mounted instances of a widget type, in arena order (not visual order).
+    pub fn widgets<W: Widget>(&self) -> impl Iterator<Item = (NodeId, &W)> {
+        self.inner
+            .arena
+            .iter()
+            .filter_map(|pod| Some((pod.id, pod.widget_ref::<W>()?)))
     }
 }

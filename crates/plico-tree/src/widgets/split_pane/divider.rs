@@ -1,16 +1,8 @@
 //! Divider input uses the position from the most recent layout, in leading DIPs.
 
-use kurbo::{Rect, Stroke};
+use crate::widget::prelude::*;
 use plico::{SplitAxis, widgets::SplitGeometry};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerEvent, PointerPhase, SemanticNode, SemanticRole, UiEvent,
-    platform::event::PointerId,
-};
-
-use crate::{
-    AccessCx, BoxConstraints, Color, CursorStyle, DirtyFlags, EventCx, EventResult, LayoutCx,
-    PaintCx, Scene, Size, Widget, WidgetSpec, style::resolve_color,
-};
+use plico_renderer::{PointerEvent, platform::event::PointerId};
 
 use super::Options;
 use crate::widgets::click_sequence::ClickSequence;
@@ -23,6 +15,8 @@ struct Drag {
     moved: bool,
 }
 
+#[derive(plico::Defaults)]
+#[required(options, label, value)]
 pub(super) struct Divider {
     options: Options,
     label: String,
@@ -120,15 +114,9 @@ impl Widget for Divider {
                 SplitAxis::Vertical => Rect::new(rect.x0, center.y - 0.5, rect.x1, center.y + 0.5),
             };
             let color = if active { Color::Accent } else { Color::Border };
-            scene.fill_shape(resolve_color(cx.theme(), color), &line);
+            scene.fill_shape(cx.color(color), &line);
         }
-        if cx.focus_visible() {
-            scene.stroke_shape(
-                &Stroke::new(1.5),
-                resolve_color(cx.theme(), Color::Focus),
-                &rect.inset(-1.),
-            );
-        }
+        cx.paint_focus_outline(scene, &rect.inset(-1.), 1.5);
     }
 
     fn is_inert(&self) -> bool {
@@ -207,9 +195,7 @@ impl Widget for Divider {
                     _ => EventResult::IGNORED,
                 }
             }
-            UiEvent::Key(ev)
-                if cx.focused() && ev.phase == KeyPhase::Down && ev.modifiers.is_empty() =>
-            {
+            UiEvent::Key(ev) if cx.focused() && ev.is_plain_press() => {
                 match (self.options.axis, ev.key.as_str()) {
                     (_, "Home") => self.position_value(self.limits()[0]),
                     (_, "End") => self.position_value(self.limits()[1]),
@@ -229,13 +215,13 @@ impl Widget for Divider {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Separator;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Separator, &self.label);
         let [min, max] = self.limits();
-        node.numeric_value = Some(f64::from(self.position));
-        node.min_numeric_value = Some(f64::from(min));
-        node.max_numeric_value = Some(f64::from(max));
-        node.numeric_value_step = Some(f64::from(self.step));
+        node.set_numeric_range(
+            f64::from(self.position),
+            f64::from(min)..=f64::from(max),
+            Some(f64::from(self.step)),
+        );
         node.states.slider_vertical = Some(self.options.axis == SplitAxis::Vertical);
     }
 }
@@ -252,33 +238,15 @@ impl WidgetSpec for DividerSpec<'_> {
 
     fn mount(self) -> (Divider, Self::Response) {
         (
-            Divider {
-                options: self.options,
-                label: self.label.to_owned(),
-                value: self.value,
-                position: 0.,
-                room: 0.,
-                step: 0.,
-                geometry: None,
-                pending: None,
-                drag: None,
-                clicks: ClickSequence::default(),
-            },
+            Divider::with_defaults(self.options, self.label.to_owned(), self.value),
             None,
         )
     }
 
     fn update(self, divider: &mut Divider) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        dirty.update(
-            &mut divider.options,
-            self.options,
-            DirtyFlags::PAINT | DirtyFlags::ACCESS,
-        );
-        if divider.label != self.label {
-            self.label.clone_into(&mut divider.label);
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_fields!(divider, self, PAINT_ACCESS => options);
+        dirty.update_text(&mut divider.label, self.label.into(), DirtyFlags::ACCESS);
         divider.value = self.value;
         (dirty, divider.pending.take())
     }

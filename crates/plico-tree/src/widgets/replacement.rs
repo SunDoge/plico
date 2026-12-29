@@ -1,7 +1,7 @@
 //! Retain outgoing content until its opacity settles, as in MyGO ui/transition.go.
 //! The parent chooses visibility, so the same keyed subtree can reverse in place.
 use super::{Flex, column};
-use crate::Ui;
+use crate::{BuilderExt, Ui};
 use plico::Animation;
 use std::hash::Hash;
 
@@ -36,6 +36,8 @@ impl Presence {
             .inert(exiting)
     }
 
+    child_component!(Option<C::Response>);
+
     /// The closure still builds during exit. Its result is only returned while open.
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
         ui.animated_list(
@@ -66,30 +68,21 @@ pub fn animated_content<K>(key: K) -> AnimatedContent<K> {
 }
 
 impl<K: Copy + Hash + Eq + 'static> AnimatedContent<K> {
-    pub fn animation(mut self, timing: Animation) -> Self {
-        self.transition = self.transition.animation(timing);
-        self
-    }
+    plico::builder_setters! { via transition {
+        animation(timing: Animation);
+        slide(x: f32, y: f32);
+    } }
 
-    pub fn slide(mut self, x: f32, y: f32) -> Self {
-        self.transition = self.transition.slide(x, y);
-        self
-    }
 
+
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>, mut body: impl FnMut(&mut Ui<'_>, K)) {
         let timing = self.transition.timing;
         ui.animated_list([(self.key, 1.)], timing, |ui, _, frames| {
             column().clip(true).animate_layout(timing).show(ui, |ui| {
                 for frame in frames.iter().rev() {
-                    let layer = self
-                        .transition
-                        .layer(frame.presence, frame.exiting)
-                        .key(frame.key);
-                    let layer = if frame.exiting {
-                        layer.absolute(0., 0.)
-                    } else {
-                        layer
-                    };
+                    let layer = self.transition.layer(frame.presence, frame.exiting).key(frame.key)
+                        .when(frame.exiting, |layer| layer.absolute(0., 0.));
                     layer.show(ui, |ui| body(ui, frame.key));
                 }
             });

@@ -43,6 +43,29 @@ impl InputStamp {
         }
     }
 }
+impl WindowEvent {
+    /// Dispatch a queued, single-seat event. Validate the IME recipient after
+    /// preparing input: a pending rebuild may have replaced the editor.
+    /// Multi-seat protocols validate their session and seat in the driver.
+    pub fn dispatch(
+        self,
+        host: &mut dyn Host,
+        text: &mut TextContext,
+    ) -> Result<Option<EventResponse>, Whatever> {
+        host.source()
+            .prepare_for_input(text, &self.event)
+            .whatever_context("Prepare native input")?;
+        Ok(Some(match (self.stamp, self.event) {
+            (InputStamp::ImeClient(id), UiEvent::Ime(edit)) => {
+                if host.native_ime_state().is_none_or(|s| s.client_id != id) {
+                    return Ok(None);
+                }
+                host.dispatch_ime(edit, id)
+            }
+            (_, event) => host.dispatch(event),
+        }))
+    }
+}
 impl WindowEvents {
     pub fn push(&mut self, event: UiEvent) {
         self.0.push(WindowEvent {
@@ -264,7 +287,11 @@ pub trait Driver {
     fn supports_display_idle_inhibition(&self) -> bool {
         false
     }
-    fn raw_handle(&self, key: Key) -> Option<raw_window_handle::RawWindowHandle>;
+    /// Keep the native surface alive while a child dialog borrows its handles.
+    fn surface_host(&self, key: Key) -> Option<Arc<dyn SurfaceHost>>;
+    fn raw_handle(&self, key: Key) -> Option<raw_window_handle::RawWindowHandle> {
+        Some(self.surface_host(key)?.window_handle().ok()?.as_raw())
+    }
     fn keyboard_focused(&self, _key: Key, _seat: Option<u32>) -> bool {
         false
     }
@@ -285,15 +312,16 @@ pub trait Driver {
     }
     fn capture(&mut self, key: Key) -> Result<([u32; 2], Vec<u8>), String>;
     fn events(&mut self, key: Key) -> Option<&mut WindowEvents>;
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    fn surface_parent(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>>;
     #[cfg(target_os = "windows")]
     fn windows_underlay(
         &mut self,
         key: Key,
         host: &mut dyn Host,
     ) -> Option<plico_wgpu::WindowsUnderlay>;
-    fn supports_transparency(&self, key: Key) -> bool;
+    fn supports_transparency(&self, key: Key) -> bool {
+        self.frame(key)
+            .is_some_and(WindowFrame::supports_transparency)
+    }
     fn monitor_size(&self, key: Key) -> Option<[u32; 2]>;
     /// Nominal refresh rate of the current output, when known.
     fn monitor_refresh_millihertz(&self, _key: Key) -> Option<u32> {
@@ -308,13 +336,17 @@ pub struct WindowMode {
     pub fullscreen: bool,
 }
 
+#[derive(plico::Defaults)]
 pub struct WindowFrame {
     gpu: Option<WgpuWindow>,
+    #[initial(TextContext::for_native_window())]
     pub text: TextContext,
+    #[initial(Scene::new())]
     scene: Scene,
+    #[initial(peniko::Color::TRANSPARENT)]
     base: peniko::Color,
     scheduler: WindowScheduler,
-    notified: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    notified: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Default)]
@@ -367,18 +399,6 @@ fn deferred_frame_waits_for_surface_wake_or_bounded_retry() {
     );
 }
 
-impl Default for WindowFrame {
-    fn default() -> Self {
-        Self {
-            gpu: None,
-            text: TextContext::for_native_window(),
-            scene: Scene::new(),
-            base: peniko::Color::TRANSPARENT,
-            scheduler: WindowScheduler::default(),
-            notified: Default::default(),
-        }
-    }
-}
 pub enum Present {
     Submitted,
     Unchanged,
@@ -422,7 +442,7 @@ impl WindowFrame {
     /// redraw of other surfaces. This flag is independent of GPU readiness.
     pub fn signal(&self, wake: WakeCallback) -> WakeCallback {
         let pending = self.notified.clone();
-        std::sync::Arc::new(move || {
+        Arc::new(move || {
             pending.store(true, std::sync::atomic::Ordering::Release);
             wake();
         })

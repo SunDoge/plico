@@ -1,9 +1,7 @@
-use crate::render_fixture::{assert_replay, render_full, render_incremental, renderer_pair};
-use crate::scene_fixture::fill_rect;
-use kurbo::{Affine, Rect, Shape};
-use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
-use plico_renderer::Scene;
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+
+use kurbo::Shape;
+use peniko::{Fill, Gradient, InterpolationAlphaSpace};
 #[plico_test::gpu]
 fn path_gradient_pixels_and_fractional_damage_match_full_render() {
     let (mut partial, mut full) = renderer_pair();
@@ -26,9 +24,9 @@ fn path_gradient_pixels_and_fractional_damage_match_full_render() {
                 &Rect::new(0., 0., 32., 24.).to_path(0.1),
             );
         }
-        let actual = assert_replay(&mut partial, &mut full, &scene, [64, 32], frame);
+        let actual = partial.assert_replay(&mut full, &scene, [64, 32], [0.; 4], frame);
         if frame == 0 {
-            let pixel = &actual[(12 * 64 + 16) * 4..(12 * 64 + 16) * 4 + 4];
+            let pixel = pixel_at(&actual, 64, 16, 12);
             assert_eq!(pixel[0], 0);
             assert!(pixel[2].abs_diff(131) <= 1);
             assert_eq!(pixel[2], pixel[3]);
@@ -60,7 +58,7 @@ fn check_gradient_frames(
                 &rect,
             );
         }
-        let actual = assert_replay(&mut partial, &mut full, &scene, size, frame);
+        let actual = partial.assert_replay(&mut full, &scene, size, [0.; 4], frame);
         if frame == 0 {
             let inverse = (transform * brush_transform).inverse();
             for y in 2..height - 2 {
@@ -160,9 +158,9 @@ fn gradient_stroke_and_rounded_rectangle_use_the_same_brush_space_as_paths(mut r
                 &rounded.to_path(0.1),
             );
         }
-        let expected = render_full(&mut renderer, &path, [96, 64]);
-        let actual = render_full(&mut renderer, &primitive, [96, 64]);
-        assert_eq!(actual, expected);
+        let expected = renderer.render_full(&path, [96, 64]);
+        let actual = renderer.render_full(&primitive, [96, 64]);
+        assert_pixels!(actual, expected, 0);
         assert!(actual.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }
 }
@@ -237,9 +235,9 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
                     .with_interpolation_alpha_space(alpha)
                     .with_hue_direction(direction);
                 let mut scene = Scene::new();
-                fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
-                let actual = render_incremental(&mut partial, &scene, [40, 24]);
-                assert_eq!(actual, render_full(&mut full, &scene, [40, 24]));
+                scene.fill_rect(&gradient, [0., 0., 32., 16.]);
+                let actual = partial.render_incremental(&scene, [40, 24]);
+                assert_eq!(actual, full.render_full(&scene, [40, 24]));
                 for x in 1..31 {
                     let t = (x as f32 + 0.5) / 32.;
                     let color = match alpha {
@@ -261,8 +259,10 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
                     ]
                     .map(|v| (v * 255.).round() as u8);
                     let pixel = &actual[(8 * 40 + x) * 4..(8 * 40 + x) * 4 + 4];
-                    assert!(
-                        pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
+                    assert_pixels!(
+                        pixel,
+                        expected,
+                        1,
                         "{cs:?}/{alpha:?}/{direction:?} x={x}: {pixel:?} != {expected:?}"
                     );
                 }
@@ -289,11 +289,13 @@ fn gradient_color_spaces_match_color_library_and_partial_replay() {
     ] {
         let gradient = Gradient::new_linear((0., 0.), (32., 0.)).with_stops(stops);
         let mut scene = Scene::new();
-        fill_rect(&mut scene, &gradient, [0., 0., 32., 16.]);
-        let actual = render_incremental(&mut partial, &scene, [40, 24]);
-        let pixel = &actual[(8 * 40 + 16) * 4..(8 * 40 + 16) * 4 + 4];
-        assert!(
-            pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
+        scene.fill_rect(&gradient, [0., 0., 32., 16.]);
+        let actual = partial.render_incremental(&scene, [40, 24]);
+        let pixel = pixel_at(&actual, 40, 16, 8);
+        assert_pixels!(
+            pixel,
+            expected,
+            1,
             "fallback pixel {pixel:?} != {expected:?}"
         );
     }

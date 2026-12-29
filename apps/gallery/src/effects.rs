@@ -10,37 +10,28 @@ static BLUR_DETAIL: plico::ShaderAsset =
     plico::shader_asset!("../assets/shaders/blur-detail.wgsl").prefilter_backdrop(8.);
 
 /// The Effects page's serializable demonstration state.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct Effects {
     pub paused: bool,
+    #[initial(0.55)]
     pub frost: f64,
+    #[initial("lens".into())]
     pub glass_style: String,
+    #[initial(0.5)]
     pub clarity: f64,
+    #[initial(18.)]
     pub bend: f64,
+    #[initial(0.8)]
     pub sheen: f64,
+    #[initial(0.6)]
     pub energy: f64,
+    #[initial(0.7)]
     pub glow: f64,
+    #[initial(0.15)]
     pub hue: f64,
     #[serde(default)]
     pub controls: GlassControls,
-}
-
-impl Default for Effects {
-    fn default() -> Self {
-        Self {
-            paused: false,
-            frost: 0.55,
-            glass_style: "lens".into(),
-            clarity: 0.5,
-            bend: 18.,
-            sheen: 0.8,
-            energy: 0.6,
-            glow: 0.7,
-            hue: 0.15,
-            controls: Default::default(),
-        }
-    }
 }
 
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -61,7 +52,7 @@ mod tests {
 
     #[test]
     fn mygo_effects_validate_under_the_plico_prelude() {
-        ShaderEffectSource::with_backdrop(plico::materials::liquid_glass_shader().source(), true)
+        ShaderEffectSource::try_from(plico::materials::liquid_glass_shader())
             .expect("liquid glass validates with a backdrop");
         ShaderEffectSource::new(include_str!("../assets/shaders/orb.wgsl")).expect("orb validates");
         ShaderEffectSource::new(include_str!("../assets/shaders/wind.wgsl"))

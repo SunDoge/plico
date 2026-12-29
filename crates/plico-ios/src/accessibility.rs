@@ -130,6 +130,8 @@ impl Element {
     }
 }
 
+#[derive(plico::Defaults)]
+#[required(inbox)]
 pub(super) struct Elements {
     inbox: Inbox,
     live: HashMap<u64, Retained<Element>>,
@@ -139,12 +141,7 @@ pub(super) struct Elements {
 
 impl Elements {
     pub fn new(inbox: Inbox) -> Self {
-        Self {
-            inbox,
-            live: HashMap::new(),
-            order: Vec::new(),
-            revision: None,
-        }
+        Self::with_defaults(inbox)
     }
     pub fn clear(&mut self, view: &UIView) {
         // SAFETY: nil restores UIKit's default accessibility container.

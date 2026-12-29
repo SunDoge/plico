@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use plico::{AttachmentPoint, Direction, Motion};
+use plico::{AttachmentPoint, Motion};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
 use crate::{
@@ -41,19 +41,12 @@ pub struct AnchoredPopover<'a> {
 }
 
 impl<'a> AnchoredPopover<'a> {
-    pub fn width(mut self, width: f32) -> Self {
-        if width.is_finite() {
-            self.width = width.max(0.);
-        }
-        self
-    }
-
-    /// Limit panel height while allowing short content to size naturally.
-    pub fn max_height(mut self, height: f32) -> Self {
-        if height.is_finite() {
-            self.max_height = height.max(0.);
-        }
-        self
+    super::panel_lengths! {
+        width => width;
+        /// Limit panel height while allowing short content to size naturally.
+        max_height => max_height;
+        gap => gap;
+        edge_margin => margin;
     }
 
     /// Disable the popup's built-in button and close its panel.
@@ -91,6 +84,9 @@ impl<'a> AnchoredPopover<'a> {
         focus_on_open(focus: bool);
         /// Dismiss on Tab or Shift+Tab and resume traversal next to the anchor.
         dismiss_on_tab(dismiss: bool);
+        material(material: LiquidGlass) => material = Some(BoundGlass::new(material));
+        attachment(target: AttachmentPoint, panel: AttachmentPoint) => points = [target, panel];
+        motion(motion: Motion);
     }
 
     pub(in crate::widgets) fn stretch_glass(mut self) -> Self {
@@ -104,11 +100,6 @@ impl<'a> AnchoredPopover<'a> {
             .attachment(AttachmentPoint::Center, AttachmentPoint::Center)
             .gap(0.)
             .material(LiquidGlass::regular())
-    }
-
-    pub fn material(mut self, material: LiquidGlass) -> Self {
-        self.material = Some(BoundGlass::new(material));
-        self
     }
 
     pub(in crate::widgets) fn icon_trigger(mut self, asset: &plico::SvgAsset) -> Self {
@@ -130,30 +121,6 @@ impl<'a> AnchoredPopover<'a> {
         self.width
     }
 
-    pub fn attachment(mut self, target: AttachmentPoint, panel: AttachmentPoint) -> Self {
-        self.points = [target, panel];
-        self
-    }
-
-    pub fn gap(mut self, gap: f32) -> Self {
-        if gap.is_finite() {
-            self.gap = gap.max(0.);
-        }
-        self
-    }
-
-    pub fn edge_margin(mut self, margin: f32) -> Self {
-        if margin.is_finite() {
-            self.margin = margin.max(0.);
-        }
-        self
-    }
-
-    pub fn motion(mut self, motion: Motion) -> Self {
-        self.motion = motion;
-        self
-    }
-
     /// Set the tooltip on the button rendered by this builder.
     pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
         if let Opener::Button(trigger) = self.opener {
@@ -161,6 +128,8 @@ impl<'a> AnchoredPopover<'a> {
         }
         self
     }
+
+    child_component!(Option<C::Response>);
 
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
         self.show_popup(ui, SemanticPopup::Dialog, None, |ui| (body(ui), false))
@@ -190,10 +159,7 @@ impl<'a> AnchoredPopover<'a> {
                 }
                 Opener::Node(anchor) => (anchor, crate::Response::default()),
             };
-            if response.clicked() {
-                *self.open = !*self.open;
-                ui.request_rebuild();
-            }
+            response.toggle_on_click(ui, self.open);
             let menu = kind == SemanticPopup::Menu;
             let place = Placement {
                 anchor,
@@ -203,7 +169,7 @@ impl<'a> AnchoredPopover<'a> {
                 height_limit: self.max_height,
                 margin: self.margin,
                 gap: self.gap,
-                direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
+                direction: ui.direction(),
             };
             let role = if menu {
                 SemanticRole::Menu
@@ -256,7 +222,7 @@ pub fn anchored_popover<'a>(
         label,
         open,
         points: [AttachmentPoint::Bottom, AttachmentPoint::Top],
-        width: 220.,
+        width: super::DEFAULT_WIDTH,
         max_height: f32::INFINITY,
         gap: 8.,
         margin: 12.,

@@ -119,10 +119,8 @@ fn snapshot(
         nodes.push(entry);
     }
     SemanticSnapshot {
-        nodes,
-        root_children: vec![MENU_ID],
         focus: Some(selected.map_or(MENU_ID, |row| row_id(level, row))),
-        ..Default::default()
+        ..SemanticSnapshot::from_nodes(nodes, vec![MENU_ID])
     }
 }
 

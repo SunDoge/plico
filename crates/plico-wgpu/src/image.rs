@@ -1,6 +1,5 @@
 //! Immutable image resources, separate from the glyph atlas and bounded by bytes.
-use crate::bindings;
-use crate::{Error, Quad, Result};
+use crate::{Error, Quad, Result, bindings};
 use peniko::{Blob, Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
 use rustc_hash::{FxBuildHasher, FxHashSet};
 use std::{
@@ -11,13 +10,11 @@ use std::{
 };
 
 pub(crate) fn premultiplied_rgba([width, height]: [u32; 2], pixels: Vec<u8>) -> ImageData {
-    ImageData {
-        data: Blob::new(std::sync::Arc::new(pixels)),
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-        width,
-        height,
-    }
+    plico_renderer::image::rgba8_image(
+        [width, height],
+        ImageAlphaType::AlphaPremultiplied,
+        Blob::new(std::sync::Arc::new(pixels)),
+    )
 }
 
 /// A physical-pixel textured quad. UVs are normalized source coordinates.
@@ -74,6 +71,44 @@ pub struct ExternalImageQuad {
     pub alpha: f32,
 }
 impl ImageQuad {
+    pub(crate) fn from_brush(
+        quad: Quad,
+        brush: &peniko::ImageBrush,
+        grayscale: bool,
+        tint: Option<ImageTint>,
+    ) -> Self {
+        Self {
+            quality: brush.sampler.quality,
+            extend: [brush.sampler.x_extend, brush.sampler.y_extend],
+            alpha: brush.sampler.alpha,
+            grayscale,
+            tint,
+            ..Self::new(quad, brush.image.clone())
+        }
+    }
+
+    /// Device-aligned rasters use nearest sampling. A transformed raster
+    /// needs filtering, regardless of whether it came from a path or SVG.
+    pub(crate) fn raster(
+        quad: Quad,
+        image: ImageData,
+        grayscale: bool,
+        tint: Option<ImageTint>,
+        uv_transform: Option<[f32; 6]>,
+    ) -> Self {
+        Self {
+            quality: if uv_transform.is_some() {
+                ImageQuality::Medium
+            } else {
+                ImageQuality::Low
+            },
+            grayscale,
+            tint,
+            uv_transform,
+            ..Self::new(quad, image)
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         self.quad.validate()?;
         validate_sampling(self.alpha, &self.uv)?;
@@ -147,9 +182,7 @@ impl ImageQuad {
 }
 pub(crate) fn validate_sampling(alpha: f32, uv: &[f32]) -> Result<()> {
     if !(0. ..=1.).contains(&alpha) || !uv.iter().all(|value| value.is_finite()) {
-        return Err(Error::InvalidInput {
-            reason: "invalid image alpha/UV".into(),
-        });
+        return Err(Error::invalid("invalid image alpha/UV"));
     }
     Ok(())
 }
@@ -287,7 +320,13 @@ impl ImageSamplers {
     }
 }
 
+#[derive(plico_renderer::Defaults)]
+#[required(samplers)]
 pub(crate) struct ImageCache {
+    #[initial(lru::LruCache::with_hasher(
+                NonZeroUsize::new(TEXTURE_CACHE_ENTRIES).unwrap(),
+                FxBuildHasher,
+            ))]
     entries: lru::LruCache<Key, TextureEntry, FxBuildHasher>,
     samplers: Rc<ImageSamplers>,
     mip_generator: Option<crate::mipmap::MipGenerator>,
@@ -315,27 +354,7 @@ impl Default for ImageCache {
 }
 impl ImageCache {
     pub(crate) fn with_samplers(samplers: Rc<ImageSamplers>) -> Self {
-        Self {
-            entries: lru::LruCache::with_hasher(
-                NonZeroUsize::new(TEXTURE_CACHE_ENTRIES).unwrap(),
-                FxBuildHasher,
-            ),
-            samplers,
-            bytes: 0,
-            mip_generator: None,
-            pending_mips: Vec::new(),
-            frame_sources: FxHashSet::default(),
-            source_snapshot: None,
-            frame: 0,
-            frame_open: false,
-            #[cfg(test)]
-            force_cpu_mips: false,
-            uploads: 0,
-            upload_bytes: 0,
-            hits: 0,
-            bindings: 0,
-            binding_creations: 0,
-        }
+        Self::with_defaults(samplers)
     }
     pub(crate) fn supports_mipmaps(image: &ImageData) -> bool {
         image.width.min(image.height) >= 64
@@ -349,9 +368,7 @@ impl ImageCache {
         let bytes = image
             .format
             .size_in_bytes(image.width, image.height)
-            .ok_or_else(|| Error::InvalidInput {
-                reason: "image byte size overflow".into(),
-            })?;
+            .ok_or_else(|| Error::invalid("image byte size overflow"))?;
         let limit = device.limits().max_texture_dimension_2d;
         if image.width == 0
             || image.height == 0
@@ -360,9 +377,9 @@ impl ImageCache {
             || bytes > 128 * 1024 * 1024
             || image.data.data().len() < bytes
         {
-            return Err(Error::InvalidInput {
-                reason: "image exceeds dimensions/128 MiB limit or has truncated pixels".into(),
-            });
+            return Err(Error::invalid(
+                "image exceeds dimensions/128 MiB limit or has truncated pixels",
+            ));
         }
         if !matches!(image.format, ImageFormat::Rgba8 | ImageFormat::Bgra8) {
             return Err(Error::Unsupported {
@@ -412,9 +429,7 @@ impl ImageCache {
     ) -> Result<()> {
         let limit = device.limits().max_texture_dimension_2d;
         if image.width == 0 || image.height == 0 || image.width > limit || image.height > limit {
-            return Err(Error::InvalidInput {
-                reason: "coverage exceeds texture dimensions".into(),
-            });
+            return Err(Error::invalid("coverage exceeds texture dimensions"));
         }
         Ok(())
     }
@@ -589,15 +604,7 @@ impl ImageCache {
             let staging = tracing::debug_span!(target: "plico::perf", "wgpu.stage_image_level",
                 level, bytes=pixels.len())
             .entered();
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    mip_level: level,
-                    ..texture.as_image_copy()
-                },
-                &pixels,
-                crate::texture::row_layout(width * if alpha_only { 1 } else { 4 }, Some(height)),
-                extent,
-            );
+            crate::texture::upload_level(queue, &texture, level, 0, &pixels);
             self.upload_bytes += pixels.len() as u64;
             drop(staging);
             previous_size = [width, height];
@@ -829,15 +836,8 @@ impl TextureEntry {
             mip_level_count: Some(mip_levels),
             ..Default::default()
         });
-        let bind = bindings::group(
-            device,
-            Some("Plico image binding"),
-            layout,
-            [
-                wgpu::BindingResource::TextureView(&view),
-                wgpu::BindingResource::Sampler(sampler),
-            ],
-        );
+        let bind =
+            bindings::sampled_group(device, Some("Plico image binding"), layout, &view, sampler);
 
         let image = Rc::new(GpuImage { bind, mip_levels });
         if self.primary.is_none() {
@@ -867,15 +867,8 @@ impl GpuImage {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let bind = bindings::group(
-            device,
-            Some("Plico isolated layer"),
-            layout,
-            [
-                wgpu::BindingResource::TextureView(view),
-                wgpu::BindingResource::Sampler(&sampler),
-            ],
-        );
+        let bind =
+            bindings::sampled_group(device, Some("Plico isolated layer"), layout, view, &sampler);
         Rc::new(Self {
             bind,
             mip_levels: 1,
@@ -1010,7 +1003,7 @@ mod mip_tests {
 
     #[test]
     fn image_lod_uses_screen_space_uv_slopes() {
-        let data = crate::image::premultiplied_rgba([64, 32], vec![0; 64 * 32 * 4]);
+        let data = premultiplied_rgba([64, 32], vec![0; 64 * 32 * 4]);
         let mut image = ImageQuad::new(Quad::new([0., 0., 16., 16.], [1.; 4]), data);
         assert_eq!(image.mip_lod(7), 2.);
         image.uv = [0.25, 1., 0.5, -1.];

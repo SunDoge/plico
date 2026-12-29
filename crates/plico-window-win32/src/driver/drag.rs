@@ -43,18 +43,12 @@ pub(super) fn receive(hwnd: HWND, i: &Inbox, drop: HDROP) {
         };
         let id = i.last_drop.get().wrapping_add(1);
         i.last_drop.set(id);
-        i.push(UiEvent::NativeDrag(Drag::RequestDrop(NativeDragOffer {
-            id,
-            position,
-            formats: vec![DropFormat::UriList],
-            proposed_action: Some(DropAction::Copy),
-        })));
+        i.push(UiEvent::NativeDrag(Drag::RequestDrop(
+            NativeDragOffer::copy(id, position, [DropFormat::UriList]),
+        )));
         i.push(UiEvent::NativeDrag(Drag::Drop {
             id,
-            drop: Some(NativeDrop {
-                data: vec![DropData::Uris(urls.into())],
-                action: Some(DropAction::Copy),
-            }),
+            drop: Some(NativeDrop::copy([DropData::Uris(urls.into())])),
         }));
     }
 }

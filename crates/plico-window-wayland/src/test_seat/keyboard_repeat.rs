@@ -1,6 +1,5 @@
 use super::*;
 use plico_renderer::KeyPhase;
-use std::os::fd::AsFd;
 use wl_keyboard::KeyState::{Pressed, Released, Repeated};
 
 enum Input {
@@ -14,24 +13,17 @@ enum Input {
 
 #[test]
 fn removing_a_focused_surface_clears_focus_and_stops_key_repeat() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, shutdown| {
         advertise(&dh);
         connect_seat_v5(&mut dh, server);
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
         let mut sent = false;
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if !sent
                 && let (Some(keyboard), Some(surface)) =
                     (state.keyboards.first(), state.toplevels.first())
             {
-                let (map, length) = keyboard_keymap();
-                keyboard.keymap(wl_keyboard::KeymapFormat::XkbV1, map.as_fd(), length);
-                keyboard.repeat_info(60, 15);
-                keyboard.enter(1, surface, vec![]);
+                focus_keyboards(std::slice::from_ref(keyboard), surface, 60, 15);
                 keyboard.modifiers(2, 1, 0, 0, 0);
                 keyboard.key(3, 3, 30, Pressed);
                 sent = true;
@@ -39,44 +31,32 @@ fn removing_a_focused_surface_clears_focus_and_stops_key_repeat() {
         });
     });
     let key = open_test_window(&mut driver);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-        if driver.events(key).unwrap().0.iter().any(|packet| {
+    driver.wait_until("shifted key repeat", |driver| {
+        driver.events(key).unwrap().0.iter().any(|packet| {
             matches!(&packet.event, UiEvent::Key(key) if key.repeat && key.modifiers.shift())
-        }) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "expected shifted key repeat");
-    }
+        })
+    });
     let events = driver.remove(key);
     assert_eq!(events.0.len(), 3);
-    assert!(matches!(&events.0[0].event, UiEvent::Key(key)
+    std::assert_matches!(&events.0[0].event, UiEvent::Key(key)
         if key.phase == KeyPhase::Up && key.synthetic && !key.repeat
             && key.key == "A" && key.code == "KeyA"
-            && key.text.is_none() && key.text_with_all_modifiers.is_none()));
-    assert!(
-        matches!(events.0[1].event, UiEvent::ModifiersChanged(modifiers) if modifiers.is_empty())
-    );
+            && key.text.is_none() && key.text_with_all_modifiers.is_none());
+    std::assert_matches!(events.0[1].event, UiEvent::ModifiersChanged(modifiers) if modifiers.is_empty());
     assert!(matches!(events.0[2].event, UiEvent::Focus(false)));
     assert!(driver.state.next_key_repeat().is_none());
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 #[test]
 fn client_repeat_stops_on_settings_focus_and_device_changes() {
-    let (send, receive) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, receive| {
         advertise(&dh);
         for version in [5, 10] {
             dh.create_global::<SeatServer, WlSeat, _>(version, ());
         }
         dh.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
         let mut initialized = false;
         loop {
             display.dispatch_clients(&mut state).unwrap();
@@ -85,12 +65,7 @@ fn client_repeat_stops_on_settings_focus_and_device_changes() {
             {
                 assert_eq!((first.version(), second.version()), (5, 10));
                 if !initialized {
-                    let (map, length) = keyboard_keymap();
-                    for (index, key) in [first, second].into_iter().enumerate() {
-                        key.keymap(wl_keyboard::KeymapFormat::XkbV1, map.as_fd(), length);
-                        key.repeat_info(if index == 0 { 100 } else { 0 }, 15);
-                        key.enter(index as u32 + 1, old, vec![]);
-                    }
+                    focus_keyboards(&state.keyboards, old, 100, 15);
                     first.key(3, 3, 48, Pressed); // B
                     initialized = true;
                 }
@@ -166,14 +141,14 @@ fn client_repeat_stops_on_settings_focus_and_device_changes() {
     wait(&mut driver, &|window, event| {
         window == 0 && repeated(event, "b")
     });
-    send.send(Input::ShiftClientRepeat).unwrap();
+    worker.send(Input::ShiftClientRepeat);
     let batch = wait(&mut driver, &|window, event| {
         window == 0 && repeated(event, "B")
     });
     assert!(batch.iter().any(|(window, event)| {
         *window == 0 && matches!(event, UiEvent::TextInput(text) if text == "B")
     }));
-    send.send(Input::DisableClientRepeat).unwrap();
+    worker.send(Input::DisableClientRepeat);
     let batch = wait(&mut driver, &|window, event| {
         window == 0 && repeated(event, "a")
     });
@@ -183,11 +158,11 @@ fn client_repeat_stops_on_settings_focus_and_device_changes() {
     }
     quiet(&mut driver);
 
-    send.send(Input::RestartClientRepeat).unwrap();
+    worker.send(Input::RestartClientRepeat);
     wait(&mut driver, &|window, event| {
         window == 0 && repeated(event, "b")
     });
-    send.send(Input::SwitchFocus).unwrap();
+    worker.send(Input::SwitchFocus);
     let batch = wait(&mut driver, &|window, event| {
         window == 1 && matches!(event, UiEvent::Focus(true))
     });
@@ -202,11 +177,11 @@ fn client_repeat_stops_on_settings_focus_and_device_changes() {
     }));
     quiet(&mut driver);
 
-    send.send(Input::PressOnSecondWindow).unwrap();
+    worker.send(Input::PressOnSecondWindow);
     wait(&mut driver, &|window, event| {
         window == 1 && repeated(event, "b")
     });
-    send.send(Input::RemoveKeyboard).unwrap();
+    worker.send(Input::RemoveKeyboard);
     let batch = wait(&mut driver, &|window, event| {
         window == 1 && matches!(event, UiEvent::Focus(false))
     });
@@ -217,20 +192,15 @@ fn client_repeat_stops_on_settings_focus_and_device_changes() {
     }));
     quiet(&mut driver);
 
-    drop(send);
-    worker.join().unwrap();
+    worker.finish();
 }
 
 #[test]
 fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
-    let (plug, commands) = mpsc::channel::<bool>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, commands| {
         advertise(&dh);
         dh.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
         let mut seat = None;
         let mut initialized = 0;
         let mut wheel_initialized = 0;
@@ -241,10 +211,7 @@ fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
             {
                 let keyboard = state.keyboards.last().unwrap();
                 assert_eq!(keyboard.version(), 10);
-                let (map, length) = keyboard_keymap();
-                keyboard.keymap(wl_keyboard::KeymapFormat::XkbV1, map.as_fd(), length);
-                keyboard.repeat_info(0, 0);
-                keyboard.enter(1, surface, vec![]);
+                focus_keyboards(std::slice::from_ref(keyboard), surface, 0, 0);
                 keyboard.key(2, 2, 30, Pressed); // A
                 keyboard.key(3, 3, 30, Repeated);
                 state
@@ -288,36 +255,17 @@ fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
 
     let wait_for =
         |driver: &mut WaylandLoop, expected_seat, predicate: &dyn Fn(&UiEvent) -> bool| {
-            let until = Instant::now() + Duration::from_secs(2);
-            loop {
-                driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-                let batch = std::mem::take(&mut driver.events(key).unwrap().0);
-                if batch
-                    .iter()
+            driver.wait_until(format_args!("event from seat {expected_seat}"), |driver| {
+                driver
+                    .drain_events(key)
                     .any(|item| item.seat == expected_seat && predicate(&item.event))
-                {
-                    break;
-                }
-                assert!(
-                    Instant::now() < until,
-                    "missing event from seat {expected_seat}"
-                );
-            }
+            });
         };
     for id in 0..2 {
-        plug.send(true).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
+        worker.send(true);
         let (mut repeated, mut wheel) = (false, false);
-        while !repeated || !wheel {
-            assert!(Instant::now() < deadline, "missing input from seat {id}");
-            driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-            for packet in driver
-                .events(key)
-                .unwrap()
-                .0
-                .drain(..)
-                .filter(|p| p.seat == id)
-            {
+        driver.wait_until(format_args!("input from seat {id}"), |driver| {
+            for packet in driver.drain_events(key).filter(|p| p.seat == id) {
                 repeated |=
                     matches!(&packet.event, UiEvent::Key(key) if key.repeat && key.key == "a");
                 if let UiEvent::Wheel(event) = packet.event {
@@ -326,10 +274,11 @@ fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
                     wheel = true;
                 }
             }
-        }
+            repeated && wheel
+        });
         assert!(driver.keyboard_focused(key, Some(id)));
         assert!(driver.state.next_key_repeat().is_none());
-        plug.send(false).unwrap();
+        worker.send(false);
         wait_for(&mut driver, id, &|event| {
             matches!(event, UiEvent::Focus(false))
         });
@@ -337,6 +286,5 @@ fn hot_added_seat_supports_compositor_repeat_and_fractional_wheel_notches() {
         assert!(driver.state.next_key_repeat().is_none());
         assert!(!driver.keyboard_focused(key, None));
     }
-    drop(plug);
-    worker.join().unwrap();
+    worker.finish();
 }

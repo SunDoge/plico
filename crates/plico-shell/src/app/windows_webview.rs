@@ -4,11 +4,9 @@ mod input;
 
 use self::input::Mouse;
 use super::{EmbeddedViewHost, ExtensionContext, WindowResourceKey, webview_host};
-use plico_renderer::{
-    Modifiers,
-    platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement},
-};
-use plico_renderer::{UiEvent, style::CursorStyle as CursorIcon};
+use plico_renderer::platform::{EmbeddedViewFocus, EmbeddedViewKey, EmbeddedViewPlacement};
+use plico_renderer::style::CursorStyle as CursorIcon;
+use plico_renderer::{Modifiers, UiEvent};
 use plico_wgpu::WindowsUnderlay;
 use raw_window_handle::RawWindowHandle;
 use std::{
@@ -34,38 +32,6 @@ use windows::{
     core::{HSTRING, Interface, PCWSTR},
 };
 use windows_numerics::Matrix3x2;
-
-/// Errors initializing, creating or navigating a WebView2 resource.
-#[derive(Debug, snafu::Snafu)]
-pub enum WebViewError {
-    /// An alpha-capable window with a DirectComposition UI surface is required.
-    #[snafu(display("the window has no usable DirectComposition underlay"))]
-    WindowUnavailable,
-    /// The owner or page has closed.
-    #[snafu(display("the window or page has closed"))]
-    Closed,
-    /// Resource IDs are exhausted.
-    #[snafu(display("web view resource keys are exhausted"))]
-    KeyExhausted,
-    /// Initialization failed asynchronously.
-    #[snafu(display("WebView2 initialization failed: {message}"))]
-    Initialization {
-        /// Diagnostic from the WebView2 runtime.
-        message: String,
-    },
-    /// A native operation returned an HRESULT error.
-    #[snafu(display("WebView2: {source}"))]
-    Native {
-        /// Error returned by the native API.
-        source: windows::core::Error,
-    },
-}
-
-impl From<windows::core::Error> for WebViewError {
-    fn from(source: windows::core::Error) -> Self {
-        Self::Native { source }
-    }
-}
 
 struct Apartment;
 
@@ -296,7 +262,18 @@ struct Page {
     failure: Option<String>,
 }
 
-struct State {
+impl Page {
+    fn check_initialization(&self) -> Result<(), WebViewError> {
+        if let Some(message) = &self.failure {
+            return Err(WebViewError::Initialization {
+                message: message.clone(),
+            });
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct State {
     hwnd: HWND,
     window: Rc<dyn Fn()>,
     plane: WindowsUnderlay,
@@ -494,7 +471,7 @@ fn close_unused_controller(
     }
 }
 
-struct Host(Rc<RefCell<State>>);
+pub(super) struct Host(pub(super) Rc<RefCell<State>>);
 
 impl EmbeddedViewHost for Host {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey> {
@@ -549,13 +526,11 @@ impl EmbeddedViewHost for Host {
     }
 }
 
-/// WebView2 resources owned by one Windows window.
-pub struct WebViews(Weak<RefCell<State>>);
+pub(super) type HostState = RefCell<State>;
+pub use webview_host::{WebView, WebViewError, WebViews};
 
-impl WebViews {
-    /// Attach to a window opened with a transparent background. The directory
-    /// is passed to WebView2 for its profile and cache.
-    pub fn attach(
+impl Host {
+    pub(super) fn new(
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
         data_directory: &Path,
@@ -563,6 +538,9 @@ impl WebViews {
         let Some(RawWindowHandle::Win32(handle)) = context.window_handle(key) else {
             return Err(WebViewError::WindowUnavailable);
         };
+        let window = context
+            .webview_redraw(key)
+            .ok_or(WebViewError::WindowUnavailable)?;
         let driver = &mut context.host.driver;
         let app = context
             .host
@@ -572,19 +550,9 @@ impl WebViews {
         let plane = driver
             .windows_underlay(key, app)
             .ok_or(WebViewError::WindowUnavailable)?;
-        let redraw = app
-            .native_host
-            .as_ref()
-            .ok_or(WebViewError::WindowUnavailable)?
-            .redraw
-            .clone();
-        let wake = driver.wake();
         let state = Rc::new(RefCell::new(State {
             hwnd: HWND(handle.hwnd.get() as *mut _),
-            window: Rc::new(move || {
-                redraw.set(true);
-                wake();
-            }),
+            window,
             plane,
             messages: Rc::default(),
             environment: None,
@@ -596,57 +564,35 @@ impl WebViews {
             _apartment: Apartment::new()?,
         }));
         state.borrow().set_environment(data_directory)?;
-        let views = Self(Rc::downgrade(&state));
-        context
-            .attach_embedded_view_host(key, Box::new(Host(state)))
-            .then_some(views)
-            .ok_or(WebViewError::WindowUnavailable)
+        Ok(Self(state))
     }
+}
 
-    /// Create a persistent page. It becomes mountable after WebView2 initialization.
-    pub fn create(&self) -> Result<WebView, WebViewError> {
-        let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
+impl WebViews {
+    pub(super) fn create_page(state: &HostState) -> Result<EmbeddedViewKey, WebViewError> {
         let mut host = state.borrow_mut();
         if let Some(message) = &host.environment_error {
             return Err(WebViewError::Initialization {
                 message: message.clone(),
             });
         }
-        let key = webview_host::next_key().ok_or(WebViewError::KeyExhausted)?;
+        let key = webview_host::next_key()?;
         host.pages.insert(key, Page::default());
         host.order.push(key);
         host.start_page(key);
         (host.window)();
-        Ok(WebView {
-            state: self.0.clone(),
-            key,
-        })
+        Ok(key)
     }
-}
-
-/// A persistent WebView2 page.
-pub struct WebView {
-    state: Weak<RefCell<State>>,
-    key: EmbeddedViewKey,
 }
 
 impl WebView {
-    /// Stable identity of the layout slot.
-    pub fn key(&self) -> EmbeddedViewKey {
-        self.key
-    }
-
     /// Whether initialization has finished. Reports asynchronous failures.
     pub fn is_ready(&self) -> Result<bool, WebViewError> {
-        let state = self.state.upgrade().ok_or(WebViewError::Closed)?;
+        let state = self.host()?;
         let mut state = state.borrow_mut();
         state.poll();
         let page = state.pages.get(&self.key).ok_or(WebViewError::Closed)?;
-        if let Some(message) = &page.failure {
-            return Err(WebViewError::Initialization {
-                message: message.clone(),
-            });
-        }
+        page.check_initialization()?;
         Ok(page.native.is_some())
     }
 
@@ -661,14 +607,10 @@ impl WebView {
     }
 
     fn navigate(&self, navigation: Navigation) -> Result<(), WebViewError> {
-        let state = self.state.upgrade().ok_or(WebViewError::Closed)?;
+        let state = self.host()?;
         let mut state = state.borrow_mut();
         let page = state.pages.get_mut(&self.key).ok_or(WebViewError::Closed)?;
-        if let Some(message) = &page.failure {
-            return Err(WebViewError::Initialization {
-                message: message.clone(),
-            });
-        }
+        page.check_initialization()?;
         if let Some(native) = &page.native {
             native.navigate(&navigation)?;
         } else {
@@ -677,20 +619,17 @@ impl WebView {
         Ok(())
     }
 
-    /// Hide and release the page after its last accepted frame.
-    pub fn close(self) {
-        if let Some(state) = self.state.upgrade() {
-            let mut state = state.borrow_mut();
-            state.order.retain(|key| *key != self.key);
-            if state
-                .pages
-                .get(&self.key)
-                .and_then(|page| page.native.as_ref())
-                .is_none_or(|native| !native.shown)
-            {
-                state.pages.remove(&self.key);
-            }
-            (state.window)();
+    pub(super) fn retire(&self, state: &HostState) {
+        let mut state = state.borrow_mut();
+        state.order.retain(|key| *key != self.key);
+        if state
+            .pages
+            .get(&self.key)
+            .and_then(|page| page.native.as_ref())
+            .is_none_or(|native| !native.shown)
+        {
+            state.pages.remove(&self.key);
         }
+        (state.window)();
     }
 }

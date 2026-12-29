@@ -6,18 +6,59 @@ export function desktopPackageTests() {
   cargoTest("renderer application", "-p", "plico-render", "--all-targets", "--all-features");
 }
 
-export const desktopFeatures = ["plico-shell/file-watch", "plico-shell/single-instance", "plico-shell/dialogs", "plico-shell/notifications"];
+export const desktopFeatures = [
+  "plico-shell/file-watch",
+  "plico-shell/single-instance",
+  "plico-shell/dialogs",
+  "plico-shell/desktop-integration",
+];
+
+// The focused suite and Desktop CI share both cases and the Cargo invocation.
+export const uiCases: Selection[] = [
+  {
+    title: "component composition, retained work and allocation budgets",
+    package: "plico-tree",
+    targets: ["lib", { test: "closed_loop" }, { test: "component" }, { test: "virtual_list" }, { example: "allocations" }],
+  },
+  {
+    title: "SVG filter coverage and compatibility with resvg",
+    package: "plico-renderer",
+    targets: ["lib"],
+    args: ["svg::raster::"],
+  },
+  {
+    title: "Kubai motion, retained artwork and Layered raster fidelity",
+    package: "plico-kubai",
+    targets: [{ test: "icons" }],
+  },
+  {
+    title: "Sakuga controlled values, sibling identity and custom triggers",
+    package: "plico-sakuga",
+    targets: [{ test: "controls" }],
+  },
+  {
+    title: "Desktop surfaces, Nova controls, motion and idle scheduling",
+    package: "plico-ui",
+    targets: [{ test: "desktop" }, { test: "nova" }, { test: "nova_motion" }],
+  },
+];
 
 export const desktopCases: Selection[] = [
+  ...uiCases,
   {
     title: "retained tree identity, layout, input, and rendering",
     package: "plico-tree",
-    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
+    targets: [{ test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "tree_keyboard" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
+  },
+  {
+    title: "text editing, password selection, and IME",
+    package: "plico-tree",
+    targets: [{ test: "text_editing" }],
   },
   {
     title: "desktop SVG lifetimes, toggles, and native surfaces",
     package: "plico-desktop",
-    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }],
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }, { test: "persisted_state" }],
   },
   {
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
@@ -35,6 +76,12 @@ export const desktopCases: Selection[] = [
     package: "plico-shell",
     targets: ["lib"],
     args: ["watch::", "single_instance::", "system::tests", "app::clipboard", "app::tests::services", "app::native::menu", "accessibility::tests"],
+  },
+  {
+    title: "desktop tray, notification queue, and wake policy",
+    package: "plico-shell",
+    targets: ["lib"],
+    args: ["desktop::tests::"],
   },
   ...(process.platform === "linux" ? [
     {

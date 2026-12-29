@@ -1,6 +1,6 @@
 use super::Renderer;
 use crate::image::{ImageSampling, premultiplied_rgba};
-use crate::render_fixture::render_full;
+use crate::render_fixture::RenderFixture;
 use peniko::{Extend, ImageData, ImageQuality};
 use std::sync::Arc;
 
@@ -28,14 +28,13 @@ fn upload(renderer: &mut Renderer, image: &ImageData) {
 }
 
 #[plico_test::gpu]
-fn warm_image_cache_hits_do_not_upload_again() {
+fn warm_image_cache_hits_do_not_upload_again(mut renderer: Renderer) {
     const FRAMES: usize = 4;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let sources: Vec<_> = (0..256).map(|_| source()).collect();
     for image in &sources {
         upload(&mut renderer, image);
     }
-    let (_, _, initial_uploads, _) = renderer.image_cache_stats();
+    let initial_uploads = renderer.image_uploads();
     for frame in 0..FRAMES {
         renderer.images.begin_frame(None);
         // Vary the access order while visiting every entry once per frame.
@@ -78,11 +77,11 @@ fn retained_images_survive_without_draws_and_retired_images_are_reclaimed(mut re
         );
     }
     // Only the registered source was kept, even though both still have CPU owners.
-    let uploads = renderer.image_cache_stats().2;
+    let uploads = renderer.image_uploads();
     upload(&mut renderer, &retained);
-    assert_eq!(renderer.image_cache_stats().2, uploads);
+    assert_eq!(renderer.image_uploads(), uploads);
     upload(&mut renderer, &idle);
-    assert_eq!(renderer.image_cache_stats().2, uploads + 1);
+    assert_eq!(renderer.image_uploads(), uploads + 1);
 }
 
 #[plico_test::gpu]
@@ -107,9 +106,8 @@ fn retained_source_stamps_do_not_hide_a_reusable_allocation(mut renderer: Render
 }
 
 #[plico_test::gpu]
-fn one_large_upload_can_evict_multiple_older_textures() {
+fn one_large_upload_can_evict_multiple_older_textures(mut renderer: Renderer) {
     const MIB: usize = 1024 * 1024;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = Arc::new(vec![255; 24 * MIB]);
     let prior: Vec<_> = (0..4)
         .map(|_| ImageData {
@@ -130,22 +128,21 @@ fn one_large_upload_can_evict_multiple_older_textures() {
     for image in &prior[2..] {
         upload(&mut renderer, image);
     }
-    assert_eq!(renderer.image_cache_stats().2, uploads);
+    assert_eq!(renderer.image_uploads(), uploads);
 }
 
 #[plico_test::gpu]
-fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
+fn pressure_reuses_compatible_textures_with_live_cpu_snapshots(mut renderer: Renderer) {
     use kurbo::Affine;
     use plico_renderer::Scene;
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let images: Vec<_> = (0..=256)
         .map(|index| premultiplied_rgba([1, 1], vec![index as u8, (index >> 8) as u8, 123, 255]))
         .collect();
     let render = |renderer: &mut Renderer, image: &ImageData| {
         let mut scene = Scene::new();
         scene.draw_image(image.into(), Affine::IDENTITY);
-        render_full(renderer, &scene, [1, 1])
+        renderer.render_full(&scene, [1, 1])
     };
     let mut warmup = Scene::new();
     for (index, image) in images[..256].iter().enumerate() {
@@ -154,7 +151,7 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
             Affine::translate(((index % 16) as f64, (index / 16) as f64)),
         );
     }
-    let pixels = render_full(&mut renderer, &warmup, [16, 16]);
+    let pixels = renderer.render_full(&warmup, [16, 16]);
     assert!(
         pixels
             .as_chunks::<4>()
@@ -168,30 +165,29 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
     assert_eq!(render(&mut renderer, &images[256]), images[256].data.data());
     assert_eq!(renderer.image_binding_stats().1, bindings);
     assert_eq!(renderer.image_cache_stats().0, 256);
-    assert_eq!(renderer.image_cache_stats().2, 257);
+    assert_eq!(renderer.image_uploads(), 257);
 
     // Replaying the evicted source must reupload the original CPU snapshot.
     assert_eq!(render(&mut renderer, &images[0]), images[0].data.data());
-    assert_eq!(renderer.image_cache_stats().2, 258);
+    assert_eq!(renderer.image_uploads(), 258);
 
     // The next eviction candidate is still referenced by this draw stream.
     let new = premultiplied_rgba([1, 1], vec![0, 64, 255, 255]);
     let mut scene = Scene::new();
     scene.draw_image((&new).into(), Affine::IDENTITY);
     scene.draw_image((&images[2]).into(), Affine::translate((1., 0.)));
-    let pixels = render_full(&mut renderer, &scene, [2, 1]);
+    let pixels = renderer.render_full(&scene, [2, 1]);
     assert_eq!(&pixels[..4], new.data.data());
     assert_eq!(&pixels[4..], images[2].data.data());
 }
 
 #[plico_test::gpu]
-fn prepared_image_sources_follow_the_current_frame_after_switches_and_trim() {
+fn prepared_image_sources_follow_the_current_frame_after_switches_and_trim(mut renderer: Renderer) {
     use super::DrawSource;
     use kurbo::Affine;
     use peniko::ImageBrush;
     use plico_renderer::Scene;
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let [first, second] = [source(), source()].map(ImageBrush::new);
     let [a, b] = [&first, &second].map(|image| {
         let mut scene = Scene::new();
@@ -222,10 +218,9 @@ fn prepared_image_sources_follow_the_current_frame_after_switches_and_trim() {
 }
 
 #[plico_test::gpu]
-fn unchanged_mask_liveness_keeps_all_cached_masks() {
+fn unchanged_mask_liveness_keeps_all_cached_masks(renderer: Renderer) {
     use rustc_hash::FxHashSet;
 
-    let renderer = pollster::block_on(Renderer::new()).unwrap();
     for count in [256, 4096] {
         let mut atlas =
             crate::path_atlas::MaskAtlas::new(&renderer.device, &renderer.atlas_texture.layout);
@@ -234,7 +229,7 @@ fn unchanged_mask_liveness_keeps_all_cached_masks() {
         for mask in &masks {
             assert!(!atlas.place(mask, false).unwrap().1);
         }
-        atlas.upload(&renderer.queue);
+        atlas.page.upload(&renderer.queue);
         atlas.unsubmitted = false;
         atlas.begin_frame(false, |id| live.contains(&id));
         atlas.begin_frame(true, |id| live.contains(&id));
@@ -252,7 +247,7 @@ fn transient_masks_recheck_liveness_when_sources_or_tiles_change(renderer: Rende
     let kept_id = kept.data.id();
     assert!(!atlas.place(&kept, false).unwrap().1);
     assert!(!atlas.place(&removed, false).unwrap().1);
-    atlas.upload(&renderer.queue);
+    atlas.page.upload(&renderer.queue);
     atlas.unsubmitted = false;
     atlas.begin_frame(false, |_| true);
     atlas.begin_frame(true, |_| panic!("retained masks were already checked"));
@@ -261,7 +256,7 @@ fn transient_masks_recheck_liveness_when_sources_or_tiles_change(renderer: Rende
     assert!(atlas.place(&kept, false).unwrap().1);
     let (replacement, hit) = atlas.place(&added, false).unwrap();
     assert!(!hit);
-    atlas.upload(&renderer.queue);
+    atlas.page.upload(&renderer.queue);
     atlas.unsubmitted = false;
     atlas.begin_frame(true, |id| id == kept_id);
     assert!(atlas.place(&kept, false).unwrap().1);

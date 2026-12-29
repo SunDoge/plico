@@ -33,6 +33,8 @@ mod desktop {
         Virtual,
     }
 
+    #[derive(plico::Defaults)]
+    #[required(labels, mode)]
     struct Rows {
         labels: Vec<String>,
         mode: Mode,
@@ -46,29 +48,23 @@ mod desktop {
 
     impl Rows {
         #[component]
+        #[rustfmt::skip]
         fn show_row(&mut self, ui: &mut Ui<'_>, i: usize) {
-            row()
-                .key(i)
-                .clip(self.mode == Mode::Clipped)
-                .width_full()
-                .gap(8.)
-                .padding_y(4.)
-                .padding_x(8.)
-                .show(ui, |ui| {
-                    let label = text(self.labels[i].as_str()).grow(1.).show_id(ui);
-                    if i == 5 {
-                        self.fifth = Some(label);
-                    }
-                    let (id, _) = button("Open").show_id(ui);
-                    if i == 0 {
-                        self.button = Some(id);
-                    }
-                });
+            row().key(i).clip(self.mode == Mode::Clipped).width_full().gap(8.).padding([4., 8.]).show(ui, |ui| {
+                let label = text(self.labels[i].as_str()).grow(1.).show_id(ui);
+                if i == 5 {
+                    self.fifth = Some(label);
+                }
+                let (id, _) = button("Open").show_id(ui);
+                if i == 0 {
+                    self.button = Some(id);
+                }
+            });
         }
 
         #[component]
         fn list(&mut self, ui: &mut Ui<'_>) {
-            scroll().width_full().height(684.).show(ui, |ui| {
+            scroll().size(FULL, 684.).show(ui, |ui| {
                 if self.mode == Mode::Chunked {
                     // Only row 5 changes in this fixture. Keep the other blocks mounted.
                     for start in (0..self.labels.len()).step_by(64) {
@@ -98,21 +94,17 @@ mod desktop {
     }
     impl TreeView for Rows {
         #[component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let start = Instant::now();
             self.builds += 1;
             column().size_full().show(ui, |ui| {
-                text_input("Search", &mut self.query)
-                    .width_full()
-                    .height(36.)
-                    .show(ui);
+                text_input("Search", &mut self.query).size(FULL, 36.).show(ui);
                 match self.mode {
                     Mode::Full | Mode::Clipped | Mode::Chunked => self.list(ui),
                     Mode::Memo => ui.memo(self.revision, |ui| self.list(ui)),
                     Mode::Virtual => {
-                        each(0..self.labels.len())
-                            .item_height(40.)
-                            .show(ui, |ui, i| self.show_row(ui, i));
+                        each(0..self.labels.len()).item_height(40.).show(ui, |ui, i| self.show_row(ui, i));
                     }
                 }
             });
@@ -121,26 +113,14 @@ mod desktop {
     }
 
     fn pointer(phase: PointerPhase, position: Point) -> UiEvent {
-        UiEvent::mouse(
-            phase,
-            position,
-            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Default::default(),
-        )
+        UiEvent::mouse_button(phase, position, PointerButton::Primary, Default::default())
     }
 
     fn bench(n: usize, case: Case, mode: Mode) {
-        let mut src = TreeSource::new(Rows {
-            labels: (0..n).map(|i| format!("Row {i}")).collect(),
+        let mut src = TreeSource::new(Rows::with_defaults(
+            (0..n).map(|i| format!("Row {i}")).collect(),
             mode,
-            revision: 0,
-            query: String::new(),
-            fifth: None,
-            button: None,
-            builds: 0,
-            declaration: Duration::ZERO,
-        });
+        ));
         let mut tcx = TextContext::new();
         tcx.set_paragraph_engine(Box::new(plico_text::TextSystem::new().unwrap()));
         let mut scene = Scene::new();
@@ -160,19 +140,13 @@ mod desktop {
                 .y1
                 < 720.
         );
-        let over = Point {
-            x: rect.x0 + 5.,
-            y: rect.y0 + 5.,
-        };
-        let away = Point {
-            x: rect.x0 - 300.,
-            y: over.y,
-        };
+        let over = Point::new(rect.x0 + 5., rect.y0 + 5.);
+        let away = Point::new(rect.x0 - 300., over.y);
         assert_eq!(src.hit_test(over), Some(id));
         assert_ne!(src.hit_test(away), Some(id));
         if case == Case::Type {
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                src.dispatch(&mut tcx, pointer(phase, Point { x: 20., y: 15. }));
+                src.dispatch(&mut tcx, pointer(phase, Point::new(20., 15.)));
             }
             assert!(src.has_focused_text_input());
         }

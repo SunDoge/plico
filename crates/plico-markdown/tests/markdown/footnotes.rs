@@ -1,8 +1,6 @@
 use crate::selection::{caret, copy, copy_all, drag};
-use plico_markdown::Stream;
-use plico_markdown::ViewOptions;
-use plico_renderer::{FrameSource, Modifiers, Point, SemanticAction, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_markdown::{Stream, ViewOptions};
+use plico_tree::testing::prelude::*;
 
 struct Preview(Stream);
 impl TreeView for Preview {
@@ -23,7 +21,7 @@ impl TreeView for Preview {
 
 fn preview(markdown: &str, finish: bool) -> TreeTester<Preview> {
     let stream = crate::stream(markdown, finish);
-    TreeTester::with_viewport(Preview(stream), Size::new(440., 200.))
+    TreeTester::with_viewport(Preview(stream), (440., 200.))
 }
 
 fn y(ui: &TreeTester<Preview>, label: &str) -> f64 {
@@ -51,17 +49,11 @@ fn definitions_number_in_source_order_and_move_to_the_footer() {
         reference.relations.as_ref().unwrap().description.as_deref(),
         Some("Footnote 2")
     );
-    assert!(
-        ui.source
-            .handle_event(UiEvent::key_down("Tab", Modifiers::empty()))
-            .handled
-    );
+    ui.handle_event(UiEvent::key_down("Tab", Modifiers::empty()))
+        .assert_handled();
     assert_eq!(ui.source.semantics().focus, Some(reference.id));
-    assert!(
-        ui.source
-            .handle_event(UiEvent::key_down("Enter", Modifiers::empty()))
-            .handled
-    );
+    ui.handle_event(UiEvent::key_down("Enter", Modifiers::empty()))
+        .assert_handled();
     ui.frame();
     assert!((0. ..200.).contains(&y(&ui, "Second definition.")));
     assert!(ui.source.take_effect().is_none());
@@ -86,12 +78,9 @@ fn a_smaller_reference_uses_the_shaped_link_geometry() {
         .expect_node(SemanticRole::Link, "[1]")
         .bounds
         .map(f64::from);
-    let position = Point {
-        x: (left + right) * 0.5,
-        y: (top + bottom) * 0.5,
-    };
+    let position = Point::new((left + right) * 0.5, (top + bottom) * 0.5);
     for event in UiEvent::click(position) {
-        ui.source.handle_event(event);
+        ui.handle_event(event);
     }
     ui.frame();
     assert!((0. ..200.).contains(&y(&ui, "Jump here.")));
@@ -101,12 +90,11 @@ fn a_smaller_reference_uses_the_shaped_link_geometry() {
 fn a_late_definition_turns_an_unresolved_reference_into_a_link() {
     let mut ui = preview("A [^later] reference.", false);
     assert!(y(&ui, "A [^later] reference.") >= 0.);
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.0
             .push("\n\n| Ref |\n| --- |\n| [^later] |\n\n[^later]: Arrived.\n");
         view.0.finish();
     });
-    ui.frame();
     assert!(y(&ui, "A [1] reference.") >= 0.);
     assert!(y(&ui, "[1]") >= 0.);
     let snapshot = ui.source.semantics();

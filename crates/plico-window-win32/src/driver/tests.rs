@@ -1,6 +1,8 @@
 use super::*;
 use plico_renderer::{PointerPhase, platform::initial_window_resource_key as key};
-use plico_tree::prelude::{TreeSource, TreeView, Ui, button, column, component, text_input};
+use plico_tree::prelude::{
+    Component, TreeSource, TreeView, Ui, button, column, component, text_input,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 
 #[derive(Default)]
@@ -14,9 +16,7 @@ impl TreeView for View {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(12.).gap(8.).show(ui, |ui| {
             text_input("Name", &mut self.name).show(ui);
-            if button("Click").primary().show(ui).clicked() {
-                self.clicks += 1;
-            }
+            button("Click").primary().on_click(|| self.clicks += 1).show(ui);
         });
     }
 }
@@ -32,14 +32,15 @@ fn signed_pointer_coordinates() {
 fn lifecycle_input_and_wake() {
     let mut d = Win32Loop::connect().unwrap();
     let k = key(0);
-    let options = WindowOptions::new()
-        .title("Plico test")
-        .initial_inner_size(420, 240);
+    let options = WindowOptions::titled("Plico test", 420, 240);
     d.open(k, options.clone()).unwrap();
     assert!(d.open(k, options.clone()).is_err());
     let h = d.windows[&k].hwnd();
     assert!(d.monitor_size(k).is_some());
-    assert!(matches!(d.raw_handle(k), Some(RawWindowHandle::Win32(_))));
+    assert!(matches!(
+        d.raw_handle(k),
+        Some(raw_window_handle::RawWindowHandle::Win32(_))
+    ));
     d.open_modal(key(1), k, options.clone()).unwrap();
     assert_eq!(unsafe { IsWindowEnabled(h) }, 0);
     assert!(d.open_modal(key(2), k, options.clone()).is_err());

@@ -1,6 +1,6 @@
 use super::{
     Instance, InstanceScissor, JOIN_AREA, PipelineClass, RunFlush, RunMask, RunTexture,
-    pipeline_class, run_area,
+    SpecialBlend, pipeline_class, run_area,
 };
 
 pub(super) struct OrderedRun {
@@ -57,15 +57,13 @@ impl OrderedRun {
         force_general: bool,
     ) -> Self {
         let instance = &instances[start];
-        let scissor = scissors[start].bounds();
+        let scissor = scissors[start].for_run();
         let texture = RunTexture::for_instance(instance);
         let mask = RunMask::of(instance);
-        let erase = instance.erases();
         let vertex_count = instance.vertex_count();
-        let additive = |i: &Instance| i.config[2] == 4. && i.config[1] == 1.;
-        let plus = additive(instance);
+        let blend = instance.blend();
         // A backdrop marker samples the current target and must stand alone.
-        let backdrop = (instance.color[3] == 2.).then(|| instance.config[3] as usize);
+        let backdrop = instance.backdrop_slot();
         let class = if backdrop.is_some() {
             PipelineClass::General
         } else {
@@ -74,14 +72,13 @@ impl OrderedRun {
         let mut end = start + 1;
         while backdrop.is_none() && end < stop {
             let other = &instances[end];
-            if other.color[3] == 2.
+            if other.backdrop_slot().is_some()
                 || RunTexture::for_instance(other) != texture
                 || other.vertex_count() != vertex_count
-                || other.erases() != erase
+                || other.blend() != blend
                 || RunMask::of(other) != mask
-                || additive(other) != plus
                 || pipeline_class(other, force_general) != class
-                || scissors[end].bounds() != scissor
+                || scissors[end].for_run() != scissor
             {
                 break;
             }
@@ -92,8 +89,7 @@ impl OrderedRun {
                 start,
                 end,
                 class,
-                plus,
-                erase,
+                blend,
                 texture,
                 mask,
                 scissor,
@@ -114,9 +110,8 @@ impl OrderedRun {
             && previous.mask == next_draw.mask
             && previous.scissor == next_draw.scissor
             && previous.vertex_count == next_draw.vertex_count
-            && previous.erase == next_draw.erase
-            && !previous.plus
-            && !next_draw.plus
+            && previous.blend == next_draw.blend
+            && previous.blend != Some(SpecialBlend::Plus)
             && let Some(texture) = previous.texture.join(next_draw.texture)
         {
             previous.end = next_draw.end;

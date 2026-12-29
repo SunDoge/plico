@@ -17,8 +17,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 let lift =
                     ui.animate_to(if motion.dragging() { 1.06 } else { 1. }, Animation::SNAPPY);
                 let snap = |p: [f32; 2]| [nearest_snap(&[0., travel])(p[0]), 0.];
-                column().width_full().max_width(width).width(width).height(110.).position(Position::Relative)
-                    .radius(10.).border(1., Color::Border).clip(true).show(ui, |ui| {
+                column().width_full().max_width(width).size(width, 110.).position(Position::Relative).radius(10.)
+                    .border(1., Color::Border).clip(true).show(ui, |ui| {
                         draggable_box("Fling card").horizontal_only().animation(anim).limits([0., travel], [0., 0.])
                             .bounds(DragBounds::Elastic(width), DragBounds::Rigid).scale(lift).absolute(16., 24.)
                             .width(90.).height(60.).radius(10.).background(Color::Accent).align(Align::Center)

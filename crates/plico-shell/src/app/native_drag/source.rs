@@ -34,54 +34,40 @@ impl App {
         window: WindowId,
         request: NativeDragRequest,
     ) {
+        let fail = |app: &mut Self, reason: String| {
+            app.report_outgoing_drag(request.id, NativeDragOutcome::Failed(reason))
+        };
         if self.outgoing_drag.is_some() {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed("A native drag is already active".into()),
-            );
-            return;
+            return fail(self, "A native drag is already active".into());
         }
-        if matches!(
-            self.drag_window_handle(),
-            Some(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
-        ) {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
+        match self.drag_window_handle() {
+            Some(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) => {
+                return fail(
+                    self,
                     "Starting a system drag requires Wayland on Linux".into(),
-                ),
-            );
-            return;
-        }
-        // winit-wayland 0.31 beta 4 starts a drag with the last pointer-button
-        // serial. A touch-down serial is required for a touch implicit grab.
-        if request.touch && matches!(self.drag_window_handle(), Some(RawWindowHandle::Wayland(_))) {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
+                );
+            }
+            // winit-wayland uses a pointer-button serial. A touch implicit grab
+            // requires a touch-down serial.
+            Some(RawWindowHandle::Wayland(_)) if request.touch => {
+                return fail(
+                    self,
                     "The Wayland backend cannot start a system drag from touch input".into(),
-                ),
-            );
-            return;
+                );
+            }
+            _ => {}
         }
         let actions = self.supported_native_actions(&request.actions);
         if actions.is_empty() {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
-                    "No requested operation is supported by this backend".into(),
-                ),
+            return fail(
+                self,
+                "No requested operation is supported by this backend".into(),
             );
-            return;
         }
         let icon = self.outgoing_drag_icon(&request);
         let transfer = outgoing_transfer(request.data);
         if transfer.available_types().is_empty() {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed("No supported native drag formats".into()),
-            );
-            return;
+            return fail(self, "No supported native drag formats".into());
         }
         match event_loop.start_drag(window, transfer, &actions, icon) {
             Ok(id) => {
@@ -92,15 +78,13 @@ impl App {
                 });
                 // The OS owns the release from here. Its drop event can arrive
                 // without a matching pointer release to this window.
-                let primary = button_mask(PointerButton::Primary);
+                let primary = PointerButton::Primary.mask();
                 self.pointer_buttons &= !primary;
                 for (_, buttons, _) in self.pointer_states.values_mut() {
                     *buttons &= !primary;
                 }
             }
-            Err(error) => {
-                self.report_outgoing_drag(request.id, NativeDragOutcome::Failed(error.to_string()))
-            }
+            Err(error) => fail(self, error.to_string()),
         }
     }
 
@@ -161,14 +145,14 @@ mod tests {
     use super::*;
     #[test]
     fn explicit_unsupported_effect_is_distinct_from_an_unreported_effect() {
-        assert!(matches!(
+        std::assert_matches!(
             dropped_outcome(Some(DndAction::Private), &[DndAction::Copy]),
             NativeDragOutcome::Failed(_)
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             dropped_outcome(Some(DndAction::Link), &[DndAction::Copy]),
             NativeDragOutcome::Failed(_)
-        ));
+        );
         assert_eq!(
             dropped_outcome(None, &[DndAction::Copy]),
             NativeDragOutcome::Dropped(None)

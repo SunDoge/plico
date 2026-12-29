@@ -15,12 +15,12 @@ use accesskit::{
 };
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AccessKitEvent};
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions, TextReplacement};
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(all(fallback_host, not(target_os = "android")))]
 use raw_window_handle::HasWindowHandle;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::event::WindowEvent;
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-use winit::window::Window;
+#[cfg(target_os = "android")]
+use winit::platform::android::activity::AndroidApp;
+#[cfg(not(desktop_target))]
+use winit::{event::WindowEvent, window::Window};
 
 use crate::{
     SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
@@ -69,11 +69,7 @@ fn publication_geometry(
 }
 
 #[cfg(test)]
-fn accesskit_node(
-    semantic: &SemanticNode,
-    scale: f64,
-    exposed: Option<&std::collections::HashSet<u64>>,
-) -> Node {
+fn accesskit_node(semantic: &SemanticNode, scale: f64, exposed: Option<&HashSet<u64>>) -> Node {
     accesskit_node_with_offset(semantic, scale, [0., 0.], exposed)
 }
 
@@ -108,7 +104,7 @@ fn accesskit_node_with_offset(
     semantic: &SemanticNode,
     scale: f64,
     offset: [f64; 2],
-    exposed: Option<&std::collections::HashSet<u64>>,
+    exposed: Option<&HashSet<u64>>,
 ) -> Node {
     let role = accesskit_role(semantic);
     let mut node = Node::new(role);
@@ -366,13 +362,10 @@ fn root_update_with_offset(
     // retain a child which is no longer projected (for example after
     // virtualization or conditional unmounting), so close the tree at this
     // platform boundary instead of allowing the consumer to panic.
-    let exposed = snapshot
-        .map(SemanticSnapshot::exposed_nodes)
-        .unwrap_or_default();
+    let exposed = snapshot.map_or_default(SemanticSnapshot::exposed_nodes);
     let exposed_ids = exposed.iter().map(|node| node.id).collect::<HashSet<_>>();
     let children = snapshot
-        .map(SemanticSnapshot::exposed_root_children)
-        .unwrap_or_default()
+        .map_or_default(SemanticSnapshot::exposed_root_children)
         .into_iter()
         .filter(|id| exposed_ids.contains(id))
         .collect::<Vec<_>>();
@@ -382,20 +375,19 @@ fn root_update_with_offset(
     let focus = snapshot
         .and_then(|snapshot| snapshot.focus)
         .filter(|id| exposed_ids.contains(id))
-        .map(NodeId)
-        .unwrap_or(ROOT_ID);
+        .map_or(ROOT_ID, NodeId);
     let mut nodes = vec![(ROOT_ID, root)];
     let hosted_text = snapshot
         .and_then(text::hosted)
         .filter(|(id, _)| exposed_ids.contains(id))
-        .map(|(id, text)| (id, text, self::text::projected_runs(text)));
+        .map(|(id, text)| (id, text, text::projected_runs(text)));
     let mut input_runs = Vec::new();
     nodes.extend(exposed.into_iter().map(|semantic| {
         let mut node = accesskit_node_with_offset(semantic, scale, offset, Some(&exposed_ids));
         if let Some((id, text, runs)) = &hosted_text
             && *id == semantic.id
         {
-            self::text::attach(&mut node, text, runs);
+            text::attach(&mut node, text, runs);
         } else if let Some(text) = snapshot.and_then(|tree| text::input(tree, semantic.id)) {
             text::attach_input_runs(&mut node, &mut input_runs, text, None, scale, offset);
         }
@@ -406,7 +398,7 @@ fn root_update_with_offset(
         let disabled = nodes
             .iter()
             .any(|(node_id, node)| node_id.0 == id && node.is_disabled());
-        self::text::append_runs(&mut nodes, text, &runs, scale, offset, disabled);
+        text::append_runs(&mut nodes, text, &runs, scale, offset, disabled);
     }
     TreeUpdate {
         nodes,
@@ -484,11 +476,7 @@ fn update_stable_tree(
             changed.push(new);
         }
     }
-    let exposed: HashSet<_> = current
-        .exposed_nodes()
-        .into_iter()
-        .map(|node| node.id)
-        .collect();
+    let exposed: HashSet<_> = current.exposed().map(|node| node.id).collect();
     for &id in current.input_text.keys().filter(|id| exposed.contains(id)) {
         let old = text::input(previous, id);
         let new = text::input(current, id);
@@ -528,7 +516,7 @@ fn update_stable_tree(
                     text,
                     layout_changed,
                     disabled,
-                    self::text::projected_runs(text),
+                    text::projected_runs(text),
                 )
             })
         }
@@ -544,7 +532,7 @@ fn update_stable_tree(
             if let Some((id, _, text, _, _, runs)) = &hosted
                 && *id == semantic.id
             {
-                self::text::attach(&mut node, text, runs);
+                text::attach(&mut node, text, runs);
             } else if let Some(text) = text::input(current, semantic.id) {
                 text::attach_input_runs(
                     &mut node,
@@ -560,7 +548,7 @@ fn update_stable_tree(
         .collect();
     nodes.extend(input_runs);
     if let Some((_, old, text, true, disabled, runs)) = &hosted {
-        nodes.extend(self::text::changed_runs(
+        nodes.extend(text::changed_runs(
             old, text, runs, scale, offset, *disabled,
         ));
     }
@@ -571,8 +559,7 @@ fn update_stable_tree(
         focus: current
             .focus
             .filter(|id| exposed.contains(id))
-            .map(NodeId)
-            .unwrap_or(ROOT_ID),
+            .map_or(ROOT_ID, NodeId),
     })
 }
 
@@ -629,17 +616,23 @@ pub struct AccessibilityState {
 
 impl AccessibilityState {
     /// Attach an AccessKit adapter to `window` without publishing a tree yet.
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    pub fn new(window: Arc<dyn Window>, title: String) -> Self {
-        let raw = window
+    #[cfg(not(desktop_target))]
+    pub fn new(
+        window: Arc<dyn Window>,
+        title: String,
+        #[cfg(target_os = "android")] target: &AndroidApp,
+    ) -> Self {
+        #[cfg(not(target_os = "android"))]
+        let target = window
             .window_handle()
             .expect("winit window must expose a raw window handle")
             .as_raw();
-        Self::attach(raw, title, Arc::new(move || window.request_redraw()))
+        Self::attach(target, title, Arc::new(move || window.request_redraw()))
     }
 
     pub(crate) fn attach(
-        raw: raw_window_handle::RawWindowHandle,
+        #[cfg(not(target_os = "android"))] target: raw_window_handle::RawWindowHandle,
+        #[cfg(target_os = "android")] target: &AndroidApp,
         mut title: String,
         wake: plico_renderer::WakeCallback,
     ) -> Self {
@@ -654,7 +647,7 @@ impl AccessibilityState {
                 wake,
                 events: events.clone(),
             });
-            Adapter::with_combined_handler(raw, handler)
+            Adapter::with_combined_handler(target, handler)
         });
         Self {
             adapter,
@@ -674,7 +667,7 @@ impl AccessibilityState {
     }
 
     /// Forward window focus, movement, and resize changes to AccessKit.
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub fn process_window_event(&mut self, window: &dyn Window, event: &WindowEvent) {
         match event {
             WindowEvent::Focused(focused) => self.set_focus(*focused),
@@ -755,71 +748,63 @@ impl AccessibilityState {
             .last_published
             .as_ref()
             .and_then(|(_, snapshot)| snapshot.as_deref());
-        self.events
-            .lock()
-            .map(|mut events| {
-                let mut actions = Vec::new();
-                events.retain(|event| {
-                    let AccessKitEvent::ActionRequested(request) = event else {
-                        return true;
-                    };
-                    let target = request.target_node.0;
-                    let action = match request.action {
-                        Action::SetTextSelection => match &request.data {
-                            Some(ActionData::SetTextSelection(selection)) => {
-                                published.and_then(|snapshot| {
-                                    text::selection_action(snapshot, target, *selection)
-                                })
-                            }
-                            _ => None,
-                        },
-                        Action::SetValue => match &request.data {
-                            Some(ActionData::NumericValue(value)) if value.is_finite() => {
-                                Some(SemanticAction::SetNumericValue {
-                                    target,
-                                    value: *value,
-                                })
-                            }
-                            data => text_replacement(target, TextReplacement::All, data.as_ref()),
-                        },
-                        Action::ReplaceSelectedText => text_replacement(
-                            target,
-                            TextReplacement::Selection,
-                            request.data.as_ref(),
-                        ),
-                        Action::Increment => Some(SemanticAction::Increment { target }),
-                        Action::Decrement => Some(SemanticAction::Decrement { target }),
-                        Action::Click => published
-                            .and_then(|snapshot| text::link_action(snapshot, request.target_node))
-                            .or(Some(SemanticAction::Click { target })),
-                        Action::Focus => Some(SemanticAction::Focus { target }),
-                        Action::Blur => Some(SemanticAction::Blur { target }),
-                        Action::ScrollIntoView => Some(SemanticAction::ScrollIntoView { target }),
-                        Action::Expand | Action::Collapse => Some(SemanticAction::SetExpanded {
-                            target,
-                            expanded: request.action == Action::Expand,
-                        }),
+        self.events.lock().map_or_default(|mut events| {
+            let mut actions = Vec::new();
+            events.retain(|event| {
+                let AccessKitEvent::ActionRequested(request) = event else {
+                    return true;
+                };
+                let target = request.target_node.0;
+                let action = match request.action {
+                    Action::SetTextSelection => match &request.data {
+                        Some(ActionData::SetTextSelection(selection)) => {
+                            published.and_then(|snapshot| {
+                                text::selection_action(snapshot, target, *selection)
+                            })
+                        }
                         _ => None,
-                    };
-                    actions.extend(action);
-                    false
-                });
-                actions
-            })
-            .unwrap_or_default()
+                    },
+                    Action::SetValue => match &request.data {
+                        Some(ActionData::NumericValue(value)) if value.is_finite() => {
+                            Some(SemanticAction::SetNumericValue {
+                                target,
+                                value: *value,
+                            })
+                        }
+                        data => text_replacement(target, TextReplacement::All, data.as_ref()),
+                    },
+                    Action::ReplaceSelectedText => {
+                        text_replacement(target, TextReplacement::Selection, request.data.as_ref())
+                    }
+                    Action::Increment => Some(SemanticAction::Increment { target }),
+                    Action::Decrement => Some(SemanticAction::Decrement { target }),
+                    Action::Click => published
+                        .and_then(|snapshot| text::link_action(snapshot, request.target_node))
+                        .or(Some(SemanticAction::Click { target })),
+                    Action::Focus => Some(SemanticAction::Focus { target }),
+                    Action::Blur => Some(SemanticAction::Blur { target }),
+                    Action::ScrollIntoView => Some(SemanticAction::ScrollIntoView { target }),
+                    Action::Expand | Action::Collapse => Some(SemanticAction::SetExpanded {
+                        target,
+                        expanded: request.action == Action::Expand,
+                    }),
+                    _ => None,
+                };
+                actions.extend(action);
+                false
+            });
+            actions
+        })
     }
 
     /// Publish changes to the last active snapshot, including focus-only updates.
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub fn publish_root(&mut self, window: &dyn Window) {
         self.update_window_bounds(window);
         self.publish_geometry(window.surface_size().cast::<f64>(), window.scale_factor());
     }
 
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "wgpu"
-    ))]
+    #[cfg(desktop_gpu)]
     pub(crate) fn publish_native(&mut self, metrics: plico_renderer::WindowMetrics) {
         let size = dpi::PhysicalSize::new(
             f64::from(metrics.physical_width),
@@ -910,7 +895,7 @@ impl AccessibilityState {
         });
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     fn update_window_bounds(&mut self, window: &dyn Window) {
         let Some(adapter) = &mut self.adapter else {
             return;

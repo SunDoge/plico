@@ -1,9 +1,8 @@
 //! Canvas-backed ordinary text. Measurement and rasterization use one layout.
 //! Caret geometry currently assumes LTR visual order; full bidi editing is pending.
-use crate::byte_lru::ByteLru;
-use crate::{Error, Renderer, Result};
+use crate::{Error, Renderer, Result, byte_lru::ByteLru};
 use kurbo::Rect;
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Blob, ImageAlphaType, ImageData};
 use plico_renderer::{TextContext, style::TextAlign};
 use plico_text::{
     FontAsset, NativeParagraph, ParagraphEngine, ParagraphError, ParagraphMetrics, ParagraphRequest,
@@ -416,13 +415,11 @@ impl Cache {
             .map_err(|_| error("Canvas text readback failed"))?
             .data()
             .0;
-        let image = ImageData {
-            data: Blob::new(Arc::new(data)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width,
-            height,
-        };
+        let image = plico_renderer::image::rgba8_image(
+            [width, height],
+            ImageAlphaType::Alpha,
+            Blob::new(Arc::new(data)),
+        );
         self.images.put(
             key,
             (r, image.clone(), at),

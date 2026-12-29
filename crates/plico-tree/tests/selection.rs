@@ -1,5 +1,4 @@
-use plico_renderer::{SemanticRole, SemanticToggleState};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Choices {
@@ -9,24 +8,17 @@ struct Choices {
 }
 
 impl TreeView for Choices {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        let direction = if self.rtl {
-            plico::Direction::Rtl
-        } else {
-            plico::Direction::Ltr
-        };
+        let direction = if self.rtl { Direction::Rtl } else { Direction::Ltr };
         ui.provide(direction, |ui| {
             column().size_full().align(Align::Start).show(ui, |ui| {
                 column().width(180.).align(Align::Start).show(ui, |ui| {
                     button("Before").show(ui);
-                    tabs(&mut self.tab, &["First", "Unavailable", "Third"])
-                        .aria_label("Destination")
-                        .disabled_indices(&[1])
-                        .show(ui);
-                    segmented(&mut self.segment, &["Day", "The full work week", "Month"])
-                        .aria_label("Period")
-                        .fill_equally()
-                        .show(ui);
+                    tabs(&mut self.tab, &["First", "Unavailable", "Third"]).aria_label("Destination")
+                        .disabled_indices(&[1]).show(ui);
+                    segmented(&mut self.segment, &["Day", "The full work week", "Month"]).aria_label("Period")
+                        .fill_equally().show(ui);
                     button("After").show(ui);
                 });
             });
@@ -46,15 +38,15 @@ fn tabs_have_one_tab_stop_and_move_focus_with_selection() {
 
     ui.press_key("ArrowRight");
     assert_eq!(ui.view().tab, 2);
-    assert_eq!(ui.semantics().focus, Some(third));
+    ui.assert_focused(third);
 
     ui.press_key("ArrowRight");
     assert_eq!(ui.view().tab, 0);
-    assert_eq!(ui.semantics().focus, Some(first));
+    ui.assert_focused(first);
 
     ui.press_key("End");
     assert_eq!(ui.view().tab, 2);
-    assert_eq!(ui.semantics().focus, Some(third));
+    ui.assert_focused(third);
 
     ui.press_key("Tab");
     let snapshot = ui.semantics();
@@ -86,7 +78,7 @@ fn equal_segments_fit_narrow_groups_and_rtl_reverses_horizontal_keys() {
             rtl: true,
             ..Choices::default()
         },
-        Size::new(240., 260.),
+        (240., 260.),
     );
     let snapshot = ui.semantics();
     let radios: Vec<_> = ["Day", "The full work week", "Month"]
@@ -113,79 +105,58 @@ fn equal_segments_fit_narrow_groups_and_rtl_reverses_horizontal_keys() {
 
 #[test]
 fn vertical_radio_group_keeps_storage_order_in_rtl_and_skips_disabled_options() {
-    struct Radios(usize);
-    impl TreeView for Radios {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                ui.provide(plico::Direction::Rtl, |ui| {
-                    radio_group(&mut self.0, &["First", "Disabled", "Last"])
-                        .disabled_indices(&[1])
-                        .aria_label("Quality")
-                        .show(ui);
-                });
-                button("Outside").show(ui);
+    #[rustfmt::skip]
+    fn draw_radios(selected: &mut usize, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            ui.provide(Direction::Rtl, |ui| {
+                radio_group(selected, &["First", "Disabled", "Last"]).disabled_indices(&[1]).aria_label("Quality")
+                    .show(ui);
             });
-        }
+            button("Outside").show(ui);
+        });
     }
-    let mut tester = TreeTester::new(Radios(0));
-    let get = |tester: &TreeTester<Radios>, label| {
-        tester
-            .semantics()
-            .expect_node(plico_renderer::SemanticRole::RadioButton, label)
-            .clone()
+    let mut tester = TreeTester::render_with((800., 600.), 0_usize, draw_radios);
+    let get = |tester: &TreeTester<TestState<usize>>, label| {
+        tester.node(SemanticRole::RadioButton, label)
     };
     let first = get(&tester, "First");
     let last = get(&tester, "Last");
     assert!(first.bounds[1] < last.bounds[1]);
     tester.press_key("Tab");
-    assert_eq!(tester.semantics().focus, Some(first.id));
+    tester.assert_focused(first.id);
     tester.press_key("ArrowDown");
-    assert_eq!(tester.view().0, 2);
-    assert_eq!(tester.semantics().focus, Some(last.id));
+    assert_eq!(tester.view().model, 2);
+    tester.assert_focused(last.id);
     tester.press_key("Tab");
     let snapshot = tester.semantics();
     assert_eq!(
         snapshot.focus,
         snapshot
-            .node_by_role(plico_renderer::SemanticRole::Button, "Outside", None)
+            .node_by_role(SemanticRole::Button, "Outside", None)
             .map(|node| node.id)
     );
 }
 
 #[test]
 fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
-    use plico_renderer::SemanticAction;
-
-    struct Sizes(usize);
-
-    impl TreeView for Sizes {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                button("Before").show(ui);
-                radio_group(&mut self.0, &["Small", "Medium", "Large"]).show(ui);
-                button("After").show(ui);
-            });
-        }
-    }
-
-    let mut ui = TreeTester::with_viewport(Sizes(1), Size::new(720., 400.));
-    let id = |ui: &TreeTester<Sizes>, role, label| ui.node_id(role, label);
+    let mut ui = TreeTester::render_with((720., 400.), 1_usize, |selected, ui| {
+        column().show(ui, |ui| {
+            button("Before").show(ui);
+            radio_group(selected, &["Small", "Medium", "Large"]).show(ui);
+            button("After").show(ui);
+        });
+    });
+    let id = |ui: &TreeTester<TestState<usize>>, role, label| ui.node_id(role, label);
     ui.press_key("Tab");
-    assert_eq!(
-        ui.semantics().focus,
-        Some(id(&ui, SemanticRole::Button, "Before"))
-    );
+    ui.assert_focused(id(&ui, SemanticRole::Button, "Before"));
     ui.press_key("Tab");
     let medium = id(&ui, SemanticRole::RadioButton, "Medium");
-    assert_eq!(ui.semantics().focus, Some(medium));
+    ui.assert_focused(medium);
     ui.press_key("Tab");
-    assert_eq!(
-        ui.semantics().focus,
-        Some(id(&ui, SemanticRole::Button, "After"))
-    );
+    ui.assert_focused(id(&ui, SemanticRole::Button, "After"));
 
     ui.resize(400, 300);
-    ui.perform_action(SemanticAction::Focus { target: medium });
+    ui.focus(medium);
     for (key, expected, name) in [
         ("ArrowDown", 2, "Large"),
         ("ArrowRight", 0, "Small"),
@@ -193,11 +164,8 @@ fn radio_group_tabs_to_the_selection_and_wraps_keyboard_choices() {
         ("Home", 0, "Small"),
     ] {
         ui.press_key(key);
-        assert_eq!(ui.view().0, expected);
-        assert_eq!(
-            ui.semantics().focus,
-            Some(id(&ui, SemanticRole::RadioButton, name))
-        );
+        assert_eq!(ui.view().model, expected);
+        ui.assert_focused(id(&ui, SemanticRole::RadioButton, name));
     }
 }
 
@@ -217,13 +185,11 @@ fn custom_switch_feedback_follows_press_and_release() {
     }
     impl TreeView for Face {
         #[component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             row().show(ui, |ui| {
-                let response = switch_base("Custom", self.checked)
-                    .width(52.)
-                    .capsule(32.)
-                    .track_press()
-                    .show_children(ui, |ui| {
+                let response = switch_base("Custom", self.checked).width(52.).capsule(32.)
+                    .track_press().show_children(ui, |ui| {
                         let motion =
                             SwitchMotion::sample(ui, self.checked, false, Animation::SNAPPY);
                         self.halo = StateLayer::new(0., 0.2).opacity(ui, false, Animation::SNAPPY);
@@ -231,10 +197,7 @@ fn custom_switch_feedback_follows_press_and_release() {
                         self.center = motion.center_x(52., 32.);
                         box_().circle(self.diameter).show(ui);
                     });
-                if response.clicked() {
-                    self.checked = !self.checked;
-                    ui.request_rebuild();
-                }
+                response.toggle_on_click(ui, &mut self.checked);
             });
         }
     }
@@ -242,7 +205,7 @@ fn custom_switch_feedback_follows_press_and_release() {
     let bounds = ui.node_bounds(SemanticRole::Switch, "Custom");
     assert_eq!((bounds[2] - bounds[0], bounds[3] - bounds[1]), (52., 32.));
     assert_eq!((ui.view().diameter, ui.view().center), (16., 16.));
-    let [down, up] = UiEvent::click(Point { x: 16., y: 16. });
+    let [down, up] = UiEvent::click(Point::new(16., 16.));
     ui.dispatch_event(down);
     ui.advance(Duration::from_millis(32));
     assert!(ui.view().halo > 0.);

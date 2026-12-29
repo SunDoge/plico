@@ -80,9 +80,7 @@ fn indexed_color(index: u8) -> TerminalColor {
 }
 
 pub(crate) fn terminal_indexed_color(index: u8, colors: &TermColors) -> TerminalColor {
-    colors[index as usize]
-        .map(from_f32)
-        .unwrap_or_else(|| indexed_color(index))
+    colors[index as usize].map_or_else(|| indexed_color(index), from_f32)
 }
 
 fn from_f32([r, g, b, a]: [f32; 4]) -> TerminalColor {
@@ -138,10 +136,8 @@ pub(crate) fn resolve_ansi_color(
         AnsiColor::Named(name) => Some(name as usize),
         AnsiColor::Spec(_) => None,
     };
-    override_index
-        .and_then(|index| colors[index])
-        .map(from_f32)
-        .unwrap_or_else(|| match color {
+    override_index.and_then(|index| colors[index]).map_or_else(
+        || match color {
             AnsiColor::Spec(ColorRgb { r, g, b }) => TerminalColor::rgb(r, g, b),
             AnsiColor::Indexed(index) => indexed_color(index),
             AnsiColor::Named(
@@ -149,5 +145,7 @@ pub(crate) fn resolve_ansi_color(
             ) => theme_foreground,
             AnsiColor::Named(NamedColor::Background) => theme_background,
             AnsiColor::Named(name) => terminal_named_color(name, foreground),
-        })
+        },
+        from_f32,
+    )
 }

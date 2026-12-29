@@ -5,14 +5,14 @@ use plico_renderer::PaintContext;
 #[test]
 fn rewrapping_matches_fresh_shaping_with_bidi_styles_and_images() {
     let document = Document::new(Text::from_paragraphs([
-        Paragraph {
-            style: ParagraphStyle {
+        Paragraph::new(
+            ParagraphStyle {
                 align: Align::Center,
                 quote: true,
                 ..ParagraphStyle::default()
             },
-            runs: vec![
-                Run::new("Plico cafe\u{301} עברית العربية 🙂 ", Attributes::default()),
+            vec![
+                Run::plain("Plico cafe\u{301} עברית العربية 🙂 "),
                 Run::new(
                     "Longer emphasis 漢字 ",
                     Attributes {
@@ -23,16 +23,14 @@ fn rewrapping_matches_fresh_shaping_with_bidi_styles_and_images() {
                     },
                 ),
             ],
-            ..Paragraph::default()
-        },
-        Paragraph {
-            style: ParagraphStyle {
+        ),
+        Paragraph::new(
+            ParagraphStyle {
                 code_block: true,
                 ..ParagraphStyle::default()
             },
-            runs: vec![Run::new("code with attachment", Attributes::default())],
-            ..Paragraph::default()
-        },
+            vec![Run::plain("code with attachment")],
+        ),
     ]));
     let text = document.text();
     let insertion = text.paragraph(0).unwrap().len();

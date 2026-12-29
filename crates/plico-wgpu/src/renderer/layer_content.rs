@@ -14,7 +14,7 @@ pub(super) struct Content {
     draws: Vec<LocalDraw>,
     gradients: Vec<PathGradient>,
     // All text runs in the tile share this buffer.
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     glyphs: Vec<LocalGlyph>,
 }
 
@@ -22,7 +22,7 @@ pub(super) struct Content {
 enum LocalDraw {
     Quad(LocalQuad),
     PositionedGlyph(LocalQuad),
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     Text(LocalText),
 }
 
@@ -70,7 +70,7 @@ struct LocalImage {
     alpha: f32,
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[derive(PartialEq)]
 struct LocalText {
     layout: u64,
@@ -81,14 +81,14 @@ struct LocalText {
     clip_antialias: bool,
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[derive(Hash, PartialEq)]
 struct LocalGlyph {
     origin: [i16; 2],
     phase: u8,
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 impl LocalText {
     fn new(
         run: crate::text::TextRun<'_>,
@@ -140,7 +140,7 @@ impl Content {
     pub(super) fn update(&mut self, layer: &PreparedLayer) -> Option<()> {
         self.draws.clear();
         self.gradients.clear();
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         self.glyphs.clear();
         let [x, y, w, h] = layer.quad.rect;
         let source = layer.scene.draw_iter();
@@ -173,7 +173,7 @@ impl Content {
                     size,
                     &mut self.gradients,
                 )?),
-                #[cfg(all(target_os = "linux", feature = "system-text"))]
+                #[cfg(linux_text)]
                 Draw::Text(text) => {
                     LocalDraw::Text(LocalText::new(text, origin, size, &mut self.glyphs)?)
                 }
@@ -188,14 +188,14 @@ impl Content {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.scratch_bytes()
+        size_of::<Self>() + self.scratch_bytes()
     }
 
     pub(super) fn scratch_bytes(&self) -> usize {
-        let bytes = self.draws.capacity() * std::mem::size_of::<LocalDraw>()
-            + self.gradients.capacity() * std::mem::size_of::<PathGradient>();
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
-        let bytes = bytes + self.glyphs.capacity() * std::mem::size_of::<LocalGlyph>();
+        let bytes = self.draws.capacity() * size_of::<LocalDraw>()
+            + self.gradients.capacity() * size_of::<PathGradient>();
+        #[cfg(linux_text)]
+        let bytes = bytes + self.glyphs.capacity() * size_of::<LocalGlyph>();
         bytes
     }
 
@@ -233,7 +233,7 @@ impl Content {
                     }
                 }
             }
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            #[cfg(linux_text)]
             LocalDraw::Text(text) => {
                 text.layout.hash(hash);
                 self.glyphs[text.glyphs.clone()].first().hash(hash);

@@ -1,8 +1,5 @@
-use plico::{
-    CarouselMotion,
-    widgets::{ClothMotion, ClothSurface},
-};
-use plico_tree::{prelude::*, widgets::cloth_surface};
+use plico::CarouselMotion;
+use plico_tree::prelude::*;
 
 use super::PHOTOS;
 
@@ -11,20 +8,12 @@ use drag::DragRegion;
 
 const DECK_PHOTOS: [usize; 6] = [6, 2, 5, 4, 1, 3];
 
+#[derive(plico::Defaults)]
 pub struct Deck {
+    #[initial(CarouselMotion::new(4))]
     carousel: CarouselMotion,
     cloth: ClothMotion,
     folding: i32,
-}
-
-impl Default for Deck {
-    fn default() -> Self {
-        Self {
-            carousel: CarouselMotion::new(4),
-            cloth: ClothMotion::default(),
-            folding: 0,
-        }
-    }
 }
 
 impl Deck {
@@ -70,7 +59,7 @@ impl Deck {
                 self.folding = slot;
             }
         }
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         self.carousel.advance(ui.now(), pointer, pitch, reduced);
         if reduced {
             self.cloth = ClothMotion::default();
@@ -83,9 +72,9 @@ impl Deck {
             self.cloth
                 .advance(ui.now(), pointer.map(|[x, y]| [x - center, y]), card);
         }
-        if self.cloth.is_active() || (pointer.is_none() && self.carousel.is_animating()) {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(
+            self.cloth.is_active() || (pointer.is_none() && self.carousel.is_animating()),
+        );
     }
 
     #[rustfmt::skip]
@@ -138,10 +127,9 @@ impl Deck {
                 let opacity = 0.30
                     + 0.70 * (1. - (self.carousel.position() - target as f32).abs()).max(0.);
                 if button_base(format!("Photo {}", index + 1)).key(index).size(17., 24.)
-                    .selected(self.carousel.selected_index() == Some(index)).center().show_children(ui, |ui| {
-                        box_().size(8., 8.).radius(4.).opacity(opacity).background(Color::Literal(0xffffff))
-                            .show(ui);
-                    }).clicked()
+                    .selected(self.carousel.selected_index() == Some(index)).center().child(
+                    box_().square(8.).radius(4.).opacity(opacity).background(Color::Literal(0xffffff)),
+                ).show(ui).clicked()
                 {
                     self.carousel.select(index);
                     ui.request_animation_frame();

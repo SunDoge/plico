@@ -14,7 +14,7 @@ pub(crate) struct Frame {
     background: [f32; 4],
     parts: Vec<Part>,
     pub(super) coverage: f64,
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     paragraph_generation: Option<u64>,
 }
 
@@ -87,7 +87,7 @@ impl Renderer {
         }
         self.validate_frame(0, size, background, 0.)?;
         let mut rects = Vec::new();
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(linux_text)]
         if let Some(frame) = &previous {
             let generation = self.paragraph_generation();
             if frame.paragraph_generation != generation {
@@ -144,7 +144,7 @@ impl Renderer {
             background,
             parts,
             coverage,
-            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            #[cfg(linux_text)]
             paragraph_generation: self.paragraph_generation(),
         };
         if regions.as_ref().is_some_and(Vec::is_empty) {
@@ -182,13 +182,9 @@ impl Renderer {
 
 #[cfg(all(test, feature = "system-text", not(feature = "recording")))]
 mod tests {
-    use crate::render_fixture::render_against;
-    mod target {
-        use crate as plico_wgpu;
-        include!("../../tests/support/target_fixture.rs");
-    }
     use super::super::replay_fixture::{image, label, layer};
     use super::*;
+    use crate::{render_fixture::RenderFixture, texture as target};
 
     #[plico_test::gpu]
     fn overlapping_resources_invalidate_independently() {
@@ -256,7 +252,7 @@ mod tests {
                 .unwrap();
             assert_eq!(rendered, step != 5);
             let pixels = renderer.read_retained_rgba().unwrap().unwrap().1;
-            let expected = render_against(&mut oracle, &root.flattened(), size, bg);
+            let expected = oracle.render_against(&root.flattened(), size, bg);
             assert!(pixels == expected, "mismatch at step {step}");
             if step == 7 {
                 assert!(renderer.fragments.is_none());

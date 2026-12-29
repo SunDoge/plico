@@ -1,7 +1,4 @@
-use std::time::Duration;
-
-use plico_renderer::{FrameSource, PaintCommand, UiEvent, WindowMetrics};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Activity {
@@ -17,26 +14,20 @@ impl TreeView for Activity {
             text("Background stays cached").show(ui);
             box_().height(self.offset).shrink(0.).show(ui);
             if !self.hidden {
-                spinner_with(ui, "Working", 24., Color::Accent);
+                spinner(24.).label("Working").color(Color::Accent).show(ui);
             }
         });
     }
 }
 
 fn spoke_colors(tester: &TreeTester<Activity>) -> Vec<peniko::Color> {
-    tester
-        .scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Stroke {
-                brush: peniko::Brush::Solid(color),
-                ..
-            } => Some(*color),
-            _ => None,
-        })
-        .collect()
+    tester.scene.collect_commands(|command| match command {
+        PaintCommand::Stroke {
+            brush: peniko::Brush::Solid(color),
+            ..
+        } => Some(*color),
+        _ => None,
+    })
 }
 
 #[test]
@@ -58,10 +49,9 @@ fn activity_deadlines_only_repaint_the_due_widget_and_its_ancestors() {
     assert_eq!(tester.view().shows, shows);
     assert_eq!(tester.source.tree.last_layout_runs(), 0);
 
-    tester.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    tester.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert_eq!(spoke_colors(&tester), initial);
     assert!(tester.source.animation_deadline().is_none());
 
@@ -91,4 +81,19 @@ fn clipped_activity_resumes_at_the_current_clock_phase() {
     tester.resize(800, 600);
     assert_eq!(spoke_colors(&tester)[1], initial[0]);
     assert!(tester.source.animation_deadline().is_some());
+}
+
+#[test]
+fn segmented_ring_keeps_partial_fill_and_accessible_progress() {
+    let tester = TreeTester::render((120., 120.), |ui| {
+        column()
+            .child(progress_ring(0.5, 51.).steps(5).gap(0.).stroke(4.2))
+            .show(ui);
+    });
+    assert_eq!(tester.expect("50% complete").numeric_value, Some(0.5));
+    // Five track segments, two full segments and one half segment.
+    let strokes = tester
+        .scene
+        .count_commands(|command| matches!(command, PaintCommand::Stroke { .. }));
+    assert_eq!(strokes, 8);
 }

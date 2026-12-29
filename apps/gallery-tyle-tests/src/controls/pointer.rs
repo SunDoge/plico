@@ -12,18 +12,14 @@ impl CursorDemo {
         match self {
             Self::Controls { clicks } => {
                 column().size(180., 150.).cursor(CursorStyle::Crosshair).show(ui, |ui| {
-                    if button("Save").size(90., 40.).show(ui).clicked() {
-                        *clicks += 1;
-                    }
-                    box_().absolute(5., 5.).size(20., 20.).cursor(CursorStyle::Wait).show(ui);
+                    button("Save").size(90., 40.).on_click(|| *clicks += 1).show(ui);
+                    box_().absolute(5., 5.).square(20.).cursor(CursorStyle::Wait).show(ui);
                 });
             }
             Self::ScrollArea => {
-                scroll().size(200., 160.).show(ui, |ui| {
-                    column().width_full().height(320.).shrink(0.).cursor(CursorStyle::Move).show(ui, |ui| {
-                        text("Start of content").show(ui);
-                    });
-                });
+                scroll().size(200., 160.).child(
+                    column().size(FULL, 320.).shrink(0.).cursor(CursorStyle::Move).child(text("Start of content")),
+                ).show(ui);
             }
         }
     }
@@ -47,7 +43,7 @@ pub fn mount_scroll_cursor() {
 
 #[tyle::export]
 pub fn cursor_control_clicks() -> u32 {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    with_ui(|ui| match ui.view() {
         Fixture::Cursor(CursorDemo::Controls { clicks }) => *clicks,
         _ => panic!("mount cursor controls first"),
     })

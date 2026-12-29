@@ -2,11 +2,7 @@
 //! form. The scene bridge shares the original command Arc when no fragments
 //! are present and only runs the flattening expansion for scenes that have
 //! them; both paths must produce the same pixels.
-use crate::render_fixture::render_full;
-use kurbo::{Affine, Rect};
-use peniko::Color;
-use plico_renderer::Scene;
-use plico_wgpu::Renderer;
+use crate::prelude::*;
 
 fn sheet() -> (Scene, Scene) {
     // A retained fragment holding a rounded red sheet plus its parent's blue
@@ -19,10 +15,7 @@ fn sheet() -> (Scene, Scene) {
     );
     let mut nested = Scene::new();
     nested.append_cached_scene(fragment.clone(), Affine::translate((0., 4.)));
-    nested.fill_shape(
-        Color::from_rgba8(40, 90, 220, 255),
-        &Rect::new(4., 0., 60., 12.),
-    );
+    nested.fill_rgba([40, 90, 220, 255], [4., 0., 60., 12.]);
     let expanded = nested.flattened();
     (nested, expanded)
 }
@@ -42,17 +35,16 @@ fn retained_fragment_scenes_match_their_expanded_command_stream(mut renderer: Re
     );
     // The prepared cache must not leak the nested form into a later expanded
     // frame or vice versa: render both again in swapped order.
-    let again = render_full(&mut renderer, &expanded, [64, 64]);
+    let again = renderer.render_full(&expanded, [64, 64]);
     assert_eq!(again, expanded_pixels);
-    let again = render_full(&mut renderer, &nested, [64, 64]);
+    let again = renderer.render_full(&nested, [64, 64]);
     assert_eq!(again, nested_pixels);
 }
 
 #[plico_test::gpu]
-fn instance_staging_reuse_keeps_damage_replays_exact_across_frames() {
+fn instance_staging_reuse_keeps_damage_replays_exact_across_frames(mut renderer: Renderer) {
     // Repeated frames with moving content exercise the reused staging vector:
     // stale entries must never leak into a shorter or longer frame.
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut previous: Option<Vec<u8>> = None;
     for step in 0..6 {
         let mut scene = Scene::new();
@@ -65,7 +57,7 @@ fn instance_staging_reuse_keeps_damage_replays_exact_across_frames() {
                 &Rect::new(0., 0., 6., 6.),
             );
         }
-        let pixels = render_full(&mut renderer, &scene, [64, 64]);
+        let pixels = renderer.render_full(&scene, [64, 64]);
         if let Some(before) = previous {
             assert_ne!(before, pixels, "moving content must change the frame");
         }

@@ -8,48 +8,96 @@ pub(crate) use embedded::EmbeddedRows;
 use std::ops::Range;
 
 use crate::{
+    FULL,
     ui::Ui,
     widgets::{box_, column, scroll},
 };
 
 use super::{VirtualListSnap, scroll::reconcile_virtual_snap};
 
-pub(super) fn fixed_row_window(
-    first_visible: usize,
-    visible_rows: usize,
-    count: usize,
-    overscan: usize,
-) -> Range<usize> {
-    let first = first_visible.saturating_sub(overscan).min(count);
-    let end = first
-        .saturating_add(visible_rows.saturating_add(overscan.saturating_mul(2)))
-        .min(count);
-    first..end
-}
-
-pub(super) fn fixed_row_spacer(ui: &mut Ui<'_>, rows: usize, row_height: f32) {
+#[rustfmt::skip]
+fn fixed_row_spacer(ui: &mut Ui<'_>, rows: usize, row_height: f32) {
     if rows != 0 {
-        box_()
-            .width_full()
-            .height(rows as f32 * row_height)
-            .show(ui);
+        box_().size(FULL, rows as f32 * row_height).show(ui);
     }
 }
 
-pub(super) struct RowWindow {
+#[derive(plico::Defaults)]
+pub(super) struct RowWindow<'a> {
+    standalone: bool,
+    item_height: Option<f32>,
     height: Option<f32>,
+    #[initial(3)]
     overscan: usize,
     reuse: bool,
     keep_row: Option<usize>,
+    #[initial(32.)]
+    estimate: f32,
+    estimates: &'a [(usize, f32)],
+    /// A row to bring into the viewport on this declaration. Takes priority over `scroll_by`.
+    reveal: Option<usize>,
+    /// If present, reveal this interval from the top of the revealed row after layout.
+    reveal_region: Option<[f32; 2]>,
+    /// Bump when the same index can refer to different content or layout.
+    generation: u64,
+    /// Forward cross-axis wheel movement to the owner of the list.
+    track_cross_scroll: bool,
+    /// Relative scroll offset in logical pixels.
+    scroll_by: f32,
+    /// Snap to all rows or a sparse set of selected targets.
+    snap: VirtualListSnap<'a>,
 }
 
-impl RowWindow {
+impl RowWindow<'_> {
     pub(super) fn new(height: Option<f32>) -> Self {
         Self {
             height,
-            overscan: 3,
-            reuse: false,
-            keep_row: None,
+            ..Default::default()
+        }
+    }
+
+    // Fixed rows keep a full overscan band even at the top. Measured rows
+    // (including inline lists) pad the actual visible range at both ends.
+    fn start(&self, first: usize, count: usize) -> usize {
+        first.saturating_sub(self.overscan).min(count)
+    }
+
+    fn measured_range(&self, first: usize, last: usize, count: usize) -> Range<usize> {
+        self.start(first, count)
+            ..last
+                .saturating_add(1)
+                .saturating_add(self.overscan)
+                .min(count)
+    }
+
+    fn region(&self, start: f32, end: f32) -> [f32; 2] {
+        self.reveal_region
+            .map_or([start, end], |[a, b]| [start + a, start + b])
+    }
+
+    fn show(
+        self,
+        ui: &mut Ui<'_>,
+        count: usize,
+        key: &dyn Fn(usize) -> crate::Key,
+        render: &mut dyn FnMut(&mut Ui<'_>, usize),
+    ) -> (crate::NodeId, Range<usize>) {
+        if !self.standalone && self.height.is_none() && embedded::in_scroll(ui) {
+            return embedded::show(ui, count, self, key, render);
+        }
+        let scroll = scroll()
+            .track_cross_scroll(self.track_cross_scroll)
+            .virtual_snap(count, self.item_height, self.snap);
+        if let Some(height) = self.item_height {
+            let scroll = if let Some(index) = self.reveal.filter(|&i| i < count) {
+                let top = index as f32 * height;
+                scroll.reveal_range(Some(self.region(top, top + height).into()))
+            } else {
+                scroll.scroll_by(self.scroll_by)
+            };
+            virtual_rows(ui, scroll, count, height, self, key, render)
+        } else {
+            variable_rows(ui, scroll, count, self, key, render)
         }
     }
 
@@ -117,7 +165,7 @@ pub(super) fn virtual_rows(
     scroll: super::Scroll,
     count: usize,
     row_height: f32,
-    window: RowWindow,
+    window: RowWindow<'_>,
     row_key: &dyn Fn(usize) -> crate::Key,
     render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (crate::NodeId, Range<usize>) {
@@ -139,14 +187,16 @@ pub(super) fn virtual_rows(
             reconcile_virtual_snap(ui, count, row_key);
             let viewport = window.viewport(allocated_height, fill_fallback);
             let window_rows = visible_rows(viewport);
-            let range = fixed_row_window(first_visible, window_rows, count, window.overscan);
+            let first = window.start(first_visible, count);
+            let padded = window_rows.saturating_add(window.overscan.saturating_mul(2));
+            let range = first..first.saturating_add(padded).min(count);
             window.retain(ui, range.clone(), count, viewport_height.is_none().then_some((viewport, row_height)),
                 |index| index as f32 * row_height);
             let mut previous = 0;
             for index in window.indices(range.clone(), count) {
                 fixed_row_spacer(ui, index - previous, row_height);
                 previous = index + 1;
-                column().with_key(row_key(index)).width_full().height(row_height).show(ui, |ui| {
+                column().with_key(row_key(index)).size(FULL, row_height).show(ui, |ui| {
                     render_row(ui, index);
                 });
             }
@@ -157,38 +207,18 @@ pub(super) fn virtual_rows(
     (id, rendered)
 }
 
-/// Optional viewport changes and retention for a mixed-height list.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct RowOptions<'a> {
-    estimate: f32,
-    estimates: &'a [(usize, f32)],
-    /// A row to bring into the viewport on this declaration. Takes priority over `scroll_by`.
-    reveal: Option<usize>,
-    /// If present, reveal this interval from the top of the revealed row after layout.
-    reveal_region: Option<[f32; 2]>,
-    /// Bump when the same index can refer to different content or layout.
-    generation: u64,
-    /// Forward cross-axis wheel movement to the owner of the list.
-    track_cross_scroll: bool,
-    /// Relative scroll offset in logical pixels.
-    scroll_by: f32,
-    /// Snap to all rows or a sparse set of selected targets.
-    snap: VirtualListSnap<'a>,
-}
-
 #[rustfmt::skip]
 fn variable_rows(
     ui: &mut Ui<'_>,
+    scroll: super::Scroll,
     count: usize,
-    mut window: RowWindow,
+    mut window: RowWindow<'_>,
     row_key: &dyn Fn(usize) -> crate::Key,
-    options: RowOptions<'_>,
     render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (crate::NodeId, Range<usize>) {
-    let est = options.estimate;
-    let target = options.reveal.filter(|&index| index < count);
-    let scroll = window.scroll(scroll(), est).track_cross_scroll(options.track_cross_scroll)
-        .virtual_snap(count, None, options.snap);
+    let est = window.estimate;
+    let target = window.reveal.filter(|&index| index < count);
+    let scroll = window.scroll(scroll, est);
     let fill = window.height.is_none().then(|| ui.viewport_size()[1]);
     window.keep_row = window.keep_row.or(target);
     let mut rendered = 0..0;
@@ -196,43 +226,44 @@ fn variable_rows(
         ui,
         count,
         est,
-        options.generation,
+        window.generation,
         fill,
         |ui, heights, offset, allocated, measured| {
-            heights.seed(options.estimates);
+            heights.seed(window.estimates);
             let viewport = window.viewport(allocated, fill).max(est);
             reconcile_virtual_snap(ui, count, row_key);
             let requested = if let Some(row) = target {
                 let start = heights.top(row) as f32;
-                let limits = options.reveal_region.map(|[a, b]| [start + a, start + b])
-                    .unwrap_or([start, heights.top(row + 1) as f32]);
+                let limits = window.region(start, heights.top(row + 1) as f32);
                 if limits[0] < offset { limits[0] } else { offset.max(limits[1] - viewport) }
             } else {
-                offset + options.scroll_by
+                offset + window.scroll_by
             }.clamp(0., (heights.top(count) as f32 - viewport).max(0.));
             if (requested - offset).abs() > 0.01 {
                 ui.scroll_content_to(requested);
             }
-            let first = heights.row_at(f64::from(requested)).saturating_sub(window.overscan).min(count);
-            let end = heights.row_at(f64::from(requested + viewport)).saturating_add(window.overscan.saturating_add(1))
-                .min(count);
-            window.retain(ui, first..end, count, None, |index| {
+            let range = window.measured_range(heights.row_at(f64::from(requested)),
+                heights.row_at(f64::from(requested + viewport)), count);
+            window.retain(ui, range.clone(), count, None, |index| {
                 heights.top(index) as f32
             });
-            let mut previous = 0;
-            measured.reserve(end.saturating_sub(first) + 1);
-            for index in window.indices(first..end, count) {
-                if previous < index {
-                    let height = (heights.top(index) - heights.top(previous)) as f32;
-                    box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
+            let spacer = |ui: &mut Ui<'_>, heights: &mut plico::VariableHeights, start, end| {
+                if start < end {
+                    let height = (heights.top(end) - heights.top(start)) as f32;
+                    box_().key(("unmounted range", start)).size(FULL, height).show(ui);
                 }
+            };
+            let mut previous = 0;
+            measured.reserve(range.len() + 1);
+            for index in window.indices(range.clone(), count) {
+                spacer(ui, heights, previous, index);
                 let (node, _) = column().with_key(row_key(index)).width_full().show_id(ui, |ui| {
                     render_row(ui, index);
                 });
                 // A one-shot request can precede both the first viewport allocation
                 // and measurement of the target row (including its section header).
                 if target == Some(index) {
-                    if let Some(vertical) = options.reveal_region {
+                    if let Some(vertical) = window.reveal_region {
                         ui.reveal_in_scroll_region(node, vertical);
                     } else {
                         ui.reveal_in_scroll(node);
@@ -241,11 +272,8 @@ fn variable_rows(
                 measured.push((index, node));
                 previous = index + 1;
             }
-            if previous < count {
-                let height = (heights.top(count) - heights.top(previous)) as f32;
-                box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
-            }
-            rendered = first..end;
+            spacer(ui, heights, previous, count);
+            rendered = range;
         },
     );
     (node, rendered)

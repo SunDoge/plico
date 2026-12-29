@@ -1,12 +1,11 @@
 //! Confetti and explosion rings repaint independently from the board layout.
 
-use std::time::Duration;
-
 use plico::drawing::{Drawing, Rect};
 use plico_tree::prelude::*;
 
 use super::{Board, Status, TINTS, ease};
 
+#[rustfmt::skip]
 pub(super) fn celebrate(
     ui: &mut Ui<'_>,
     status: Status,
@@ -23,16 +22,10 @@ pub(super) fn celebrate(
             };
             let [x, y] = board.position(cell, columns);
             let at = [x + board.tile * 0.5, y + board.tile * 0.5];
-            canvas((started, at, board.pitch), explosion)
-                .absolute(0., 0.)
-                .size_full()
-                .show(ui);
+            canvas((started, at, board.pitch), explosion).absolute(0., 0.).size_full().show(ui);
             return;
         }
-    }
-    .absolute(0., 0.)
-    .size_full()
-    .show(ui);
+    }.absolute(0., 0.).size_full().show(ui);
 }
 
 fn confetti(started: &Duration, frame: CanvasFrame, art: &mut Drawing) -> bool {
@@ -83,12 +76,10 @@ fn explosion(
 }
 
 pub(super) fn result_progress(ui: &mut Ui<'_>, at: f64) -> f32 {
-    if ui.display_preferences().reduce_motion {
+    if ui.reduced_motion() {
         return 1.;
     }
     let elapsed = (ui.now().as_secs_f64() - at) as f32;
-    if elapsed < 0.24 {
-        ui.request_animation_frame();
-    }
+    ui.request_animation_frame_if(elapsed < 0.24);
     ease(elapsed / 0.24)
 }

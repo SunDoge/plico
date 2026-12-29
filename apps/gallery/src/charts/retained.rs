@@ -2,7 +2,7 @@
 
 use plico::{
     chart::{self, Band, Curve, Linear, Log, Stacking, SymLog, Tick},
-    drawing::{Drawing, Rect},
+    drawing::Drawing,
 };
 use plico_tree::{
     chart::{Axes, grid_lines, plot, point},
@@ -13,15 +13,6 @@ use super::{COLORS, noise};
 mod interactive;
 pub(crate) use interactive::{Sales, donut, live, sales};
 
-pub(crate) fn frame_bounds(frame: CanvasFrame) -> Rect {
-    Rect::new(
-        0.,
-        0.,
-        f64::from(frame.size.width),
-        f64::from(frame.size.height),
-    )
-}
-
 #[derive(PartialEq)]
 pub(crate) struct LinePlot {
     pub xs: Vec<Tick>,
@@ -31,7 +22,7 @@ pub(crate) struct LinePlot {
 }
 
 pub(crate) fn paint_line(state: &LinePlot, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
-    let bounds = frame_bounds(frame);
+    let bounds = frame.size.to_rect();
     grid_lines(drawing, bounds, &state.xs, &state.ys, Color::Border);
     drawing.stroke(
         chart::line(bounds, &state.samples, Curve::Linear),
@@ -80,10 +71,9 @@ pub(crate) fn latency(ui: &mut Ui<'_>, log: &mut bool) {
     );
 }
 
+#[rustfmt::skip]
 pub(crate) fn signed(ui: &mut Ui<'_>, mode: &mut usize) {
-    segmented(mode, &["c=1", "c=10", "c=100"])
-        .aria_label("Linear region")
-        .show(ui);
+    segmented(mode, &["c=1", "c=10", "c=100"]).aria_label("Linear region").show(ui);
     crate::page::caption("c sets the width of the linear region around zero.").show(ui);
     let y = SymLog {
         constant: [1., 10., 100.][*mode],
@@ -109,6 +99,7 @@ pub(crate) fn signed(ui: &mut Ui<'_>, mode: &mut usize) {
     );
 }
 
+#[rustfmt::skip]
 fn series(
     ui: &mut Ui<'_>,
     name: &str,
@@ -122,8 +113,7 @@ fn series(
         left: yt,
         bottom: xt,
         ..Axes::default()
-    })
-    .show(ui, |ui, area| {
+    }).show(ui, |ui, area| {
         area.group(name).show(ui, |ui| {
             let state = LinePlot {
                 xs: Vec::new(),
@@ -131,25 +121,18 @@ fn series(
                 samples: samples.to_vec(),
                 color,
             };
-            canvas(state, paint_line)
-                .size_full()
-                .absolute(0., 0.)
-                .show(ui);
+            canvas(state, paint_line).size_full().absolute(0., 0.).show(ui);
             for (index, &[x, y]) in samples.iter().enumerate() {
                 if let Some(mark) = point(x, y, 8., 8.) {
                     let (label, tip) = label(index);
-                    mark.key(index)
-                        .radius(4.)
-                        .background(color)
-                        .group(label)
-                        .tooltip(tip)
-                        .show(ui, |_| {});
+                    mark.key(index).radius(4.).background(color).group(label).tooltip(tip).show(ui, |_| {});
                 }
             }
         });
     });
 }
 
+#[rustfmt::skip]
 pub(crate) fn scatter(ui: &mut Ui<'_>) {
     legend(ui, &["Small", "Midsize", "Large"]);
     let samples = std::array::from_fn::<_, 72, _>(|i| {
@@ -168,8 +151,7 @@ pub(crate) fn scatter(ui: &mut Ui<'_>) {
         left: &yt,
         bottom: &xt,
         ..Axes::default()
-    })
-    .show(ui, |ui, area| {
+    }).show(ui, |ui, area| {
         area.group("Weight and fuel use of cars").show(ui, |ui| {
             let state = LinePlot {
                 xs: xt.clone(),
@@ -177,41 +159,26 @@ pub(crate) fn scatter(ui: &mut Ui<'_>) {
                 samples: Vec::new(),
                 color: Color::Accent,
             };
-            canvas(state, paint_line)
-                .size_full()
-                .absolute(0., 0.)
-                .show(ui);
+            canvas(state, paint_line).size_full().absolute(0., 0.).show(ui);
             for (index, (class, weight, fuel)) in samples.into_iter().enumerate() {
                 if let Some(mark) = point(x.at(weight), y.at(fuel), 9., 9.) {
                     let color = COLORS[class];
-                    mark.key(index)
-                        .tooltip(format!("{weight:.0} kg, {fuel:.1} L/100 km"))
-                        .radius(4.5)
-                        .background(color)
-                        .border(1., color)
-                        .opacity(0.8)
-                        .show(ui, |_| {});
+                    mark.key(index).tooltip(format!("{weight:.0} kg, {fuel:.1} L/100 km")).radius(4.5).background(color)
+                        .border(1., color).opacity(0.8).show(ui, |_| {});
                 }
             }
         });
     });
 }
 
+#[rustfmt::skip]
 fn legend(ui: &mut Ui<'_>, labels: &[&str]) {
     row().gap(14.).wrap(true).show(ui, |ui| {
         for (index, &label) in labels.iter().enumerate() {
-            row()
-                .key(label)
-                .gap(6.)
-                .align(Align::Center)
-                .show(ui, |ui| {
-                    box_()
-                        .size(10., 10.)
-                        .radius(3.)
-                        .background(COLORS[index])
-                        .show(ui);
-                    crate::page::caption(label).show(ui);
-                });
+            control_row(6.).key(label).show(ui, |ui| {
+                box_().square(10.).radius(3.).background(COLORS[index]).show(ui);
+                crate::page::caption(label).show(ui);
+            });
         }
     });
 }
@@ -224,7 +191,7 @@ struct StackPlot {
 }
 
 fn paint_stack(state: &StackPlot, frame: CanvasFrame, drawing: &mut Drawing) -> bool {
-    let bounds = frame_bounds(frame);
+    let bounds = frame.size.to_rect();
     grid_lines(drawing, bounds, &[], &state.ticks, Color::Border);
     for ((low, high), color) in state.bands.iter().zip(COLORS) {
         let samples: [[f32; 2]; 12] = std::array::from_fn(|i| [state.xs[i], high[i]]);
@@ -238,37 +205,18 @@ fn paint_stack(state: &StackPlot, frame: CanvasFrame, drawing: &mut Drawing) -> 
     false
 }
 
+#[rustfmt::skip]
 pub(crate) fn visits(ui: &mut Ui<'_>, mode: &mut usize) {
-    segmented(mode, &["Values", "Shares"])
-        .aria_label("Traffic display")
-        .show(ui);
-    let stacked = chart::stack(
-        &super::VISITS,
-        if *mode == 0 {
-            Stacking::Standard
-        } else {
-            Stacking::Normalized
-        },
-    );
+    segmented(mode, &["Values", "Shares"]).aria_label("Traffic display").show(ui);
+    let stacked = chart::stack(&super::VISITS, if *mode == 0 { Stacking::Standard } else { Stacking::Normalized });
     let x = Linear::new(1., 12.);
     let y = if *mode == 0 {
-        Linear::new(
-            0.,
-            stacked[2]
-                .iter()
-                .map(|segment| segment.hi)
-                .fold(0., f64::max),
-        )
-        .nice(4)
+        Linear::new(0., stacked[2].iter().map(|segment| segment.hi).fold(0., f64::max)).nice(4)
     } else {
         Linear::new(0., 1.)
     };
     let xt = x.ticks_with(6, |v| format!("W{v:.0}"));
-    let yt = if *mode == 0 {
-        y.ticks(4)
-    } else {
-        y.ticks_with(4, |v| format!("{:.0}%", 100. * v))
-    };
+    let yt = if *mode == 0 { y.ticks(4) } else { y.ticks_with(4, |v| format!("{:.0}%", 100. * v)) };
     let state = StackPlot {
         ticks: yt.clone(),
         xs: std::array::from_fn(|i| x.at(i as f64 + 1.)),
@@ -283,14 +231,9 @@ pub(crate) fn visits(ui: &mut Ui<'_>, mode: &mut usize) {
         left: &yt,
         bottom: &xt,
         ..Axes::default()
-    })
-    .height(180.)
-    .show(ui, |ui, area| {
+    }).height(180.).show(ui, |ui, area| {
         area.group("Stacked visits").show(ui, |ui| {
-            canvas(state, paint_stack)
-                .size_full()
-                .absolute(0., 0.)
-                .show(ui);
+            canvas(state, paint_stack).size_full().absolute(0., 0.).show(ui);
         });
     });
     legend(ui, &["Search", "Social", "Direct"]);

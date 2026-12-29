@@ -98,7 +98,7 @@ pub struct SharedElementMotion {
 impl SharedElementMotion {
     /// Install the actual presentation after direct manipulation or a settled
     /// layout change. A later flight starts from this geometry.
-    pub fn place(&mut self, key: impl Into<Key>, geometry: SharedElementGeometry, now: Duration) {
+    pub fn place(&mut self, key: impl Into<Key>, geometry: SharedElementGeometry) {
         let key = key.into();
         if self
             .flight
@@ -111,13 +111,9 @@ impl SharedElementMotion {
         {
             return;
         }
-        self.flight = geometry.valid().then(|| {
-            (
-                key,
-                geometry.axes().map(|axis| ValueChannel::new(axis, now)),
-                geometry,
-            )
-        });
+        self.flight = geometry
+            .valid()
+            .then(|| (key, geometry.axes().map(ValueChannel::new), geometry));
     }
 
     /// Frame sampling for a retained host with its own scheduling.
@@ -135,7 +131,7 @@ impl SharedElementMotion {
             return None;
         }
         if self.flight.as_ref().is_none_or(|(old, ..)| *old != key) {
-            self.place(key, if from.valid() { from } else { target }, now);
+            self.place(key, if from.valid() { from } else { target });
         }
         let (_, channels, previous) = self.flight.as_mut()?;
         let mut active = false;
@@ -156,7 +152,7 @@ impl SharedElementMotion {
             && channels.iter().all(|channel| channel.velocity().abs() < 8.)
             && animation.delay.is_zero();
         if !active || landed {
-            self.place(key, target, now);
+            self.place(key, target);
             return Some(SharedElementFrame {
                 geometry: target,
                 remaining: 0.,
@@ -213,7 +209,7 @@ mod tests {
         let detail = SharedElementGeometry::rect([120., 80., 300., 300.]);
         let mut motion = SharedElementMotion::default();
         let now = Duration::ZERO;
-        motion.place(1_u64, detail, now);
+        motion.place(1_u64, detail);
         let new = motion
             .sample_at(now, false, 2_u64.into(), tile, detail, Animation::SMOOTH)
             .unwrap();

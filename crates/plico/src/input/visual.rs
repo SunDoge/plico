@@ -43,8 +43,7 @@ impl TextBuffer {
             || !ranges.iter().all(|range| {
                 let valid = range.start >= end
                     && range.start < range.end
-                    && state.value.is_char_boundary(range.start)
-                    && state.value.is_char_boundary(range.end);
+                    && state.value.get(range.clone()).is_some();
                 end = range.end;
                 valid
             })

@@ -109,12 +109,11 @@ impl<Route: Copy + Eq> Router<Route> {
     pub fn forward(&mut self) -> Route {
         self.go_by(1)
     }
-    /// Whether `back` would move.
-    pub fn can_back(&self) -> bool {
-        self.cursor > 0
-    }
-    /// Whether `forward` would move.
-    pub fn can_forward(&self) -> bool {
-        self.cursor + 1 < self.history.len()
+    crate::field_getters! {
+        (&self);
+        /// Whether `back` would move.
+        can_back: bool => self.cursor > 0,
+        /// Whether `forward` would move.
+        can_forward: bool => self.cursor + 1 < self.history.len(),
     }
 }

@@ -1,6 +1,6 @@
 //! Minimal host integration: press Ctrl/Cmd+Shift+K from another application.
 //! On Wayland the desktop asks for approval and may assign a different chord.
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(desktop_target)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use peniko::Color;
     use plico_renderer::{FrameSource, WindowOptions};
@@ -57,14 +57,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .title("Plico global hotkey — Ctrl/Cmd+Shift+K")
                 .initial_inner_size(560, 240),
         )],
-        plico_shell::EventLoopOptions {
-            extensions: vec![Box::new(extension)],
-            ..Default::default()
-        },
+        plico_shell::EventLoopOptions::default().with_extension(extension),
     )?;
     Ok(())
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(not(desktop_target))]
 fn main() {
     eprintln!("System global shortcuts are unavailable on this target");
 }

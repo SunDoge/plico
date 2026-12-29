@@ -13,9 +13,7 @@ fn main() -> Result<(), snafu::Whatever> {
     let key = initial_window_resource_key(0);
     driver.open(
         key,
-        WindowOptions::new()
-            .title("AppKit · click, type or resize")
-            .initial_inner_size(640, 360),
+        WindowOptions::titled("AppKit · click, type or resize", 640, 360),
     )?;
     assert!(driver.raw_handle(key).is_some());
 
@@ -48,11 +46,11 @@ fn main() -> Result<(), snafu::Whatever> {
                     );
                 }
                 UiEvent::Ime(ImeEvent::Commit(s)) => {
-                    ime.surrounding_text.push_str(&s);
-                    ime.surrounding_cursor = ime.surrounding_text.len();
-                    ime.surrounding_anchor = ime.surrounding_cursor;
-                    let end = ime.surrounding_text.encode_utf16().count();
-                    ime.selection_utf16 = end..end;
+                    ime.input.surrounding_text.push_str(&s);
+                    ime.input.surrounding_cursor = ime.input.surrounding_text.len();
+                    ime.input.surrounding_anchor = ime.input.surrounding_cursor;
+                    let end = ime.input.surrounding_text.encode_utf16().count();
+                    ime.input.selection_utf16 = end..end;
                 }
                 _ => {}
             }

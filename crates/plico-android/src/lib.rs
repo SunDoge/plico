@@ -4,11 +4,10 @@
 pub use android_activity::AndroidApp;
 use android_activity::{MainEvent, PollEvent};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
+    FrameSource, Modifiers, Point, PointerEvent, PointerId, PointerPhase, Scene, TextContext,
+    UiEvent, WindowMetrics,
 };
-use plico_wgpu::SurfaceHost;
-use plico_wgpu::WgpuWindow;
+use plico_wgpu::{SurfaceHost, WgpuWindow};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -16,6 +15,8 @@ use std::sync::{
 mod input;
 mod surface;
 use surface::Surface;
+#[derive(plico_renderer::Defaults)]
+#[required(activity, editor, app, source)]
 struct Host<S> {
     activity: activity::Events,
     system_insets: [u32; 4],
@@ -27,7 +28,9 @@ struct Host<S> {
     metrics: Option<WindowMetrics>,
     source: S,
     touches: std::collections::HashMap<PointerId, PointerEvent>,
+    #[initial(TextContext::new())]
     text: TextContext,
+    #[initial(Scene::new())]
     scene: Scene,
 
     surface: Option<(WgpuWindow, Arc<Surface>)>,
@@ -91,24 +94,18 @@ impl<S: FrameSource> Host<S> {
                     .unwrap_or_else(clipboard::failure),
                 EffectPayload::Haptic { feedback } => match haptics::play(&self.app, feedback) {
                     Ok(()) => EffectResult::Unit,
-                    Err(error) => EffectResult::Error {
-                        code: EffectErrorCode::PlatformFailure,
-                        message: format!("Android haptic feedback failed: {error}"),
-                    },
+                    Err(error) => EffectErrorCode::PlatformFailure
+                        .with_message(format!("Android haptic feedback failed: {error}")),
                 },
                 EffectPayload::OpenUrl { url } => {
                     match plico_renderer::platform::allowed_external_url(&url) {
                         Some(url) if links::open(&self.app, url.as_str()).is_ok() => {
                             EffectResult::Unit
                         }
-                        Some(_) => EffectResult::Error {
-                            code: EffectErrorCode::PlatformFailure,
-                            message: "Android could not open the URL".into(),
-                        },
-                        None => EffectResult::Error {
-                            code: EffectErrorCode::InvalidRequest,
-                            message: "refused unsafe external URL".into(),
-                        },
+                        Some(_) => EffectErrorCode::PlatformFailure
+                            .with_message("Android could not open the URL"),
+                        None => EffectErrorCode::InvalidRequest
+                            .with_message("refused unsafe external URL"),
                     }
                 }
                 EffectPayload::WindowControl {
@@ -120,14 +117,11 @@ impl<S: FrameSource> Host<S> {
                     EffectResult::Unit
                 }
                 EffectPayload::AppDirsResolve(dirs) => EffectResult::AppDirectories(dirs),
-                EffectPayload::Invalid { message, .. } => EffectResult::Error {
-                    code: EffectErrorCode::InvalidRequest,
-                    message,
-                },
-                _ => EffectResult::Error {
-                    code: EffectErrorCode::Unsupported,
-                    message: format!("Android host does not implement {op:?}"),
-                },
+                EffectPayload::Invalid { message, .. } => {
+                    EffectErrorCode::InvalidRequest.with_message(message)
+                }
+                _ => EffectErrorCode::Unsupported
+                    .with_message(format!("Android host does not implement {op:?}")),
             };
             self.source.complete_effect(EffectCompletion {
                 id: request.id,
@@ -327,27 +321,12 @@ pub fn run(app: AndroidApp, mut source: impl FrameSource + 'static) -> plico_wgp
         }
     });
     source.set_wake_callback(wake.clone());
-    let mut host = Host {
-        activity: activity::Events::install(&app, wake.clone()),
-        system_insets: [0; 4],
-        dark_bar_icons: None,
-        reduced_motion: false,
-        editor: ime::Editor::new(wake.clone()),
-        legacy_ime: false,
-        dirty: false,
-        focused: false,
-        resumed: false,
-        exit: false,
-        keyboard: false,
-        accent: None,
-        app: app.clone(),
+    let mut host = Host::with_defaults(
+        activity::Events::install(&app, wake.clone()),
+        ime::Editor::new(wake.clone()),
+        app.clone(),
         source,
-        metrics: None,
-        touches: Default::default(),
-        text: TextContext::new(),
-        scene: Scene::new(),
-        surface: None,
-    };
+    );
     let mut scheduled = false;
     while !host.exit {
         let active = host.resumed && host.surface.is_some();

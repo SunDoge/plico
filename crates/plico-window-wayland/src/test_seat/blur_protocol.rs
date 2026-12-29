@@ -42,34 +42,35 @@ requests!(ExtBackgroundEffectSurfaceV1, |state, request, _init| {
 
 #[test]
 fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
-    let (update, capabilities) = mpsc::channel();
     let (requests, observed) = mpsc::channel();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
-        advertise(&handle);
-        handle.create_global::<SeatServer, Manager, _>(1, ());
-        handle.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer {
-            blur_events: Some(requests),
-            ..Default::default()
-        };
-        let mut configured = false;
-        loop {
-            display.dispatch_clients(&mut state).unwrap();
-            if !configured
-                && let (Some(surface), Some(toplevel)) = (&state.xdg_surface, &state.xdg_toplevel)
-            {
-                toplevel.configure(800, 600, Vec::new());
-                surface.configure(1);
-                configured = true;
+    let (mut driver, worker) =
+        spawn_compositor(move |mut display, mut handle, server, capabilities| {
+            advertise(&handle);
+            handle.create_global::<SeatServer, Manager, _>(1, ());
+            handle.insert_client(server, Arc::new(())).unwrap();
+            let mut state = SeatServer {
+                blur_events: Some(requests),
+                ..Default::default()
+            };
+            let mut configured = false;
+            loop {
+                display.dispatch_clients(&mut state).unwrap();
+                if !configured
+                    && let (Some(surface), Some(toplevel)) =
+                        (&state.xdg_surface, &state.xdg_toplevel)
+                {
+                    toplevel.configure(800, 600, Vec::new());
+                    surface.configure(1);
+                    configured = true;
+                }
+                display.flush_clients().unwrap();
+                match capabilities.recv_timeout(Duration::from_millis(1)) {
+                    Ok(flags) => state.blur_manager.as_ref().unwrap().capabilities(flags),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
-            display.flush_clients().unwrap();
-            match capabilities.recv_timeout(Duration::from_millis(1)) {
-                Ok(flags) => state.blur_manager.as_ref().unwrap().capabilities(flags),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
-        }
-    });
+        });
     let key = plico_renderer::platform::initial_window_resource_key(0);
     driver
         .open(
@@ -78,11 +79,7 @@ fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
         )
         .unwrap();
     driver.sync_outputs().unwrap();
-    let until = Instant::now() + Duration::from_secs(2);
-    while !driver.state.windows[&key].configured && Instant::now() < until {
-        driver.dispatch(Some(Duration::from_millis(25))).unwrap();
-    }
-    assert!(driver.state.windows[&key].configured);
+    driver.wait_configured(key);
     assert!(observed.try_recv().is_err());
     assert!(driver.state.windows[&key].blur.is_none());
 
@@ -91,12 +88,10 @@ fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
         (Capability::empty(), false, "destroy"),
         (Capability::Blur, true, "create"),
     ] {
-        update.send(flags).unwrap();
-        let until = Instant::now() + Duration::from_secs(2);
-        while driver.state.windows[&key].blur.is_some() != effect && Instant::now() < until {
-            driver.dispatch(Some(Duration::from_millis(25))).unwrap();
-        }
-        assert_eq!(driver.state.windows[&key].blur.is_some(), effect);
+        worker.send(flags);
+        driver.wait_until(format_args!("blur state {effect}"), |driver| {
+            driver.state.windows[&key].blur.is_some() == effect
+        });
         driver.sync_outputs().unwrap();
         assert_eq!(observed.try_recv().unwrap(), expected);
         if effect {
@@ -104,6 +99,5 @@ fn standard_blur_follows_compositor_capabilities_for_existing_windows() {
         }
         assert!(observed.try_recv().is_err());
     }
-    drop(update);
-    worker.join().unwrap();
+    worker.finish();
 }

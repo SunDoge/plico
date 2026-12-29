@@ -5,12 +5,12 @@ use gallery::{
 };
 use plico::Route;
 use plico_renderer::SemanticRole;
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 type GalleryTester = TreeTester<RetainedGallery>;
 
 fn start(view: RetainedGallery) -> GalleryTester {
-    TreeTester::with_viewport(view, Size::new(1120., 820.))
+    TreeTester::with_viewport(view, (1120., 820.))
 }
 
 fn increment_id(tester: &GalleryTester, label: &str) -> u64 {

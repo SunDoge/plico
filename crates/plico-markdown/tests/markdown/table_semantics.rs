@@ -1,10 +1,6 @@
 use plico::GridTemplate;
 use plico_markdown::Stream;
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole,
-    SemanticSnapshot, UiEvent, WheelDeltaMode,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 struct Preview(Stream);
 
@@ -18,7 +14,7 @@ impl TreeView for Preview {
 
 fn preview(markdown: &str, [width, height]: [u32; 2]) -> TreeTester<Preview> {
     let stream = crate::stream(markdown, true);
-    TreeTester::with_viewport(Preview(stream), Size::new(width as f32, height as f32))
+    TreeTester::with_viewport(Preview(stream), (width as f32, height as f32))
 }
 
 fn table(snapshot: &SemanticSnapshot) -> &SemanticNode {
@@ -48,8 +44,8 @@ fn nested_shared_grid_groups_real_cells_under_stable_rows_and_keeps_header_links
         [220, 260],
     );
     assert!(
-        ui.scene.flattened().commands.iter().any(|command| {
-            let plico_renderer::PaintCommand::Fill {
+        ui.scene.any_command(|command| {
+            let PaintCommand::Fill {
                 shape, transform, ..
             } = command
             else {
@@ -97,27 +93,13 @@ fn nested_shared_grid_groups_real_cells_under_stable_rows_and_keeps_header_links
     assert_eq!(header.label.as_deref(), Some("Reference"));
     let link = first.expect_node(SemanticRole::Link, "Reference");
     let row_ids = t.children.clone();
-    assert!(
-        ui.source
-            .handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                "Tab",
-                Modifiers::empty()
-            )))
-            .handled
-    );
+    ui.handle_event(UiEvent::key_down("Tab", Modifiers::empty()))
+        .assert_handled();
     ui.frame();
-    assert_eq!(ui.semantics().focus, Some(link.id));
+    ui.assert_focused(link.id);
 
-    assert!(
-        ui.source
-            .handle_event(UiEvent::scroll(
-                Point { x: 40., y: 50. },
-                [100., 0.],
-                WheelDeltaMode::Pixel
-            ))
-            .handled
-    );
+    ui.handle_event(UiEvent::scroll_pixels(Point { x: 40., y: 50. }, [100., 0.]))
+        .assert_handled();
     ui.frame();
     let scrolled = ui.semantics();
     let grid = table(&scrolled);
@@ -173,13 +155,12 @@ fn tables_beyond_the_grid_track_budget_report_the_same_row_and_column_contract()
 #[test]
 fn streamed_rows_keep_their_semantic_identity_as_the_table_grows() {
     let stream = crate::stream("| Key | Value |\n| --- | --- |\n| Before | A |\n", false);
-    let mut ui = TreeTester::with_viewport(Preview(stream), Size::new(500., 400.));
+    let mut ui = TreeTester::with_viewport(Preview(stream), (500., 400.));
     let snapshot = ui.semantics();
     let before = table(&snapshot);
     assert_eq!(before.states.row_count, Some(2));
 
-    ui.source.update(|view| view.0.push("| After | B |\n"));
-    ui.frame();
+    ui.update(|view| view.0.push("| After | B |\n"));
     let snapshot = ui.semantics();
     let after = table(&snapshot);
     assert_eq!(after.id, before.id);

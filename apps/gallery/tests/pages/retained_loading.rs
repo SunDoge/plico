@@ -29,8 +29,7 @@ fn the_loading_catalogue_animates_only_paint_and_pauses_cleanly() {
 
     let count = ui
         .semantics()
-        .exposed_nodes()
-        .iter()
+        .exposed()
         .filter(|node| node.role == SemanticRole::ProgressBar && node.numeric_value.is_none())
         .count();
     assert_eq!(count, 29);
@@ -54,9 +53,8 @@ fn the_loading_catalogue_animates_only_paint_and_pauses_cleanly() {
 
     ui.click("Pause animations");
     assert!(ui.frame_pending());
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert!(!ui.frame_pending());
 }

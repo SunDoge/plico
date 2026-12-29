@@ -28,11 +28,10 @@ impl Preferences {
                     if switch(l.text("notifications", "Notifications"), &mut self.notifications).show(ui).changed() {
                         ui.request_rebuild();
                     }
-                    if button(l.text("edit-preferences", "Edit preferences")).show(ui).clicked() {
+                    button(l.text("edit-preferences", "Edit preferences")).on_click(|| {
                         self.preview_notifications = self.notifications;
                         self.editing = true;
-                        ui.request_rebuild();
-                    }
+                    }).show(ui);
                 },
             );
             divider().show(ui);
@@ -52,8 +51,8 @@ impl Preferences {
             divider().show(ui);
             let cancel = row().gap(8.).justify(Justify::End).wrap(true).show(ui, |ui| {
                 let cancel = button(l.text("cancel", "Cancel")).ghost().show(ui).clicked();
-                button(l.text("save-preferences", "Save preferences")).primary().show(ui)
-                    .on_click(ui, || self.confirming = true);
+                button(l.text("save-preferences", "Save preferences")).primary().on_click(|| self.confirming = true)
+                    .show(ui);
                 cancel
             }).inner;
             let applied = self.confirm(ui, l);

@@ -1,9 +1,8 @@
-#![cfg(all(feature = "system-text", target_os = "linux"))]
+#![cfg(linux_text)]
 
-use crate::render_fixture::{render_against, render_draws, renderer_pair};
-use kurbo::{Affine, Point, Rect, Shape};
-use plico_renderer::{Scene, TextContext, text::layout_text_styled};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use kurbo::{Point, Shape};
+use plico_renderer::text::ParagraphRequest;
 use std::sync::Arc;
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
@@ -17,27 +16,18 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
         ("Ж", [245, 75, 12, 180]),
     ]
     .map(|(value, color)| {
-        let layout = layout_text_styled(
-            &mut text,
-            Arc::from(value),
-            18.,
-            400.,
-            false,
-            None,
-            Default::default(),
+        let layout = text.layout_portable(ParagraphRequest {
             color,
-            Arc::from([]),
-            None,
-            None,
-        );
+            ..text.text_request(Arc::from(value), 18.)
+        });
         text.glyph_scene_scaled(&layout, 1.5)
     });
     let size = [250, 92];
     let clip = Rect::new(4.25, 3.5, 229.75, 80.5);
     let background = [0.; 4];
     let (mut batched, mut general) = renderer_pair();
-    general.force_general_pipelines(true);
-    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    general.override_paths(|o| o.general_pipelines = true);
+    let mut reference = crate::render_fixture::fresh_renderer();
     let mut initial_textures = 0;
     let mut previous_uploads = 0;
     let mut previous_bytes = 0;
@@ -83,28 +73,26 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
             .iter()
             .flat_map(|cell| cell.draw_iter())
             .collect();
-        let expected = render_draws(&mut reference, &draws, size, background);
+        let expected = reference.render_draws(&draws, size, background);
         let sources: std::collections::HashSet<_> = draws
             .iter()
             .filter_map(|draw| match draw {
-                plico_wgpu::Draw::Image(image) => Some(image.image.data.id()),
+                Draw::Image(image) => Some(image.image.data.id()),
                 _ => None,
             })
             .collect();
         assert!(sources.len() > 1, "frame {frame}");
-        let mut actual = batched
-            .render_scene(&scene, size, background, true)
-            .unwrap();
+        let mut actual = batched.read_scene(&scene, size, background, true);
         if frame == 0 {
             for _ in 0..2_000 {
                 if batched.batch_stats().color_glyph_draw_calls == 1 {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
-                actual = render_against(&mut batched, &scene, size, background);
+                actual = batched.render_against(&scene, size, background);
             }
         }
-        let joined = render_against(&mut general, &scene, size, background);
+        let joined = general.render_against(&scene, size, background);
         assert!(joined == actual, "general pipeline, frame {frame}");
         assert_eq!(actual.len(), expected.len());
         let stats = batched.batch_stats();
@@ -172,12 +160,11 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn native_bitmaps_survive_the_gpu_image_path_without_dark_alpha_fringes() {
+fn native_bitmaps_survive_the_gpu_image_path_without_dark_alpha_fringes(mut renderer: Renderer) {
     use peniko::{Color, ImageQuality};
     use plico_renderer::image::RasterImage;
     use plico_text::text::{SystemText, TextRequest};
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut system = SystemText::new(1024 * 1024).unwrap();
     for scale in [1., 1.5, 2.] {
         let mut request = TextRequest::new("SsS fi 中文");
@@ -193,7 +180,7 @@ fn native_bitmaps_survive_the_gpu_image_path_without_dark_alpha_fringes() {
         scene.draw_image(raster.brush().into(), Affine::translate((3., 5.)));
         // The opaque clear means premultiplied and straight-alpha output are identical.
         let size = [bitmap.pixels[0] + 6, bitmap.pixels[1] + 10];
-        let output = render_against(&mut renderer, &scene, size, Color::WHITE.components);
+        let output = renderer.render_against(&scene, size, Color::WHITE.components);
         for y in 0..bitmap.pixels[1] {
             for x in 0..bitmap.pixels[0] {
                 let i = (y as usize * bitmap.pixels[0] as usize + x as usize) * 4;

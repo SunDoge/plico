@@ -1,8 +1,6 @@
-use crate::image_fixture::pixel_at;
-use kurbo::{Affine, Rect};
-use peniko::Color;
-use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+
+use plico_renderer::{ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
 #[plico_test::gpu]
 fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales(
@@ -22,23 +20,17 @@ fn inset_shadows_blur_the_hole_complement_and_respect_parent_clips_at_all_scales
                     transform,
                     &corner_shape(caster, CornerRadii::uniform(10.), 1.),
                 );
-                scene.draw_inset_box_shadow_profile(
+                scene.draw_inset_box_shadow(
                     transform,
                     caster,
                     hole,
                     Color::BLACK,
-                    ShadowProfile {
-                        radius: (10_f64 - spread).max(0.),
-                        std_dev: sigma,
-                        corner_smoothing: 1.,
-                    },
+                    ShadowProfile::new((10_f64 - spread).max(0.), sigma),
                 );
                 scene.pop_layer();
                 scene.pop_layer();
                 let size = (100. * scale) as u32;
-                let pixels = renderer
-                    .render_scene(&scene, [size, size], [0.2, 0.4, 0.8, 1.], true)
-                    .unwrap();
+                let pixels = renderer.read_scene(&scene, [size, size], [0.2, 0.4, 0.8, 1.], true);
                 let pixel = |x: f64, y: f64| {
                     pixel_at(&pixels, size, (x * scale) as u32, (y * scale) as u32)
                 };

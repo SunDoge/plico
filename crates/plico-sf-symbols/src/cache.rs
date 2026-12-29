@@ -1,8 +1,7 @@
 use super::Options;
 use lru::LruCache;
 use plico::Bitmap;
-use std::num::NonZeroUsize;
-use std::sync::Arc;
+use std::{num::NonZeroUsize, sync::Arc};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Shape {

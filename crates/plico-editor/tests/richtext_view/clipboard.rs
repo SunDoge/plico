@@ -11,7 +11,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
     frames.draw(&mut host);
     focus_note(&mut host);
     let primary = Modifiers::PRIMARY;
-    assert!(host.handle_event(key("c", primary)).handled);
+    host.handle_event(key("c", primary)).assert_handled();
     let request = host.take_effect().unwrap();
     let EffectPayload::ClipboardWriteContent(content) = request.payload else {
         panic!("expected a clipboard write")
@@ -21,7 +21,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
     assert_eq!(content.formats["text/markdown"], b"**alpha**");
 
     let complete_paste = |host: &mut TreeSource<Host>, modifiers, stale| {
-        assert!(host.handle_event(key("v", modifiers)).handled);
+        host.handle_event(key("v", modifiers)).assert_handled();
         let request = host.take_effect().unwrap();
         if modifiers.contains(Modifiers::SHIFT) {
             assert_eq!(request.payload, EffectPayload::ClipboardReadContent);
@@ -44,8 +44,7 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
         host.complete_effect(
             request.reply(EffectResult::ClipboardContent(ClipboardContent {
                 html: Some("<p><em>乙</em></p>".into()),
-                text: Some("乙".into()),
-                ..ClipboardContent::default()
+                ..ClipboardContent::text("乙")
             })),
         );
     };
@@ -75,43 +74,39 @@ fn image_only_clipboard_paste_mounts_a_local_attachment() {
     let request = view.widget_mut().take_effect().unwrap();
     view.widget_mut()
         .complete_effect(
-            request.reply(EffectResult::ClipboardContent(ClipboardContent {
-                image: Some(ClipboardImage {
+            request.reply(EffectResult::ClipboardContent(ClipboardContent::image(
+                ClipboardImage {
                     width: 4,
                     height: 4,
                     rgba: vec![255; 64],
-                }),
-                ..ClipboardContent::default()
-            })),
+                },
+            ))),
         );
     assert_eq!(doc.text().len(), 1);
     assert_eq!(doc.text().plain_text(), "Clipboard image");
     let scene = view.paint().flattened();
-    assert!(scene.commands.iter().any(|command| matches!(
-        command,
+    plico_renderer::assert_draws!(
+        scene.commands,
         PaintCommand::Fill {
             brush: peniko::Brush::Image(_),
             ..
         }
-    )));
+    );
 }
 
 #[test]
 fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
     use plico_renderer::platform::{ClipboardContent, EffectResult};
 
-    let mut paragraph = Paragraph {
-        runs: vec![Run::new(
-            "rich",
-            Attributes {
-                tag: "citation".into(),
-                weight: 650,
-                link: "javascript:alert(1)".into(),
-                ..Attributes::default()
-            },
-        )],
-        ..Paragraph::default()
-    };
+    let mut paragraph = Paragraph::from_runs(vec![Run::new(
+        "rich",
+        Attributes {
+            tag: "citation".into(),
+            weight: 650,
+            link: "javascript:alert(1)".into(),
+            ..Attributes::default()
+        },
+    )]);
     paragraph.style.id = "from-source".into();
     let private = serde_json::to_vec(&[paragraph]).unwrap();
     let rich = "application/x-plico-rich-text";
@@ -143,12 +138,11 @@ fn native_rtf_and_markdown_clipboard_formats_have_ordered_fallbacks() {
         view.widget_mut().complete_effect(
             request.reply(EffectResult::ClipboardContent(ClipboardContent {
                 html: html.map(str::to_owned),
-                text: Some("plain".into()),
                 formats: formats
                     .into_iter()
                     .map(|(mime, data)| (mime.to_owned(), data.to_vec()))
                     .collect(),
-                ..ClipboardContent::default()
+                ..ClipboardContent::text("plain")
             })),
         );
         let text = doc.text();

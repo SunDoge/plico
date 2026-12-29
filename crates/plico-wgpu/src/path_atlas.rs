@@ -3,8 +3,7 @@
 use peniko::ImageData;
 use rustc_hash::FxHashMap;
 
-use crate::atlas_shelves::AtlasShelves;
-use crate::atlas_uploads::AtlasUploads;
+use crate::{atlas_shelves::AtlasShelves, atlas_uploads::AtlasPage};
 
 const WIDTH: u32 = 512;
 const MAX_HEIGHT: u32 = 512;
@@ -13,10 +12,10 @@ const MAX_PATH_SIDE: u32 = 128;
 /// Long-lived masks grow from the top; transient masks grow from the bottom.
 /// The renderer reclaims transient rows only after submitting the previous
 /// frame, so queue order keeps replacement writes after its draws.
+#[derive(plico_renderer::Defaults)]
+#[required(page)]
 pub(crate) struct MaskAtlas {
-    texture: wgpu::Texture,
-    pub(crate) binding: std::rc::Rc<crate::image::GpuImage>,
-    pixels: Vec<u8>,
+    pub(crate) page: AtlasPage,
     slots: FxHashMap<MaskKey, [f32; 4]>,
     transient_slots: FxHashMap<MaskKey, [f32; 4]>,
     previous_transient: FxHashMap<MaskKey, [f32; 4]>,
@@ -25,7 +24,6 @@ pub(crate) struct MaskAtlas {
     transient_exhausted: bool,
     lasting: AtlasShelves,
     transient: AtlasShelves,
-    uploads: AtlasUploads,
     pub(crate) full: bool,
     pub(crate) unsubmitted: bool,
 }
@@ -56,31 +54,14 @@ impl MaskAtlas {
     }
 
     pub(crate) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
-        let texture = crate::texture::create_2d(
+        Self::with_defaults(AtlasPage::new(
             device,
-            Some("Plico persistent path coverage"),
-            crate::texture::extent_2d([WIDTH, MAX_HEIGHT]),
-            1,
+            layout,
+            "Plico persistent path coverage",
+            [WIDTH, MAX_HEIGHT],
             wgpu::TextureFormat::R8Unorm,
-            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
-        let binding = crate::image::GpuImage::from_layer(device, layout, &texture);
-        Self {
-            texture,
-            binding,
-            pixels: vec![0; Self::BYTES],
-            slots: FxHashMap::default(),
-            transient_slots: FxHashMap::default(),
-            previous_transient: FxHashMap::default(),
-            vacant_tiles: FxHashMap::default(),
-            transient_added: false,
-            transient_exhausted: false,
-            lasting: AtlasShelves::default(),
-            transient: AtlasShelves::default(),
-            uploads: AtlasUploads::default(),
-            full: false,
-            unsubmitted: false,
-        }
+            vec![0; Self::BYTES],
+        ))
     }
 
     pub(crate) fn begin_frame(
@@ -199,8 +180,11 @@ impl MaskAtlas {
         };
         let [x, y] = origin;
         self.unsubmitted = true;
-        write(&mut self.pixels[(y * WIDTH + x) as usize..], WIDTH as usize);
-        self.uploads.push([x, y, x + width, y + height]);
+        write(
+            &mut self.page.pixels[(y * WIDTH + x) as usize..],
+            WIDTH as usize,
+        );
+        self.page.push([x, y, x + width, y + height]);
         let tile = [
             (x + 1) as f32 / WIDTH as f32,
             (y + 1) as f32 / MAX_HEIGHT as f32,
@@ -209,10 +193,5 @@ impl MaskAtlas {
         ];
         slots.insert(key, tile);
         Some((tile, false))
-    }
-
-    pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> (u64, u64) {
-        self.uploads
-            .upload(queue, &self.texture, &self.pixels, WIDTH, 1)
     }
 }

@@ -29,20 +29,18 @@ fn backdrop_preview_draws_uniform_and_progressive_shader_passes() {
         assert!(effect.reads_backdrop());
         assert_eq!(effect.prefilter_backdrop(), Some(8.));
         assert_eq!(effect.uniform_words()[4..6], [8., mode as f32]);
-        assert!(matches!(
-            scene.commands[index - 1],
-            PaintCommand::PushClip { .. }
-        ));
+        std::assert_matches!(scene.commands[index - 1], PaintCommand::PushClip { .. });
         assert!(matches!(scene.commands[index + 1], PaintCommand::PopLayer));
     }
 }
 
 #[test]
 fn liquid_glass_preview_keeps_a_scene_backed_surface() {
-    let scene = preview("liquid-glass").scene.flattened();
-    assert!(scene.commands.iter().any(|command| {
-        matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop() && effect.is_regular_glass())
-    }));
+    plico_renderer::assert_draws!(
+        preview("liquid-glass").scene,
+        PaintCommand::Shader { effect, .. }
+            if effect.reads_backdrop() && effect.is_regular_glass()
+    );
 }
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
@@ -68,10 +66,11 @@ fn retained_material_previews_render_through_wgpu(mut renderer: plico_wgpu::Rend
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
 #[plico_test::gpu]
-fn retained_picture_replacements_render_different_pixels_while_in_flight() {
+fn retained_picture_replacements_render_different_pixels_while_in_flight(
+    mut renderer: plico_wgpu::Renderer,
+) {
     use std::time::Duration;
 
-    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
     for (slug, old_label, next_label) in [
         ("image--crossfade", "Shore", "Ridge"),
         ("icons--replacement", "Sun", "Moon"),

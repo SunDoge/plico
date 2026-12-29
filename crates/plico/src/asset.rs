@@ -16,12 +16,14 @@ pub enum ImageFit {
 
 /// Place an image in the space available around it. Positions outside 0..=1
 /// are allowed; the portion outside the content box is clipped.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct ImagePlacement {
+    #[initial(ImageFit::Contain)]
     pub fit: ImageFit,
     /// Longest decoded bitmap side to retain, or zero for the original size.
     pub max_side: u32,
+    #[initial([0.5; 2])]
     pub position: [f32; 2],
     pub grayscale: bool,
     /// Sample SVG alpha in the inherited foreground color at the font size.
@@ -32,19 +34,7 @@ pub struct ImagePlacement {
     #[serde(default)]
     pub animate_replacement: bool,
 }
-impl Default for ImagePlacement {
-    fn default() -> Self {
-        Self {
-            fit: ImageFit::Contain,
-            max_side: 0,
-            position: [0.5; 2],
-            grayscale: false,
-            icon_mask: false,
-            rotation_ticks: 0,
-            animate_replacement: false,
-        }
-    }
-}
+
 impl ImagePlacement {
     /// Place the source inside the content box before clipping or pixel snapping.
     pub fn destination(self, bounds: kurbo::Rect, source: [f32; 2]) -> Option<kurbo::Rect> {
@@ -74,26 +64,8 @@ impl ImagePlacement {
     }
 }
 
-/// An explicitly embedded SVG. No asset directory scan or global registry is required.
-#[derive(Clone, Copy, Debug)]
-pub struct SvgAsset {
-    source: &'static str,
-}
-impl SvgAsset {
-    pub const fn new(source: &'static str) -> Self {
-        Self { source }
-    }
-    pub const fn source(self) -> &'static str {
-        self.source
-    }
-}
-/// Embed one SVG relative to the calling source file, using Rust's include_str!.
-#[macro_export]
-macro_rules! svg_asset {
-    ($path:literal) => {
-        $crate::SvgAsset::new(include_str!($path))
-    };
-}
+mod svg;
+pub use svg::SvgAsset;
 
 /// Encoded raster bytes, either embedded in the binary or shared between clones.
 /// Keep the asset across declarations so image widgets can reuse decoded pixels.

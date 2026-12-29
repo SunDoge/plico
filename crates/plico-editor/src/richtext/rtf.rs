@@ -53,33 +53,21 @@ enum Destination {
     ListMarker,
 }
 
-#[derive(Clone)]
+#[derive(Clone, plico::Defaults)]
 struct Group {
     style: InlineStyle,
+    #[initial(Align::Start)]
     align: Align,
     has_list: bool,
     indent: u8,
+    #[initial(Destination::Body)]
     destination: Destination,
+    #[initial(Rc::from(""))]
     link: Rc<str>,
     hidden: bool,
     starred: bool,
+    #[initial(1)]
     fallback: usize,
-}
-
-impl Default for Group {
-    fn default() -> Self {
-        Self {
-            style: InlineStyle::default(),
-            align: Align::Start,
-            has_list: false,
-            indent: 0,
-            destination: Destination::Body,
-            link: Rc::from(""),
-            hidden: false,
-            starred: false,
-            fallback: 1,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -350,13 +338,10 @@ impl Reader {
         paragraph.style.align = self.group.align;
         if self.group.has_list || marker.is_some() {
             let marker = marker.as_deref().unwrap_or("").trim();
-            paragraph.style.list = if marker.as_bytes().first().is_some_and(u8::is_ascii_digit)
-                || (marker.len() > 1 && marker.ends_with('.'))
-            {
-                ListKind::Numbers
-            } else {
-                ListKind::Bullets
-            };
+            paragraph.style.list = ListKind::ordered(
+                marker.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                    || (marker.len() > 1 && marker.ends_with('.')),
+            );
             paragraph.style.indent = self.group.indent;
         }
         self.paragraphs.push(paragraph);
@@ -414,10 +399,9 @@ fn hyperlink(instruction: &str) -> String {
         return String::new();
     }
     let value = value.trim_start();
-    let (bookmark, value) = match value.strip_prefix("\\l") {
-        Some(value) => (true, value.trim_start()),
-        None => (false, value),
-    };
+    let (bookmark, value) = value
+        .strip_prefix("\\l")
+        .map_or((false, value), |value| (true, value.trim_start()));
     let target = if let Some(value) = value.strip_prefix('"') {
         value.split_once('"').map_or("", |(target, _)| target)
     } else {

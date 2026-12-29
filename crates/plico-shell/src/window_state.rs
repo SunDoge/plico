@@ -203,49 +203,37 @@ fn valid_position((x, y): (i32, i32)) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn restore_clamps_to_the_current_minimum_size() {
+    fn restored(json: &[u8], mut options: WindowOptions) -> WindowOptions {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("window.json");
-        std::fs::write(&path, br#"{"width":640,"height":480}"#).unwrap();
-        let mut options = WindowOptions::new().min_inner_size(900, 600);
+        std::fs::write(&path, json).unwrap();
+        WindowStatePersistence::restore(path, crate::initial_window_resource_key(0), &mut options);
+        options
+    }
 
-        let _state = WindowStatePersistence::restore(
-            &path,
-            crate::initial_window_resource_key(0),
-            &mut options,
+    #[test]
+    fn restore_clamps_to_the_current_minimum_size() {
+        let options = restored(
+            br#"{"width":640,"height":480}"#,
+            WindowOptions::new().min_inner_size(900, 600),
         );
-
         assert_eq!(options.initial_inner_size, (900, 600));
     }
 
     #[test]
     fn restored_size_respects_maximum_and_locked_dimensions() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("window.json");
-        std::fs::write(&path, br#"{"width":1200,"height":1600}"#).unwrap();
-        let mut options = WindowOptions::new()
-            .min_inner_size(480, 240)
-            .max_inner_size(480, 900);
-        let _state = WindowStatePersistence::restore(
-            &path,
-            crate::initial_window_resource_key(0),
-            &mut options,
+        let options = restored(
+            br#"{"width":1200,"height":1600}"#,
+            WindowOptions::new()
+                .min_inner_size(480, 240)
+                .max_inner_size(480, 900),
         );
         assert_eq!(options.initial_inner_size, (480, 900));
     }
 
     #[test]
     fn legacy_files_restore_size_only() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("window.json");
-        std::fs::write(&path, br#"{"width":1024,"height":720}"#).unwrap();
-        let mut options = WindowOptions::new();
-        let _state = WindowStatePersistence::restore(
-            &path,
-            crate::initial_window_resource_key(0),
-            &mut options,
-        );
+        let options = restored(br#"{"width":1024,"height":720}"#, WindowOptions::new());
         assert_eq!(options.initial_inner_size, (1024, 720));
         assert_eq!(options.initial_position, None);
         assert!(!options.maximized);
@@ -254,18 +242,9 @@ mod tests {
 
     #[test]
     fn restore_applies_position_and_presentation_state() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("window.json");
-        std::fs::write(
-            &path,
+        let options = restored(
             br#"{"width":900,"height":700,"x":120,"y":-40,"maximized":false,"fullscreen":true}"#,
-        )
-        .unwrap();
-        let mut options = WindowOptions::new();
-        let _state = WindowStatePersistence::restore(
-            &path,
-            crate::initial_window_resource_key(0),
-            &mut options,
+            WindowOptions::new(),
         );
         assert_eq!(options.initial_position, Some((120, -40)));
         assert!(options.fullscreen);
@@ -274,14 +253,9 @@ mod tests {
 
     #[test]
     fn invalid_positions_are_ignored() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("window.json");
-        std::fs::write(&path, br#"{"width":900,"height":700,"x":-9999999,"y":0}"#).unwrap();
-        let mut options = WindowOptions::new();
-        let _state = WindowStatePersistence::restore(
-            &path,
-            crate::initial_window_resource_key(0),
-            &mut options,
+        let options = restored(
+            br#"{"width":900,"height":700,"x":-9999999,"y":0}"#,
+            WindowOptions::new(),
         );
         assert_eq!(options.initial_position, None);
     }

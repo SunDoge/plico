@@ -1,15 +1,7 @@
-use std::{cell::Cell, time::Duration};
-
-use plico::{Animation, Easing, ValueChannel};
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
 
 use super::paint::{self, Channel};
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response, Scene,
-    Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection, Length},
-    widgets::{Slider, slider, slider::SliderWidget},
-};
+use crate::{style::FlexDirection, widgets::slider};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Square {
@@ -20,6 +12,8 @@ pub(super) struct Square {
     pub(super) height: f32,
 }
 
+#[derive(plico::Defaults)]
+#[required(props)]
 pub(super) struct SquareWidget {
     props: Square,
     dragging: bool,
@@ -39,12 +33,9 @@ impl SquareWidget {
 
 impl Widget for SquareWidget {
     fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: Length::Percent(100.),
-            height: self.props.height.into(),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
+        BoxStyle::default()
+            .size(FULL, self.props.height)
+            .to_taffy_flex(FlexDirection::Row)
     }
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -57,8 +48,8 @@ impl Widget for SquareWidget {
     }
 
     crate::widget::capabilities!(interactive = true, focusable = true);
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        Some(crate::CursorStyle::Crosshair)
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        Some(CursorStyle::Crosshair)
     }
 
     fn set_numeric_value(&mut self, value: f64) -> EventResult {
@@ -97,9 +88,7 @@ impl Widget for SquareWidget {
                     (bounds.y1 - pointer.position.y) / bounds.height(),
                 ])
             }
-            UiEvent::Key(key)
-                if cx.focused() && key.phase == KeyPhase::Down && key.modifiers.is_empty() =>
-            {
+            UiEvent::Key(key) if cx.focused() && key.is_plain_press() => {
                 let [s, v] = self.props.value;
                 match key.key.as_str() {
                     "ArrowLeft" => self.change([s - 0.01, v]),
@@ -114,13 +103,9 @@ impl Widget for SquareWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Slider;
-        node.label = Some(self.props.label.clone());
+        node.set_role_and_label(SemanticRole::Slider, &self.props.label);
         node.value = Some(self.props.description.clone());
-        node.min_numeric_value = Some(0.);
-        node.max_numeric_value = Some(100.);
-        node.numeric_value = Some((self.props.value[0] * 100.).round());
-        node.numeric_value_step = Some(1.);
+        node.set_numeric_range((self.props.value[0] * 100.).round(), 0. ..=100., Some(1.));
     }
 }
 
@@ -129,25 +114,13 @@ impl WidgetSpec for Square {
     type Response = Option<[f64; 2]>;
 
     fn mount(self) -> (SquareWidget, Self::Response) {
-        (
-            SquareWidget {
-                props: self,
-                dragging: false,
-                pending: None,
-            },
-            None,
-        )
+        (SquareWidget::with_defaults(self), None)
     }
 
     fn update(self, widget: &mut SquareWidget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.props.height != self.height {
-            dirty |= DirtyFlags::LAYOUT;
-        }
-        if widget.props != self {
-            widget.props = self;
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
+        dirty |= DirtyFlags::LAYOUT.only_if(widget.props.height != self.height);
+        dirty.update(&mut widget.props, self, DirtyFlags::PAINT_ACCESS);
         (dirty, widget.pending.take())
     }
 }
@@ -160,114 +133,12 @@ pub(super) fn channel_slider(
     track: Channel,
 ) -> bool {
     let spacing = f32::from(ui.theme().metrics.spacing);
-    let slider = slider(label, value, 0. ..=max)
-        .width_full()
-        .height(spacing * 4.)
-        .channel_inset(spacing * 1.5);
-    ui.widget(ChannelSpec {
-        slider,
-        track,
-        now: ui.now(),
-    })
-    .1
-    .changed()
-}
-
-struct ChannelSpec<'a> {
-    slider: Slider<'a>,
-    track: Channel,
-    now: Duration,
-}
-
-struct ChannelWidget {
-    slider: SliderWidget,
-    track: Channel,
-    press: Cell<ValueChannel>,
-}
-
-impl Widget for ChannelWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.slider.taffy_style()
-    }
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.slider.layout(cx, constraints)
-    }
-    fn interactive(&self) -> bool {
-        self.slider.interactive()
-    }
-    fn focusable(&self) -> bool {
-        self.slider.focusable()
-    }
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        self.slider.pointer_cursor()
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let mut channel = self.press.get();
-        let (growth, moving) = channel.sample(
-            cx.now(),
-            f32::from(cx.pressed()),
-            Animation::tween(Duration::from_millis(150), Easing::EaseOut),
-            cx.display_preferences().reduce_motion,
-        );
-        self.press.set(channel);
-        if moving {
-            cx.repaint_next_frame();
-        }
-        let fraction = (self.slider.value - self.slider.min) / (self.slider.max - self.slider.min);
-        paint::channel(cx, scene, self.track, fraction, 1. + 0.2 * growth);
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        let mut result = self.slider.on_event(cx, event);
-        // The knob animates even if the press or release does not change the value.
-        if result.handled
-            && let UiEvent::Pointer(pointer) = event
-            && matches!(
-                pointer.phase,
-                PointerPhase::Down | PointerPhase::Up | PointerPhase::Cancel
-            )
-        {
-            result.request_paint = true;
-        }
-        result
-    }
-
-    fn set_numeric_value(&mut self, value: f64) -> EventResult {
-        self.slider.set_numeric_value(value)
-    }
-    fn step_numeric_value(&mut self, increase: bool) -> EventResult {
-        self.slider.step_numeric_value(increase)
-    }
-
-    fn accessibility(&self, cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        self.slider.accessibility(cx, node);
-    }
-
-    crate::impl_widget_any!();
-}
-
-impl WidgetSpec for ChannelSpec<'_> {
-    type Widget = ChannelWidget;
-    type Response = Response;
-
-    fn mount(self) -> (ChannelWidget, Response) {
-        let (slider, response) = self.slider.mount();
-        (
-            ChannelWidget {
-                slider,
-                track: self.track,
-                press: Cell::new(ValueChannel::new(0., self.now)),
-            },
-            response,
-        )
-    }
-
-    fn update(self, widget: &mut ChannelWidget) -> (DirtyFlags, Response) {
-        let (mut dirty, response) = self.slider.update(&mut widget.slider);
-        dirty.update(&mut widget.track, self.track, DirtyFlags::PAINT);
-        (dirty, response)
-    }
+    slider(label, value, 0. ..=max)
+        .size(FULL, spacing * 4.)
+        .channel_inset(spacing * 1.5)
+        .color_channel(track, paint::channel)
+        .show(ui)
+        .changed()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -279,6 +150,8 @@ pub(super) struct Swatch {
     pub(super) checker: f64,
 }
 
+leaf_component!(Swatch => ());
+
 impl Swatch {
     pub(super) fn show(self, ui: &mut Ui<'_>) {
         ui.widget(self);
@@ -287,13 +160,10 @@ impl Swatch {
 
 impl Widget for Swatch {
     fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: self.width.into(),
-            height: self.height.into(),
-            shrink: 0.,
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
+        BoxStyle::default()
+            .size(self.width, self.height)
+            .shrink(0.)
+            .to_taffy_flex(FlexDirection::Row)
     }
 
     fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -303,22 +173,11 @@ impl Widget for Swatch {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         paint::swatch(cx, scene, self.rgba, self.radius, self.checker);
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Swatch {
-    crate::widget::mount_self!();
-
-    fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let dirty = if widget.width != self.width || widget.height != self.height {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        } else if *widget != self {
-            DirtyFlags::PAINT
-        } else {
-            DirtyFlags::empty()
-        };
-        *widget = self;
-        (dirty, ())
-    }
+    retain_fields!(Self {
+        LAYOUT_PAINT => width, height;
+        PAINT => rgba, radius, checker;
+    });
 }

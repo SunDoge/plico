@@ -61,11 +61,10 @@ impl Fixture {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show_scoped(ui: &mut Ui<'_>, label: &str, changed: bool) {
         text(label).key("label").show(ui);
-        text(if changed { "Busy" } else { "Idle" })
-            .key("label")
-            .show(ui);
+        text(if changed { "Busy" } else { "Idle" }).key("label").show(ui);
     }
 }
 struct Sample {

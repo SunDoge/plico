@@ -12,6 +12,8 @@ mod desktop {
         rc::Rc,
     };
 
+    #[derive(plico::Defaults)]
+    #[required(document, editor, edit_link)]
     struct Notes {
         document: Document,
         editor: Rc<RefCell<RichTextEditor>>,
@@ -27,14 +29,7 @@ mod desktop {
             let mut editor = RichTextEditor::new(document.clone());
             let request = edit_link.clone();
             editor.on_link_command(move || request.set(true));
-            Self {
-                document,
-                editor: Rc::new(RefCell::new(editor)),
-                edit_link,
-                link_open: false,
-                link_url: String::new(),
-                focus_editor: false,
-            }
+            Self::with_defaults(document, Rc::new(RefCell::new(editor)), edit_link)
         }
 
         #[rustfmt::skip]
@@ -101,11 +96,10 @@ mod desktop {
             if command(ui, "Redo", "Redo", false, !self.document.can_redo()) {
                 self.document.redo();
             }
-            if self.document.revision() != before || self.document.formatting() != formats {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(self.document.revision() != before || self.document.formatting() != formats);
         }
 
+        #[rustfmt::skip]
         fn link_panel(&mut self, ui: &mut Ui<'_>, current: &str) {
             let requested = self.edit_link.replace(false);
             if requested || !self.link_open {
@@ -113,32 +107,23 @@ mod desktop {
             }
             self.link_open |= requested;
             let was_open = self.link_open;
-            let close = anchored_popover("Link", &mut self.link_open)
-                .trigger(button("Link").keep_pointer_focus())
-                .width(280.)
-                .show(ui, |ui| {
-                    let input = text_input("URL", &mut self.link_url)
-                        .placeholder("https://")
-                        .autofocus(true)
-                        .width_full()
-                        .show(ui);
-                    let (apply, remove) = row()
-                        .gap(4.)
-                        .show(ui, |ui| {
-                            let apply = button("Apply link").show(ui).clicked();
-                            let remove =
-                                !current.is_empty() && button("Remove link").show(ui).clicked();
-                            (apply, remove)
-                        })
-                        .inner;
+            let close = anchored_popover("Link", &mut self.link_open).trigger(button("Link").keep_pointer_focus())
+                .width(280.).show(ui, |ui| {
+                    let input = text_input("URL", &mut self.link_url).placeholder("https://").autofocus(true)
+                        .width_full().show(ui);
+                    let (apply, remove) = row().gap(4.).show(ui, |ui| {
+                        let apply = button("Apply link").show(ui).clicked();
+                        let remove =
+                            !current.is_empty() && button("Remove link").show(ui).clicked();
+                        (apply, remove)
+                    }).inner;
                     if remove {
                         self.document.set_link("");
                     } else if apply || input.submitted {
                         self.document.set_link(self.link_url.trim());
                     }
                     remove || apply || input.submitted
-                })
-                .unwrap_or(false);
+                }).unwrap_or(false);
             if close || (was_open && !self.link_open) {
                 self.link_open = false;
                 self.focus_editor = true;
@@ -148,49 +133,23 @@ mod desktop {
     }
 
     impl TreeView for Notes {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let metrics = ui.theme().metrics;
-            column()
-                .size_full()
-                .padding(f32::from(metrics.space(4)))
-                .gap(f32::from(metrics.space(3)))
-                .show(ui, |ui| {
-                    row()
-                        .gap(4.)
-                        .align(Align::Center)
-                        .wrap(true)
-                        .show(ui, |ui| self.toolbar(ui));
-                    hosted(&self.editor)
-                        .aria_label("Note")
-                        .request_focus(std::mem::take(&mut self.focus_editor))
-                        .revision(self.document.revision())
-                        .width_full()
-                        .height(0.)
-                        .min_height(0.)
-                        .grow(1.)
-                        .radius(f32::from(metrics.radius))
-                        .border(1., Color::Border)
-                        .clip(true)
-                        .show(ui);
-                });
+            column().size_full().padding(f32::from(metrics.space(4))).gap(f32::from(metrics.space(3))).show(ui, |ui| {
+                control_row(4.).wrap(true).show(ui, |ui| self.toolbar(ui));
+                hosted(&self.editor).aria_label("Note").request_focus(std::mem::take(&mut self.focus_editor))
+                    .revision(self.document.revision()).width_full().flex_height().min_height(0.)
+                    .radius(f32::from(metrics.radius)).border(1., Color::Border).clip(true).show(ui);
+            });
         }
     }
 
+    #[rustfmt::skip]
     fn command(ui: &mut Ui<'_>, label: &str, name: &str, active: bool, disabled: bool) -> bool {
-        button(label)
-            .aria_label(name)
-            .keep_pointer_focus()
-            .disabled(disabled)
-            .background(if active {
-                Color::Selection
-            } else {
-                Color::Control
-            })
-            .padding_x(9.)
-            .padding_y(4.)
-            .min_width(30.)
-            .show(ui)
-            .clicked()
+        button(label).aria_label(name).keep_pointer_focus().disabled(disabled)
+            .background(if active { Color::Selection } else { Color::Control }).padding([4., 9.]).min_width(30.)
+            .show(ui).clicked()
     }
 
     fn separator(ui: &mut Ui<'_>) {
@@ -210,52 +169,42 @@ mod desktop {
         #[test]
         fn formatting_and_link_edit_keep_the_document_selection() {
             let document = sample_document();
-            let mut ui =
-                TreeTester::with_viewport(Notes::new(document.clone()), Size::new(720., 520.));
+            let mut ui = TreeTester::with_viewport(Notes::new(document.clone()), (720., 520.));
             let note = ui.find("Note").expect("hosted rich-text editor");
             let [x0, y0, x1, y1] = note.bounds;
             ui.click_point((x0 + x1) / 2., (y0 + y1) / 2.);
-            assert_eq!(ui.semantics().focus, Some(note.id));
+            ui.assert_focused(note.id);
             let semantics = ui.semantics();
             let revision = semantics.input_text[&note.id].revision;
-            assert!(
-                ui.source
-                    .handle_semantic_action(SemanticAction::SetTextSelection {
-                        target: note.id,
-                        revision,
-                        selection: [0, 5],
-                    })
-            );
-            ui.frame();
+            ui.perform_action(SemanticAction::SetTextSelection {
+                target: note.id,
+                revision,
+                selection: [0, 5],
+            });
 
             ui.click_button("B");
-            assert_eq!(ui.semantics().focus, Some(note.id));
+            ui.assert_focused(note.id);
             assert_eq!(document.selection(), [0, 5]);
             assert_eq!(document.formatting().bold, FormatState::On);
 
             let primary = Modifiers::PRIMARY;
-            ui.source
-                .dispatch(&mut ui.text, UiEvent::key_down("k", primary));
-            ui.frame();
+            ui.dispatch_event(UiEvent::key_down("k", primary));
             let url = ui.find("URL").expect("open link popover");
-            assert_eq!(ui.semantics().focus, Some(url.id));
+            ui.assert_focused(url.id);
             ui.type_text("https://example.test/");
             ui.press_key("Enter");
 
             assert!(ui.find("URL").is_none());
-            assert_eq!(ui.semantics().focus, Some(note.id));
+            ui.assert_focused(note.id);
             assert_eq!(document.selection(), [0, 5]);
             assert_eq!(document.formatting().link, "https://example.test/");
 
             let revision = ui.semantics().input_text[&note.id].revision;
-            assert!(
-                ui.source
-                    .handle_semantic_action(SemanticAction::ActivateTextLink {
-                        target: note.id,
-                        revision,
-                        start: 0,
-                    })
-            );
+            assert!(ui.handle_action(SemanticAction::ActivateTextLink {
+                target: note.id,
+                revision,
+                start: 0,
+            }));
             assert!(matches!(
                 ui.source.take_effect().unwrap().payload,
                 EffectPayload::OpenUrl { url } if url == "https://example.test/"
@@ -265,22 +214,12 @@ mod desktop {
         #[test]
         fn native_menu_uses_window_coordinates_and_routes_paste_to_the_editor() {
             let document = sample_document();
-            let mut ui =
-                TreeTester::with_viewport(Notes::new(document.clone()), Size::new(720., 520.));
-            let [x0, y0, _, _] = ui.find("Note").unwrap().bounds;
-            ui.source.dispatch(
-                &mut ui.text,
-                UiEvent::mouse(
-                    PointerPhase::Down,
-                    Point {
-                        x: f64::from(x0) + 16.,
-                        y: f64::from(y0) + 16.,
-                    },
-                    Some(PointerButton::Secondary),
-                    2,
-                    Modifiers::empty(),
-                ),
-            );
+            let mut ui = TreeTester::with_viewport(Notes::new(document.clone()), (720., 520.));
+            let [x0, y0, _, _] = ui.expect("Note").bounds;
+            ui.dispatch_without_frame(PointerButton::Secondary.at(
+                PointerPhase::Down,
+                Point::new(f64::from(x0) + 16., f64::from(y0) + 16.),
+            ));
             let menu = ui
                 .source
                 .take_effect()
@@ -298,18 +237,12 @@ mod desktop {
                 menu.reply(EffectResult::ContextMenuSelection(Some("paste".into()))),
             );
             let paste = ui.source.take_effect().expect("clipboard read request");
-            assert!(matches!(
-                paste.payload,
-                EffectPayload::ClipboardReadFormats { .. }
-            ));
+            std::assert_matches!(paste.payload, EffectPayload::ClipboardReadFormats { .. });
             assert_ne!(paste.id, menu.id);
             ui.source
-                .complete_effect(
-                    paste.reply(EffectResult::ClipboardContent(ClipboardContent {
-                        text: Some("Pasted from menu".into()),
-                        ..ClipboardContent::default()
-                    })),
-                );
+                .complete_effect(paste.reply(EffectResult::ClipboardContent(
+                    ClipboardContent::text("Pasted from menu"),
+                )));
             ui.frame();
             assert!(document.text().plain_text().contains("Pasted from menu"));
         }
@@ -324,29 +257,19 @@ mod desktop {
                     Notes::new(sample_document()),
                     plico::SystemClock::default(),
                 ),
-                WindowOptions::new()
-                    .title("Plico · Rich text")
-                    .initial_inner_size(720, 520),
+                WindowOptions::titled("Plico · Rich text", 720, 520),
             )
     }
-    fn paragraph(style: ParagraphStyle, runs: Vec<Run>) -> Paragraph {
-        Paragraph {
-            style,
-            runs,
-            end_attributes: None,
-        }
-    }
-
     fn sample_document() -> Document {
         Document::new(Text::from_paragraphs([
-            paragraph(
+            Paragraph::new(
                 ParagraphStyle {
                     heading: 1,
                     ..ParagraphStyle::default()
                 },
-                vec![Run::new("Field notes", Attributes::default())],
+                vec![Run::plain("Field notes")],
             ),
-            paragraph(
+            Paragraph::new(
                 ParagraphStyle::default(),
                 vec![
                     Run::new("Keep short observations together, ", Attributes::default()),
@@ -363,7 +286,7 @@ mod desktop {
                     ),
                 ],
             ),
-            paragraph(
+            Paragraph::new(
                 ParagraphStyle {
                     list: ListKind::Tasks,
                     checked: true,
@@ -374,7 +297,7 @@ mod desktop {
                     Attributes::default(),
                 )],
             ),
-            paragraph(
+            Paragraph::new(
                 ParagraphStyle {
                     list: ListKind::Tasks,
                     ..ParagraphStyle::default()
@@ -384,7 +307,7 @@ mod desktop {
                     Attributes::default(),
                 )],
             ),
-            paragraph(
+            Paragraph::new(
                 ParagraphStyle {
                     quote: true,
                     ..ParagraphStyle::default()

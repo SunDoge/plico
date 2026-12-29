@@ -39,3 +39,14 @@ pub fn document_link(value: &str) -> Option<&str> {
     }
     Some(value)
 }
+
+/// Byte length of tightly packed, four-channel 8-bit pixels, if addressable.
+/// Zero-area buffers have length zero. Image constructors additionally
+/// reject them where a drawable image is required.
+#[inline]
+pub fn rgba8_len(width: u32, height: u32) -> Option<usize> {
+    usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?
+        .checked_mul(4)
+}

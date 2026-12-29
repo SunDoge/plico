@@ -25,9 +25,7 @@ impl TreeView for Demo {
                 let input = text_input("Project name", &mut self.name).width_full().placeholder("A new project")
                     .autofocus(true).show(ui);
                 row().gap(8.).justify(Justify::End).wrap(true).show(ui, |ui| {
-                    if button("Cancel").ghost().show(ui).clicked() {
-                        self.open = false;
-                    }
+                    button("Cancel").ghost().on_click(|| self.open = false).show(ui);
                     let empty = self.name.is_empty();
                     let save = button("Save name").primary().disabled(empty).show(ui).clicked();
                     if !empty && (save || input.submitted()) {
@@ -39,9 +37,7 @@ impl TreeView for Demo {
             if dialog.dismissed() {
                 self.open = false;
             }
-            if !self.open && dialog.inner.is_some() {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(!self.open && dialog.inner.is_some());
         });
     }
 }

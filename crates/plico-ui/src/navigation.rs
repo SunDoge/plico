@@ -1,4 +1,4 @@
-use plico::{Direction, SvgAsset, icons};
+use plico::{SvgAsset, icons};
 use plico_tree::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -7,6 +7,7 @@ use std::{
 
 // Observe the actual pane, not the window. A resize triggers one extra
 // declaration only when it crosses the component's compact breakpoint.
+#[rustfmt::skip]
 fn adaptive<T: Copy + Default + PartialEq + 'static, R>(
     ui: &mut Ui,
     classify: impl Fn(f64) -> T + 'static,
@@ -15,10 +16,7 @@ fn adaptive<T: Copy + Default + PartialEq + 'static, R>(
     ui.local(
         || Rc::new(Cell::new(T::default())),
         |compact, ui| {
-            let (id, out) = column()
-                .width_full()
-                .min_width(0.)
-                .align(Align::Center)
+            let (id, out) = column().width_full().min_width(0.).align(Align::Center)
                 .show_id(ui, |ui| body(ui, compact.get()));
             let compact = Rc::clone(compact);
             ui.observe_layout(move |rect| {
@@ -96,83 +94,39 @@ impl PathControl<'_> {
         )
     }
 
+    #[rustfmt::skip]
     fn render(self, ui: &mut Ui, mode: PathMode) -> Option<usize> {
         let leaf = self.items.last()?;
         if mode == PathMode::Popup {
-            return ui.local(
-                || false,
-                |open, ui| {
-                    let choices = self
-                        .items
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .map(|(index, item)| {
-                            MenuItem::new(index, item.name)
-                                .icon(item.icon)
-                                .checked(index + 1 == self.items.len())
-                        })
-                        .collect::<Vec<_>>();
-                    menu(self.label, open)
-                        .trigger(
-                            button(self.label)
-                                .gap(5.)
-                                .align(Align::Center)
-                                .aria_label(self.label),
-                        )
-                        .show_with_trigger(ui, &choices, |ui| {
-                            icon(leaf.icon).size(15., 15.).show(ui);
-                            text(leaf.name).ellipsis(true).semantic_hidden().show(ui);
-                            icon(&icons::CHEVRON_DOWN)
-                                .size(12., 12.)
-                                .color(Color::Muted)
-                                .show(ui);
-                        })
-                },
-            );
+            return ui.local_value(false, |open, ui| {
+                let choices = self.items.iter().enumerate().rev().map(|(index, item)| {
+                    MenuItem::new(index, item.name).icon(item.icon).checked(index + 1 == self.items.len())
+                }).collect::<Vec<_>>();
+                menu(self.label, open).trigger(
+                    button(self.label).gap(5.).align(Align::Center).aria_label(self.label),
+                ).show_with_trigger(ui, &choices, |ui| {
+                    icon(leaf.icon).square(15.).show(ui);
+                    text(leaf.name).ellipsis(true).semantic_hidden().show(ui);
+                    icon(&icons::CHEVRON_DOWN).square(12.).color(Color::Muted).show(ui);
+                })
+            });
         }
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-        let separator = if direction == Direction::Rtl {
-            &icons::CHEVRON_LEFT
-        } else {
-            &icons::CHEVRON_RIGHT
-        };
-        row()
-            .group(self.label)
-            .width_full()
-            .min_width(0.)
-            .align(Align::Center)
-            .direction(direction)
-            .clip(true)
-            .show(ui, |ui| {
+        let direction = ui.direction();
+        let separator = if direction.is_rtl() { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT };
+        row().group(self.label).width_full().min_width(0.).align(Align::Center).direction(direction)
+            .clip(true).show(ui, |ui| {
                 let mut selected = None;
                 for (i, item) in self.items.iter().enumerate() {
                     if i != 0 {
-                        icon(separator)
-                            .key(("separator", i))
-                            .size(12., 12.)
-                            .color(Color::Muted)
-                            .show(ui);
+                        icon(separator).key(("separator", i)).square(12.).color(Color::Muted).show(ui);
                     }
                     let middle = i > 0 && i + 1 < self.items.len();
                     let icon_only = middle && mode == PathMode::Icons;
-                    let response = button_base(item.name)
-                        .key(i)
-                        .min_width(20.)
-                        .shrink(if icon_only { 0. } else { 1. })
-                        .height(24.)
-                        .padding_x(2.)
-                        .gap(4.)
-                        .align(Align::Center)
-                        .radius(5.)
-                        .focus_ring_offset(-2.)
-                        .tooltip(item.name)
-                        .hover_background(Color::ControlHover)
-                        .pressed_background(Color::ControlPressed)
-                        .show_children(ui, |ui| {
-                            column().size(16., 16.).shrink(0.).show(ui, |ui| {
-                                icon(item.icon).size(16., 16.).show(ui);
-                            });
+                    let response = button_base(item.name).key(i).min_width(20.).shrink(if icon_only { 0. } else { 1. })
+                        .height(24.).padding_x(2.).gap(4.).align(Align::Center).radius(5.).focus_ring_offset(-2.)
+                        .tooltip(item.name).hover_background(Color::ControlHover)
+                        .pressed_background(Color::ControlPressed).show_children(ui, |ui| {
+                            column().square(16.).shrink(0.).child(icon(item.icon).square(16.)).show(ui);
                             if !icon_only {
                                 text(item.name).ellipsis(true).semantic_hidden().show(ui);
                             }
@@ -182,8 +136,7 @@ impl PathControl<'_> {
                     }
                 }
                 selected
-            })
-            .inner
+            }).inner
     }
 }
 
@@ -204,6 +157,7 @@ impl ColumnView<'_> {
         self.height = height.max(0.);
         self
     }
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui, mut content: impl FnMut(&mut Ui, usize)) {
         let minimum = 89. * self.widths.len() as f32 + 88.;
         adaptive(
@@ -211,36 +165,16 @@ impl ColumnView<'_> {
             move |width| width < f64::from(minimum),
             |ui, narrow| {
                 let preferred = 88.
-                    + self
-                        .widths
-                        .iter()
-                        .map(|width| width.max(88.) + 1.)
-                        .sum::<f32>();
+                    + self.widths.iter().map(|width| width.max(88.) + 1.).sum::<f32>();
                 let render = |ui: &mut Ui| {
-                    columns(
-                        ui,
-                        self.widths,
-                        0,
-                        &RefCell::new(&mut content as &mut RenderColumn<'_>),
-                    )
+                    columns(ui, self.widths, 0, &RefCell::new(&mut content as &mut RenderColumn<'_>))
                 };
                 if narrow {
-                    scroll()
-                        .axis(ScrollAxis::Horizontal)
-                        .width_full()
-                        .height(self.height)
-                        .show(ui, |ui| {
-                            column()
-                                .width(preferred)
-                                .height(self.height)
-                                .show(ui, render);
-                        });
+                    scroll().axis(ScrollAxis::Horizontal).size(FULL, self.height).show(ui, |ui| {
+                        column().size(preferred, self.height).show(ui, render);
+                    });
                 } else {
-                    column()
-                        .width_full()
-                        .height(self.height)
-                        .clip(true)
-                        .show(ui, render);
+                    column().size(FULL, self.height).clip(true).show(ui, render);
                 }
             },
         );
@@ -248,6 +182,7 @@ impl ColumnView<'_> {
 }
 
 type RenderColumn<'a> = dyn FnMut(&mut Ui, usize) + 'a;
+#[rustfmt::skip]
 fn columns(
     ui: &mut Ui,
     widths: &mut [f32],
@@ -260,19 +195,12 @@ fn columns(
     };
     // The two pane callbacks run sequentially. Release the borrow before
     // traversing the next divider, including when the column contains a view.
-    split_pane(width)
-        .fill()
-        .limits(SplitLimits {
-            first_min: 88.,
-            second_min: 88. * (rest.len() + 1) as f32,
-            ..Default::default()
-        })
-        .aria_label(&format!("Column {} width", index + 1))
-        .show(
-            ui,
-            |ui| content.borrow_mut()(ui, index),
-            |ui| columns(ui, rest, index + 1, content),
-        );
+    split_pane(width).fill().limits(SplitLimits {
+        first_min: 88.,
+        second_min: 88. * (rest.len() + 1) as f32,
+        ..Default::default()
+    }).aria_label(&format!("Column {} width", index + 1)).show(ui, |ui| content.borrow_mut()(ui, index),
+            |ui| columns(ui, rest, index + 1, content));
 }
 
 pub use plico_tree::widgets::{PageControl, page_control};

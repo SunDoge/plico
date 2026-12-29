@@ -1,25 +1,17 @@
-use plico_renderer::{SemanticRole, style::Paint, text::DEFAULT_UI_FONT_FAMILY};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::{style::Paint, text::DEFAULT_UI_FONT_FAMILY};
+use plico_tree::testing::prelude::*;
 use std::sync::Arc;
 
-#[derive(Default)]
-struct Demo {
-    large: bool,
+#[rustfmt::skip]
+fn draw_labels(large: &mut bool, ui: &mut Ui<'_>) {
+    column().align(Align::Start).show(ui, |ui| {
+        text("Mixed 中文 🇯🇵").font_size(if *large { 22. } else { 14. }).show(ui);
+        button("iiiiiiiiiiiiiiiiii").show(ui);
+        text("Explicit serif").font_family("serif").show(ui);
+    });
 }
 
-impl TreeView for Demo {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        column().align(Align::Start).show(ui, |ui| {
-            text("Mixed 中文 🇯🇵")
-                .font_size(if self.large { 22. } else { 14. })
-                .show(ui);
-            button("iiiiiiiiiiiiiiiiii").show(ui);
-            text("Explicit serif").font_family("serif").show(ui);
-        });
-    }
-}
-
-fn requested_family(ui: &TreeTester<Demo>, family: Option<&str>) -> Arc<str> {
+fn requested_family(ui: &TreeTester<TestState<bool>>, family: Option<&str>) -> Arc<str> {
     let paint = Paint {
         text: Some("Mixed 中文 🇯🇵".into()),
         font_family: family.map(Arc::from),
@@ -28,7 +20,7 @@ fn requested_family(ui: &TreeTester<Demo>, family: Option<&str>) -> Arc<str> {
     ui.text.paragraph_request(&paint, None).unwrap().family
 }
 
-fn button_width(ui: &TreeTester<Demo>) -> f32 {
+fn button_width(ui: &TreeTester<TestState<bool>>) -> f32 {
     let semantics = ui.semantics();
     let bounds = semantics
         .expect_node(SemanticRole::Button, "iiiiiiiiiiiiiiiiii")
@@ -38,7 +30,7 @@ fn button_width(ui: &TreeTester<Demo>) -> f32 {
 
 #[test]
 fn configured_fonts_survive_style_updates_and_switching_invalidates_measurement() {
-    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(500., 400.));
+    let mut ui = TreeTester::render_with((500., 400.), false, draw_labels);
     assert_eq!(&*requested_family(&ui, None), DEFAULT_UI_FONT_FAMILY);
     ui.source.set_font_family("serif");
     ui.frame();
@@ -55,8 +47,7 @@ fn configured_fonts_survive_style_updates_and_switching_invalidates_measurement(
     assert_eq!(ui.text_bounds("Explicit serif").unwrap().width(), explicit);
     assert_ne!(mono, serif);
 
-    ui.source.update(|view| view.large = true);
-    ui.frame();
+    ui.set_model(true);
     assert_eq!(&*requested_family(&ui, None), "monospace");
     assert_eq!(button_width(&ui), mono);
 

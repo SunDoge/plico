@@ -44,10 +44,7 @@ fn windows_checks_real_consent_switches_without_requesting_device_access() {
         assert_eq!(request(p).unwrap(), s);
         assert_eq!(allowed(p), s == Status::Granted);
     }
-    assert!(matches!(
-        check(Permission::Accessibility),
-        Err(Error::Unsupported)
-    ));
+    std::assert_matches!(check(Permission::Accessibility), Err(Error::Unsupported));
     assert!(allowed(Permission::Accessibility));
 }
 
@@ -70,10 +67,10 @@ fn macos_returns_unknown_where_the_system_cannot_report_consent() {
 fn macos_reads_avfoundation_authorization_without_presenting_a_prompt() {
     use plico_permissionflow::{Status, check};
     for p in [Permission::Camera, Permission::Microphone] {
-        assert!(matches!(
+        std::assert_matches!(
             check(p).unwrap(),
             Status::NotDetermined | Status::Denied | Status::Granted
-        ));
+        );
     }
 }
 
@@ -86,10 +83,10 @@ fn ios_reads_framework_authorizations_without_prompting() {
         Permission::Microphone,
         Permission::Contacts,
     ] {
-        assert!(matches!(
+        std::assert_matches!(
             check(permission),
             Ok(Status::NotDetermined | Status::Granted | Status::Denied)
-        ));
+        );
     }
     // The read/write access-level selector was introduced in iOS 14.
     assert!(check(Permission::Photos).is_ok());

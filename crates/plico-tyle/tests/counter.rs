@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 use plico_tyle::ScriptView;
 
 #[derive(Clone, tyle::Tyle)]
@@ -15,7 +15,7 @@ fn script_renders_and_handles_real_clicks() {
         Counter { count: 0 },
     )
     .unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    let mut tester = TreeTester::with_viewport(view, (360., 180.));
     assert!(tester.has_text("Count: 0"));
     tester.click("Add");
     assert_eq!(tester.view().state().count, 1);
@@ -40,21 +40,11 @@ fn invalid_declarations_do_not_replace_the_live_view() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    let mut tester = TreeTester::with_viewport(view, (360., 180.));
     tester.click("Try");
     assert_eq!(tester.view().state().count, 0);
     assert!(tester.view().error().is_some());
     assert!(tester.has_text("Try"));
-}
-
-fn button_id(tester: &TreeTester<ScriptView<Counter>>, label: &str) -> u64 {
-    tester
-        .semantics()
-        .nodes
-        .iter()
-        .find(|node| node.label.as_deref() == Some(label))
-        .unwrap()
-        .id
 }
 
 #[test]
@@ -74,18 +64,18 @@ fn call_sites_stay_stable_across_conditional_declarations_and_helper_reuse() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(360., 320.));
-    let first = button_id(&tester, "First");
-    let second = button_id(&tester, "Second");
+    let mut tester = TreeTester::with_viewport(view, (360., 320.));
+    let first = tester.expect("First").id;
+    let second = tester.expect("Second").id;
     assert_ne!(first, second);
     tester.click("Toggle condition");
     assert!(tester.has_text("Conditional"));
-    assert_eq!(button_id(&tester, "First"), first);
-    assert_eq!(button_id(&tester, "Second"), second);
+    assert_eq!(tester.expect("First").id, first);
+    assert_eq!(tester.expect("Second").id, second);
     tester.click("Toggle condition");
     assert!(!tester.has_text("Conditional"));
-    assert_eq!(button_id(&tester, "First"), first);
-    assert_eq!(button_id(&tester, "Second"), second);
+    assert_eq!(tester.expect("First").id, first);
+    assert_eq!(tester.expect("Second").id, second);
 }
 
 #[test]
@@ -108,12 +98,12 @@ fn keyed_list_retains_identity_when_reordered() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(360., 320.));
-    let first = button_id(&tester, "Item 1");
-    let third = button_id(&tester, "Item 3");
+    let mut tester = TreeTester::with_viewport(view, (360., 320.));
+    let first = tester.expect("Item 1").id;
+    let third = tester.expect("Item 3").id;
     tester.click("Reverse");
-    assert_eq!(button_id(&tester, "Item 1"), first);
-    assert_eq!(button_id(&tester, "Item 3"), third);
+    assert_eq!(tester.expect("Item 1").id, first);
+    assert_eq!(tester.expect("Item 3").id, third);
     assert!(tester.view().error().is_none());
 }
 
@@ -136,7 +126,7 @@ fn controlled_toggles_and_scroll_use_existing_widgets() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut tester = TreeTester::with_viewport(view, Size::new(360., 320.));
+    let mut tester = TreeTester::with_viewport(view, (360., 320.));
     tester.click_toggle("Enabled");
     assert_eq!(tester.view().state().count, 1);
     tester.click_toggle("Active");
@@ -194,7 +184,7 @@ fn event_batch_declares_only_the_final_state() {
     view.dispatch_batch(["first".into(), "second".into()])
         .unwrap();
     assert_eq!(view.state().count, 2);
-    let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    let tester = TreeTester::with_viewport(view, (360., 180.));
     assert!(tester.has_text("Count: 2"));
 }
 
@@ -233,7 +223,7 @@ fn host_reduction_commits_only_the_final_valid_snapshot() {
         .is_err()
     );
     assert_eq!(view.state().count, 2);
-    let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
+    let tester = TreeTester::with_viewport(view, (360., 180.));
     assert!(tester.has_text("Count: 2"));
 }
 
@@ -258,18 +248,18 @@ fn memo_replays_keyed_children_and_invalidates_on_revision_or_removal() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(400., 400.));
-    let first = button_id(&t, "Row 0 at 0");
+    let mut t = TreeTester::with_viewport(view, (400., 400.));
+    let first = t.expect("Row 0 at 0").id;
     t.click("Row 1 at 0");
     assert!(t.has_text("Outside 1"));
-    assert_eq!(first, button_id(&t, "Row 0 at 0"));
+    assert_eq!(first, t.expect("Row 0 at 0").id);
     t.click("Row 0 at 0");
-    assert_eq!(first, button_id(&t, "Row 0 at 2"));
+    assert_eq!(first, t.expect("Row 0 at 2").id);
     t.click("Next");
     assert!(t.has_text("Outside 3"));
     t.click("Next");
     assert!(t.has_text("Outside 4"));
-    button_id(&t, "Row 1 at 4");
+    t.expect("Row 1 at 4");
 }
 
 #[test]
@@ -286,11 +276,9 @@ fn failed_declaration_and_reload_do_not_leak_cached_content() {
     let mut view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
     assert!(view.set_state(Counter { count: 1 }).is_err());
     view.set_state(Counter { count: 2 }).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    let mut t = TreeTester::with_viewport(view, (300., 200.));
     assert!(t.has_text("Item 0"));
-    t.source
-        .update(|view| view.reload(&source.replace("Item", "New")).unwrap());
-    t.frame();
+    t.update(|view| view.reload(&source.replace("Item", "New")).unwrap());
     assert!(t.has_text("New 2"));
 }
 
@@ -308,7 +296,7 @@ fn removed_memo_is_not_reused_when_the_same_revision_returns() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    let mut t = TreeTester::with_viewport(view, (300., 200.));
     t.click("Next");
     assert!(!t.has_text("Item 0"));
     t.click("Next");
@@ -329,7 +317,7 @@ fn memo_replaces_the_action_on_a_reused_button() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(300., 200.));
+    let mut t = TreeTester::with_viewport(view, (300., 200.));
     t.click("Choose");
     assert_eq!(t.view().state().count, 1);
     t.click("Choose");
@@ -338,7 +326,7 @@ fn memo_replaces_the_action_on_a_reused_button() {
 
 #[test]
 fn cached_list_mounts_only_the_scroll_window_and_dispatches_visible_actions() {
-    use plico_renderer::{GesturePhase, Modifiers, Point, UiEvent, WheelDeltaMode, WheelEvent};
+    use plico_renderer::{Point, UiEvent, WheelDeltaMode, WheelEvent};
 
     let source = r#"
         pub fn view(state: Counter) -> void {
@@ -356,24 +344,21 @@ fn cached_list_mounts_only_the_scroll_window_and_dispatches_visible_actions() {
         }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let mut t = TreeTester::with_viewport(view, Size::new(300., 240.));
+    let mut t = TreeTester::with_viewport(view, (300., 240.));
     assert!(t.find("Row 0").is_some());
     assert!(t.find("Row 52").is_none());
     assert!(t.semantics().nodes.len() < 32);
-    t.send_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: 1500.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }));
+    t.send_event(UiEvent::Wheel(WheelEvent::new(
+        Point::new(20., 20.),
+        [0., 1500.],
+        WheelDeltaMode::Pixel,
+    )));
     t.frame();
     assert!(t.find("Row 0").is_none());
-    let id = button_id(&t, "Row 52");
+    let id = t.expect("Row 52").id;
     t.click("Row 52");
     assert!(t.has_text("Clicks 1"));
-    assert_eq!(button_id(&t, "Row 52"), id);
+    assert_eq!(t.expect("Row 52").id, id);
     assert!(t.semantics().nodes.len() < 32);
     assert!(ScriptView::compile(&source.replace("30.0", "0.0"), Counter { count: 0 }).is_err());
 }
@@ -394,9 +379,8 @@ fn generated_builders_preserve_aliases_named_fields_and_chaining() {
         pub fn update(state: Counter, action: str) -> Counter { return state; }
     "#;
     let view = ScriptView::compile(source, Counter { count: 0 }).unwrap();
-    let tester = TreeTester::with_viewport(view, Size::new(360., 180.));
-    assert!(tester.has_text("Label"));
-    assert!(tester.has_text("Apply"));
+    let tester = TreeTester::with_viewport(view, (360., 180.));
+    tester.assert_texts(&["Label", "Apply"]);
 }
 
 #[test]

@@ -1,7 +1,5 @@
 //! Directory-only enrollment and hint batches (MyGO watch_hints.go).
-use super::hints::Pending;
-use super::snapshot::Scanner;
-use super::{Change, Operation, WatchError};
+use super::{Change, Operation, WatchError, hints::Pending, snapshot::Scanner};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 mod enrollment;

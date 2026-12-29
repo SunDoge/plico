@@ -50,10 +50,7 @@ impl Widget for LayerWidget {
     }
 
     fn taffy_style(&self) -> taffy::Style {
-        taffy::Style {
-            display: taffy::Display::None,
-            ..taffy::Style::DEFAULT
-        }
+        crate::style::hidden()
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -134,7 +131,7 @@ impl WidgetSpec for TooltipLayer {
         let dirty = if self == widget.layout {
             DirtyFlags::empty()
         } else {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
+            DirtyFlags::LAYOUT_PAINT
         };
         widget.layout = self;
         (dirty, ())

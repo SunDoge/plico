@@ -2,10 +2,7 @@ use std::{cell::Cell, time::Duration};
 
 use plico::{Animated, Easing};
 
-use crate::{
-    Color, PaintCx,
-    style::{BoxStyle, resolve_color},
-};
+use crate::{Color, PaintCx, style::BoxStyle};
 
 #[derive(Default)]
 pub(super) struct FaceMotion {
@@ -54,9 +51,7 @@ impl FaceMotion {
 
     pub(super) fn apply(&self, cx: &mut PaintCx<'_>, style: &mut BoxStyle) {
         let target = cx.box_background(style);
-        let to = target.map_or(peniko::Color::TRANSPARENT, |color| {
-            resolve_color(cx.theme(), color)
-        });
+        let to = target.map_or(peniko::Color::TRANSPARENT, |color| cx.color(color));
         let now = cx.now();
         let duration = Duration::from_millis(u64::from(cx.theme().metrics.interaction_ms));
         let interaction = (cx.hovered(), cx.pressed());

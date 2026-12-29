@@ -11,9 +11,7 @@ mod window;
 use plico_renderer::{
     FrameSource, TextContext, UiEvent, WakeCallback, WindowCommand, WindowMetrics, WindowOptions,
 };
-use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame};
-use plico_window::{FrameDemand, FrameGate};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use plico_window::{Driver, FrameDemand, FrameGate, Host, Key, Present, WindowEvents, WindowFrame};
 use rustix::event::{PollFd, PollFlags, poll};
 use snafu::{ResultExt, Whatever};
 use std::{
@@ -50,7 +48,7 @@ struct Client {
     opts: WindowOptions,
     metrics: WindowMetrics,
     previous: Option<WindowMetrics>,
-    events: plico_window::WindowEvents,
+    events: WindowEvents,
     close: bool,
     dirty: bool,
     parent: plico_window::DialogParent,
@@ -133,7 +131,7 @@ impl X11Loop {
     }
 }
 impl Driver for X11Loop {
-    fn frame(&self, key: Key) -> Option<&plico_window::WindowFrame> {
+    fn frame(&self, key: Key) -> Option<&WindowFrame> {
         Some(&self.windows.get(&key)?.render)
     }
     fn wake(&self) -> WakeCallback {
@@ -319,37 +317,15 @@ impl Driver for X11Loop {
         let xid = w.surface.id.get();
         let mut failed_drop = None;
         let mut outgoing = None;
-        for plico_window::WindowEvent { event, stamp, .. } in w.events.0.drain(..) {
-            if consume && matches!(event, UiEvent::TextInput(_)) {
+        for packet in w.events.0.drain(..) {
+            if consume && matches!(packet.event, UiEvent::TextInput(_)) {
                 consume = false;
                 continue;
             }
-            host.source()
-                .prepare_for_input(&mut w.render.text, &event)
-                .whatever_context("Prepare X11 input")?;
-            use plico_renderer::NativeDragEvent as Drag;
-            let request = match &event {
-                UiEvent::NativeDrag(Drag::Hover(offer)) => Some((offer.id, false)),
-                UiEvent::NativeDrag(Drag::RequestDrop(offer)) => Some((offer.id, true)),
-                _ => None,
-            };
-            let received = if let UiEvent::NativeDrag(Drag::Drop { id, drop: Some(_) }) = &event {
-                Some(*id)
-            } else {
-                None
-            };
-            let r = if let (plico_window::InputStamp::ImeClient(client), UiEvent::Ime(edit)) =
-                (stamp, &event)
-            {
-                if !host
-                    .native_ime_state()
-                    .is_some_and(|s| s.client_id == client)
-                {
-                    continue;
-                }
-                host.dispatch_ime(edit.clone(), client)
-            } else {
-                host.dispatch(event)
+            let request = plico_window::drag::offer(&packet.event);
+            let received = plico_window::drag::received(&packet.event);
+            let Some(r) = packet.dispatch(host, &mut w.render.text)? else {
+                continue;
             };
             if let Some((id, dropped)) = request
                 && !drag::respond(
@@ -422,28 +398,16 @@ impl Driver for X11Loop {
     fn text(&mut self, key: Key) -> Option<&mut TextContext> {
         Some(&mut self.windows.get_mut(&key)?.render.text)
     }
-    fn events(&mut self, key: Key) -> Option<&mut plico_window::WindowEvents> {
+    fn events(&mut self, key: Key) -> Option<&mut WindowEvents> {
         Some(&mut self.windows.get_mut(&key)?.events)
-    }
-    fn supports_transparency(&self, key: Key) -> bool {
-        self.windows
-            .get(&key)
-            .is_some_and(|w| w.render.supports_transparency())
     }
     fn capture(&mut self, key: Key) -> Result<([u32; 2], Vec<u8>), String> {
         let w = self.windows.get_mut(&key).ok_or("Window unavailable")?;
         w.dirty = true;
         w.render.capture(w.metrics)
     }
-    fn raw_handle(&self, key: Key) -> Option<RawWindowHandle> {
-        Some(
-            self.windows
-                .get(&key)?
-                .surface
-                .window_handle()
-                .ok()?
-                .as_raw(),
-        )
+    fn surface_host(&self, key: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+        Some(self.windows.get(&key)?.surface.clone())
     }
     fn monitor_size(&self, key: Key) -> Option<[u32; 2]> {
         let m = self.monitor(self.windows.get(&key)?);

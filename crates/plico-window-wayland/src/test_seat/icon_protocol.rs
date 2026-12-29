@@ -49,8 +49,7 @@ requests!(Icon, |state, req, _init| {
 #[test]
 fn window_icons_are_set_before_commit_and_reapplied_on_recreation() {
     let (icon_events, observed) = mpsc::channel();
-    let (stop, running) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server, running| {
         advertise(&handle);
         advertise_icons(&handle);
         handle.insert_client(server, Arc::new(())).unwrap();
@@ -102,6 +101,5 @@ fn window_icons_are_set_before_commit_and_reapplied_on_recreation() {
             "{events:?}"
         );
     }
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }

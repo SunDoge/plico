@@ -3,8 +3,9 @@
 
 /// Which dimension the divider moves along.
 #[doc(hidden)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SplitAxis {
+    #[default]
     Horizontal,
     Vertical,
 }

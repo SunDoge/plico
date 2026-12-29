@@ -3,6 +3,7 @@ use crate::paint::prepared::{MatchingFillPrefix, PreparedCommands};
 use kurbo::Rect;
 
 mod clip_edit;
+mod spatial;
 
 /// Conservative locality contract shared by flattened commands and fragments.
 /// Additive source pixels affect only their own coverage, like source-over.
@@ -148,21 +149,14 @@ mod tests {
 
 /// A bounded, non-overlapping set of conservative physical-pixel damage rects.
 /// Full damage has no finite rectangle list; use [`Self::is_full`] first.
-#[derive(Debug)]
+#[derive(Debug, plico::Defaults)]
 pub struct DamageRects {
     full: bool,
     rects: Vec<Rect>,
+    #[initial(1)]
     limit: usize,
 }
-impl Default for DamageRects {
-    fn default() -> Self {
-        Self {
-            full: false,
-            rects: Vec::new(),
-            limit: 1,
-        }
-    }
-}
+
 impl DamageRects {
     const MAX_RECTS: usize = 8;
 
@@ -257,13 +251,12 @@ impl DamageRects {
             self.add_with_merge(DamageRegion::Rect(a.union(b)), merge_touching);
         }
     }
-    /// Whether the complete target must be redrawn.
-    pub fn is_full(&self) -> bool {
-        self.full
-    }
-    /// Disjoint rectangles, rounded/clamped by the tracker to its target.
-    pub fn rects(&self) -> &[Rect] {
-        &self.rects
+    plico::field_getters! {
+        (&self);
+        /// Whether the complete target must be redrawn.
+        is_full: bool => self.full,
+        /// Disjoint rectangles, rounded/clamped by the tracker to its target.
+        rects: &[Rect] => &self.rects,
     }
     /// Conservative bounding damage, retaining the original single-rect API.
     pub fn bounding_region(&self) -> DamageRegion {
@@ -304,6 +297,7 @@ impl DamageRects {
 /// Call [`Self::invalidate`] after any failed draw/submission or content loss.
 #[derive(Default)]
 pub struct SceneDamageTracker {
+    spatial: spatial::SpatialIndex,
     unchanged_backdrop_inputs: Vec<usize>,
     regions: DamageRects,
     previous: Option<PreparedCommands>,
@@ -325,22 +319,6 @@ impl DamageRegion {
             (Self::Empty, r) | (r, Self::Empty) => r,
             (Self::Rect(a), Self::Rect(b)) => Self::Rect(a.union(b)),
         }
-    }
-}
-fn same_damage_command(a: &crate::PaintCommand, b: &crate::PaintCommand) -> bool {
-    use crate::PaintCommand;
-    match (a, b) {
-        (
-            PaintCommand::Fragment {
-                scene: a,
-                transform: ta,
-            },
-            PaintCommand::Fragment {
-                scene: b,
-                transform: tb,
-            },
-        ) if ta == tb && a.shares_commands_with(b) => true,
-        _ => a == b,
     }
 }
 
@@ -368,14 +346,14 @@ impl ShiftedCommands {
             + previous
                 .iter_from(leading)
                 .zip(current.iter_from(leading))
-                .take_while(|(a, b)| same_damage_command(a, b))
+                .take_while(|(a, b)| a.matches_retained(b))
                 .count();
         let suffix = (1..=limit - prefix)
             .take_while(|&offset| {
-                same_damage_command(
-                    previous.get(old_count - offset).unwrap(),
-                    current.get(current_count - offset).unwrap(),
-                )
+                previous
+                    .get(old_count - offset)
+                    .unwrap()
+                    .matches_retained(current.get(current_count - offset).unwrap())
             })
             .count();
         (suffix != 0).then_some(Self {
@@ -643,6 +621,19 @@ impl SceneDamageTracker {
             .into_iter()
             .flat_map(|old| commands.shared_damage_projections(old))
             .peekable();
+        // A deletion may not leave any changed command in the current stream.
+        // Only reuse covers in the matched suffix, never the unchanged prefix.
+        let mut stable_suffix = match &shifted {
+            Some(edit) => edit.current_end,
+            None if self
+                .previous
+                .as_ref()
+                .is_some_and(|old| old.len() == commands.len()) =>
+            {
+                0
+            }
+            None => commands.len(),
+        };
         let mut changes = 0;
         let mut pending = commands.iter_from(unchanged_fills).enumerate();
         while let Some((offset, command)) = pending.next() {
@@ -701,7 +692,7 @@ impl SceneDamageTracker {
                 .filter(|r| finite(*r))
                 .map(|r| DamageRegion::Rect(r.inflate(1., 1.)).for_surface(width, height));
             let old_command = old_index.and_then(|index| self.previous.as_ref()?.get(index));
-            let same_command = old_command.is_some_and(|old| same_damage_command(old, command));
+            let same_command = old_command.is_some_and(|old| old.matches_retained(command));
             if let Some(edit) = &mut clip_edit
                 && !edit.observe(command, old_command.filter(|_| !same_command))
             {
@@ -821,6 +812,7 @@ impl SceneDamageTracker {
             }
             let changed = !same_command || old_bounds != Some(bounds);
             if changed {
+                stable_suffix = stable_suffix.max(index + 1);
                 let before = trace.then(|| coverage(&self.regions));
                 changes += 1;
                 self.regions.add(bounds);
@@ -889,6 +881,17 @@ impl SceneDamageTracker {
                 clip_strip = true;
             }
         }
+        // Readers may sample changed pixels before a later cover obscures them.
+        if !dependencies.is_empty() || clip_strip {
+            stable_suffix = commands.len();
+        }
+        self.spatial.build(
+            commands,
+            &self.bounds,
+            unchanged_fills,
+            stable_suffix,
+            &mut self.regions,
+        );
         let retained = retained_backdrops(&self.unchanged_backdrop_inputs);
         if !retained.is_empty() {
             dependencies.retain(|&(index, _, _)| retained.binary_search(&index).is_err());
@@ -902,10 +905,7 @@ impl SceneDamageTracker {
                 break;
             }
             let before = self.regions.coverage(width, height);
-            self.expand_to_whole_command_bounds(
-                commands.iter_from(unchanged_fills),
-                unchanged_fills,
-            );
+            self.spatial.expand(&mut self.regions);
             let after_atomic = trace.then(|| coverage(&self.regions));
             if let Some(after_atomic) = after_atomic {
                 atomic_coverage += after_atomic - before;
@@ -958,62 +958,6 @@ impl SceneDamageTracker {
         self.previous = Some(commands.clone());
         self.size = Some((width, height));
         self.regions.bounding_region().for_surface(width, height)
-    }
-
-    /// Do not let the outer damage clip cut through text or stroked AA geometry.
-    /// Retained fragments are atomic here: expand to their complete bounds so
-    /// nested text/strokes are not cut by the outer damage clip. Plain fills
-    /// keep their original damage; unknown bounds may reach Full.
-    fn expand_to_whole_command_bounds<'a>(
-        &mut self,
-        commands: impl Iterator<Item = &'a crate::PaintCommand> + Clone,
-        fill_prefix: usize,
-    ) {
-        use crate::PaintCommand;
-        let mut index = 0;
-        while index < self.regions.rects.len() {
-            let damage = self.regions.rects[index];
-            let mut expanded = false;
-            for (command, bounds) in commands.clone().zip(&self.bounds[fill_prefix..]) {
-                // Local replay runs contain no atomic text or stroke coverage
-                // that can be split by the outer damage scissor.
-                if let PaintCommand::Fragment { scene, .. } = command
-                    && scene.is_local_replay_run()
-                {
-                    continue;
-                }
-                if !matches!(
-                    command,
-                    PaintCommand::Paragraph { .. }
-                        | PaintCommand::MovingParagraph { .. }
-                        | PaintCommand::Fragment { .. }
-                        | PaintCommand::Stroke { .. }
-                        | PaintCommand::GlyphRun { .. }
-                ) {
-                    continue;
-                }
-                match *bounds {
-                    DamageRegion::Full => {
-                        self.regions.add(DamageRegion::Full);
-                        return;
-                    }
-                    DamageRegion::Rect(bounds)
-                        if damage.intersect(bounds).area() > 0.
-                            && damage.union(bounds) != damage =>
-                    {
-                        self.regions.add(DamageRegion::Rect(bounds));
-                        expanded = true;
-                        break;
-                    }
-                    DamageRegion::Empty | DamageRegion::Rect(_) => {}
-                }
-            }
-            if expanded {
-                index = 0;
-            } else {
-                index += 1;
-            }
-        }
     }
 }
 fn finite(r: Rect) -> bool {
@@ -1100,14 +1044,11 @@ mod tracker_tests {
         for compose in [peniko::Compose::Plus, peniko::Compose::PlusLighter] {
             let make = |x| {
                 let mut layer = Scene::new();
-                layer.push_layer(
-                    compose,
-                    0.5,
-                    Affine::IDENTITY,
+                layer.push_clipped_layer(
+                    crate::Layer::new(0.5).blend(compose),
                     &Rect::new(0., 0., 40., 40.),
-                    None,
                 );
-                layer.append_scene(scene(x), Affine::IDENTITY);
+                layer.append(scene(x));
                 layer.pop_layer();
                 layer
             };
@@ -1119,21 +1060,18 @@ mod tracker_tests {
                 tracker.update(&first, 100, 100, bounds),
                 DamageRegion::Empty
             );
-            assert!(matches!(
+            std::assert_matches!(
                 tracker.update(&make(12.), 100, 100, bounds),
                 DamageRegion::Rect(_)
-            ));
+            );
             let mut fragment = Scene::new();
             fragment.append_cached_scene(first, Affine::IDENTITY);
             assert!(!fragment.has_nonlocal_effects());
         }
         let mut multiply = Scene::new();
-        multiply.push_layer(
-            peniko::Mix::Multiply,
-            1.,
-            Affine::IDENTITY,
+        multiply.push_clipped_layer(
+            crate::Layer::new(1.).blend(peniko::Mix::Multiply),
             &Rect::new(0., 0., 40., 40.),
-            None,
         );
         multiply.pop_layer();
         assert!(multiply.has_nonlocal_effects());
@@ -1150,15 +1088,9 @@ mod tracker_tests {
     fn resized_and_filtered_frames_invalidate_including_filter_removal() {
         let mut tracker = SceneDamageTracker::default();
         let mut s = scene(10.);
-        s.push_layer(
-            peniko::BlendMode::default(),
-            1.,
-            Affine::IDENTITY,
+        s.push_clipped_layer(
+            crate::Layer::new(1.).blur(crate::filter::GaussianBlur::new(1.)),
             &Rect::new(10., 10., 20., 20.),
-            Some(crate::filter::GaussianBlur {
-                sigma: 1.,
-                edge: crate::filter::BlurEdge::Transparent,
-            }),
         );
         s.pop_layer();
         assert_eq!(tracker.update(&s, 100, 100, bounds), DamageRegion::Full);
@@ -1174,15 +1106,9 @@ mod tracker_tests {
     #[test]
     fn nested_nonlocal_effects_invalidate_unchanged_frames_and_removal() {
         let mut filtered = Scene::new();
-        filtered.push_layer(
-            peniko::BlendMode::default(),
-            1.,
-            Affine::IDENTITY,
+        filtered.push_clipped_layer(
+            crate::Layer::new(1.).blur(crate::filter::GaussianBlur::new(1.)),
             &Rect::new(0., 0., 10., 10.),
-            Some(crate::filter::GaussianBlur {
-                sigma: 1.,
-                edge: crate::filter::BlurEdge::Transparent,
-            }),
         );
         filtered.pop_layer();
         let mut inner = Scene::new();
@@ -1210,16 +1136,7 @@ mod tracker_tests {
     #[test]
     fn aa_commands_expand_partial_intersections_but_plain_fills_do_not() {
         let paragraph = PaintCommand::Paragraph {
-            request: std::sync::Arc::new(
-                crate::paragraph::request_from_paint(
-                    &crate::style::Paint {
-                        text: Some("AA text".into()),
-                        ..Default::default()
-                    },
-                    None,
-                )
-                .unwrap(),
-            ),
+            request: std::sync::Arc::new(crate::testing::plain_paragraph("AA text", 16., None)),
             transform: Affine::IDENTITY,
         };
         let mut stroked = Scene::new();
@@ -1229,41 +1146,99 @@ mod tracker_tests {
             &Rect::new(0., 0., 60., 60.),
         );
         let stroke = stroked.commands[0].clone();
-        for command in [paragraph, stroke] {
-            let mut tracker = SceneDamageTracker {
-                bounds: vec![DamageRegion::Rect(Rect::new(0., 0., 60., 60.))],
-                ..Default::default()
+        let fill = scene(0.).commands[0].clone();
+        for (command, atomic) in [(paragraph, true), (stroke, true), (fill, false)] {
+            let mut source = Scene::new();
+            source.commands.push(command);
+            let mut spatial = spatial::SpatialIndex::default();
+            let ink = DamageRegion::Rect(Rect::new(0., 0., 60., 60.));
+            let damage = DamageRegion::Rect(Rect::new(10., 10., 20., 20.));
+            let mut regions = DamageRects::default();
+            regions.add(damage);
+            spatial.build(&PreparedCommands::from(&source), &[ink], 0, 1, &mut regions);
+            spatial.expand(&mut regions);
+            assert_eq!(regions.bounding_region(), if atomic { ink } else { damage });
+        }
+    }
+
+    #[test]
+    fn unchanged_cover_hides_movement_and_deletion_until_revealed() {
+        let covered = |x: Option<f64>| {
+            let mut frame = x.map_or_else(Scene::new, scene);
+            frame.fill_shape(Color::WHITE, &Rect::new(0., 0., 60., 60.));
+            frame
+        };
+        let mut tracker = SceneDamageTracker::default();
+        let mut update = |frame: Scene| tracker.update(&frame, 100, 100, bounds);
+        assert_eq!(update(covered(Some(5.))), DamageRegion::Full);
+        assert_eq!(update(covered(Some(20.))), DamageRegion::Empty);
+        assert_eq!(update(covered(None)), DamageRegion::Empty);
+        assert_eq!(update(covered(Some(30.))), DamageRegion::Empty);
+        assert_ne!(update(scene(30.)), DamageRegion::Empty);
+    }
+
+    #[test]
+    fn occlusion_discards_only_covered_scissors_across_blocks() {
+        let frame = |x| {
+            let mut frame = scene(x);
+            frame.fill_shape(Color::BLACK, &Rect::new(x + 100., 10., x + 110., 20.));
+            for i in 0..34 {
+                let left = 200. + (i * 5) as f64;
+                frame.fill_shape(Color::WHITE, &Rect::new(left, 0., left + 4., 4.));
+            }
+            frame.fill_shape(Color::WHITE, &Rect::new(0., 0., 60., 60.));
+            frame
+        };
+        let mut tracker = SceneDamageTracker::default();
+        tracker.set_multi_rect_damage(true);
+        tracker.update(&frame(5.), 400, 100, bounds);
+        let dirty = tracker.update(&frame(6.), 400, 100, bounds);
+        let mut exposed = SceneDamageTracker::default();
+        exposed.update(&scene(105.), 400, 100, bounds);
+        assert_eq!(dirty, exposed.update(&scene(106.), 400, 100, bounds));
+    }
+
+    #[test]
+    fn keep_exposed_edges_and_nonopaque_or_clipped_changes() {
+        for mode in 0..5 {
+            let frame = |x| {
+                let mut frame = scene(x);
+                let r = Rect::new(0., 0., 60., 60.);
+                match mode {
+                    0 => frame.fill_shape(Color::from_rgba8(255, 255, 255, 254), &r),
+                    1 => {
+                        frame.push_clip(&Rect::new(0., 0., 4., 4.));
+                        frame.fill_shape(Color::WHITE, &r);
+                        frame.pop_layer();
+                    }
+                    2 => {
+                        frame.push_layer(0.5);
+                        frame.fill_shape(Color::WHITE, &r);
+                        frame.pop_layer();
+                    }
+                    3 => frame.fill_shape(Color::WHITE, &Rect::new(4., 0., 60., 60.)),
+                    _ => {
+                        frame.fill_shape(Color::WHITE, &r);
+                        frame.fill_shape(Color::BLACK, &Rect::new(x, 10., x + 10., 20.));
+                    }
+                }
+                frame
             };
-            tracker
-                .regions
-                .add(DamageRegion::Rect(Rect::new(10., 10., 20., 20.)));
-            tracker.expand_to_whole_command_bounds([command].iter(), 0);
-            assert_eq!(
-                tracker.regions.bounding_region(),
-                DamageRegion::Rect(Rect::new(0., 0., 60., 60.))
+            let mut t = SceneDamageTracker::default();
+            t.update(&frame(5.), 100, 100, bounds);
+            assert_ne!(
+                t.update(&frame(10.), 100, 100, bounds),
+                DamageRegion::Empty,
+                "mode {mode}"
             );
         }
-
-        let fill = scene(0.).commands[0].clone();
-        let mut tracker = SceneDamageTracker {
-            bounds: vec![DamageRegion::Rect(Rect::new(0., 0., 60., 60.))],
-            ..Default::default()
-        };
-        tracker
-            .regions
-            .add(DamageRegion::Rect(Rect::new(10., 10., 20., 20.)));
-        tracker.expand_to_whole_command_bounds([fill].iter(), 0);
-        assert_eq!(
-            tracker.regions.bounding_region(),
-            DamageRegion::Rect(Rect::new(10., 10., 20., 20.))
-        );
     }
 
     #[test]
     fn root_fill_prefix_is_used_only_with_its_exact_damage_history() {
         let frame = |root, moving| {
             let mut result = scene(root);
-            result.append_scene(scene(moving), Affine::IDENTITY);
+            result.append(scene(moving));
             result
         };
         let first = frame(0., 20.);
@@ -1299,13 +1274,18 @@ mod tracker_tests {
         let rect = Rect::new(0., 0., 20., 20.);
         panel.push_clip(&rect);
         for _ in 0..128 {
-            panel.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 1., 2.);
+            panel.draw_box_shadow(
+                Affine::IDENTITY,
+                rect,
+                Color::BLACK,
+                crate::ShadowProfile::new(1., 2.),
+            );
         }
         panel.pop_layer();
         let frame = |x| {
             let mut root = Scene::new();
             root.append_cached_scene(panel.clone(), Affine::translate((12., 6.)));
-            root.append_scene(scene(x), Affine::IDENTITY);
+            root.append(scene(x));
             root
         };
         let mut tracker = SceneDamageTracker::default();
@@ -1361,19 +1341,13 @@ mod tracker_tests {
 
     #[test]
     fn deleting_a_command_inside_a_shifted_suffix_damages_the_open_group() {
-        use crate::filter::{BlurEdge, GaussianBlur};
+        use crate::filter::GaussianBlur;
 
         let frame = |include_first: bool| {
             let mut frame = Scene::new();
-            frame.push_layer(
-                peniko::BlendMode::default(),
-                1.,
-                Affine::IDENTITY,
+            frame.push_clipped_layer(
+                crate::Layer::new(1.).blur(GaussianBlur::new(2.)),
                 &Rect::new(5., 5., 55., 55.),
-                Some(GaussianBlur {
-                    sigma: 2.,
-                    edge: BlurEdge::Transparent,
-                }),
             );
             for x in [10., 23.].into_iter().skip(usize::from(!include_first)) {
                 frame.fill_shape(Color::WHITE, &Rect::new(x, 12., x + 4., 16.));

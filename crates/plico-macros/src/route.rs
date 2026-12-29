@@ -117,116 +117,33 @@ mod tests {
     use syn::parse_quote;
     #[test]
     fn rejects_ambiguous_or_unsupported_routes() {
-        let cases: Vec<(DeriveInput, &str)> = vec![
+        let reject = |input, expected| crate::assert_rejected(expand(input), expected);
+        reject(parse_quote! { struct Page; }, "requires an enum");
+        reject(parse_quote! { enum Page<T> { Home } }, "generic");
+        reject(
+            parse_quote! { #[route(label = "x")] enum Page { A } },
+            "on variants",
+        );
+
+        // Exercise the same enum with a different set of variants each time.
+        for (variants, expected) in [
+            (quote! {}, "at least one variant"),
+            (quote! { Project(u32) }, "fieldless"),
+            (quote! { Project { id: u32 } }, "fieldless"),
             (
-                parse_quote!(
-                    struct Page;
-                ),
-                "requires an enum",
-            ),
-            (
-                parse_quote!(
-                    enum Page {}
-                ),
-                "at least one variant",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        Project(u32),
-                    }
-                ),
-                "fieldless",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        Project { id: u32 },
-                    }
-                ),
-                "fieldless",
-            ),
-            (
-                parse_quote!(
-                    enum Page<T> {
-                        Home,
-                    }
-                ),
-                "generic",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        #[route(id = "x")]
-                        A,
-                        #[route(id = "x")]
-                        B,
-                    }
-                ),
+                quote! { #[route(id = "x")] A, #[route(id = "x")] B },
                 "unique",
             ),
+            (quote! { A, #[route(id = "A")] B }, "unique"),
+            (quote! { #[route(id = " ")] A }, "empty"),
+            (quote! { #[route(label = "a", label = "b")] A }, "duplicate"),
             (
-                parse_quote!(
-                    enum Page {
-                        A,
-                        #[route(id = "A")]
-                        B,
-                    }
-                ),
-                "unique",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        #[route(id = " ")]
-                        A,
-                    }
-                ),
-                "empty",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        #[route(label = "a", label = "b")]
-                        A,
-                    }
-                ),
+                quote! { #[route(id = "a")] #[route(id = "b")] A },
                 "duplicate",
             ),
-            (
-                parse_quote!(
-                    enum Page {
-                        #[route(id = "a")]
-                        #[route(id = "b")]
-                        A,
-                    }
-                ),
-                "duplicate",
-            ),
-            (
-                parse_quote!(
-                    enum Page {
-                        #[route(path = "/")]
-                        A,
-                    }
-                ),
-                "expected id",
-            ),
-            (
-                parse_quote!(
-                    #[route(label = "x")]
-                    enum Page {
-                        A,
-                    }
-                ),
-                "on variants",
-            ),
-        ];
-        for (input, expected) in cases {
-            assert!(
-                expand(input).unwrap_err().to_string().contains(expected),
-                "{expected}"
-            );
+            (quote! { #[route(path = "/")] A }, "expected id"),
+        ] {
+            reject(parse_quote! { enum Page { #variants } }, expected);
         }
     }
 }

@@ -1,9 +1,7 @@
-use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Duration};
+use std::{cell::RefCell, marker::PhantomData, rc::Rc};
 
+use crate::widget::prelude::*;
 use plico::KeyEvent;
-use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
-
-use crate::{AccessCx, BoxStyle, DirtyFlags, EventCx, EventResult, Widget, WidgetSpec};
 
 pub(super) trait CollectionNavigation: Default + 'static {
     fn key_down(&mut self, event: &KeyEvent, now: Duration) -> bool;
@@ -54,16 +52,13 @@ impl<C: CollectionNavigation> WidgetSpec for CollectionSurface<C> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = widget.style.update(self.style);
-        if crate::widget::update_fields!(widget, self, role, label) {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_fields!(widget, self, ACCESS => role, label);
         (dirty, Rc::clone(&widget.controller))
     }
 }
 
 impl<C: CollectionNavigation> Widget for CollectionWidget<C> {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-    crate::widget::impl_paint_children!(style);
+    crate::widget::impl_taffy_box_style!(Column, paint);
 
     crate::widget::capabilities!(focusable = true, interactive = true);
 
@@ -78,7 +73,6 @@ impl<C: CollectionNavigation> Widget for CollectionWidget<C> {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = self.role;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(self.role, &self.label);
     }
 }

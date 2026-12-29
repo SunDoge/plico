@@ -174,32 +174,8 @@ impl RichTextEditor {
                 )
             }),
             UiEvent::Paste(text) => self.edit(|editor| editor.document.insert_text(text)),
-            UiEvent::Ime(
-                ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. },
-            ) => {
-                let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
-                let scalar = |byte: usize| {
-                    text[..text.floor_char_boundary(byte.min(text.len()))]
-                        .chars()
-                        .count()
-                };
-                self.composition = Composition {
-                    text: text.clone(),
-                    anchor: scalar(anchor),
-                    cursor: scalar(head),
-                    decorations: if let UiEvent::Ime(ImeEvent::StyledPreedit { spans, .. }) = event
-                    {
-                        spans
-                            .iter()
-                            .filter(|span| span.valid_for(text))
-                            .map(|span| {
-                                (scalar(span.range.start)..scalar(span.range.end), span.style)
-                            })
-                            .collect()
-                    } else {
-                        Vec::new()
-                    },
-                };
+            UiEvent::Ime(ime @ (ImeEvent::Preedit { .. } | ImeEvent::StyledPreedit { .. })) => {
+                self.composition.update(ime, |s| s.chars().count());
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
@@ -256,16 +232,13 @@ impl RichTextEditor {
                     [caret; 2],
                     before_bytes.saturating_add(*after_bytes).max(2048),
                 );
-                let mut start = context.endpoints[1].saturating_sub(*before_bytes);
-                let mut end = context.endpoints[1]
-                    .saturating_add(*after_bytes)
-                    .min(context.text.len());
-                while !context.text.is_char_boundary(start) {
-                    start -= 1;
-                }
-                while !context.text.is_char_boundary(end) {
-                    end += 1;
-                }
+                let cursor = context.endpoints[1];
+                let start = context
+                    .text
+                    .floor_char_boundary(cursor.saturating_sub(*before_bytes));
+                let end = context
+                    .text
+                    .ceil_char_boundary(cursor.saturating_add(*after_bytes));
                 let range = context.start + context.text[..start].chars().count()
                     ..context.start + context.text[..end].chars().count();
                 self.edit(|editor| editor.document.replace_range(range, ""))
@@ -591,20 +564,16 @@ impl RichTextEditor {
     fn edit_key(
         &mut self,
         key: &KeyEvent,
-        text: &crate::richtext::Text,
-        range: std::ops::Range<usize>,
+        text: &Text,
+        range: Range<usize>,
         caret: usize,
     ) -> Option<WidgetEventResult> {
         let primary = key.modifiers.primary_shortcut();
         let extend = key.modifiers.shift();
         if key.matches_standard_shortcut(StandardShortcut::Cut) && !range.is_empty() {
-            return Some(
-                if self.cut(&text.slice(range.clone()), range).value_changed() {
-                    WidgetEventResult::value_changed_consuming_key_text().with_selection_changed()
-                } else {
-                    WidgetEventResult::handled_consuming_key_text()
-                },
-            );
+            return Some(edit_key_result(
+                self.cut(&text.slice(range.clone()), range).value_changed(),
+            ));
         }
         let match_style = primary && extend && key.key_without_modifiers.eq_ignore_ascii_case("v");
         if match_style || key.matches_standard_shortcut(StandardShortcut::Paste) {
@@ -649,11 +618,7 @@ impl RichTextEditor {
                     editor.document.undo()
                 }
             });
-            return Some(if result.value_changed() {
-                WidgetEventResult::value_changed_consuming_key_text().with_selection_changed()
-            } else {
-                WidgetEventResult::handled_consuming_key_text()
-            });
+            return Some(edit_key_result(result.value_changed()));
         }
         let navigation_key = key.key.as_str();
         let style = text.paragraph_style_at(caret);
@@ -693,20 +658,14 @@ impl RichTextEditor {
             return Some(self.edit(|editor| editor.document.replace_range(next, "")));
         }
         if navigation_key == "Enter" && key.modifiers.is_empty() {
-            return Some(
-                if self
-                    .edit(|editor| {
-                        editor
-                            .document
-                            .insert_paragraph_break(editor.markdown_shortcuts)
-                    })
-                    .value_changed()
-                {
-                    WidgetEventResult::value_changed_consuming_key_text().with_selection_changed()
-                } else {
-                    WidgetEventResult::handled_consuming_key_text()
-                },
-            );
+            return Some(edit_key_result(
+                self.edit(|editor| {
+                    editor
+                        .document
+                        .insert_paragraph_break(editor.markdown_shortcuts)
+                })
+                .value_changed(),
+            ));
         }
         None
     }
@@ -748,12 +707,7 @@ impl RichTextEditor {
         Some(document.revision() != revision)
     }
 
-    fn horizontal(
-        &self,
-        text: &crate::richtext::Text,
-        caret: usize,
-        forward: bool,
-    ) -> Option<(usize, Affinity)> {
+    fn horizontal(&self, text: &Text, caret: usize, forward: bool) -> Option<(usize, Affinity)> {
         let (index, start, _) = text.locate(caret);
         if let Some(shaped) = self.shaped(index) {
             let cursor = shaped.cursor(caret - start, self.affinity);
@@ -772,7 +726,7 @@ impl RichTextEditor {
         ))
     }
 
-    fn grapheme_boundary(text: &crate::richtext::Text, caret: usize, forward: bool) -> usize {
+    fn grapheme_boundary(text: &Text, caret: usize, forward: bool) -> usize {
         let (_, start, paragraph) = text.locate(caret);
         let line: String = paragraph.runs.iter().map(|run| run.text.as_str()).collect();
         let byte = byte_at(&line, caret - start);
@@ -796,7 +750,7 @@ impl RichTextEditor {
         )
     }
 
-    fn word_boundary(&self, text: &crate::richtext::Text, caret: usize, forward: bool) -> usize {
+    fn word_boundary(&self, text: &Text, caret: usize, forward: bool) -> usize {
         let (index, start, _) = text.locate(caret);
         if let Some(shaped) = self.shaped(index) {
             let cursor = shaped.cursor(caret - start, self.affinity);
@@ -924,7 +878,7 @@ impl RichTextEditor {
 
     fn vertical(
         &mut self,
-        text: &crate::richtext::Text,
+        text: &Text,
         caret: usize,
         affinity: Affinity,
         lines: isize,
@@ -1025,7 +979,7 @@ struct Surrounding {
     start: usize,
 }
 
-fn surrounding(text: &crate::richtext::Text, selection: [usize; 2], context: usize) -> Surrounding {
+fn surrounding(text: &Text, selection: [usize; 2], context: usize) -> Surrounding {
     let range = ordered(selection);
     let start = range.start.saturating_sub(context);
     let end = range.end.saturating_add(context).min(text.len());
@@ -1035,5 +989,13 @@ fn surrounding(text: &crate::richtext::Text, selection: [usize; 2], context: usi
         text,
         endpoints,
         start,
+    }
+}
+
+fn edit_key_result(changed: bool) -> WidgetEventResult {
+    if changed {
+        WidgetEventResult::value_changed_consuming_key_text().with_selection_changed()
+    } else {
+        WidgetEventResult::handled_consuming_key_text()
     }
 }

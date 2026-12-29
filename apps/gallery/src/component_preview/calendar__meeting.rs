@@ -31,12 +31,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             calendar(&mut state.date).show(ui);
             column().gap(12.).show(ui, |ui| {
                 form().show(ui, |ui| {
-                    field("Time").show(ui, |ui| {
-                        time_input("Meeting", &mut state.time).show(ui);
-                    });
-                    field("Tint").show(ui, |ui| {
-                        color_well("Meeting tint", &mut state.tint).show(ui);
-                    });
+                    field("Time").child(time_input("Meeting", &mut state.time)).show(ui);
+                    field("Tint").child(color_well("Meeting tint", &mut state.tint)).show(ui);
                     field("Due").show(ui, |ui| {
                         let label = format!(
                             "{} {}",

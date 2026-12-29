@@ -1,8 +1,4 @@
-use std::time::Duration;
-
-use plico::VirtualClock;
-use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext};
-use plico_tree::prelude::*;
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Demo {
@@ -15,34 +11,24 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         column().align(Align::Start).show(ui, |ui| {
-            column()
-                .opacity(if self.fade { 0.2 } else { 1. })
-                .show_animated(
-                    ui,
-                    Animation::tween(Duration::from_millis(200), Easing::Linear),
-                    |ui| {
-                        text_fmt(format_args!("Count {}", self.count)).show(ui);
-                    },
-                );
-            if button("Increment").show(ui).clicked() {
-                self.count += 1;
-                ui.request_rebuild();
-            }
+            column().opacity(if self.fade { 0.2 } else { 1. }).show_animated(
+                ui,
+                Animation::tween(Duration::from_millis(200), Easing::Linear),
+                |ui| {
+                    text_fmt(format_args!("Count {}", self.count)).show(ui);
+                },
+            );
+            button("Increment").on_click(|| self.count += 1).show(ui);
         });
-        if self.logical_animation && ui.now() < Duration::from_millis(100) {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(self.logical_animation && ui.now() < Duration::from_millis(100));
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
+        Theme::from_dark(self.dark)
     }
 
     fn poll_updates(&mut self) -> bool {
@@ -73,22 +59,13 @@ fn sample(
 }
 
 fn root_fragment(scene: &Scene) -> &Scene {
-    scene
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            PaintCommand::Fragment { scene, .. } => Some(scene),
-            _ => None,
-        })
-        .unwrap()
+    scene.fragments().next().expect("expected a root fragment")
 }
 
 fn count_label(source: &mut TreeSource<Demo>, value: usize) -> [f32; 4] {
-    let label = format!("Count {value}");
     source
         .semantics()
-        .node_by_role(SemanticRole::Label, &label, None)
-        .unwrap()
+        .expect_node(SemanticRole::Label, &format!("Count {value}"))
         .bounds
 }
 

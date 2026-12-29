@@ -37,11 +37,10 @@ impl Type {
             Self::HeadlineSmall => (24.0, 32.0, 400),
             Self::TitleLarge => (22.0, 28.0, 400),
             Self::TitleMedium => (16.0, 24.0, 500),
-            Self::TitleSmall => (14.0, 20.0, 500),
+            Self::TitleSmall | Self::LabelLarge => (14.0, 20.0, 500),
             Self::BodyLarge => (16.0, 24.0, 400),
             Self::BodyMedium => (14.0, 20.0, 400),
             Self::BodySmall => (12.0, 16.0, 400),
-            Self::LabelLarge => (14.0, 20.0, 500),
             Self::LabelMedium => (12.0, 16.0, 500),
             Self::LabelSmall => (11.0, 16.0, 500),
         };

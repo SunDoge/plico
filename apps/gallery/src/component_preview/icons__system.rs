@@ -5,7 +5,7 @@ use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    row().gap(18.).align(Align::Center).show(ui, |ui| {
+    control_row(18.).show(ui, |ui| {
         symbol(
             ui,
             "folder",

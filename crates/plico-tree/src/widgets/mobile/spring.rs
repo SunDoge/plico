@@ -4,13 +4,23 @@ use plico_renderer::{
     PointerButton, PointerEvent, PointerPhase, PointerType, platform::event::PointerId,
 };
 
+use super::super::axis::Axis;
 use crate::EventResult;
 
+/// A drag and its settling spring share the pointer velocity. Keeping them
+/// together prevents the spring from advancing while the finger owns the axis.
 #[derive(Default)]
 pub(super) struct DragSpring {
     pub position: f32,
     pub velocity: f32,
     pub last_time: Option<Duration>,
+    pointer: Option<PointerId>,
+    pub dragging: bool,
+    locked: bool,
+    start: (f32, f32),
+    pub start_position: f32,
+    last_along: f32,
+    last_move: Option<Duration>,
 }
 
 impl DragSpring {
@@ -24,7 +34,7 @@ impl DragSpring {
         }
     }
 
-    pub(super) fn start_settle(&mut self, now: Duration, velocity: f32) {
+    fn start_settle(&mut self, now: Duration, velocity: f32) {
         self.velocity = velocity;
         self.last_time = Some(now);
     }
@@ -39,10 +49,9 @@ impl DragSpring {
         [stiffness, damping]: [f32; 2],
         now: Duration,
         target: f32,
-        dragging: bool,
         reduce_motion: bool,
     ) -> bool {
-        if dragging {
+        if self.dragging {
             self.last_time = Some(now);
             return false;
         }
@@ -69,21 +78,11 @@ impl DragSpring {
     }
 }
 
-/// Pointer tracking and velocity sampling shared by the mobile controls.
-#[derive(Default)]
-pub(super) struct AxisDrag {
-    pub pointer: Option<PointerId>,
-    pub dragging: bool,
-    pub locked: bool,
-    pub start: [f32; 2],
-    pub start_position: f32,
-    last_along: f32,
-    last_move: Option<Duration>,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DragMode {
     Horizontal,
+    /// Wheel pickers own the vertical axis immediately, including tap releases.
+    Wheel,
     /// Leave taps to the row content until horizontal motion wins.
     SwipeRow,
     /// A vertical sheet yields to its children until it crosses the grab threshold.
@@ -91,12 +90,13 @@ pub(super) enum DragMode {
 }
 
 impl DragMode {
-    fn along(self, event: &PointerEvent) -> f32 {
-        if self == Self::Sheet {
-            event.position.y as f32
-        } else {
-            event.position.x as f32
-        }
+    pub(super) fn axis(self) -> Axis {
+        Axis::from_vertical(matches!(self, Self::Sheet | Self::Wheel))
+    }
+
+    fn coordinates(self, event: &PointerEvent) -> (f32, f32) {
+        self.axis()
+            .orient(event.position.x as f32, event.position.y as f32)
     }
 }
 
@@ -108,45 +108,31 @@ pub(super) enum DragStep {
     Respond(EventResult),
 }
 
-pub(super) fn primary_or_touch(event: &PointerEvent) -> bool {
+fn primary_or_touch(event: &PointerEvent) -> bool {
     event.button == Some(PointerButton::Primary)
         || event.properties.pointer_type == PointerType::Touch
 }
 
-impl AxisDrag {
-    pub(super) fn begin(
-        &mut self,
-        event: &PointerEvent,
-        now: Duration,
-        spring: &mut DragSpring,
-        along: f32,
-        dragging: bool,
-    ) {
-        *self = Self {
-            pointer: Some(event.properties.id),
-            dragging,
-            locked: false,
-            start: [event.position.x as f32, event.position.y as f32],
-            start_position: spring.position,
-            last_along: along,
-            last_move: Some(now),
-        };
-        spring.velocity = 0.;
+impl DragSpring {
+    fn begin(&mut self, event: &PointerEvent, now: Duration, mode: DragMode, dragging: bool) {
+        self.pointer = Some(event.properties.id);
+        self.dragging = dragging;
+        self.locked = dragging && mode == DragMode::Wheel;
+        self.start = mode.coordinates(event);
+        self.start_position = self.position;
+        self.last_along = self.start.1;
+        self.last_move = Some(now);
+        self.velocity = 0.;
     }
 
-    pub(super) fn observe_down(
-        &mut self,
-        event: &PointerEvent,
-        now: Duration,
-        spring: &mut DragSpring,
-        mode: DragMode,
-    ) {
-        let busy = match mode {
-            DragMode::Horizontal | DragMode::Sheet => self.dragging,
-            DragMode::SwipeRow => self.pointer.is_some(),
+    pub(super) fn observe_down(&mut self, event: &PointerEvent, now: Duration, mode: DragMode) {
+        let busy = if mode == DragMode::SwipeRow {
+            self.pointer.is_some()
+        } else {
+            self.dragging
         };
         if !busy && primary_or_touch(event) {
-            self.begin(event, now, spring, mode.along(event), false);
+            self.begin(event, now, mode, false);
         }
     }
 
@@ -154,7 +140,6 @@ impl AxisDrag {
         &mut self,
         event: &PointerEvent,
         now: Duration,
-        spring: &mut DragSpring,
         sign: f32,
         mode: DragMode,
     ) -> DragStep {
@@ -163,7 +148,7 @@ impl AxisDrag {
             if (!immediate && self.pointer.is_some()) || !primary_or_touch(event) {
                 return DragStep::Respond(EventResult::IGNORED);
             }
-            self.begin(event, now, spring, mode.along(event), immediate);
+            self.begin(event, now, mode, immediate);
             return DragStep::Respond(EventResult::HANDLED);
         }
         if self.pointer != Some(event.properties.id) {
@@ -171,50 +156,47 @@ impl AxisDrag {
         }
         match event.phase {
             PointerPhase::Move => {
-                let dx = event.position.x as f32 - self.start[0];
-                let dy = event.position.y as f32 - self.start[1];
-                let (along, cross) = if mode == DragMode::Sheet {
-                    (dy, dx)
-                } else {
-                    (dx, dy)
-                };
+                let (cross, along) = mode.coordinates(event);
+                let displacement = along - self.start.1;
+                let delta_cross = cross - self.start.0;
                 let touch = event.properties.pointer_type == PointerType::Touch;
-                if let Some(result) = self.wait_for_lock(along.abs(), cross.abs(), touch, mode) {
+                if let Some(result) =
+                    self.wait_for_lock(displacement.abs(), delta_cross.abs(), touch, mode)
+                {
                     return DragStep::Respond(result);
                 }
-                if let Some(velocity) = self.sample(now, mode.along(event), sign) {
-                    spring.velocity = velocity;
+                if let Some(velocity) = self.sample(now, along, sign) {
+                    self.velocity = velocity;
                 }
-                DragStep::Move(self.start_position + along * sign)
+                DragStep::Move(self.start_position + displacement * sign)
             }
             PointerPhase::Up => {
-                let moved = match mode {
-                    DragMode::Horizontal | DragMode::Sheet => self.locked,
-                    DragMode::SwipeRow => self.dragging,
+                let moved = if mode == DragMode::SwipeRow {
+                    self.dragging
+                } else {
+                    self.locked
                 };
                 self.end();
                 if !moved {
                     return DragStep::Tap;
                 }
-                let velocity = self.release_velocity(now, spring.velocity);
-                spring.start_settle(now, velocity);
+                let velocity = self.release_velocity(now);
+                self.start_settle(now, velocity);
                 DragStep::Release(velocity)
             }
             PointerPhase::Cancel => {
                 self.end();
-                spring.start_settle(now, 0.);
+                self.start_settle(now, 0.);
                 DragStep::Cancel
             }
             _ => DragStep::Respond(EventResult::IGNORED),
         }
     }
 
-    pub(super) fn end(&mut self) -> bool {
-        let was_locked = self.locked;
+    pub(super) fn end(&mut self) {
         self.pointer = None;
         self.dragging = false;
         self.locked = false;
-        was_locked
     }
 
     /// Keep axis arbitration independent of each control's bounds and snap targets.
@@ -254,7 +236,7 @@ impl AxisDrag {
         }
     }
 
-    pub(super) fn sample(&mut self, now: Duration, along: f32, sign: f32) -> Option<f32> {
+    fn sample(&mut self, now: Duration, along: f32, sign: f32) -> Option<f32> {
         let delta = (along - self.last_along) * sign;
         self.last_along = along;
         let elapsed = now.saturating_sub(self.last_move.replace(now)?);
@@ -264,7 +246,7 @@ impl AxisDrag {
         Some(delta / elapsed.as_secs_f32())
     }
 
-    pub(super) fn release_velocity(&self, now: Duration, velocity: f32) -> f32 {
+    fn release_velocity(&self, now: Duration) -> f32 {
         const STALE_VELOCITY: Duration = Duration::from_millis(50);
         if self
             .last_move
@@ -272,7 +254,7 @@ impl AxisDrag {
         {
             0.
         } else {
-            velocity
+            self.velocity
         }
     }
 }

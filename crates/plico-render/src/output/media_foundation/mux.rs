@@ -5,11 +5,7 @@ use windows::Win32::Media::MediaFoundation::*;
 
 /// Copy the already compressed video samples into the final MP4 with the new AAC track.
 pub(super) fn mux(video: &Path, pcm: &Path, output: &Path, bitrate: u64) -> Result<(), Error> {
-    let io = |source| Error::Io {
-        operation: "read soundtrack",
-        path: pcm.into(),
-        source,
-    };
+    let io = Error::io("read soundtrack", pcm);
     let mut pcm_file = File::open(pcm).map_err(io)?;
     let frames = pcm_file.metadata().map_err(io)?.len() / 4;
     let v = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;

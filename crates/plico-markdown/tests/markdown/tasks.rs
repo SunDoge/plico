@@ -1,10 +1,5 @@
-use plico_markdown::ViewOptions;
-use plico_markdown::{Stream, TaskChange};
-use plico_renderer::{
-    FrameSource, Modifiers, Point, SemanticAction, SemanticNode, SemanticRole, SemanticToggleState,
-    TextContext, UiEvent,
-};
-use plico_tree::prelude::*;
+use plico_markdown::{Stream, TaskChange, ViewOptions};
+use plico_tree::testing::prelude::*;
 
 struct Preview {
     stream: Stream,
@@ -69,8 +64,8 @@ fn pointer(source: &mut TreeSource<Preview>, x: f64, y: f64) {
 }
 
 fn click(source: &mut TreeSource<Preview>, task: &SemanticNode) {
-    let [l, t, r, b] = task.bounds.map(f64::from);
-    pointer(source, (l + r) * 0.5, (t + b) * 0.5);
+    let center = task.rect().center();
+    pointer(source, center.x, center.y);
 }
 
 #[test]

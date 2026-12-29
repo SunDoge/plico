@@ -1,30 +1,16 @@
 //! Owned text builder backed by the host paragraph engine or Parley.
 
-use std::borrow::Cow;
-use std::hash::Hash;
-use std::ops::Range;
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
-use kurbo::{Affine, Rect};
+use crate::widget::prelude::*;
+
 use plico::{InlineLink, InlineLinkActivation};
 use plico_renderer::{
-    PointerButton, PointerPhase, Scene, UiEvent,
     paragraph::ParagraphLayout,
     style::TextAlign,
     text::{TextRun, brush_for_color, runs_for_spans},
 };
 use plico_text_core::ParagraphRequest;
-
-use crate::{
-    NodeId,
-    key::Key,
-    style::{Color, resolve_color},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
-        WidgetSpec,
-    },
-};
 
 mod inline_target;
 
@@ -36,27 +22,39 @@ pub struct TextHighlight {
     pub radius: f32,
 }
 
+// Keep declaration and retention in sync by grouping properties by invalidation cost.
+#[derive(plico::Defaults, PartialEq)]
+struct TextShaping {
+    tabular_nums: bool,
+    line_height: Option<f32>,
+    ellipsis: bool,
+    break_all: bool,
+    #[initial(true)]
+    wrap: bool,
+    text_align: TextAlign,
+    font_family: Option<Arc<str>>,
+}
+
+#[derive(Default, PartialEq)]
+struct TextSemantics {
+    semantic_hidden: bool,
+    status: bool,
+    current_page: bool,
+    heading: Option<u8>,
+}
+
 /// Retained text widget caching its string and style.
 pub struct TextWidget {
     pub content: String,
     pub font_size: f32,
-    line_height: Option<f32>,
-    font_family: Option<Arc<str>>,
     pub weight: u16,
-    tabular_nums: bool,
-    break_all: bool,
+    shaping: TextShaping,
     pub color: Color,
     pub grow: f32,
     pub opacity: f32,
     cached_arc: Arc<str>,
-    semantic_hidden: bool,
+    semantics: TextSemantics,
     pub(crate) selectable: bool,
-    status: bool,
-    current_page: bool,
-    heading: Option<u8>,
-    ellipsis: bool,
-    wrap: bool,
-    text_align: TextAlign,
     spans: Box<[plico::TextSpan]>,
     highlights: Box<[TextHighlight]>,
     links: Option<Box<TextLinks>>,
@@ -214,7 +212,7 @@ impl TextWidget {
 
     pub(crate) fn inline_tip(
         &self,
-        anchor: crate::NodeId,
+        anchor: NodeId,
         point: kurbo::Point,
     ) -> Option<crate::tooltip::InlineTip> {
         let links = self.links.as_ref()?;
@@ -227,7 +225,7 @@ impl TextWidget {
 
     pub(crate) fn inline_tip_for_index(
         &self,
-        anchor: crate::NodeId,
+        anchor: NodeId,
         index: usize,
         rect: Rect,
     ) -> Option<crate::tooltip::InlineTip> {
@@ -255,7 +253,7 @@ impl TextWidget {
             .map(|p| &p.layout)
     }
 
-    fn resolve_spans(&self, theme: &crate::Theme, opacity: f32) -> Arc<[TextRun]> {
+    fn resolve_spans(&self, theme: &Theme, opacity: f32) -> Arc<[TextRun]> {
         if self.spans.is_empty() {
             return Arc::default();
         }
@@ -278,32 +276,32 @@ impl TextWidget {
     ) -> ParagraphRequest {
         let mut request = text.text_request(content, self.font_size);
         request.color = brush_for_color(color);
-        request.tabular_nums = self.tabular_nums;
-        if let Some(family) = &self.font_family {
+        request.tabular_nums = self.shaping.tabular_nums;
+        if let Some(family) = &self.shaping.font_family {
             request.family = family.clone();
         }
         request.font_weight = f32::from(self.weight);
-        request.line_height = self.line_height.map(|height| (height, false));
-        request.align = self.text_align;
+        request.line_height = self.shaping.line_height.map(|height| (height, false));
+        request.align = self.shaping.text_align;
         request.runs = runs;
-        request.ellipsis = self.ellipsis;
-        request.max_lines = usize::from(self.ellipsis);
-        request.break_all = self.break_all;
-        request.wrap = self.wrap && !self.ellipsis;
+        request.ellipsis = self.shaping.ellipsis;
+        request.max_lines = usize::from(self.shaping.ellipsis);
+        request.break_all = self.shaping.break_all;
+        request.wrap = self.shaping.wrap && !self.shaping.ellipsis;
         request.width = width;
         request
     }
 
     fn wrapping_width(&self, constraints: BoxConstraints) -> Option<f32> {
         let width = constraints.max.width;
-        if !width.is_finite() || (!self.wrap && !self.ellipsis) {
+        if !width.is_finite() || (!self.shaping.wrap && !self.shaping.ellipsis) {
             return None;
         }
         // Flex already shaped max-content. Reuse that width-independent
         // request for fitting plain LTR labels, including paint and selection.
         // Leave one DIP for native rounding near a line break.
-        if !self.ellipsis
-            && self.text_align == TextAlign::Start
+        if !self.shaping.ellipsis
+            && self.shaping.text_align == TextAlign::Start
             && self
                 .probes
                 .max
@@ -329,7 +327,7 @@ impl TextWidget {
     fn shape(
         &mut self,
         text: &mut plico_renderer::TextContext,
-        theme: &crate::Theme,
+        theme: &Theme,
         width: Option<f32>,
     ) -> MeasuredParagraph {
         let content = self.ensure_arc();
@@ -353,12 +351,10 @@ impl TextWidget {
 }
 
 impl TextWidget {
-    pub fn font_family_name(&self) -> Option<&str> {
-        self.font_family.as_deref()
-    }
-
-    pub fn is_ellipsized(&self) -> bool {
-        self.ellipsis
+    plico::field_getters! {
+        (&self);
+        font_family_name: Option<&str> => self.shaping.font_family.as_deref(),
+        is_ellipsized: bool => self.shaping.ellipsis,
     }
 
     pub fn has_rich_content(&self) -> bool {
@@ -370,17 +366,18 @@ impl Widget for TextWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_grow: self.grow,
-            flex_shrink: if self.wrap || self.ellipsis { 1. } else { 0. },
-            min_size: if self.ellipsis {
-                taffy::Size {
-                    width: taffy::LengthPercentageAuto::length(0.),
-                    height: taffy::LengthPercentageAuto::auto(),
-                }
+            flex_shrink: if self.shaping.wrap || self.shaping.ellipsis {
+                1.
             } else {
-                taffy::Size {
-                    width: taffy::LengthPercentageAuto::auto(),
-                    height: taffy::LengthPercentageAuto::auto(),
-                }
+                0.
+            },
+            min_size: if self.shaping.ellipsis {
+                crate::style::taffy_size(
+                    taffy::style_helpers::length(0.),
+                    taffy::style_helpers::auto(),
+                )
+            } else {
+                taffy::style_helpers::auto()
             },
             ..taffy::Style::DEFAULT
         }
@@ -390,7 +387,7 @@ impl Widget for TextWidget {
         &mut self,
         constraints: BoxConstraints,
         text: &mut plico_renderer::TextContext,
-        theme: &crate::Theme,
+        theme: &Theme,
     ) -> Option<(Size, [Option<f32>; 2])> {
         self.sync_geometry(text);
         let width = self.wrapping_width(constraints);
@@ -461,7 +458,7 @@ impl Widget for TextWidget {
         if self.opacity <= 0.001 {
             return;
         }
-        let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
+        let color = cx.color(self.color).multiply_alpha(self.opacity);
         let origin = cx.rect().origin();
         if let Some(layout) = self.placed() {
             for highlight in &self.highlights {
@@ -469,7 +466,7 @@ impl Widget for TextWidget {
                 {
                     continue;
                 }
-                let fill = resolve_color(cx.theme(), highlight.color).multiply_alpha(self.opacity);
+                let fill = cx.color(highlight.color).multiply_alpha(self.opacity);
                 if fill.components[3] == 0. {
                     continue;
                 }
@@ -491,8 +488,7 @@ impl Widget for TextWidget {
         if let Some(range) = cx.tree.text_selection.range(cx.node_id)
             && let Some(layout) = self.placed()
         {
-            let highlight =
-                resolve_color(cx.theme(), Color::Selection).multiply_alpha(self.opacity);
+            let highlight = cx.color(Color::Selection).multiply_alpha(self.opacity);
             for [x0, y0, x1, y1] in layout.selection_rects(range) {
                 let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into()) + origin.to_vec2();
                 scene.fill_shape(highlight, &rect);
@@ -545,9 +541,9 @@ impl Widget for TextWidget {
         }
     }
 
-    fn pointer_overlay(&self, bounds: Rect, point: kurbo::Point) -> Option<crate::CursorStyle> {
+    fn pointer_overlay(&self, bounds: Rect, point: kurbo::Point) -> Option<CursorStyle> {
         self.links.as_ref()?.at(point - bounds.origin().to_vec2())?;
-        Some(crate::CursorStyle::Pointer)
+        Some(CursorStyle::Pointer)
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -578,137 +574,127 @@ impl Widget for TextWidget {
         EventResult::IGNORED
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
-        if self.semantic_hidden {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
+        if self.semantics.semantic_hidden {
             return;
         }
-        node.role = if let Some(level) = self.heading {
+        node.role = if let Some(level) = self.semantics.heading {
             node.states.heading_level = Some(usize::from(level));
-            plico_renderer::SemanticRole::Heading
-        } else if self.status {
-            plico_renderer::SemanticRole::Status
+            SemanticRole::Heading
+        } else if self.semantics.status {
+            SemanticRole::Status
         } else {
-            plico_renderer::SemanticRole::Label
+            SemanticRole::Label
         };
         node.label = Some(self.content.clone());
-        if self.current_page {
+        if self.semantics.current_page {
             node.states.current = Some(plico_renderer::SemanticCurrent::Page);
         }
     }
 }
 
-macro_rules! impl_text_style_methods {
-    () => {
-        plico::builder_setters! {
-            /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
-            wrap(wrap: bool);
-            /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
-            break_all(enabled: bool);
-            key(key: impl Hash) => key = Some(Key::of(key));
-            font_size(size: f32) => font_size = Some(size);
-            /// Override the paragraph's font family or fallback list.
-            font_family(family: impl Into<Arc<str>>) => font_family = Some(family.into());
-            /// Request equal-width digits for counters, clocks and aligned values.
-            tabular_nums(enabled: bool);
-            weight(weight: u16);
-            color(color: Color) => color = Some(color);
-            grow(value: f32);
-            /// Fit the displayed string on one line without changing its accessible text.
-            ellipsis(ellipsis: bool);
-            opacity(value: f32) => opacity = value.clamp(0., 1.);
-            aria_heading(level: u8) => heading = Some(level.clamp(1, 6));
-        }
-    };
+/// Owned builder for text nodes. Borrows `&'t str` with zero allocation when unchanged.
+pub type Text<'t> = TextBuilder<'t, Cow<'t, str>>;
+
+/// Formatted text has the same style and semantics, backed by the UI scratch buffer.
+pub type FormattedText<'t> = TextBuilder<'t, std::fmt::Arguments<'t>>;
+
+#[must_use = "call .show(ui) to render"]
+pub struct TextBuilder<'t, C> {
+    key: Option<Key>,
+    content: C,
+    style: TextOptions<'t>,
 }
 
-/// Owned builder for text nodes. Borrows `&'t str` with zero allocation when unchanged.
-#[must_use = "call .show(ui) to render"]
-pub struct Text<'t> {
-    key: Option<Key>,
-    content: Cow<'t, str>,
+#[derive(Default)]
+struct TextOptions<'t> {
     font_size: Option<f32>,
-    line_height: Option<f32>,
-    font_family: Option<Arc<str>>,
     weight: u16,
-    tabular_nums: bool,
-    break_all: bool,
+    shaping: TextShaping,
     color: Option<Color>,
     grow: f32,
     opacity: f32,
-    semantic_hidden: bool,
+    semantics: TextSemantics,
     selectable: bool,
-    status: bool,
-    current_page: bool,
-    heading: Option<u8>,
-    ellipsis: bool,
-    wrap: bool,
-    text_align: TextAlign,
     spans: &'t [plico::TextSpan],
     highlights: &'t [TextHighlight],
     links: Option<BoundLinks<'t>>,
 }
 
-impl<'t> Text<'t> {
-    impl_text_style_methods!();
+impl<'t, C> TextBuilder<'t, C> {
+    plico::builder_setters! {
+        /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
+        wrap(wrap: bool) => style.shaping.wrap = wrap;
+        /// Wrap at grapheme boundaries, including inside words. Does not enable wrapping.
+        break_all(enabled: bool) => style.shaping.break_all = enabled;
+        key(key: impl Hash) => key = Some(Key::of(key));
+        font_size(size: f32) => style.font_size = Some(size);
+        /// Override the paragraph's font family or fallback list.
+        font_family(family: impl Into<Arc<str>>) => style.shaping.font_family = Some(family.into());
+        /// Request equal-width digits for counters, clocks and aligned values.
+        tabular_nums(enabled: bool) => style.shaping.tabular_nums = enabled;
+        weight(weight: u16) => style.weight = weight;
+        color(color: Color) => style.color = Some(color);
+        grow(value: f32) => style.grow = value;
+        /// Fit the displayed string on one line without changing its accessible text.
+        ellipsis(ellipsis: bool) => style.shaping.ellipsis = ellipsis;
+        opacity(value: f32) => style.opacity = value.clamp(0., 1.);
+        aria_heading(level: u8) => style.semantics.heading = Some(level.clamp(1, 6));
+    }
 
     /// Set line height in logical pixels, independently of font size.
     pub fn line_height(mut self, height: f32) -> Self {
         if height.is_finite() && height > 0. {
-            self.line_height = Some(height);
+            self.style.shaping.line_height = Some(height);
         }
         self
     }
 
     /// Align the shaped lines within the allocated width.
-    pub fn text_align(mut self, align: crate::Align) -> Self {
-        self.text_align = match align {
-            crate::Align::Center => TextAlign::Center,
-            crate::Align::End => TextAlign::End,
+    pub fn text_align(mut self, align: Align) -> Self {
+        self.style.shaping.text_align = match align {
+            Align::Center => TextAlign::Center,
+            Align::End => TextAlign::End,
             _ => TextAlign::Start,
         };
         self
     }
 
-    /// Announce changes to the text as a polite status update.
-    pub fn status(mut self) -> Self {
-        self.status = true;
-        self
-    }
-
     pub(super) fn current_page(mut self) -> Self {
-        self.current_page = true;
+        self.style.semantics.current_page = true;
         self
     }
 
     plico::builder_setters! {
+        /// Announce changes to the text as a polite status update.
+        status() => style.semantics.status = true;
         /// Include this paragraph in its enclosing text selection.
-        selectable(selectable: bool);
+        selectable(selectable: bool) => style.selectable = selectable;
         /// Hide decorative text when its parent already supplies an accessible label.
-        semantic_hidden() => semantic_hidden = true;
+        semantic_hidden() => style.semantics.semantic_hidden = true;
         /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
-        spans(spans: &'t [plico::TextSpan]);
+        spans(spans: &'t [plico::TextSpan]) => style.spans = spans;
         /// Paint backgrounds behind glyph ranges without changing line breaks or size.
-        highlights(highlights: &'t [TextHighlight]);
+        highlights(highlights: &'t [TextHighlight]) => style.highlights = highlights;
         /// Attach link actions to the same glyph positions as the shaped paragraph.
-        inline_links(links: &'t [InlineLink]) => links = BoundLinks::bind(links);
+        inline_links(links: &'t [InlineLink]) => style.links = BoundLinks::bind(links);
     }
+}
 
+impl<'t> Text<'t> {
     pub fn show(self, ui: &mut Ui<'_>) {
         self.show_id(ui);
     }
 
-    pub fn show_id(self, ui: &mut Ui<'_>) -> crate::NodeId {
+    pub fn show_id(self, ui: &mut Ui<'_>) -> NodeId {
         self.show_with_links(ui).0
     }
 
     /// Declare one paragraph and return the link activated since its last declaration.
-    pub fn show_with_links(
-        mut self,
-        ui: &mut Ui<'_>,
-    ) -> (crate::NodeId, Option<InlineLinkActivation>) {
-        self.font_size.get_or_insert(ui.label_style.font_size);
-        self.color.get_or_insert(ui.label_style.color);
-        let targets = self.links.map(|links| (links, self.content.clone()));
+    pub fn show_with_links(mut self, ui: &mut Ui<'_>) -> (NodeId, Option<InlineLinkActivation>) {
+        self.style.font_size.get_or_insert(ui.label_style.font_size);
+        self.style.color.get_or_insert(ui.label_style.color);
+        let targets = self.style.links.map(|links| (links, self.content.clone()));
         let (id, (action, replaced)) = ui.widget(self);
         if replaced {
             ui.tree.text_selection.paragraph_replaced(id);
@@ -727,35 +713,29 @@ impl<'t> Text<'t> {
     }
 }
 
+leaf_component!(Text<'_> => ());
+
 impl WidgetSpec for Text<'_> {
     crate::widget::keyed_spec!(TextWidget => (Option<InlineLinkActivation>, bool));
 
     fn mount(self) -> (Self::Widget, Self::Response) {
+        let style = self.style;
         let s = self.content.into_owned();
         let cached_arc = Arc::from(s.as_str());
         (
             TextWidget {
                 content: s,
-                semantic_hidden: self.semantic_hidden,
-                selectable: self.selectable,
-                status: self.status,
-                current_page: self.current_page,
-                heading: self.heading,
-                ellipsis: self.ellipsis,
-                wrap: self.wrap,
-                text_align: self.text_align,
-                spans: self.spans.into(),
-                highlights: self.highlights.into(),
-                links: self.links.map(BoundLinks::create),
-                font_size: self.font_size.unwrap_or(14.),
-                line_height: self.line_height,
-                font_family: self.font_family,
-                weight: self.weight,
-                tabular_nums: self.tabular_nums,
-                break_all: self.break_all,
-                color: self.color.unwrap_or(Color::Foreground),
-                grow: self.grow,
-                opacity: self.opacity,
+                semantics: style.semantics,
+                selectable: style.selectable,
+                spans: style.spans.into(),
+                highlights: style.highlights.into(),
+                links: style.links.map(BoundLinks::create),
+                font_size: style.font_size.unwrap_or(14.),
+                weight: style.weight,
+                shaping: style.shaping,
+                color: style.color.unwrap_or(Color::Foreground),
+                grow: style.grow,
+                opacity: style.opacity,
                 cached_arc,
                 paragraph: None,
                 geometry_generation: None,
@@ -766,8 +746,9 @@ impl WidgetSpec for Text<'_> {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let style = self.style;
         let mut dirty = DirtyFlags::empty();
-        let font_size = self.font_size.unwrap_or(14.);
+        let font_size = style.font_size.unwrap_or(14.);
         let activation = widget.links.as_mut().and_then(|links| {
             links
                 .activated
@@ -778,13 +759,13 @@ impl WidgetSpec for Text<'_> {
             .links
             .as_ref()
             .map_or(&[][..], |links| links.links.as_ref());
-        if previous != self.links.map_or(&[][..], |links| links.items) {
-            widget.links = self.links.map(BoundLinks::create);
+        if previous != style.links.map_or(&[][..], |links| links.items) {
+            widget.links = style.links.map(BoundLinks::create);
             dirty |= DirtyFlags::LAYOUT;
         }
-        if widget.spans.as_ref() != self.spans {
-            if widget.spans.len() != self.spans.len()
-                || widget.spans.iter().zip(self.spans).any(|(old, new)| {
+        if widget.spans.as_ref() != style.spans {
+            if widget.spans.len() != style.spans.len()
+                || widget.spans.iter().zip(style.spans).any(|(old, new)| {
                     old.range != new.range
                         || old.weight != new.weight
                         || old.italic != new.italic
@@ -794,170 +775,79 @@ impl WidgetSpec for Text<'_> {
             {
                 dirty |= DirtyFlags::LAYOUT;
             }
-            widget.spans = self.spans.into();
+            widget.spans = style.spans.into();
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.highlights.as_ref() != self.highlights {
-            widget.highlights = self.highlights.into();
+        if widget.highlights.as_ref() != style.highlights {
+            widget.highlights = style.highlights.into();
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.tabular_nums != self.tabular_nums
-            || widget.line_height != self.line_height
-            || widget.ellipsis != self.ellipsis
-            || widget.break_all != self.break_all
-            || widget.wrap != self.wrap
-            || widget.text_align != self.text_align
-            || widget.font_family != self.font_family
-        {
-            widget.font_family = self.font_family;
-            widget.tabular_nums = self.tabular_nums;
-            widget.line_height = self.line_height;
-            widget.ellipsis = self.ellipsis;
-            widget.break_all = self.break_all;
-            widget.wrap = self.wrap;
-            widget.text_align = self.text_align;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if crate::widget::update_fields!(
-            widget,
-            self,
-            semantic_hidden,
-            status,
-            current_page,
-            heading
-        ) {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_fields!(widget, style, LAYOUT_PAINT => shaping, weight, grow);
+        dirty |= update_fields!(widget, style, ACCESS => semantics);
         let mut replaced = false;
         if widget.content.as_str() != self.content.as_ref() {
             replaced = widget.selectable && !self.content.starts_with(widget.content.as_str());
             widget.content.clear();
             widget.content.push_str(&self.content);
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
-        if widget.font_size != font_size || widget.weight != self.weight || widget.grow != self.grow
-        {
-            widget.font_size = font_size;
-            widget.weight = self.weight;
-            widget.grow = self.grow;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        let color = self.color.unwrap_or(Color::Foreground);
-        if widget.color != color || (widget.opacity - self.opacity).abs() > 1e-4 {
+        dirty.update(&mut widget.font_size, font_size, DirtyFlags::LAYOUT_PAINT);
+        let color = style.color.unwrap_or(Color::Foreground);
+        if widget.color != color || (widget.opacity - style.opacity).abs() > 1e-4 {
             widget.color = color;
-            widget.opacity = self.opacity;
+            widget.opacity = style.opacity;
             dirty |= DirtyFlags::PAINT;
         }
         if dirty.contains(DirtyFlags::LAYOUT) {
             widget.geometry_generation = None;
         }
-        widget.selectable = self.selectable;
+        widget.selectable = style.selectable;
         (dirty, (activation, replaced))
     }
 }
 
-/// Zero-allocation formatted text builder using `Ui`'s reusable scratch buffer.
-#[must_use = "call .show(ui) to render"]
-pub struct FormattedText<'a> {
-    key: Option<Key>,
-    args: std::fmt::Arguments<'a>,
-    font_size: Option<f32>,
-    font_family: Option<Arc<str>>,
-    weight: u16,
-    tabular_nums: bool,
-    break_all: bool,
-    wrap: bool,
-    color: Option<Color>,
-    grow: f32,
-    opacity: f32,
-    heading: Option<u8>,
-    ellipsis: bool,
-}
-
-impl<'a> FormattedText<'a> {
-    impl_text_style_methods!();
-
+impl FormattedText<'_> {
     pub fn show(self, ui: &mut Ui<'_>) {
-        ui.format_into(self.args);
-        let font_size = self.font_size.unwrap_or(ui.label_style.font_size);
-        // Reconcile directly from the borrowed format buffer without allocating a temporary String
+        ui.format_into(self.content);
+        // Reconcile directly from the borrowed format buffer without allocating a temporary String.
         let buf = std::mem::take(&mut ui.tree.format_buf);
-        let spec = Text {
+        Text {
             key: self.key,
             content: Cow::Borrowed(buf.as_str()),
-            font_size: Some(font_size),
-            line_height: None,
-            font_family: self.font_family,
-            weight: self.weight,
-            tabular_nums: self.tabular_nums,
-            break_all: self.break_all,
-            color: Some(self.color.unwrap_or(ui.label_style.color)),
-            grow: self.grow,
-            opacity: self.opacity,
-            semantic_hidden: false,
-            selectable: true,
-            status: false,
-            current_page: false,
-            heading: self.heading,
-            ellipsis: self.ellipsis,
-            wrap: self.wrap,
-            text_align: TextAlign::Start,
-            spans: &[],
-            highlights: &[],
-            links: None,
-        };
-        spec.show(ui);
+            style: self.style,
+        }
+        .show(ui);
         ui.tree.format_buf = buf;
+    }
+}
+
+leaf_component!(FormattedText<'_> => ());
+
+impl<C> TextBuilder<'_, C> {
+    fn new(content: C) -> Self {
+        Self {
+            key: None,
+            content,
+            style: TextOptions {
+                weight: 400,
+                opacity: 1.,
+                selectable: true,
+                ..Default::default()
+            },
+        }
     }
 }
 
 /// Declare static or borrowed text.
 #[inline]
 pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
-    Text {
-        key: None,
-        content: content.into(),
-        font_size: None,
-        line_height: None,
-        font_family: None,
-        weight: 400,
-        tabular_nums: false,
-        break_all: false,
-        color: None,
-        grow: 0.,
-        opacity: 1.,
-        semantic_hidden: false,
-        selectable: true,
-        status: false,
-        current_page: false,
-        heading: None,
-        ellipsis: false,
-        wrap: true,
-        text_align: TextAlign::Start,
-        spans: &[],
-        highlights: &[],
-        links: None,
-    }
+    TextBuilder::new(content.into())
 }
 
 /// Declare zero-allocation formatted text.
 #[inline]
 pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
-    FormattedText {
-        key: None,
-        args,
-        wrap: true,
-        font_size: None,
-        font_family: None,
-        weight: 400,
-        tabular_nums: false,
-        break_all: false,
-        color: None,
-        grow: 0.,
-        opacity: 1.,
-        heading: None,
-        ellipsis: false,
-    }
+    TextBuilder::new(args)
 }
 
 /// Ergonomic zero-allocation formatted text macro (no `ui` parameter needed!).

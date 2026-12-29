@@ -23,14 +23,14 @@ impl TreeView for WaterDemo {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(18.).gap(12.).background(Color::Literal(0x09131c)).show(ui, |ui| {
-            row().width_full().align(Align::Center).gap(12.).show(ui, |ui| {
+            control_row(12.).width_full().show(ui, |ui| {
                 text("GPU Water").font_size(20.).color(Color::Literal(0xe7f7ff)).show(ui);
                 text("Drag across the surface to make waves").font_size(13.).color(Color::Literal(0x8ca9b8))
                     .show(ui);
             });
-            let (stage, _) = column().width_full().height(0.).grow(1.).min_height(320.).radius(18.).clip(true)
+            let (stage, _) = column().width_full().flex_height().min_height(320.).radius(18.).clip(true)
                 .border(1., Color::Literal(0x315267)).show_id(ui, |ui| {
-                hosted(&self.surface).absolute(0., 0.).size_full().show(ui);
+                hosted(&self.surface).absolute_fill().show(ui);
                 water_controls(ui, self);
             });
             self.stage = Some(stage);
@@ -58,17 +58,13 @@ fn water_controls(ui: &mut Ui<'_>, demo: &mut WaterDemo) {
             .translate(demo.toolbar_offset.0 as f32, demo.toolbar_offset.1 as f32)
             .border(1., Color::Literal(0x7895a6)).show(ui, |ui| {
                 let drag = drag_area("Move water controls").width(24.).height(32.).radius(8.).align(Align::Center)
-                    .justify(Justify::Center).background(Color::Literal(0x294354)).show(ui, |ui| {
-                        icon(&water_icons::GRIP_VERTICAL).size(15., 15.).color(Color::Literal(0x9bb2c0)).show(ui);
-                    });
+                    .justify(Justify::Center).background(Color::Literal(0x294354)).child(
+                        icon(&water_icons::GRIP_VERTICAL).square(15.).color(Color::Literal(0x9bb2c0))).show(ui);
                 let offset = (
                     (demo.toolbar_offset.0 + drag.delta.0).clamp(-horizontal_limit, horizontal_limit),
                     (demo.toolbar_offset.1 + drag.delta.1).clamp(vertical_min, vertical_max),
                 );
-                if offset != demo.toolbar_offset {
-                    demo.toolbar_offset = offset;
-                    ui.request_rebuild();
-                }
+                ui.set_if_changed(&mut demo.toolbar_offset, offset);
 
                 if button("Soft ripple").show(ui).clicked() {
                     demo.water.drop_at([0.28, 0.36], 0.05, 0.012);
@@ -84,9 +80,8 @@ fn water_controls(ui: &mut Ui<'_>, demo: &mut WaterDemo) {
                 }
             });
     });
-    row().absolute(22., 20.).padding(7.).radius(9.).background(Color::rgba(0x10, 0x23, 0x32, 194)).show(ui, |ui| {
-        text(demo.message).font_size(12.).color(Color::Literal(0xe4f5fb)).show(ui);
-    });
+    row().absolute(22., 20.).padding(7.).radius(9.).background(Color::rgba(0x10, 0x23, 0x32, 194)).child(
+        text(demo.message).font_size(12.).color(Color::Literal(0xe4f5fb))).show(ui);
 }
 
 impl WaterDemo {
@@ -103,14 +98,13 @@ impl WaterDemo {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    plico_desktop::run_tree_with_services(
-        WaterDemo::new(),
-        WindowOptions::new()
-            .title("Plico GPU Water")
-            .initial_inner_size(960, 680)
-            .min_inner_size(640, 480),
-        plico_desktop::DesktopServices::interactive(),
-    )?;
+    plico_desktop::with_external_gpu_queue(|| {
+        plico_desktop::run_tree_with_services(
+            WaterDemo::new(),
+            WindowOptions::titled("Plico GPU Water", 960, 680).min_inner_size(640, 480),
+            plico_desktop::DesktopServices::interactive(),
+        )
+    })?;
     Ok(())
 }
 
@@ -125,33 +119,16 @@ fn retained_toolbar_activates_and_follows_the_pointer() {
         ("Deep drop", "Deep drop beside the sphere"),
         ("Reverse", "Reverse displacement near the front"),
     ] {
-        let [x0, y0, x1, y1] = ui.find(button).unwrap().bounds;
+        let [x0, y0, x1, y1] = ui.expect(button).bounds;
         ui.click_point((x0 + x1) / 2., (y0 + y1) / 2.);
         assert!(ui.has_text(message));
     }
 
-    let [x0, y0, x1, y1] = ui.find("Move water controls").unwrap().bounds;
+    let [x0, y0, x1, y1] = ui.expect("Move water controls").bounds;
     let x = f64::from((x0 + x1) / 2.);
     let y = f64::from((y0 + y1) / 2.);
-    for (phase, dx, dy) in [
-        (PointerPhase::Down, 0., 0.),
-        (PointerPhase::Move, 28., 22.),
-        (PointerPhase::Up, 28., 22.),
-    ] {
-        ui.source.dispatch(
-            &mut ui.text,
-            UiEvent::mouse_drag(
-                phase,
-                Point {
-                    x: x + dx,
-                    y: y + dy,
-                },
-                Modifiers::empty(),
-            ),
-        );
-        ui.frame();
-    }
-    let [moved_x, moved_y, ..] = ui.find("Move water controls").unwrap().bounds;
+    ui.drag(Point::new(x, y), Point::new(x + 28., y + 22.));
+    let [moved_x, moved_y, ..] = ui.expect("Move water controls").bounds;
     assert!((moved_x - x0 - 28.).abs() < 0.1);
     assert!((moved_y - y0 - 22.).abs() < 0.1);
 }

@@ -1,10 +1,7 @@
 mod modes;
 mod scan;
 use super::*;
-use std::fs;
-use std::path::Path;
-use std::sync::mpsc::TryRecvError;
-use std::time::Instant;
+use std::{fs, path::Path, sync::mpsc::TryRecvError, time::Instant};
 
 fn root(path: &Path, recursive: bool) -> Root {
     Root {

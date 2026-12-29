@@ -1,23 +1,18 @@
 //! Owned WGSL surfaces backed by the renderer's retained shader effects.
 
-use std::{borrow::Cow, hash::Hash, sync::Arc, time::Duration};
+use std::sync::Arc;
 
-use kurbo::Affine;
+use crate::widget::prelude::*;
+
 use plico::{ShaderAsset, ShaderTransition, ShaderValue};
-use plico_renderer::{
-    PaintContext, Scene, ShaderEffectId, ShaderEffectSource, corner_shape::corner_shape,
-    style::CornerRadii,
-};
-
-use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, Key, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
-    impl_box_style_methods,
-};
+use plico_renderer::{ShaderEffect, ShaderEffectId, ShaderEffectSource};
 
 mod uniform_motion;
 use uniform_motion::UniformMotion;
 
 #[must_use = "call .show(ui) to draw the surface"]
+#[derive(plico::Defaults)]
+#[required(asset)]
 pub struct Shader<'a> {
     asset: ShaderAsset,
     key: Option<Key>,
@@ -50,23 +45,29 @@ pub struct ShaderWidget {
     time: f32,
 }
 
-pub(super) fn validate(asset: ShaderAsset) -> Result<ShaderEffectSource, String> {
-    let source = if asset.is_module() {
-        ShaderEffectSource::new_module(asset.source())
-    } else {
-        ShaderEffectSource::with_backdrop(asset.source(), asset.reads_backdrop())
-    }?;
-    source
-        .with_backdrop_prefilter(asset.backdrop_prefiltered())?
-        .with_builtin(asset.builtin_kind())
-}
-
 fn same_program(a: ShaderAsset, b: ShaderAsset) -> bool {
     a.source() == b.source()
         && a.is_module() == b.is_module()
         && a.reads_backdrop() == b.reads_backdrop()
         && a.backdrop_prefiltered().map(f32::to_bits) == b.backdrop_prefiltered().map(f32::to_bits)
         && a.builtin_kind() == b.builtin_kind()
+}
+
+impl PaintCx<'_> {
+    /// Use local logical bounds for both placement and physical shader resolution.
+    pub fn paint_shader(
+        &self,
+        scene: &mut Scene,
+        bounds: Rect,
+        id: ShaderEffectId,
+        source: ShaderEffectSource,
+        time: f32,
+        values: Arc<[f32]>,
+    ) {
+        let size = [bounds.width() as f32, bounds.height() as f32];
+        let effect = ShaderEffect::new(id, source, size, self.device_scale(), time, values);
+        scene.draw_shader_effect(effect, Affine::translate(bounds.origin().to_vec2()));
+    }
 }
 
 impl Widget for ShaderWidget {
@@ -89,22 +90,15 @@ impl Widget for ShaderWidget {
         let Some(source) = &self.source else {
             return;
         };
-        let size = cx.size();
         let [x, y] = self.outset;
         let rect = cx.rect().inflate(f64::from(x), f64::from(y));
-        let size = Size::new(size.width + x * 2., size.height + y * 2.);
         let (values, moving) = self.motion.sample(cx.now(), &self.values);
-        let scale = cx.device_scale();
         let uniforms = if self.pointer_uniforms {
-            let pointer = cx
-                .tree
-                .pointer_position()
-                .map(|point| {
-                    let pod = cx.tree.pod(cx.node_id);
-                    let local = pod.world_to_local(point);
-                    [local.x as f32 + x, local.y as f32 + y]
-                })
-                .unwrap_or([-1., -1.]);
+            let pointer = cx.tree.pointer_position().map_or([-1., -1.], |point| {
+                let pod = cx.tree.pod(cx.node_id);
+                let local = pod.world_to_local(point);
+                [local.x as f32 + x, local.y as f32 + y]
+            });
             pointer
                 .into_iter()
                 .chain(values.iter().copied())
@@ -119,29 +113,22 @@ impl Widget for ShaderWidget {
         if moving || self.started_at.is_some() {
             cx.repaint_next_frame();
         }
-        let text = cx.text();
-        let mut paint = PaintContext::new(size.width, size.height, scale, text);
         if self.style.clip {
-            let shape = corner_shape(
-                rect,
-                CornerRadii::uniform(self.style.radius),
-                self.style.corner_smoothing,
-            );
+            let shape = self.style.contour(rect).shape();
             scene.push_clip(&shape);
         }
-        paint.draw_shader_effect(
+        cx.paint_shader(
+            scene,
+            rect,
             self.id,
             source.clone(),
             self.time + elapsed.as_secs_f32(),
             uniforms,
         );
-        scene.append_scene(paint.finish(), Affine::translate((rect.x0, rect.y0)));
         if self.style.clip {
             scene.pop_layer();
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl<'a> Shader<'a> {
@@ -209,7 +196,7 @@ impl<'a> Shader<'a> {
     /// Submit the surface, returning a diagnostic if the program is invalid.
     pub fn show(mut self, ui: &mut Ui<'_>) -> Result<(), String> {
         self.now = ui.now();
-        self.reduce_motion = ui.display_preferences().reduce_motion;
+        self.reduce_motion = ui.reduced_motion();
         let (id, result) = ui.widget(self);
         let active = ui.tree.pod(id).as_widget().and_then(|widget| {
             let shader = widget.as_any().downcast_ref::<ShaderWidget>()?;
@@ -227,6 +214,8 @@ impl<'a> Shader<'a> {
     }
 }
 
+leaf_component!(Shader<'_> => Result<(), String>);
+
 impl WidgetSpec for Shader<'_> {
     crate::widget::keyed_spec!(ShaderWidget => Result<(), String>);
 
@@ -234,7 +223,7 @@ impl WidgetSpec for Shader<'_> {
         let mut widget = ShaderWidget {
             id: ShaderEffectId::new(),
             asset: self.asset,
-            program: validate(self.asset),
+            program: ShaderEffectSource::try_from(self.asset),
             source: None,
             diagnostic: None,
             style: self.style,
@@ -251,10 +240,9 @@ impl WidgetSpec for Shader<'_> {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        dirty |= widget.style.update(self.style);
+        let mut dirty = widget.style.update(self.style);
         if !same_program(widget.asset, self.asset) {
-            widget.program = validate(self.asset);
+            widget.program = ShaderEffectSource::try_from(self.asset);
         }
         widget.asset = self.asset;
 
@@ -300,12 +288,8 @@ impl WidgetSpec for Shader<'_> {
                     widget.values = Arc::from(values.as_ref());
                     dirty |= DirtyFlags::PAINT;
                 }
-                dirty.update(&mut widget.time, self.time, DirtyFlags::PAINT);
-                dirty.update(
-                    &mut widget.pointer_uniforms,
-                    self.pointer_uniforms,
-                    DirtyFlags::PAINT,
-                );
+                dirty |= update_fields!(widget, self, PAINT => time);
+                dirty |= update_fields!(widget, self, PAINT => pointer_uniforms);
                 widget.diagnostic = None;
                 Ok(())
             }
@@ -327,7 +311,7 @@ impl WidgetSpec for Shader<'_> {
         ) {
             dirty |= DirtyFlags::PAINT;
         }
-        dirty.update(&mut widget.outset, self.outset, DirtyFlags::PAINT);
+        dirty |= update_fields!(widget, self, PAINT => outset);
         (dirty, response)
     }
 }
@@ -370,19 +354,5 @@ impl ShaderWidget {
 }
 
 pub fn shader(asset: &ShaderAsset) -> Shader<'_> {
-    Shader {
-        asset: *asset,
-        key: None,
-        style: BoxStyle::default(),
-        values: &[],
-        parameters: Vec::new(),
-        transitions: Vec::new(),
-        reduce_motion: false,
-        time: 0.,
-        pointer_uniforms: false,
-        outset: [0.; 2],
-        animated: false,
-        paused: false,
-        now: Duration::ZERO,
-    }
+    Shader::with_defaults(*asset)
 }

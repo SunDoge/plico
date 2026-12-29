@@ -2,13 +2,13 @@ use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticRole};
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 fn viewer() -> TreeTester<RetainedGallery> {
     let mut gallery = RetainedGallery::default();
     gallery.shell.navigation.go(Page::Effects);
     gallery.effects.paused = true;
-    TreeTester::with_viewport(gallery, Size::new(1440., 1500.))
+    TreeTester::with_viewport(gallery, (1440., 1500.))
 }
 
 fn pointer(
@@ -20,10 +20,7 @@ fn pointer(
 ) {
     tester.dispatch_event(plico_renderer::UiEvent::mouse(
         phase,
-        Point {
-            x: f64::from(x),
-            y: f64::from(y),
-        },
+        Point::new(f64::from(x), f64::from(y)),
         (phase != PointerPhase::Move).then_some(PointerButton::Primary),
         u32::from(pressed),
         Modifiers::empty(),
@@ -35,13 +32,10 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
     let mut tester = viewer();
     for (label, kind) in [("Regular", 1.), ("Clear", 2.), ("Lens", 3.), ("Custom", 0.)] {
         tester.activate(SemanticRole::Button, label);
-        let scene = tester.scene.flattened();
-        assert!(
-            scene
-                .commands
-                .iter()
-                .any(|c| matches!(c, PaintCommand::Shader { effect, .. }
-            if effect.values().first() == Some(&24.) && effect.values().get(13) == Some(&kind)))
+        plico_renderer::assert_draws!(
+            tester.scene,
+            PaintCommand::Shader { effect, .. }
+            if effect.values().first() == Some(&24.) && effect.values().get(13) == Some(&kind)
         );
         assert_eq!(tester.view().effects.glass_style, label.to_lowercase());
         assert!(tester.view().effects.paused);
@@ -49,28 +43,24 @@ fn material_effects_keep_profiles_prefilter_comparison_and_inset_shadows() {
     tester.set_slider_value("Pane clarity", 0.8);
     assert!((tester.view().effects.clarity - 0.8).abs() < 0.001);
 
-    let scene = tester.scene.flattened();
     assert_eq!(
-        scene
-            .commands
-            .iter()
-            .filter(|c| matches!(c, PaintCommand::InsetBoxShadow { .. }))
-            .count(),
+        tester.scene.count_commands(|c| matches!(
+            c,
+            PaintCommand::BoxShadow {
+                kind: plico_renderer::ShadowKind::Inset { .. },
+                ..
+            }
+        )),
         2
     );
     for sigma in [0., 8.] {
-        assert!(
-            scene
-                .commands
-                .iter()
-                .any(|c| matches!(c, PaintCommand::Shader { effect, .. }
-            if effect.prefilter_backdrop() == Some(sigma)))
+        plico_renderer::assert_draws!(
+            tester.scene,
+            PaintCommand::Shader { effect, .. }
+            if effect.prefilter_backdrop() == Some(sigma)
         );
     }
-    let button = tester
-        .semantics()
-        .expect_node(SemanticRole::Button, "Unavailable")
-        .clone();
+    let button = tester.node(SemanticRole::Button, "Unavailable");
     assert!(button.disabled);
 }
 
@@ -88,8 +78,7 @@ fn pointer_press_changes_glass_optics_without_moving_the_hit_target() {
     tester.advance(Duration::from_millis(150));
     assert_eq!(resting, bounds(&tester));
     let pressed = |tester: &TreeTester<RetainedGallery>| {
-        tester.scene.flattened().commands.iter()
-        .any(|c| matches!(c, PaintCommand::Shader { effect, .. } if effect.values().get(17) == Some(&1.)))
+        tester.scene.any_command(|c| matches!(c, PaintCommand::Shader { effect, .. } if effect.values().get(17) == Some(&1.)))
     };
     assert!(pressed(&tester));
     pointer(&mut tester, PointerPhase::Up, x, y, false);
@@ -111,7 +100,7 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
     tester.activate(SemanticRole::Button, "Reset action");
     assert!(!tester.view().effects.controls.applied);
 
-    let [left, top, right, bottom] = tester.find("Slide to confirm").unwrap().bounds;
+    let [left, top, right, bottom] = tester.expect("Slide to confirm").bounds;
     let y = (top + bottom) / 2.;
     let start = left + 12.;
     let end = right - 10.;
@@ -147,16 +136,10 @@ fn glass_controls_keep_guarded_slide_confirmation_and_anchored_choices() {
     tester.activate(SemanticRole::ComboBox, "Mode");
     tester.advance(Duration::from_millis(45));
     assert_eq!(
-        tester
-            .scene
-            .flattened()
-            .commands
-            .iter()
-            .filter(|command| {
-                matches!(command, PaintCommand::Shader { effect, .. }
+        tester.scene.count_commands(|command| {
+            matches!(command, PaintCommand::Shader { effect, .. }
                 if effect.values().get(39).is_some_and(|side| *side != 0.))
-            })
-            .count(),
+        }),
         2,
     );
     tester.activate(SemanticRole::Option, "Clear glass");
@@ -190,7 +173,7 @@ fn material_buttons_keep_their_intrinsic_size_at_the_capture_viewport() {
         "router": { "current": "Effects" }, "effects": { "paused": true, "glass_style": "regular" }
     }))
     .unwrap();
-    let tester = TreeTester::with_viewport(state.gallery(), Size::new(1120., 900.));
+    let tester = TreeTester::with_viewport(state.gallery(), (1120., 900.));
     let snapshot = tester.semantics();
     let buttons = |labels: &[&str]| {
         labels

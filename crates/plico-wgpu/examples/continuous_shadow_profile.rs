@@ -2,9 +2,7 @@
 //! Wall time, not GPU timestamps or real-window presentation latency.
 //! Fill/clip contours stay continuous; only shadow smoothing changes.
 //! Run with `cargo run -p plico-wgpu --example continuous_shadow_profile`.
-#[path = "../tests/support/target_fixture.rs"]
-mod target_fixture;
-use target_fixture::color_target;
+use plico_wgpu::texture::color_target;
 
 use kurbo::{Affine, Rect, Shape};
 use peniko::Color;
@@ -24,15 +22,11 @@ fn panel(scene: &mut Scene, rect: Rect, radius: f64, smoothing: f32) {
     );
     scene.push_clip(&outside);
     for (offset, sigma, opacity) in [(1., 1.5, 0.12), (4., 5., 0.14)] {
-        scene.draw_box_shadow_profile(
+        scene.draw_box_shadow(
             Affine::translate((0., offset)),
             rect,
             Color::from_rgba8(0, 0, 0, (opacity * 255.) as u8),
-            ShadowProfile {
-                radius,
-                std_dev: sigma,
-                corner_smoothing: smoothing,
-            },
+            ShadowProfile::new(radius, sigma).smoothing(smoothing),
         );
     }
     scene.pop_layer();

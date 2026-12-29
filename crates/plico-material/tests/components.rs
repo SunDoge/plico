@@ -1,7 +1,7 @@
+use SemanticRole::*;
 use plico::icons;
 use plico_material::{self as m3, ButtonSize, MaterialTheme, Palette, Variant};
-use plico_renderer::{SemanticRole::*, SemanticToggleState};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 use std::time::Duration;
 
 #[derive(Default)]
@@ -21,6 +21,7 @@ impl TreeView for Demo {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let palette = self.theme.palette(self.active);
         palette.provide(ui, |ui| {
@@ -34,9 +35,7 @@ impl TreeView for Demo {
                 m3::icon_button("Reset", &icons::X).show(ui);
                 m3::switch("Dark mode", &mut self.active).show(ui);
                 m3::checkbox("Checked", &mut self.checked).show(ui);
-                m3::checkbox("Disabled", &mut self.disabled)
-                    .disabled(true)
-                    .show(ui);
+                m3::checkbox("Disabled", &mut self.disabled).disabled(true).show(ui);
                 m3::filter_chip("Filter", &mut self.chip).show(ui);
                 m3::radio_group("Choose", &mut self.choice, &["First", "Second"]).show(ui);
             });
@@ -91,10 +90,7 @@ fn radio_group_moves_focus_with_selection() {
     ui.click_button("First");
     ui.press_key("ArrowDown");
     assert_eq!(ui.view().choice, 1);
-    assert_eq!(
-        ui.semantics().focus,
-        Some(ui.node_id(RadioButton, "Second"))
-    );
+    ui.assert_focused(ui.node_id(RadioButton, "Second"));
     ui.press_key("ArrowDown");
     assert_eq!(ui.view().choice, 0);
 }
@@ -109,39 +105,33 @@ fn generated_colors_and_nested_scopes() {
         amber.light.primary,
         MaterialTheme::new(0xa76000).light.primary
     );
-    struct Nested(MaterialTheme);
-    impl TreeView for Nested {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.0.light.provide(ui, |ui| {
-                self.0.dark.provide(ui, |ui| {
-                    assert_eq!(Palette::of(ui).primary, self.0.dark.primary);
-                });
-                assert_eq!(Palette::of(ui).primary, self.0.light.primary);
-                column().show(ui, |_| {});
+
+    TreeTester::new(TestState::new(amber, |state: &mut MaterialTheme, ui| {
+        state.light.provide(ui, |ui| {
+            state.dark.provide(ui, |ui| {
+                assert_eq!(Palette::of(ui).primary, state.dark.primary);
             });
-        }
-    }
-    TreeTester::new(Nested(amber));
+            assert_eq!(Palette::of(ui).primary, state.light.primary);
+            box_().show(ui);
+        });
+    }));
 }
 
 #[test]
 fn expressive_sizes_use_their_own_hit_bounds() {
     use ButtonSize::*;
     let sizes = [ExtraSmall, Small, Medium, Large, ExtraLarge];
-    struct Scale([ButtonSize; 5]);
-    impl TreeView for Scale {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().align(Align::Start).show(ui, |ui| {
-                for (i, size) in self.0.into_iter().enumerate() {
-                    ui.keyed(i, |ui| {
-                        m3::button(&i.to_string()).size(size).square().show(ui);
-                    });
-                }
-            });
-        }
+    #[component]
+    fn show(sizes: &mut [ButtonSize; 5], ui: &mut Ui<'_>) {
+        column().align(Align::Start).show(ui, |ui| {
+            for (i, size) in (*sizes).into_iter().enumerate() {
+                ui.keyed(i, |ui| {
+                    m3::button(&i.to_string()).size(size).square().show(ui);
+                });
+            }
+        });
     }
-    let ui = TreeTester::new(Scale(sizes));
+    let ui = TreeTester::new(TestState::new(sizes, show));
     for (i, height) in [32., 40., 56., 96., 136.].into_iter().enumerate() {
         let [_, top, _, bottom] = ui.node_bounds(Button, &i.to_string());
         assert_eq!(bottom - top, height);
@@ -150,18 +140,15 @@ fn expressive_sizes_use_their_own_hit_bounds() {
 
 #[test]
 fn fab_and_progress_keep_their_accessible_names_and_geometry() {
-    struct Status;
-    impl TreeView for Status {
-        #[component]
-        fn show(&mut self, ui: &mut Ui) {
-            column().align(Align::Start).show(ui, |ui| {
-                m3::fab("Close", &icons::X).show(ui);
-                m3::circular_progress("Loading", Some(0.75)).show(ui);
-                m3::linear_progress("Sending", Some(0.5)).show(ui);
-            });
-        }
+    #[component]
+    fn show(ui: &mut Ui) {
+        column().align(Align::Start).show(ui, |ui| {
+            m3::fab("Close", &icons::X).show(ui);
+            m3::circular_progress("Loading", Some(0.75)).show(ui);
+            m3::linear_progress("Sending", Some(0.5)).show(ui);
+        });
     }
-    let ui = TreeTester::new(Status);
+    let ui = TreeTester::new(TestView(show));
     let [x, y, r, b] = ui.node_bounds(Button, "Close");
     assert_eq!((r - x, b - y), (56., 56.));
     let [x, y, r, b] = ui.node_bounds(ProgressBar, "Loading");

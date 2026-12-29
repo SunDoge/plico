@@ -209,23 +209,10 @@ impl Canvas {
         for touch in touches.allObjects().to_vec() {
             let point = touch.locationInView(Some(self));
             let max = touch.maximumPossibleForce();
-            send(UiEvent::Pointer(PointerEvent {
-                phase,
-                position: Point {
-                    x: point.x,
-                    y: point.y,
-                },
-                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                    .then_some(PointerButton::Primary),
-                buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-                modifiers: Default::default(),
-                properties: PointerProperties {
-                    id: touch_id(Retained::as_ptr(&touch) as usize),
-                    pointer_type: PointerType::Touch,
-                    pressure: (max > 0.).then(|| touch.force() / max),
-                    ..Default::default()
-                },
-            }));
+            let id = touch_id(Retained::as_ptr(&touch) as usize);
+            let mut contact = PointerEvent::touch(phase, Point::new(point.x, point.y), id, true);
+            contact.properties.pressure = (max > 0.).then(|| touch.force() / max);
+            send(UiEvent::Pointer(contact));
         }
     }
 }

@@ -1,14 +1,9 @@
-use plico_tree::testing::TestView;
-use std::{sync::Arc, time::Duration};
+use plico_tree::testing::prelude::*;
+use std::sync::Arc;
 
 use kurbo::{Point, Rect, Shape};
 use plico::SvgAsset;
-use plico_renderer::{
-    FrameSource, PaintCommand, TextContext,
-    style::TextAlign,
-    text::{layout_text_styled, layout_text_styled_overflow},
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::text::ParagraphRequest;
 
 static ICON: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2Z" fill="#6597ff"/></svg>"##,
@@ -17,6 +12,7 @@ const LONG: &str = "A longer notification label that must wrap inside its conten
 const SHORT: &str = "保存更改 Agjp";
 const ACTION: &str = "Action label";
 
+#[derive(Default)]
 struct Controls {
     compact: bool,
     font: f32,
@@ -34,46 +30,24 @@ impl TreeView for Controls {
         theme
     }
 
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().align(Align::Start).gap(8.).show(ui, |ui| {
             if self.tall {
-                button("Action")
-                    .size(220., 80.)
-                    .font_size(self.font)
-                    .show(ui);
+                button("Action").size(220., 80.).font_size(self.font).show(ui);
                 let label = if self.long { LONG } else { SHORT };
-                checkbox(label, &mut self.checked)
-                    .width(220.)
-                    .height(120.)
-                    .font_size(self.font)
-                    .show(ui);
+                checkbox(label, &mut self.checked).width(220.).height(120.).font_size(self.font).show(ui);
             } else {
-                switch("Notifications", &mut self.checked)
-                    .font_size(self.font)
-                    .show(ui);
-                checkbox("Save automatically", &mut self.checked)
-                    .font_size(self.font)
-                    .show(ui);
-                switch(LONG, &mut self.checked)
-                    .font_size(self.font)
-                    .width(200.)
-                    .show(ui);
-                button_base("Icon action")
-                    .primary()
-                    .align(Align::Center)
-                    .gap(6.)
-                    .show_children(ui, |ui| {
-                        svg(&ICON).size(18., 18.).show(ui);
-                        text(ACTION).font_size(self.font).show(ui);
-                    });
+                switch("Notifications", &mut self.checked).font_size(self.font).show(ui);
+                checkbox("Save automatically", &mut self.checked).font_size(self.font).show(ui);
+                switch(LONG, &mut self.checked).font_size(self.font).width(200.).show(ui);
+                button_base("Icon action").primary().align(Align::Center).gap(6.).show_children(ui, |ui| {
+                    svg(&ICON).square(18.).show(ui);
+                    text(ACTION).font_size(self.font).show(ui);
+                });
             }
         });
     }
-}
-
-fn bounds<V: TreeView>(ui: &TreeTester<V>, name: &str) -> Rect {
-    let [x0, y0, x1, y1] = ui.find(name).unwrap().bounds.map(f64::from);
-    Rect::new(x0, y0, x1, y1)
 }
 
 fn label_layout(
@@ -83,19 +57,11 @@ fn label_layout(
     weight: f32,
     width: Option<f32>,
 ) -> Arc<parley::Layout<[u8; 4]>> {
-    layout_text_styled(
-        text,
-        Arc::from(label),
-        font,
-        weight,
-        false,
-        None,
-        TextAlign::Start,
-        [0, 0, 0, 255],
-        Arc::from([]),
-        None,
+    text.layout_portable(ParagraphRequest {
+        font_weight: weight,
         width,
-    )
+        ..text.text_request(Arc::from(label), font)
+    })
 }
 
 fn baselines(commands: &[PaintCommand], row: Rect) -> Vec<f64> {
@@ -167,7 +133,7 @@ fn close(actual: f64, expected: f64) {
 }
 
 fn check_toggle(ui: &mut TreeTester<Controls>, label: &str, is_switch: bool, wraps: bool) {
-    let row = bounds(ui, label);
+    let row = ui.expect(label).rect();
     let unit = f64::from(ui.source.tree.theme().metrics.space(1));
     let size = if is_switch {
         [9. * unit, 5. * unit]
@@ -181,12 +147,11 @@ fn check_toggle(ui: &mut TreeTester<Controls>, label: &str, is_switch: bool, wra
     assert!(f64::from(layout.height()) <= row.height() + 1.);
     let scene = ui.scene.flattened();
     if layout.width() > width + 1. {
-        assert!(
-            scene.commands.iter().any(|command| {
-                matches!(command, PaintCommand::PushClip { clip, transform }
-                if transform.transform_rect_bbox(clip.bounding_box())
-                    == Rect::new(row.x0 + size[0] + 2. * unit, row.y0, row.x1, row.y1))
-            }),
+        plico_renderer::assert_draws!(
+            scene.commands,
+            PaintCommand::PushClip { clip, transform }
+            if transform.transform_rect_bbox(clip.bounding_box())
+                == Rect::new(row.x0 + size[0] + 2. * unit, row.y0, row.x1, row.y1),
             "the label must clip an unbreakable word to its content width"
         );
     }
@@ -228,11 +193,9 @@ fn indicators_and_svg_labels_align_across_density_font_sizes_and_wrapping() {
             let view = Controls {
                 compact,
                 font,
-                checked: false,
-                tall: false,
-                long: false,
+                ..Default::default()
             };
-            let mut ui = TreeTester::with_viewport(view, Size::new(480., 1000.));
+            let mut ui = TreeTester::with_viewport(view, (480., 1000.));
             check_controls(&mut ui);
             ui.resize(320, 1200);
             check_controls(&mut ui);
@@ -242,22 +205,17 @@ fn indicators_and_svg_labels_align_across_density_font_sizes_and_wrapping() {
 
 #[test]
 fn toggle_feedback_samples_the_display_clock_and_reverses_from_the_visible_state() {
-    #[derive(Default)]
-    struct Pair(bool);
-    impl TreeView for Pair {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                switch("Switch", &mut self.0).indicator_only().show(ui);
-                checkbox("Check", &mut self.0).indicator_only().show(ui);
-            });
-        }
+    fn show(checked: &mut bool, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            switch("Switch", checked).indicator_only().show(ui);
+            checkbox("Check", checked).indicator_only().show(ui);
+        });
     }
 
     let lead = Duration::from_millis(4);
-    let mut reference = TreeTester::new(Pair::default());
+    let mut reference = TreeTester::new(TestState::new(Default::default(), show));
     let rest = reference.scene.flattened();
-    reference.source.update(|pair| pair.0 = true);
-    reference.frame();
+    reference.set_model(true);
     reference.advance(lead);
     let moving = reference.scene.flattened();
     assert_ne!(moving.commands, rest.commands);
@@ -276,14 +234,12 @@ fn toggle_feedback_samples_the_display_clock_and_reverses_from_the_visible_state
     assert_eq!(knob.radii().top_left, knob.width() / 2.);
     assert_ne!(knob.rect().x0.fract(), 0.);
 
-    let mut ui = TreeTester::new(Pair::default());
+    let mut ui = TreeTester::new(TestState::new(Default::default(), show));
     ui.source.set_presentation_lead(lead);
-    ui.source.update(|pair| pair.0 = true);
-    ui.frame();
+    ui.set_model(true);
     assert_eq!(ui.scene.flattened().commands, moving.commands);
     ui.source.set_presentation_lead(Duration::ZERO);
-    ui.source.update(|pair| pair.0 = false);
-    ui.frame();
+    ui.set_model(false);
     assert_eq!(ui.scene.flattened().commands, moving.commands);
     ui.advance(Duration::from_millis(144));
     assert_eq!(ui.scene.flattened().commands, rest.commands);
@@ -293,12 +249,8 @@ fn toggle_feedback_samples_the_display_clock_and_reverses_from_the_visible_state
     ui.source.set_presentation_lead(lead);
     ui.source
         .tree
-        .set_display_preferences(plico::DisplayPreferences {
-            reduce_motion: true,
-            ..Default::default()
-        });
-    ui.source.update(|pair| pair.0 = true);
-    ui.frame();
+        .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
+    ui.set_model(true);
     assert_eq!(
         ui.scene.flattened().commands,
         reference.scene.flattened().commands
@@ -311,13 +263,10 @@ fn paint_only_toggle_animation_keeps_alignment_without_layout() {
     let view = Controls {
         compact: true,
         font: 24.,
-        checked: false,
-        tall: false,
-        long: false,
+        ..Default::default()
     };
-    let mut ui = TreeTester::with_viewport(view, Size::new(480., 1000.));
-    ui.source.update(|view| view.checked = true);
-    ui.frame();
+    let mut ui = TreeTester::with_viewport(view, (480., 1000.));
+    ui.update(|view| view.checked = true);
     for _ in 0..2 {
         ui.advance(Duration::from_millis(70));
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
@@ -328,19 +277,14 @@ fn paint_only_toggle_animation_keeps_alignment_without_layout() {
 
 #[test]
 fn paint_and_measure_use_the_content_width_of_padded_text() {
-    let view = TestView(|ui| {
-        column().align(Align::Start).show(ui, |ui| {
-            column()
-                .width(180.)
-                .padding(20.)
-                .group("Padded label")
-                .show(ui, |ui| {
-                    text(LONG).wrap(true).show(ui);
-                });
-        });
-    });
-    let mut ui = TreeTester::with_viewport(view, Size::new(300., 500.));
-    let content = bounds(&ui, "Padded label").inset(-20.);
+    #[rustfmt::skip]
+    fn padded_text(ui: &mut Ui<'_>) {
+        column().align(Align::Start).child(
+            column().width(180.).padding(20.).group("Padded label").child(text(LONG).wrap(true))).show(ui);
+    }
+
+    let mut ui = TreeTester::render((300., 500.), padded_text);
+    let content = ui.expect("Padded label").rect().inset(-20.);
     let label = ui.text_bounds(LONG).unwrap();
     assert_eq!(label, content);
     let scene = ui.scene.flattened();
@@ -359,21 +303,17 @@ fn paint_and_measure_use_the_content_width_of_padded_text() {
 #[test]
 fn tall_controls_center_the_text_block_without_paint_frame_drift() {
     let view = Controls {
-        compact: false,
         font: 16.,
-        checked: false,
         tall: true,
-        long: false,
+        ..Default::default()
     };
-    let mut ui = TreeTester::with_viewport(view, Size::new(400., 500.));
+    let mut ui = TreeTester::with_viewport(view, (400., 500.));
     for long in [false, true] {
-        ui.source.update(|view| view.long = long);
-        ui.frame();
-        ui.source.update(|view| view.checked = !view.checked);
-        ui.frame();
+        ui.update(|view| view.long = long);
+        ui.update(|view| view.checked = !view.checked);
         for _ in 0..6 {
             check_toggle(&mut ui, if long { LONG } else { SHORT }, false, long);
-            let button = bounds(&ui, "Action");
+            let button = ui.expect("Action").rect();
             let scene = ui.scene.flattened();
             let ys = baselines(&scene.commands, button);
             let layout = label_layout(&mut ui.text, "Action", 16., 500., None);
@@ -406,47 +346,34 @@ fn tall_controls_center_the_text_block_without_paint_frame_drift() {
 #[test]
 fn constrained_button_keeps_icon_size_one_line_and_accessible_name() {
     const LABEL: &str = "保存更改 — a long action label";
-    let view = TestView(|ui| {
-        column().align(Align::Start).show(ui, |ui| {
-            button(LABEL)
-                .icon(&ICON)
-                .icon_size(16.)
-                .font_size(16.)
-                .size(140., 40.)
-                .show(ui);
-        });
-    });
+    #[rustfmt::skip]
+    fn icon_button(ui: &mut Ui<'_>) {
+        column().align(Align::Start).child(
+            button(LABEL).icon(&ICON).icon_size(16.).font_size(16.).size(140., 40.),
+        ).show(ui);
+    }
 
-    let mut ui = TreeTester::with_viewport(view, Size::new(200., 120.));
-    let button = bounds(&ui, LABEL);
+    let mut ui = TreeTester::render((200., 120.), icon_button);
+    let button = ui.expect(LABEL).rect();
     let scene = ui.scene.flattened();
     let svg = svg_rect(&scene.commands);
     assert_eq!(svg.width(), 16.);
     let ys = baselines(&scene.commands, button);
     assert_eq!(ys.len(), 1);
     let available = 140. - 24. - 16. - 6.;
-    let layout = layout_text_styled_overflow(
-        &mut ui.text,
-        Arc::from(LABEL),
-        16.,
-        500.,
-        false,
-        0.,
-        None,
-        TextAlign::Start,
-        [0, 0, 0, 255],
-        Arc::from([]),
-        None,
-        Some(available),
-        true,
-    );
+    let layout = ui.text.layout_portable(ParagraphRequest {
+        font_weight: 500.,
+        width: Some(available),
+        ellipsis: true,
+        ..ui.text.text_request(Arc::from(LABEL), 16.)
+    });
     assert!(layout.width() <= available + 1.);
     let first = *layout.lines().next().unwrap().metrics();
     close(
         svg.center().y,
         ys[0] - f64::from(first.baseline) + f64::from(layout.height()) / 2.,
     );
-    assert_eq!(ui.find(LABEL).unwrap().label.as_deref(), Some(LABEL));
+    assert_eq!(ui.expect(LABEL).label.as_deref(), Some(LABEL));
     assert!(scene.commands.iter().all(|command| {
         let PaintCommand::GlyphRun {
             glyphs, transform, ..
@@ -480,19 +407,27 @@ fn retained_button_binds_replaces_and_removes_its_icon() {
     .enumerate()
     {
         tree.declare(|ui| {
-            let action = button("Save").key("save");
-            let action = if let Some(asset) = asset {
-                action.icon(asset)
-            } else {
-                action
-            };
-            action.show(ui);
+            let action = button("Save")
+                .key("save")
+                .when_some(asset, |action, asset| action.icon(asset));
+            action.when(frame == 2, |button| button.gap(0.)).show(ui);
         });
+        let button = tree
+            .widgets::<plico_tree::widgets::ButtonWidget>()
+            .next()
+            .unwrap()
+            .1;
+        let expected_gap = if asset.is_some() && frame != 2 {
+            6.
+        } else {
+            0.
+        };
+        assert_eq!(button.style.gap, expected_gap);
         if frame > 0 {
             assert_eq!(tree.last_created_nodes(), 0);
         }
         tree.layout(&mut context, size);
-        let mut scene = plico_renderer::Scene::new();
+        let mut scene = Scene::new();
         tree.paint(&mut scene, &mut context, size);
         let scene = scene.flattened();
         let icons = scene.commands.iter().filter_map(|cmd| match cmd {
@@ -521,7 +456,7 @@ fn buttons_share_parsed_icons_and_refresh_paint_only_tints() {
     });
     tree.layout(&mut context, size);
     let mut icons = |tree: &mut plico_tree::Tree| {
-        let mut scene = plico_renderer::Scene::new();
+        let mut scene = Scene::new();
         tree.paint(&mut scene, &mut context, size);
         let scene = scene.flattened();
         let mut docs = scene.commands.iter().filter_map(|cmd| match cmd {

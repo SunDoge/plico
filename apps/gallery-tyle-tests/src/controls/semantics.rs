@@ -44,8 +44,8 @@ pub struct Control {
 
 #[tyle::export]
 pub fn inspect() -> Control {
-    UI.with_borrow(|ui| {
-        let t = ui.as_ref().expect("mount before inspect");
+    with_ui(|ui| {
+        let t = ui;
         let (role, label) = match t.view() {
             Fixture::TextInput { multiline, .. } => (
                 SemanticRole::TextInput,
@@ -63,9 +63,9 @@ pub fn inspect() -> Control {
 
 #[tyle::export]
 pub fn control(role: String, label: String) -> Control {
-    UI.with_borrow(|ui| {
+    with_ui(|ui| {
         snapshot(
-            ui.as_ref().unwrap(),
+            ui,
             SemanticRole::from_name(&role).expect("unknown role"),
             &label,
         )
@@ -80,10 +80,9 @@ fn snapshot(t: &TreeTester<Fixture>, role: SemanticRole, label: &str) -> Control
 
 #[tyle::export]
 pub fn controls_by_role(role: String) -> Vec<Control> {
-    UI.with_borrow(|ui| {
-        let tree = ui.as_ref().unwrap().semantics();
-        tree.exposed_nodes()
-            .into_iter()
+    with_ui(|ui| {
+        let tree = ui.semantics();
+        tree.exposed()
             .filter(|n| role.is_empty() || n.role.as_str() == role)
             .map(|n| describe(&tree, n))
             .collect()
@@ -158,12 +157,9 @@ fn toggle(state: SemanticToggleState) -> Option<bool> {
 #[tyle::export]
 pub fn labels_by_role(role: String) -> Vec<String> {
     let role = SemanticRole::from_name(&role).expect("unknown role");
-    UI.with_borrow(|ui| {
-        ui.as_ref()
-            .unwrap()
-            .semantics()
-            .exposed_nodes()
-            .into_iter()
+    with_ui(|ui| {
+        ui.semantics()
+            .exposed()
             .filter(|n| n.role == role)
             .filter_map(|n| n.label.clone())
             .collect()

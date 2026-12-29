@@ -31,10 +31,13 @@ pub(super) enum Command {
     Shutdown,
 }
 
+#[derive(plico::Defaults)]
+#[required(pipeline, sink, notified, wants_playback, looping)]
 struct Playback {
     pipeline: gst::Pipeline,
     sink: AppSink,
     notified: Arc<AtomicBool>,
+    #[initial(gst::State::Null)]
     requested_state: gst::State,
     prerolled: bool,
     preroll_sample: Option<gst::Sample>,
@@ -174,32 +177,12 @@ impl Playback {
             gst::BusSyncReply::Drop
         });
 
-        let mut playback = Self {
-            pipeline,
-            sink,
-            notified,
-            requested_state: gst::State::Null,
-            prerolled: false,
-            preroll_sample: None,
-            missing_video_decoder: None,
-            wants_playback: options.autoplay,
-            looping: options.looping,
-            live: false,
-            pending: false,
-            buffering: false,
-            ended: false,
-            seek: None,
-            position: Duration::ZERO,
-            duration: None,
-            seekable: false,
-            frames: RgbaFrames::default(),
-            frame: None,
-            #[cfg(feature = "gstreamer-wgpu")]
-            native_frames: prefer_native.then(NativeFrames::default),
-            #[cfg(feature = "gstreamer-wgpu")]
-            nv12_frame: None,
-            error: None,
-        };
+        let mut playback =
+            Self::with_defaults(pipeline, sink, notified, options.autoplay, options.looping);
+        #[cfg(feature = "gstreamer-wgpu")]
+        {
+            playback.native_frames = prefer_native.then(NativeFrames::default);
+        }
         playback.set_state(gst::State::Paused)?;
         Ok(playback)
     }

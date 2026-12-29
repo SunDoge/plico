@@ -52,15 +52,11 @@ requests!(Input, |state, request, _init| {
 
 #[test]
 fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server| {
+    let (mut driver, worker) = spawn_compositor(move |mut display, mut dh, server, shutdown| {
         advertise(&dh);
         advertise_ime(&dh);
         connect_seat_v5(&mut dh, server);
-        let mut state = SeatServer {
-            keyboard_only: true,
-            ..Default::default()
-        };
+        let mut state = SeatServer::with_capability(wl_seat::Capability::Keyboard);
         let mut entered = 0;
         dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
             if let Some(input) = &state.ime_probe.input
@@ -74,7 +70,7 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
     let key = plico_renderer::platform::initial_window_resource_key(0);
     let open_editor = |driver: &mut WaylandLoop, client_id| {
         driver.open(key, WindowOptions::new()).unwrap();
-        dispatch_until(driver, |driver| {
+        driver.wait_until("text input", |driver| {
             driver
                 .state
                 .devices
@@ -95,7 +91,7 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
         })
     };
     open_editor(&mut driver, 1);
-    dispatch_until(&mut driver, |driver| has_commit(driver, "old surface"));
+    driver.wait_until("text input", |driver| has_commit(driver, "old surface"));
     assert!(driver.state.windows[&key].events.0.iter().any(|packet| {
         matches!(&packet.event, UiEvent::Ime(ImeEvent::Preedit { text, .. }) if text == "unfinished")
     }));
@@ -109,19 +105,7 @@ fn text_input_disables_on_surface_removal_and_rejects_old_edits_after_reopen() {
         }]
     ));
     open_editor(&mut driver, 2);
-    dispatch_until(&mut driver, |driver| has_commit(driver, "new surface"));
+    driver.wait_until("text input", |driver| has_commit(driver, "new surface"));
     assert!(!has_commit(&driver, "late edit"));
-    drop(stop);
-    worker.join().unwrap();
-}
-
-fn dispatch_until(driver: &mut WaylandLoop, ready: impl Fn(&WaylandLoop) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !ready(driver) {
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for text input"
-        );
-        driver.dispatch(Some(Duration::from_millis(20))).unwrap();
-    }
+    worker.finish();
 }

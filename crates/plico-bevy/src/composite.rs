@@ -34,39 +34,23 @@ impl Compositor {
             .as_ref()
             .is_none_or(|(old, ..)| *old != format)
         {
-            let layout = bindings::layout(
+            let layout = bindings::fragment_layout(
                 device,
-                Some("Plico Bevy texture layout"),
-                [(
-                    wgpu::ShaderStages::FRAGMENT,
-                    bindings::sampled(wgpu::TextureViewDimension::D2, false),
-                )],
+                "Plico Bevy texture layout",
+                [bindings::TEXTURE_2D],
             );
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Plico Bevy premultiplied overlay"),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!(
-                        "const TARGET_SRGB: bool = {};\n{}{}",
-                        format.is_srgb(),
-                        pipeline::FULLSCREEN_VERTEX_WGSL,
-                        include_str!("composite.wgsl")
-                    )
-                    .into(),
-                ),
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
             let pipeline = pipeline::fullscreen_color(
                 device,
                 "Plico Bevy overlay",
-                &pipeline_layout,
-                &shader,
+                &[Some(&layout)],
+                format!(
+                    "const TARGET_SRGB: bool = {};\n{}{}",
+                    format.is_srgb(),
+                    pipeline::FULLSCREEN_VERTEX_WGSL,
+                    include_str!("composite.wgsl")
+                )
+                .into(),
                 (format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-                ("vs", "fs"),
-                &[],
             );
             self.pipeline = Some((format, pipeline, layout));
             self.source = None;

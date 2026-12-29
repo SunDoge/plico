@@ -1,16 +1,13 @@
 //! Retained indicator geometry adapted from MyGO ui/widgets.go and ui/indicators.go
 //! at e577a4d7 (MIT; licenses/MyGo-MIT.txt).
 
-use std::{f64::consts::TAU, ops::RangeInclusive, time::Duration};
+use std::{f64::consts::TAU, ops::RangeInclusive};
 
-use kurbo::{Arc, Cap, Circle, Line, Rect, RoundedRect, Stroke, Vec2};
-use plico_renderer::{Scene, SemanticNode, SemanticRole};
+use crate::widget::prelude::*;
+use kurbo::{Arc, Cap, Circle, Line, RoundedRect, Stroke, Vec2};
 
 use crate::{
     fmt,
-    style::{BoxStyle, Color, Justify, Length, resolve_color},
-    ui::Ui,
-    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
     widgets::{column, row, text},
 };
 
@@ -35,12 +32,7 @@ enum Face {
         filled: u8,
         options: ProgressOptions,
     },
-    Ring {
-        fraction: f32,
-        stroke: f32,
-        fill: Color,
-        track: Color,
-    },
+    Ring(Ring),
     Spinner {
         color: Color,
     },
@@ -119,68 +111,28 @@ impl Widget for Indicator {
                     fill(cx, scene, &RoundedRect::from_rect(cell, 1.5), ink);
                 }
             }
-            Face::Ring {
-                fraction,
-                stroke,
-                fill,
-                track,
-            } => {
-                let stroke = Stroke::new(f64::from(stroke)).with_caps(Cap::Round);
-                let radius = (rect.width().min(rect.height()) * 0.5 - stroke.width * 0.5 - 1.)
-                    .max(stroke.width * 0.5);
-                let center = rect.center();
-                let circle = Circle::new(center, radius);
-                scene.stroke_shape(&stroke, resolve_color(cx.theme(), track), &circle);
-                let accent = resolve_color(cx.theme(), fill);
-                if fraction >= 1. {
-                    scene.stroke_shape(&stroke, accent, &circle);
-                } else if fraction > 0. {
-                    let arc = Arc::new(
-                        center,
-                        (radius, radius),
-                        -TAU / 4.,
-                        TAU * f64::from(fraction),
-                        0.,
-                    );
-                    scene.stroke_shape(&stroke, accent, &arc);
-                }
-            }
+            Face::Ring(ring) => ring.paint(cx, scene, rect),
             Face::Spinner { color } => paint_spinner(cx, scene, rect, color),
         }
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = self.role;
         if !self.name.is_empty() {
             node.label = Some(self.name.clone());
         }
         if let Some([min, max, value]) = self.range {
-            node.min_numeric_value = Some(min);
-            node.max_numeric_value = Some(max);
-            node.numeric_value = Some(value);
+            node.set_numeric_range(value, min..=max, None);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for Indicator {
-    crate::widget::mount_self!();
-
-    fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if widget.face != self.face {
-            dirty |= DirtyFlags::PAINT;
-        }
-        if widget.range != self.range || widget.name != self.name || widget.role != self.role {
-            dirty |= DirtyFlags::ACCESS;
-        }
-        *widget = self;
-        (dirty, ())
-    }
+    retain_fields!(Self {
+        STYLE => style;
+        PAINT => face;
+        ACCESS => range, name, role;
+    });
 }
 
 fn capsule(rect: Rect) -> RoundedRect {
@@ -188,7 +140,7 @@ fn capsule(rect: Rect) -> RoundedRect {
 }
 
 fn fill(cx: &PaintCx<'_>, scene: &mut Scene, shape: &RoundedRect, color: Color) {
-    scene.fill_shape(resolve_color(cx.theme(), color), shape);
+    scene.fill_shape(cx.color(color), shape);
 }
 
 fn paint_spinner(cx: &mut PaintCx<'_>, scene: &mut Scene, rect: Rect, color: Color) {
@@ -205,7 +157,7 @@ fn paint_spinner(cx: &mut PaintCx<'_>, scene: &mut Scene, rect: Rect, color: Col
     };
     let side = rect.width().min(rect.height());
     let center = rect.center();
-    let color = resolve_color(cx.theme(), color);
+    let color = cx.color(color);
     let stroke = Stroke::new(side * 0.09).with_caps(Cap::Round);
     for index in 0..12 {
         let angle = index as f64 * TAU / 12.;
@@ -223,14 +175,10 @@ fn circle_style(size: f32) -> BoxStyle {
     } else {
         36.
     };
-    BoxStyle {
-        width: Length::Px(size),
-        height: Length::Px(size),
-        shrink: 0.,
-        ..BoxStyle::default()
-    }
+    BoxStyle::default().square(size).shrink(0.)
 }
 
+#[rustfmt::skip]
 fn bar(
     ui: &mut Ui<'_>,
     label: &str,
@@ -244,17 +192,8 @@ fn bar(
     let label_size = f32::from(metrics.label_size);
     let meter = role == SemanticRole::Meter;
     let track = Indicator {
-        style: BoxStyle {
-            width: Length::Percent(100.),
-            min_width: if meter {
-                Length::Px(spacing * 20.)
-            } else {
-                Length::Auto
-            },
-            height: Length::Px(if meter { spacing * 2. } else { spacing * 1.5 }),
-            shrink: 0.,
-            ..BoxStyle::default()
-        },
+        style: BoxStyle::default().size(FULL, if meter { spacing * 2. } else { spacing * 1.5 })
+            .min_width(if meter { Length::Px(spacing * 20.) } else { Length::Auto }).shrink(0.),
         face,
         name: label.into(),
         role,
@@ -266,18 +205,12 @@ fn bar(
     };
     ui.scope(|ui| {
         column().width_full().gap(spacing).show(ui, |ui| {
-            row()
-                .width_full()
-                .justify(Justify::SpaceBetween)
-                .show(ui, |ui| {
-                    text(label).font_size(label_size).show(ui);
-                    if let Some(fraction) = fraction {
-                        fmt!("{:.0}%", fraction * 100.)
-                            .font_size(label_size)
-                            .color(Color::Muted)
-                            .show(ui);
-                    }
-                });
+            row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
+                text(label).font_size(label_size).show(ui);
+                if let Some(fraction) = fraction {
+                    fmt!("{:.0}%", fraction * 100.).font_size(label_size).color(Color::Muted).show(ui);
+                }
+            });
             ui.widget(track);
         });
     });
@@ -291,140 +224,212 @@ fn normalized_progress(value: f32) -> Option<f32> {
     }
 }
 
-/// A named completion indicator. A finite negative value shows activity of unknown length.
-pub fn progress(ui: &mut Ui<'_>, label: &str, value: f32) {
-    progress_with(ui, label, value, ProgressOptions::default());
-}
-
-/// Labeled completion indicator with configurable colors and direction.
-pub fn progress_with(ui: &mut Ui<'_>, label: &str, value: f32, options: ProgressOptions) {
-    progress_impl(ui, label, value, options, true);
-}
-
-/// A completion track with an accessible name and no visible heading.
-pub fn progress_bar(ui: &mut Ui<'_>, label: &str, value: f32, options: ProgressOptions) {
-    progress_impl(ui, label, value, options, false);
-}
-
-fn progress_impl(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: f32,
-    options: ProgressOptions,
+/// A named progress track. A finite negative fraction indicates unknown duration.
+#[derive(plico::Defaults)]
+#[required(label, fraction)]
+#[must_use]
+pub struct ProgressBar<'a> {
+    label: &'a str,
+    fraction: Option<f32>,
     heading: bool,
-) {
-    let fraction = normalized_progress(value);
-    bar(
-        ui,
-        label,
-        Face::Bar { fraction, options },
-        SemanticRole::ProgressBar,
-        fraction.map(|value| [0., 1., f64::from(value)]),
-        heading.then_some(fraction),
-    );
+    options: ProgressOptions,
 }
 
-/// Circular determinate progress with a retained vector track.
-pub fn progress_ring(ui: &mut Ui<'_>, value: f32, size: f32) {
-    progress_ring_sized(ui, value, size, 2.5, Color::Accent, Color::Border);
+pub fn progress_bar(label: &str, value: f32) -> ProgressBar<'_> {
+    ProgressBar::with_defaults(label, normalized_progress(value))
 }
 
-/// Circular progress indicator with a custom stroke width and colors.
-pub fn progress_ring_sized(
-    ui: &mut Ui<'_>,
-    value: f32,
-    size: f32,
-    stroke: f32,
-    fill: Color,
-    track: Color,
-) {
-    progress_ring_named(ui, "", value, size, stroke, fill, track);
-}
+impl ProgressBar<'_> {
+    plico::builder_setters! {
+        /// Also display the label and percentage above the track.
+        heading(visible: bool) => heading = visible;
+        options(options: ProgressOptions);
+        reverse(reverse: bool) => options.reverse = reverse;
+    }
 
-/// Determinate ring with an accessible name.
-pub fn progress_ring_named(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: f32,
-    size: f32,
-    stroke: f32,
-    fill: Color,
-    track: Color,
-) {
-    let fraction = normalized_progress(value).unwrap_or(0.);
-    let style = circle_style(size);
-    let stroke = if stroke.is_finite() { stroke } else { 2.5 };
-    let stroke = stroke.clamp(1., BoxStyle::resolve_axis(style.width, 0., 0.) * 0.5);
-    ui.widget(Indicator {
-        style,
-        face: Face::Ring {
+    pub fn colors(mut self, fill: Color, track: Color) -> Self {
+        self.options.fill = fill;
+        self.options.track = track;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>) {
+        let Self {
+            label,
             fraction,
-            stroke,
-            fill,
-            track,
-        },
-        name: label.to_owned(),
-        role: SemanticRole::ProgressBar,
-        range: Some([0., 1., fraction.into()]),
-    });
+            heading,
+            options,
+        } = self;
+        bar(
+            ui,
+            label,
+            Face::Bar { fraction, options },
+            SemanticRole::ProgressBar,
+            fraction.map(|value| [0., 1., f64::from(value)]),
+            heading.then_some(fraction),
+        );
+    }
+}
+
+leaf_component!(ProgressBar<'_> => ());
+
+/// Circular determinate progress with an optional segmented track.
+#[must_use]
+pub struct ProgressRing<'a> {
+    label: &'a str,
+    size: f32,
+    ring: Ring,
+}
+
+#[derive(Clone, Copy, PartialEq, plico::Defaults)]
+#[required(fraction)]
+struct Ring {
+    fraction: f32,
+    #[initial(2.5)]
+    stroke: f32,
+    #[initial(Color::Accent)]
+    fill: Color,
+    #[initial(Color::Border)]
+    track: Color,
+    steps: u16,
+    #[initial(1.)]
+    gap: f32,
+}
+
+pub fn progress_ring<'a>(value: f32, size: f32) -> ProgressRing<'a> {
+    ProgressRing {
+        label: "",
+        size,
+        ring: Ring::with_defaults(normalized_progress(value).unwrap_or(0.)),
+    }
+}
+
+impl<'a> ProgressRing<'a> {
+    plico::builder_setters! {
+        label(label: &'a str);
+        stroke(width: f32) => ring.stroke = width;
+        /// Preserve gaps between steps as the filled arc advances.
+        steps(count: u16) => ring.steps = count.clamp(1, 32);
+        /// One uses standard spacing. Zero joins adjacent segments.
+        gap(gap: f32) => ring.gap = if gap.is_finite() { gap.clamp(0., 1.) } else { 1. };
+    }
+
+    pub fn colors(mut self, fill: Color, track: Color) -> Self {
+        self.ring.fill = fill;
+        self.ring.track = track;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui<'_>) {
+        let Self {
+            label,
+            size,
+            mut ring,
+        } = self;
+        let style = circle_style(size);
+        let stroke = if ring.stroke.is_finite() {
+            ring.stroke
+        } else {
+            2.5
+        };
+        ring.stroke = stroke.clamp(1., BoxStyle::resolve_axis(style.width, 0., 0.) * 0.5);
+        ui.widget(Indicator {
+            style,
+            face: Face::Ring(ring),
+            name: if label.is_empty() && ring.steps > 0 {
+                format!("{:.0}% complete", 100. * ring.fraction)
+            } else {
+                label.to_owned()
+            },
+            role: SemanticRole::ProgressBar,
+            range: Some([0., 1., ring.fraction.into()]),
+        });
+    }
+}
+
+leaf_component!(ProgressRing<'_> => ());
+
+impl Ring {
+    fn paint(self, cx: &PaintCx<'_>, scene: &mut Scene, rect: Rect) {
+        let stroke = Stroke::new(f64::from(self.stroke)).with_caps(Cap::Round);
+        let center = rect.center();
+        let half = rect.width().min(rect.height()) * 0.5;
+        let track = cx.color(self.track);
+        let fill = cx.color(self.fill);
+        let value = f64::from(self.fraction);
+        if self.steps == 0 {
+            let radius = (half - stroke.width * 0.5 - 1.).max(stroke.width * 0.5);
+            let circle = Circle::new(center, radius);
+            scene.stroke_shape(&stroke, track, &circle);
+            if value >= 1. {
+                scene.stroke_shape(&stroke, fill, &circle);
+            } else if value > 0. {
+                let arc = Arc::new(center, (radius, radius), -TAU / 4., TAU * value, 0.);
+                scene.stroke_shape(&stroke, fill, &arc);
+            }
+            return;
+        }
+
+        let radius = half - stroke.width * 0.5 - 0.3;
+        if radius <= 0. {
+            return;
+        }
+        let steps = f64::from(self.steps);
+        let stride = TAU / steps;
+        let gap = (7. / radius).min(stride * 0.32) * f64::from(self.gap);
+        for index in 0..self.steps {
+            let angle = -TAU / 4. + stride * f64::from(index) + gap * 0.5;
+            let arc = |portion| {
+                Arc::new(
+                    center,
+                    (radius, radius),
+                    angle,
+                    (stride - gap) * portion,
+                    0.,
+                )
+            };
+            scene.stroke_shape(&stroke, track, &arc(1.));
+            let filled = (value * steps - f64::from(index)).clamp(0., 1.);
+            if filled > 0. {
+                scene.stroke_shape(&stroke, fill, &arc(filled));
+            }
+        }
+    }
 }
 
 /// Twelve-spoke activity indicator in the theme's muted color.
-pub fn spinner(ui: &mut Ui<'_>, size: f32) {
-    spinner_with(ui, "", size, Color::Muted);
+#[must_use]
+#[derive(plico::Defaults)]
+#[required(size)]
+pub struct Spinner<'a> {
+    label: &'a str,
+    size: f32,
+    #[initial(Color::Muted)]
+    color: Color,
 }
 
-/// A named activity indicator with explicit diameter and color.
-pub fn spinner_with(ui: &mut Ui<'_>, label: &str, size: f32, color: Color) {
-    ui.widget(Indicator {
-        style: circle_style(size),
-        face: Face::Spinner { color },
-        name: label.into(),
-        role: SemanticRole::ProgressBar,
-        range: None,
-    });
+pub fn spinner<'a>(size: f32) -> Spinner<'a> {
+    Spinner::with_defaults(size)
 }
 
-/// Level indicator with a label, percentage and thresholds in the meter's units.
-pub fn meter(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: f64,
-    range: RangeInclusive<f64>,
-    levels: MeterLevels,
-) {
-    meter_with(
-        ui,
-        label,
-        value,
-        range,
-        levels,
-        MeterOptions {
-            show_heading: true,
-            ..Default::default()
-        },
-    );
-}
-
-/// Level indicator with explicit presentation and accessible numeric bounds.
-pub fn meter_with(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: f64,
-    range: RangeInclusive<f64>,
-    levels: MeterLevels,
-    options: MeterOptions,
-) {
-    Gauge {
-        label,
-        value,
-        range,
-        levels,
-        options,
-        segments: 0,
+impl<'a> Spinner<'a> {
+    plico::builder_setters! {
+        label(label: &'a str);
+        color(color: Color);
     }
-    .show(ui);
+
+    pub fn show(self, ui: &mut Ui<'_>) {
+        ui.widget(Indicator {
+            style: circle_style(self.size),
+            face: Face::Spinner { color: self.color },
+            name: self.label.into(),
+            role: SemanticRole::ProgressBar,
+            range: None,
+        });
+    }
 }
+
+leaf_component!(Spinner<'_> => ());
 
 /// A read-only level indicator. Thresholds and accessibility use the original
 /// units even when the visible fill is quantized into a few discrete steps.
@@ -456,6 +461,7 @@ impl Gauge<'_> {
     plico::builder_setters! {
         levels(levels: MeterLevels);
         options(options: MeterOptions);
+        heading(visible: bool) => options.show_heading = visible;
         /// Use a continuous track for fewer than two segments.
         segments(segments: u8);
     }
@@ -483,7 +489,7 @@ impl Gauge<'_> {
         let presentation = ProgressOptions {
             fill: levels.color(value, options),
             track: options.track,
-            reverse: ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl),
+            reverse: ui.direction().is_rtl(),
         };
         let face = if segments >= 2 {
             Face::Segments {
@@ -507,3 +513,5 @@ impl Gauge<'_> {
         );
     }
 }
+
+leaf_component!(Gauge<'_> => ());

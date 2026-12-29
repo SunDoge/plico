@@ -7,8 +7,8 @@ use bevy::{
     },
     window::{CursorMoved, WindowEvent, WindowFocused},
 };
-use plico_renderer::Point;
-use plico_tree::prelude::{Align, Ui, button, column, text_fmt, text_input};
+use plico_renderer::{Point, testing::draw_frame};
+use plico_tree::prelude::{Align, Component, Ui, button, column, text_fmt, text_input};
 
 #[derive(Default)]
 struct TestView {
@@ -18,9 +18,10 @@ struct TestView {
 impl TreeView for TestView {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().align(Align::Start).show(ui, |ui| {
-            if button("Increment").size(150., 40.).show(ui).clicked() {
-                self.count += 1;
-            }
+            button("Increment")
+                .size(150., 40.)
+                .on_click(|| self.count += 1)
+                .show(ui);
             text_input("Name", &mut self.text).size(180., 40.).show(ui);
             text_fmt(format_args!("Count: {}", self.count)).show(ui);
         });
@@ -44,9 +45,7 @@ fn app() -> (App, Entity) {
 fn layout(app: &mut App) {
     let mut ui = app.world_mut().non_send_mut::<PlicoUi<TestView>>();
     let ui = &mut *ui;
-    ui.source
-        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut ui.source, &mut ui.scene, &mut ui.text, (400, 300), 1.);
 }
 fn send(app: &mut App, event: impl Into<WindowEvent>) {
     app.world_mut().write_message(event.into());
@@ -152,14 +151,10 @@ fn transparent_embedding_keeps_scene_and_retained_nodes() {
     let before = ui.scene.clone();
     let mut ui = app.world_mut().non_send_mut::<PlicoUi<TestView>>();
     let ui = &mut *ui;
-    ui.source
-        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut ui.source, &mut ui.scene, &mut ui.text, (400, 300), 1.);
     assert!(ui.scene.matches_retained_commands(&before));
 
     ui.update(|view| view.count = 5);
-    ui.source
-        .render_frame(&mut ui.scene, &mut ui.text, (400, 300), 1.)
-        .unwrap();
+    draw_frame(&mut ui.source, &mut ui.scene, &mut ui.text, (400, 300), 1.);
     assert!(!ui.scene.matches_retained_commands(&before));
 }

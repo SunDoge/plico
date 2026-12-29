@@ -1,5 +1,4 @@
 //! Document cover picker with a shared preview and time-driven import.
-use std::time::Duration;
 
 use plico::ImageAsset;
 use plico_tree::{
@@ -14,22 +13,14 @@ use super::{action, caption, primary};
 static COAST: ImageAsset =
     ImageAsset::new(include_bytes!("../../assets/interaction/coast-street.webp"));
 
+#[derive(plico::Defaults)]
 pub(super) struct MediaPicker {
+    #[initial("Japan, on film".into())]
     title: String,
+    #[initial(2)]
     selected: usize,
     import_run: u64,
     saved: bool,
-}
-
-impl Default for MediaPicker {
-    fn default() -> Self {
-        Self {
-            title: "Japan, on film".into(),
-            selected: 2,
-            import_run: 0,
-            saved: false,
-        }
-    }
 }
 
 impl MediaPicker {
@@ -43,7 +34,7 @@ impl MediaPicker {
             PHOTO_LIBRARY[1],
         ];
         let selected = if phase.is_some() { 2 } else { self.selected };
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let playback = phase.is_some();
         let total = Duration::from_millis(if playback { 1825 } else { 1000 });
         let seek = phase.map(super::phase_time).or_else(|| (self.import_run == 0).then_some(total));
@@ -59,7 +50,7 @@ impl MediaPicker {
         );
         let importing = pose.progress < 1.;
         interaction_card(420.).height(355.).padding(0.).gap(0.).radius(14.).clip(true).show(ui, |ui| {
-            row().width_full().height(31.).padding_x(11.).align(Align::Center).gap(3.).show(ui, |ui| {
+            control_row(3.).size(FULL, 31.).padding_x(11.).show(ui, |ui| {
                 caption("Projects /").show(ui);
                 text("Japan, on film").font_size(10.).weight(650).grow(1.).show(ui);
                 caption(if self.saved { "Saved" } else { "Draft" }).show(ui);
@@ -75,71 +66,60 @@ impl MediaPicker {
                                 for offset in 0..2 {
                                     let i = 2 * line + offset;
                                     let (name, photo) = photos[i];
-                                    if button_base("").aria_label(name).key(name).width(0.).grow(1.).height(36.)
-                                        .padding(0.).radius(4.).show_children(ui, |ui| {
-                                            image(photo).size_full().fit(ImageFit::Cover).radius(4.)
-                                                .opacity(if i == selected && importing { 0.52 } else { 1. })
-                                                .show(ui);
-                                        }).clicked()
-                                    {
+                                    button_base("").aria_label(name).key(name).flex_width().height(36.).padding(0.)
+                                        .radius(4.).child(
+                                        image(photo).size_full().fit(ImageFit::Cover).radius(4.)
+                                            .opacity(if i == selected && importing { 0.52 } else { 1. }),
+                                    ).on_click(|| {
                                         self.selected = i;
                                         self.import_run =
                                             self.import_run.wrapping_add(1).max(1);
                                         self.saved = false;
-                                        ui.request_rebuild();
-                                    }
+                                    }).show(ui);
                                 }
                             });
                         }
                     });
-                column().width(0.).min_width(0.).grow(1.).padding(10.).gap(5.).show(ui, |ui| {
+                column().flex_width().min_width(0.).padding(10.).gap(5.).show(ui, |ui| {
                     caption("Title").show(ui);
-                    text_input("Project title", &mut self.title).width_full().height(24.).font_size(10.)
-                        .show(ui);
+                    text_input("Project title", &mut self.title).size(FULL, 24.).font_size(10.).show(ui);
                     row().width_full().show(ui, |ui| {
                         caption("Cover").grow(1.).show(ui);
                         text("Shown at the top of the project page").font_size(9.).color(Color::Muted).show(ui);
                     });
-                    column().width_full().height(159.).position(Position::Relative).radius(6.).clip(true)
-                        .align(Align::Center).justify(Justify::Center)
+                    column().size(FULL, 159.).position(Position::Relative).radius(6.).clip(true).center()
                         .background(Color::Surface).show(ui, |ui| {
                             photo_reveal(ui, photos[selected].1, pose.extent, pose.saturation, Color::Surface);
                             if importing && pose.badge > 0.005 {
                                 column().absolute(7., 129.).padding_x(8.).height(20.).radius(12.)
-                                    .opacity(pose.badge).justify(Justify::Center)
-                                    .background(Color::Panel).show(ui, |ui| {
-                                        text("Importing").font_size(9.).show(ui);
-                                    });
+                                    .opacity(pose.badge).justify(Justify::Center).background(Color::Panel)
+                                    .child(text("Importing").font_size(9.)).show(ui);
                             }
                         });
-                    row().width_full().height(34.).gap(6.).align(Align::Center).show(ui, |ui| {
+                    control_row(6.).size(FULL, 34.).show(ui, |ui| {
                         image(photos[selected].1).size(27., 25.).fit(ImageFit::Cover).radius(4.).show(ui);
                         column().grow(1.).gap(0.).show(ui, |ui| {
                             text(photos[selected].0).font_size(10.).weight(650).show(ui);
-                            text(if importing {
-                                "2.8 MB · Importing from Drive…"
-                            } else {
-                                "2.8 MB · Drive"
-                            }).font_size(9.).color(Color::Muted).show(ui);
+                            text(if importing { "2.8 MB · Importing from Drive…" } else { "2.8 MB · Drive" })
+                                .font_size(9.).color(Color::Muted).show(ui);
                             if importing {
-                                row().width_full().height(2.).radius(1.)
-                                    .background(Color::Border).show(ui, |ui| {
-                                        box_().width(Length::Percent(
-                                            100. * pose.progress,
-                                        )).height_full().radius(1.).background(Color::Muted).show(ui);
-                                    });
+                                row().size(FULL, 2.).radius(1.).background(Color::Border).child(
+                                    box_().size(
+                                        Length::Percent(100. * pose.progress),
+                                        FULL,
+                                    ).radius(1.).background(Color::Muted),
+                                ).show(ui);
                             }
                         });
                         if importing {
-                            fmt!("{:.0}%", 100. * pose.progress).font_size(10.).color(Color::Muted)
-                                .show(ui);
+                            fmt!("{:.0}%", 100. * pose.progress).font_size(10.).color(Color::Muted).show(ui);
                         }
                     });
                     row().width_full().justify(Justify::End).gap(4.).show(ui, |ui| {
-                        action("Cancel").height(24.).font_size(10.).show(ui)
-                            .on_click(ui, || *self = Self::default());
-                        primary("Save").height(24.).font_size(10.).disabled(importing).show(ui)
-                            .on_click(ui, || self.saved = true);
+                        action("Cancel").height(24.).font_size(10.).on_click(|| *self = Self::default())
+                            .show(ui);
+                        primary("Save").height(24.).font_size(10.).disabled(importing)
+                            .on_click(|| self.saved = true).show(ui);
                     });
                 });
             });

@@ -1,20 +1,17 @@
 //! Revealable row actions for `plico-tree` following MyGO `ui/mobile/swipe.go` (MIT).
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
 
-use plico::{Align, Color, Direction, Justify, Position};
-use plico_renderer::UiEvent;
+use crate::widget::prelude::*;
+use plico::{Align, Color, Justify, Position};
 
 pub use plico::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection};
 
-use super::spring::{AxisDrag, DragMode, DragSpring, DragStep, elastic, nearest_stop};
-use crate::style::FlexDirection;
-use crate::widgets::{button_base, column, row, text};
+use super::spring::{DragMode, DragSpring, DragStep, elastic, nearest_stop};
 use crate::{
-    BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Presentation, Scene, Size,
-    Ui, Widget, WidgetSpec,
+    Presentation,
+    style::FlexDirection,
+    widgets::{button_base, column, row, text},
 };
 
 const ACTION_WIDTH: f32 = 80.;
@@ -41,19 +38,17 @@ struct SwipePhysics {
     spring: DragSpring,
     target: f32,
     pending_target: Option<f32>,
-    drag: AxisDrag,
     width: f32,
 }
 
 impl SwipePhysics {
     fn at_rest(&self) -> bool {
-        !self.drag.dragging && self.spring.at_rest(self.target)
+        !self.spring.dragging && self.spring.at_rest(self.target)
     }
 
     fn step(&mut self, now: Duration) -> bool {
         let target = self.target;
-        self.spring
-            .step(DragSpring::STANDARD, now, target, self.drag.dragging, false)
+        self.spring.step(DragSpring::STANDARD, now, target, false)
     }
 }
 
@@ -68,8 +63,8 @@ pub fn swipe_row(
     content: impl FnOnce(&mut Ui<'_>),
 ) -> Option<SwipeSelection> {
     let now = ui.now();
-    let dir = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
-    let sign = if dir == Direction::Rtl { -1. } else { 1. };
+    let dir = ui.direction();
+    let sign = if dir.is_rtl() { -1. } else { 1. };
     let leading_offset = sign * options.leading.len() as f32 * ACTION_WIDTH;
     let trailing_offset = -sign * options.trailing.len() as f32 * ACTION_WIDTH;
     let min_x = leading_offset.min(trailing_offset);
@@ -91,14 +86,12 @@ pub fn swipe_row(
                     state.offset = next_target * sign;
                 } else {
                     let desired_target = sign * state.offset;
-                    if !phys.drag.dragging && (phys.target - desired_target).abs() > 0.5 {
+                    if !phys.spring.dragging && (phys.target - desired_target).abs() > 0.5 {
                         phys.target = desired_target;
                         phys.spring.last_time = Some(now);
                     }
                 }
-                if phys.step(now) {
-                    ui.request_animation_frame();
-                }
+                ui.request_animation_frame_if(phys.step(now));
                 if phys.at_rest() {
                     state.open = state.offset.abs() > 0.5;
                 }
@@ -107,16 +100,15 @@ pub fn swipe_row(
             let exposed = shown * sign;
             let mut activated = None;
 
-            column().width_percent(100.).clip(true).position(Position::Relative).show(ui, |ui| {
+            column().width_full().clip(true).position(Position::Relative).show(ui, |ui| {
                 // Action buttons behind the face, only mounted when revealed.
                 for (leading, revealed, actions) in [
                     (true, exposed, options.leading),
                     (false, -exposed, options.trailing),
                 ] {
                     if revealed > 0.5 && !actions.is_empty() {
-                        let align_start = leading != (dir == Direction::Rtl);
-                        row().key(leading).absolute(0., 0.).width_percent(100.).height_percent(100.)
-                            .align(Align::Stretch)
+                        let align_start = leading != (dir.is_rtl());
+                        row().key(leading).absolute_fill().align(Align::Stretch)
                             .justify(if align_start { Justify::Start } else { Justify::End }).show(ui, |ui| {
                                 for (i, action) in actions.iter().enumerate() {
                                     let from_edge =
@@ -129,12 +121,10 @@ pub fn swipe_row(
                                     } else {
                                         Color::Accent
                                     });
-                                    if button_base(action.label).key(i).width(ACTION_WIDTH).shrink(0.)
-                                        .align(Align::Center).justify(Justify::Center)
-                                        .background(bg).show_children(ui, |ui| {
-                                            text(action.label).font_size(14.).color(Color::Literal(0xffffff))
-                                                .show(ui);
-                                        }).response.clicked()
+                                    if button_base(action.label).key(i).width(ACTION_WIDTH).shrink(0.).center()
+                                        .background(bg).child(
+                                        text(action.label).font_size(14.).color(Color::Literal(0xffffff)),
+                                    ).show(ui).clicked()
                                     {
                                         activated = Some(if leading {
                                             SwipeSelection::Leading(i)
@@ -148,7 +138,7 @@ pub fn swipe_row(
                 }
 
                 // Sliding face.
-                let (face_id, ()) = ui.widget(SwipeFaceSpec {
+                let (face_id, ()) = ui.widget(SwipeFaceWidget {
                     physics: Rc::clone(phys_rc),
                     offset_x: shown,
                     min_x,
@@ -175,14 +165,6 @@ pub fn swipe_row(
     )
 }
 
-struct SwipeFaceSpec {
-    physics: Rc<RefCell<SwipePhysics>>,
-    offset_x: f32,
-    min_x: f32,
-    max_x: f32,
-    snaps: [f32; 3],
-}
-
 struct SwipeFaceWidget {
     physics: Rc<RefCell<SwipePhysics>>,
     offset_x: f32,
@@ -192,31 +174,13 @@ struct SwipeFaceWidget {
 }
 
 impl SwipeFaceWidget {
-    fn box_style(&self) -> crate::BoxStyle {
-        crate::BoxStyle {
-            width: crate::Length::Percent(100.),
-            background: Some(Color::Surface),
-            ..crate::BoxStyle::default()
-        }
+    fn box_style(&self) -> BoxStyle {
+        BoxStyle::default().width_full().background(Color::Surface)
     }
 }
 
-impl WidgetSpec for SwipeFaceSpec {
-    type Widget = SwipeFaceWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            SwipeFaceWidget {
-                physics: self.physics,
-                offset_x: self.offset_x,
-                min_x: self.min_x,
-                max_x: self.max_x,
-                snaps: self.snaps,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for SwipeFaceWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let moved = (w.offset_x - self.offset_x).abs() > 1e-3;
@@ -225,11 +189,7 @@ impl WidgetSpec for SwipeFaceSpec {
         w.min_x = self.min_x;
         w.max_x = self.max_x;
         w.snaps = self.snaps;
-        let dirty = if moved {
-            DirtyFlags::ALL
-        } else {
-            DirtyFlags::empty()
-        };
+        let dirty = DirtyFlags::ALL.only_if(moved);
         (dirty, ())
     }
 }
@@ -249,21 +209,19 @@ impl Widget for SwipeFaceWidget {
         size
     }
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.box_style());
-        cx.paint_children(scene);
-    }
+    crate::widget::impl_paint_box!(box_style());
 
     crate::widget::capabilities!(interactive = true);
 
     fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
-        Some(crate::GestureAxis::Horizontal)
+        Some(DragMode::SwipeRow.axis().into())
     }
 
-    fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, ev: &plico_renderer::PointerEvent) {
-        let phys = &mut *self.physics.borrow_mut();
-        phys.drag
-            .observe_down(ev, cx.now(), &mut phys.spring, DragMode::SwipeRow);
+    fn observe_pointer_down(&mut self, ev: &plico_renderer::PointerEvent, at: Duration) {
+        self.physics
+            .borrow_mut()
+            .spring
+            .observe_down(ev, at, DragMode::SwipeRow);
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -272,10 +230,7 @@ impl Widget for SwipeFaceWidget {
         };
         let now = cx.now();
         let phys = &mut *self.physics.borrow_mut();
-        match phys
-            .drag
-            .pointer_step(ev, now, &mut phys.spring, 1., DragMode::SwipeRow)
-        {
+        match phys.spring.pointer_step(ev, now, 1., DragMode::SwipeRow) {
             DragStep::Respond(reply) => return reply,
             DragStep::Tap => return EventResult::IGNORED,
             DragStep::Move(offset) => {
@@ -288,8 +243,8 @@ impl Widget for SwipeFaceWidget {
                 phys.pending_target = Some(best);
             }
             DragStep::Cancel => {
-                phys.target = phys.drag.start_position;
-                phys.pending_target = Some(phys.drag.start_position);
+                phys.target = phys.spring.start_position;
+                phys.pending_target = Some(phys.spring.start_position);
             }
         }
         EventResult::REBUILD

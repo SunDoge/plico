@@ -1,5 +1,5 @@
 //! Keep the chosen backend and its declaration together through measurement and paint.
-use super::{TextContext, clamp, overflow, text_layout_key};
+use super::TextContext;
 use crate::{Scene, paragraph::ParagraphLayout};
 use kurbo::Affine;
 use plico_text_core::ParagraphRequest;
@@ -15,14 +15,13 @@ pub struct ShapedParagraph {
 impl TextContext {
     /// A request using this host's current default family and font revision.
     pub fn text_request(&self, text: Arc<str>, size: f32) -> ParagraphRequest {
-        static DEFAULT: std::sync::LazyLock<Arc<str>> =
-            std::sync::LazyLock::new(|| super::DEFAULT_UI_FONT_FAMILY.into());
         let family = self
             .default_font_family
-            .as_ref()
-            .unwrap_or_else(|| &DEFAULT);
-        let mut request = ParagraphRequest::with_family(text, size, family.clone());
+            .clone()
+            .unwrap_or_else(super::ui_family);
+        let mut request = ParagraphRequest::with_family(text, size, family);
         request.font_revision = self.paragraph_revision;
+        request.tabular_nums = self.tabular_nums;
         request
     }
 
@@ -104,36 +103,7 @@ impl TextContext {
     }
 
     pub(super) fn shape_portable(&mut self, request: ParagraphRequest) -> ShapedParagraph {
-        let width = if request.wrap || request.ellipsis {
-            request.width
-        } else {
-            None
-        };
-        let key = text_layout_key(
-            request.text,
-            request.font_size,
-            request.font_weight,
-            request.italic,
-            request.letter_spacing,
-            request.line_height,
-            request.align,
-            request.color,
-            request.runs,
-            Some(&request.family),
-            width,
-            request.tabular_nums,
-            request.wrap && request.break_all,
-        );
-        let layout = if request.max_lines > 1 || (request.max_lines == 1 && !request.ellipsis) {
-            clamp(
-                self,
-                key,
-                request.max_lines.min(u32::MAX as usize) as u32,
-                request.ellipsis,
-            )
-        } else {
-            overflow(self, key, request.ellipsis)
-        };
+        let layout = self.layout_portable(request);
         ShapedParagraph {
             layout: ParagraphLayout::Parley(layout),
             request: None,
@@ -150,17 +120,14 @@ impl ShapedParagraph {
     pub fn into_layout(self) -> ParagraphLayout {
         self.layout
     }
-    /// Logical advance.
-    pub fn width(&self) -> f32 {
-        self.layout.size()[0]
-    }
-    /// Logical block height.
-    pub fn height(&self) -> f32 {
-        self.layout.size()[1]
-    }
-    /// Height used to align leading controls with wrapped labels.
-    pub fn first_line_height(&self) -> f32 {
-        self.layout.geometry().first_line_height
+    plico::field_getters! {
+        (&self);
+        /// Logical advance.
+        width: f32 => self.layout.size()[0],
+        /// Logical block height.
+        height: f32 => self.layout.size()[1],
+        /// Height used to align leading controls with wrapped labels.
+        first_line_height: f32 => self.layout.geometry().first_line_height,
     }
     /// Offset for centering a label without clipping its first line.
     pub fn center_offset(&self, height: f32) -> f64 {

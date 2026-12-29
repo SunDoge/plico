@@ -1,5 +1,6 @@
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::{render_full, render_incremental, renderer_pair};
+use crate::render_fixture::SceneFixture;
+use crate::render_fixture::{RenderFixture, renderer_pair};
 
 use kurbo::{Affine, Rect};
 use peniko::{Brush, Color, ImageAlphaType, ImageBrush};
@@ -47,10 +48,7 @@ fn grid(columns: u32, rows: u32, clipped: bool) -> Scene {
 fn frame(grid: &Scene, x: f64) -> Scene {
     let mut scene = Scene::new();
     scene.append_cached_scene(grid.clone(), Affine::IDENTITY);
-    scene.fill_shape(
-        Color::from_rgba8(240, 44, 97, 178),
-        &Rect::new(x, 94.25, x + 9., 103.5),
-    );
+    scene.fill_rgba([240, 44, 97, 178], [x, 94.25, x + 9., 103.5]);
     scene
 }
 
@@ -79,8 +77,8 @@ fn bitmap_replay_preserves_pixels_and_observes_replaced_cover() {
         {
             let scene = frame(grid, x);
             let before = kept.scene_prepare_stats().0;
-            let actual = render_incremental(&mut kept, &scene, size);
-            let expected = render_full(&mut full, &scene.flattened(), size);
+            let actual = kept.render_incremental(&scene, size);
+            let expected = full.render_full(&scene.flattened(), size);
             assert!(actual == expected, "clipped={clipped}, frame={index}");
             assert_eq!(kept.scene_prepare_stats().0 - before, prepares);
             if prepares == 1 {

@@ -32,7 +32,7 @@ pub fn node_editor(
     options: EditorOptions,
 ) -> EditorResponse {
     let mut edits = Edits::default();
-    column().width_full().height(options.height).clip(true).radius(20.).background(Color::Surface)
+    column().size(FULL, options.height).clip(true).radius(20.).background(Color::Surface)
         .border(1., Color::Border).show(ui, |ui| {
             let pan = drag_area("Pan node canvas").absolute(0., 0.).size_full().show(ui, |_| {});
             edits.pan = [pan.delta.0 as f32, pan.delta.1 as f32];
@@ -43,20 +43,17 @@ pub fn node_editor(
             }
             edits.toolbar = toolbar(ui, state);
             if state.connecting.is_some() {
-                row().absolute(14., 14.).padding_x(10.).padding_y(6.).radius(10.)
-                    .background(Color::Panel).show(ui, |ui| {
-                        text("Choose a compatible input").color(Color::Muted).font_size(12.).show(ui);
-                    });
+                row().absolute(14., 14.).padding([6., 10.]).radius(10.).background(Color::Panel).child(
+                    text("Choose a compatible input").color(Color::Muted).font_size(12.)).show(ui);
             }
         });
     let before = (state.pan, state.zoom, state.connecting);
     let response = apply_edits(edits, graph, state);
-    if before != (state.pan, state.zoom, state.connecting)
-        || response.graph_changed
-        || response.selection_changed
-    {
-        ui.request_rebuild();
-    }
+    ui.request_rebuild_if(
+        before != (state.pan, state.zoom, state.connecting)
+            || response.graph_changed
+            || response.selection_changed,
+    );
     response
 }
 
@@ -78,12 +75,12 @@ fn canvas_node(
         if selected { 2. } else { 1. },
         if selected { Color::Accent } else { Color::Border },
     ).elevation(if selected { Elevation::CONTROL } else { Elevation::SUBTLE }).show(ui, |ui| {
-        let header = drag_area(format!("Move {}", node.title)).activate_on_click().width_full().height(42. * zoom)
+        let header = drag_area(format!("Move {}", node.title)).activate_on_click().size(FULL, 42. * zoom)
             .padding_x(14.).radius(13.).clip(true).justify(Justify::Center)
-            .background(if selected { Color::Selection } else { Color::Control }).show(ui, |ui| {
-                text(&node.title).weight(650).font_size((14. * zoom).clamp(11., 18.)).ellipsis(true)
-                    .semantic_hidden().show(ui);
-            });
+            .background(if selected { Color::Selection } else { Color::Control }).child(
+            text(&node.title).weight(650).font_size((14. * zoom).clamp(11., 18.)).ellipsis(true)
+                .semantic_hidden(),
+        ).show(ui);
         if header.delta != (0., 0.) {
             let [dx, dy] = [header.delta.0 as f32 / zoom, header.delta.1 as f32 / zoom];
             edits.moved = Some((node.id, [dx, dy]));
@@ -115,9 +112,8 @@ fn canvas_node(
                 edits.port = Some((endpoint, output));
             }
             let label_x = x + if output { width - (18. + port.label.len() as f32 * 7.) * zoom } else { 18. * zoom };
-            row().key(("port label", node.id.0, port.id.0)).absolute(label_x, top - 1.).show(ui, |ui| {
-                text(&port.label).font_size((12. * zoom).clamp(10., 16.)).color(Color::Muted).show(ui);
-            });
+            row().key(("port label", node.id.0, port.id.0)).absolute(label_x, top - 1.).child(
+                text(&port.label).font_size((12. * zoom).clamp(10., 16.)).color(Color::Muted)).show(ui);
         }
     }
 }
@@ -127,25 +123,15 @@ fn toolbar(ui: &mut Ui<'_>, state: &EditorState) -> Option<Toolbar> {
     row().absolute_right(12., 12.).padding(4.).gap(4.).radius(12.).background(Color::Panel)
         .elevation(Elevation::CONTROL).show(ui, |ui| {
             let mut action = None;
-            if button("−").aria_label("Zoom out").ghost().width(32.).padding_x(4.).padding_y(6.).font_size(18.).show(ui)
-                .clicked()
-            {
-                action = Some(Toolbar::Zoom(-0.1));
-            }
-            row().width(44.).align(Align::Center).show(ui, |ui| {
-                text_fmt(format_args!("{:.0}%", state.zoom * 100.)).font_size(12.).show(ui);
-            });
-            if button("+").aria_label("Zoom in").ghost().width(32.).padding_x(4.).padding_y(6.).font_size(18.).show(ui)
-                .clicked()
-            {
-                action = Some(Toolbar::Zoom(0.1));
-            }
-            if button("Reset").ghost().show(ui).clicked() {
-                action = Some(Toolbar::Reset);
-            }
-            if button("Delete").ghost().disabled(state.selected.is_empty()).show(ui).clicked() {
-                action = Some(Toolbar::Delete);
-            }
+            button("−").aria_label("Zoom out").ghost().width(32.).padding([6., 4.]).font_size(18.)
+                .on_click(|| action = Some(Toolbar::Zoom(-0.1))).show(ui);
+            row().width(44.).align(Align::Center)
+                .child(text_fmt(format_args!("{:.0}%", state.zoom * 100.)).font_size(12.)).show(ui);
+            button("+").aria_label("Zoom in").ghost().width(32.).padding([6., 4.]).font_size(18.)
+                .on_click(|| action = Some(Toolbar::Zoom(0.1))).show(ui);
+            button("Reset").ghost().on_click(|| action = Some(Toolbar::Reset)).show(ui);
+            button("Delete").ghost().disabled(state.selected.is_empty()).on_click(|| action = Some(Toolbar::Delete))
+                .show(ui);
             action
         }).inner
 }

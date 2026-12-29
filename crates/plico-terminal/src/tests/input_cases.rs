@@ -1,4 +1,5 @@
 use super::*;
+use plico_renderer::text::ParagraphRequest;
 
 #[test]
 fn rio_parser_preserves_text_and_sgr_cells() {
@@ -166,14 +167,7 @@ fn wide_spacer_cells_keep_background_and_decorations() {
         let mut widget = TerminalWidget::headless(10, 2);
         widget.feed(bytes);
         let mut tcx = TextContext::new();
-        widget
-            .paint(
-                DEFAULT_CELL_WIDTH * 10.0,
-                DEFAULT_LINE_HEIGHT * 2.0,
-                &mut tcx,
-            )
-            .commands
-            .len()
+        widget.paint_grid(10, 2, &mut tcx).commands.len()
     };
 
     let narrow = scene_paths(b"\x1b[41;4mA");
@@ -191,20 +185,12 @@ fn font_metrics_drive_cell_width_and_grid_resize() {
     assert!(widget.metrics_dirty);
     let mut tcx = TextContext::new();
     let family: Arc<str> = Arc::from("monospace");
-    let expected = layout_text_styled(
-        &mut tcx,
-        Arc::from("0"),
-        20.0,
-        400.0,
-        false,
-        None,
-        Default::default(),
-        [255, 255, 255, 255],
-        Arc::from([]),
-        Some(&family),
-        None,
-    )
-    .width();
+    let expected = tcx
+        .layout_portable(ParagraphRequest {
+            color: [255, 255, 255, 255],
+            ..ParagraphRequest::with_family(Arc::from("0"), 20.0, family)
+        })
+        .width();
 
     widget.paint(400.0, 200.0, &mut tcx);
 
@@ -423,10 +409,8 @@ fn negotiated_kitty_keyboard_reports_press_and_release_without_double_text() {
 #[test]
 fn kitty_disambiguation_does_not_repeat_key_on_release() {
     let mut widget = terminal_with(b"\x1b[>1u");
-    let mut key = KeyEvent {
-        code: "Backspace".into(),
-        ..KeyEvent::logical(KeyPhase::Down, "Backspace", Modifiers::empty())
-    };
+    let mut key =
+        KeyEvent::logical(KeyPhase::Down, "Backspace", Modifiers::empty()).with_code("Backspace");
 
     assert!(widget.handle_event(&UiEvent::Key(key.clone())).is_handled());
     key.phase = KeyPhase::Up;
@@ -450,16 +434,11 @@ fn legacy_control_keys_cover_ascii_control_range() {
     );
 
     let alt_graph = widget.handle_event(&UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "@".into(),
         key_without_modifiers: "q".into(),
         code: "KeyQ".into(),
         text: Some("@".into()),
         text_with_all_modifiers: Some("@".into()),
-        location: Default::default(),
-        modifiers: Modifiers::CONTROL | Modifiers::ALT,
-        repeat: false,
-        synthetic: false,
+        ..KeyEvent::logical(KeyPhase::Down, "@", Modifiers::CONTROL | Modifiers::ALT)
     }));
     assert!(!alt_graph.is_handled());
     assert!(widget.take_input().is_empty());

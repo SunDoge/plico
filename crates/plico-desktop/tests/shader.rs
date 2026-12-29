@@ -1,8 +1,6 @@
-use plico::{DisplayPreferences, ShaderAsset};
-use plico_renderer::{FrameSource, Scene, TextContext};
-use plico_tree::testing::TestView;
-use plico_tree::{TreeTester, prelude::*};
-use std::time::Duration;
+use plico::ShaderAsset;
+use plico_tree::testing::prelude::*;
+
 static EFFECT: ShaderAsset = ShaderAsset::new(
     r#"
 fn plico_effect(_uv: vec2<f32>) -> vec4<f32> {
@@ -10,41 +8,25 @@ fn plico_effect(_uv: vec2<f32>) -> vec4<f32> {
 }
 "#,
 );
+#[derive(plico::Defaults)]
 struct Demo {
     paused: bool,
+    #[initial(0.25)]
     green: f32,
     shows: usize,
     invalid: bool,
+    #[initial(true)]
     present: bool,
 }
-impl Default for Demo {
-    fn default() -> Self {
-        Self {
-            paused: false,
-            green: 0.25,
-            shows: 0,
-            invalid: false,
-            present: true,
-        }
-    }
-}
+
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         if self.present {
-            let asset = if self.invalid {
-                &ShaderAsset::new("invalid WGSL")
-            } else {
-                &EFFECT
-            };
-            let _ = shader(asset)
-                .width(32.)
-                .height(32.)
-                .radius(0.)
-                .values(&[0., self.green, 0., 1.])
-                .animated(true)
-                .paused(self.paused)
-                .show(ui);
+            let asset = if self.invalid { &ShaderAsset::new("invalid WGSL") } else { &EFFECT };
+            let _ = shader(asset).square(32.).radius(0.).values(&[0., self.green, 0., 1.]).animated(true)
+                .paused(self.paused).show(ui);
         }
     }
 }
@@ -59,7 +41,7 @@ fn pixel(s: &mut TreeSource<Demo>, text: &mut TextContext, scale: f64) -> [u8; 4
 }
 #[test]
 fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration() {
-    let clock = plico::VirtualClock::default();
+    let clock = VirtualClock::default();
     let mut s = TreeSource::with_clock(Demo::default(), clock.clone());
     let mut text = TextContext::new();
     assert_eq!(pixel(&mut s, &mut text, 1.), [0, 64, 0, 255]);
@@ -71,10 +53,8 @@ fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration
     assert_eq!(color[1], 64);
     assert_eq!(s.view().shows, shows);
     assert_eq!(s.tree.last_layout_runs(), 0);
-    s.tree.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
-    });
+    s.tree
+        .set_display_preferences(DisplayPreferences::REDUCED_MOTION);
     let frozen = pixel(&mut s, &mut text, 1.);
     clock.advance(Duration::from_secs(2)).unwrap();
     assert_eq!(pixel(&mut s, &mut text, 1.), frozen);
@@ -102,14 +82,10 @@ fn actual_gpu_shader_uses_values_clock_and_pause_without_layout_or_redeclaration
 }
 #[test]
 fn invalid_shader_parameters_are_rejected_at_declaration() {
-    struct BadParams(&'static [f32]);
-    impl TreeView for BadParams {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            assert!(shader(&EFFECT).values(self.0).show(ui).is_err());
-        }
-    }
     for values in [&[f32::NAN][..], &[0.; 257][..]] {
-        let tester = TreeTester::new(BadParams(values));
+        let tester = TreeTester::new(TestState::new(values, |state: &mut &'static [f32], ui| {
+            assert!(shader(&EFFECT).values(state).show(ui).is_err());
+        }));
         assert_eq!(tester.source.tree.shader_diagnostics().count(), 1);
     }
 }
@@ -129,8 +105,7 @@ struct Uniforms { header: vec4<f32>, values: array<vec4<f32>,64> };
     );
     let view = TestView(|ui| {
         shader(&MODULE)
-            .width(16.)
-            .height(16.)
+            .square(16.)
             .radius(0.)
             .values(&[0., 0., 0., 1., 0.2, 0.4, 0.8, 1.])
             .show(ui)
@@ -166,25 +141,13 @@ fn theme_reveal_keeps_old_and_new_shader_uniforms_independent() {
             Duration::from_millis(240)
         }
 
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            shader(&SOLID)
-                .width(64.)
-                .height(64.)
-                .radius(0.)
-                .values(if self.dark {
-                    &[0., 1., 0., 1.]
-                } else {
-                    &[1., 0., 0., 1.]
-                })
-                .show(ui)
-                .unwrap();
+            shader(&SOLID).square(64.).radius(0.).values(if self.dark { &[0., 1., 0., 1.] } else { &[1., 0., 0., 1.] })
+                .show(ui).unwrap();
         }
-        fn theme(&self) -> plico::Theme {
-            if self.dark {
-                plico::Theme::dark()
-            } else {
-                plico::Theme::light()
-            }
+        fn theme(&self) -> Theme {
+            Theme::from_dark(self.dark)
         }
     }
     fn draw(s: &mut TreeSource<Themed>, text: &mut TextContext) -> Scene {
@@ -192,7 +155,7 @@ fn theme_reveal_keeps_old_and_new_shader_uniforms_independent() {
         s.render_frame(&mut scene, text, (64, 64), 1.).unwrap();
         scene
     }
-    let clock = plico::VirtualClock::default();
+    let clock = VirtualClock::default();
     let mut s = TreeSource::with_clock(Themed::default(), clock.clone());
     let mut text = TextContext::new();
     draw(&mut s, &mut text);

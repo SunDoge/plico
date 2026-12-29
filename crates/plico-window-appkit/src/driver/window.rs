@@ -5,7 +5,6 @@ use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, runtime::Proto
 use objc2_foundation::{NSRect, NSString};
 use plico_renderer::{KeyPhase, WindowInputMode, WindowLevel};
 use plico_wgpu::SurfaceHost;
-use plico_window::InputStamp;
 use raw_window_handle::*;
 
 define_class!(
@@ -416,18 +415,9 @@ impl Window {
             {
                 continue;
             }
-            host.source()
-                .prepare_for_input(&mut self.frame.text, &e.event)
-                .whatever_context("Prepare AppKit input")?;
             let down = matches!(&e.event,UiEvent::Key(k) if k.phase==KeyPhase::Down);
-            let r = match (e.stamp, e.event) {
-                (InputStamp::ImeClient(id), UiEvent::Ime(edit)) => {
-                    if host.native_ime_state().is_none_or(|s| s.client_id != id) {
-                        continue;
-                    }
-                    host.dispatch_ime(edit, id)
-                }
-                (_, event) => host.dispatch(event),
+            let Some(r) = e.dispatch(host, &mut self.frame.text)? else {
+                continue;
             };
             if let Some(id) = hover {
                 let accepted = r.native_drop.is_some_and(|answer| {

@@ -41,7 +41,7 @@ fn matches() -> Vec<Match> {
 pub(super) fn review_layers(ui: &mut Ui<'_>, draft: NodeId, revision: NodeId, pose: ReviewPose) {
     let panel = pose.cards[0];
     if panel > 0.005 {
-        let ids = component_view(|ui| annotation_cards(ui, pose)).show(ui);
+        let ids = annotation_cards(ui, pose);
         if let Some(origin) = ui.rect_of(draft).map(|rect| rect.origin()) {
             for (index, (phrase, target)) in ANNOTATIONS.into_iter().zip(ids).enumerate() {
                 let t = pose.cards[index];
@@ -60,15 +60,14 @@ pub(super) fn review_layers(ui: &mut Ui<'_>, draft: NodeId, revision: NodeId, po
                     let rest = last.origin() - origin;
                     let offset = (first.origin() - last.origin()) * f64::from(1. - t);
                     column().key(("annotation", index, word)).absolute(rest.x as f32, rest.y as f32)
-                        .translate(offset.x as f32, offset.y as f32).opacity(ink).show(ui, |ui| {
-                            text(&phrase[to]).font_size(10.5).line_height(14.).wrap(false).semantic_hidden().show(ui);
-                        });
+                        .translate(offset.x as f32, offset.y as f32).opacity(ink).child(
+                            text(&phrase[to]).font_size(10.5).line_height(14.).wrap(false).semantic_hidden()).show(ui);
                 }
             }
         }
     }
     if (0.005..0.995).contains(&pose.reflow) {
-        component_view(|ui| move_words(ui, draft, revision, pose)).show(ui);
+        move_words(ui, draft, revision, pose);
     }
 }
 
@@ -109,9 +108,8 @@ fn move_words(ui: &mut Ui<'_>, draft: NodeId, revision: NodeId, pose: ReviewPose
         let offset = (first.origin() - last.origin()) * f64::from(1. - t);
         let ink = beat(pose.reflow, 0.0, 0.24) * (1. - pose.suggestion_ink());
         column().key(index).absolute(rest.x as f32, rest.y as f32).translate(offset.x as f32, offset.y as f32)
-            .opacity(ink).show(ui, |ui| {
-                text(&SHORTENED[to.clone()]).font_size(BODY_FONT).line_height(BODY_LINE).wrap(false).semantic_hidden()
-                    .show(ui);
-            });
+            .opacity(ink).child(
+            text(&SHORTENED[to.clone()]).font_size(BODY_FONT).line_height(BODY_LINE).wrap(false).semantic_hidden(),
+        ).show(ui);
     }
 }

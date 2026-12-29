@@ -143,12 +143,8 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(rich.available_types().len(), 2);
-        assert!(
-            matches!(rich.data_for_type(&TypeHint::Html), Some(SendData::String(s)) if s == "<b>日本語</b>")
-        );
-        assert!(
-            matches!(rich.data_for_type(&PNG), Some(SendData::Bytes(b)) if b == [137,80,78,71,0,255])
-        );
+        std::assert_matches!(rich.data_for_type(&TypeHint::Html), Some(SendData::String(s)) if s == "<b>日本語</b>");
+        std::assert_matches!(rich.data_for_type(&PNG), Some(SendData::Bytes(b)) if b == [137,80,78,71,0,255]);
         assert!(rich.data_for_type(&TypeHint::Plaintext).is_none());
     }
 }

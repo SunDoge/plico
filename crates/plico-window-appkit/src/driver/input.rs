@@ -10,8 +10,7 @@ use objc2_foundation::{
 };
 use plico_renderer::{
     ClipboardRequest, GestureEvent, GesturePhase, ImeEvent, ImeState, KeyEvent, KeyPhase,
-    Modifiers, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties, PointerType,
-    WheelDeltaMode, WheelEvent, style::CursorStyle,
+    Modifiers, Point, PointerButton, PointerPhase, WheelDeltaMode, WheelEvent, style::CursorStyle,
 };
 use plico_window::{InputStamp, WindowEvent};
 use std::cell::{Cell, RefCell};
@@ -277,7 +276,7 @@ define_class!(
             let Some(s) = state.as_ref() else {
                 return missing();
             };
-            let range = &s.selection_utf16;
+            let range = &s.input.selection_utf16;
             if NSTextInputClient::hasMarkedText(self) {
                 let (location, length) = self.ivars().selection.get();
                 return NSRange::new(self.ivars().base.borrow().start.saturating_add(location), length);
@@ -375,21 +374,12 @@ fn phase(e: &NSEvent) -> GesturePhase {
 }
 fn modifiers(e: &NSEvent) -> Modifiers {
     let flags = e.modifierFlags();
-    let mut m = Modifiers::empty();
-    m.set(
-        Modifiers::META,
-        flags.contains(NSEventModifierFlags::Command),
-    );
-    m.set(
-        Modifiers::CONTROL,
-        flags.contains(NSEventModifierFlags::Control),
-    );
-    m.set(
-        Modifiers::SHIFT,
+    Modifiers::from_pressed(
         flags.contains(NSEventModifierFlags::Shift),
-    );
-    m.set(Modifiers::ALT, flags.contains(NSEventModifierFlags::Option));
-    m
+        flags.contains(NSEventModifierFlags::Control),
+        flags.contains(NSEventModifierFlags::Option),
+        flags.contains(NSEventModifierFlags::Command),
+    )
 }
 fn units(range: NSRange) -> Option<std::ops::Range<usize>> {
     if range.location == NSNotFound as usize {
@@ -425,7 +415,7 @@ impl View {
     ) -> Option<Retained<NSAttributedString>> {
         let state = self.ivars().ime.borrow();
         let s = state.as_ref()?;
-        if s.purpose == plico_renderer::WidgetImePurpose::Password {
+        if s.input.purpose == plico_renderer::WidgetImePurpose::Password {
             return None;
         }
         let requested = units(range)?;
@@ -444,12 +434,12 @@ impl View {
             )));
         }
         let doc = document(
-            &s.surrounding_text,
-            s.surrounding_anchor,
-            s.surrounding_cursor,
+            &s.input.surrounding_text,
+            s.input.surrounding_anchor,
+            s.input.surrounding_cursor,
             &self.ivars().marked.borrow(),
         );
-        let anchor = s.surrounding_anchor.min(s.surrounding_cursor);
+        let anchor = s.input.surrounding_anchor.min(s.input.surrounding_cursor);
         let origin = self
             .ivars()
             .base
@@ -517,7 +507,7 @@ impl View {
     }
     fn position(&self, e: &NSEvent) -> Point {
         let p = self.convertPoint_fromView(e.locationInWindow(), None);
-        Point { x: p.x, y: p.y }
+        Point::new(p.x, p.y)
     }
     fn pointer(&self, e: &NSEvent, phase: PointerPhase) {
         self.ivars().inside.set(phase != PointerPhase::Leave);
@@ -531,18 +521,13 @@ impl View {
         });
         let bits = NSEvent::pressedMouseButtons() as u32;
         let buttons = (bits & !6) | ((bits & 2) << 1) | ((bits & 4) >> 1);
-        self.send(UiEvent::Pointer(PointerEvent {
+        self.send(UiEvent::mouse(
             phase,
-            position: self.position(e),
+            self.position(e),
             button,
             buttons,
-            modifiers: modifiers(e),
-            properties: PointerProperties {
-                pointer_type: PointerType::Mouse,
-                primary: true,
-                ..Default::default()
-            },
-        }));
+            modifiers(e),
+        ));
     }
     fn key(&self, e: &NSEvent, phase: KeyPhase) {
         let mods = modifiers(e);
@@ -603,9 +588,11 @@ impl View {
     }
     pub fn sync_ime(&self, next: Option<ImeState>) {
         if let Some(state) = &next
-            && (state.marked_range_utf16.is_none() || self.ivars().marked.borrow().is_empty())
+            && (state.input.marked_range_utf16.is_none() || self.ivars().marked.borrow().is_empty())
         {
-            self.ivars().base.replace(state.selection_utf16.clone());
+            self.ivars()
+                .base
+                .replace(state.input.selection_utf16.clone());
         }
         let old = self.ivars().ime.replace(next);
         let changed = old.as_ref().map(|s| s.client_id)

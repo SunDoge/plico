@@ -3,7 +3,6 @@
 use crate::i18n::{Language, catalog};
 use plico::Localizer;
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {

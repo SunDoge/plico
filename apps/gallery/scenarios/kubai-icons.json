@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "viewport": { "width": 1120, "height": 820, "scale": 1.0 },
+  "state": { "router": { "current": "KubaiIcons" } },
+  "steps": [
+    { "command": { "action": "click", "role": "button", "label": "Play all" } }
+  ],
+  "time_ms": 1800
+}

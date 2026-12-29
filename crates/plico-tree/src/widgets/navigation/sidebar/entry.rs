@@ -1,38 +1,30 @@
 //! Source-list rows and disclosures, composed from ordinary buttons and labels.
 
-use std::{borrow::Cow, hash::Hash, rc::Rc};
+use crate::widget::prelude::*;
+use std::rc::Rc;
 
-use plico::{Direction, SvgAsset};
-use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use plico::SvgAsset;
 
 use super::{Choice, Scope, sidebar_widget};
-use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Key, LayoutCx,
-    PaintCx, Response, Scene, Size, Ui, Widget, WidgetSpec,
-    widgets::{
-        BoundIcon, Button, ButtonWidget, branch_disclosure::Branch, button_base, column, text,
-    },
+use crate::widgets::{
+    BoundIcon, Button, ButtonWidget, branch_disclosure::Branch, button_base, column, text,
 };
 
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(label, selected)]
 pub struct SidebarEntry<'a> {
     label: Cow<'a, str>,
     selected: bool,
     disabled: bool,
     key: Option<Key>,
     icon: Option<BoundIcon>,
+    #[initial(1.)]
     label_opacity: f32,
 }
 
 pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> SidebarEntry<'a> {
-    SidebarEntry {
-        label: label.into(),
-        selected,
-        disabled: false,
-        key: None,
-        icon: None,
-        label_opacity: 1.,
-    }
+    SidebarEntry::with_defaults(label.into(), selected)
 }
 
 impl<'a> SidebarEntry<'a> {
@@ -49,46 +41,23 @@ impl<'a> SidebarEntry<'a> {
     }
 
     /// Add trailing content, such as an unread-count badge.
+    #[rustfmt::skip]
     pub fn show_with(self, ui: &mut Ui<'_>, trailing: impl FnOnce(&mut Ui<'_>)) -> Response {
         let scope = ui.env::<Scope>().copied();
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let owner = scope.map(|scope| scope.owner);
         let focused = owner.is_some_and(|owner| ui.is_focused(owner)) && ui.tree.window_focused;
         let active = self.selected && focused;
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
         let radius = f32::from(metrics.radius);
-        let color = if active {
-            Color::OnAccent
-        } else {
-            Color::Foreground
-        };
-        let selected_face = if active {
-            Color::Accent
-        } else {
-            Color::Selection
-        };
-        let mut button = button_base(self.label.as_ref())
-            .width_full()
-            .min_width(0.)
-            .shrink(0.)
-            .padding_x(spacing * 2.)
-            .min_height(f32::from(metrics.collection_row_height))
-            .padding_y(0.)
-            .gap(spacing * 2.)
-            .radius(radius)
-            .align(Align::Center)
-            .direction(direction)
-            .disabled(self.disabled)
-            .selected(self.selected)
-            .hover_background(if self.selected {
-                selected_face
-            } else {
-                Color::ControlHover
-            });
-        if self.selected {
-            button = button.background(selected_face);
-        }
+        let color = if active { Color::OnAccent } else { Color::Foreground };
+        let selected_face = if active { Color::Accent } else { Color::Selection };
+        let button = button_base(self.label.as_ref()).width_full().min_width(0.).shrink(0.).padding_x(spacing * 2.)
+            .min_height(f32::from(metrics.collection_row_height)).padding_y(0.).gap(spacing * 2.).radius(radius)
+            .align(Align::Center).direction(direction).disabled(self.disabled).selected(self.selected)
+            .hover_background(if self.selected { selected_face } else { Color::ControlHover })
+            .when(self.selected, |button| button.background(selected_face));
         let (id, (mut response, _, label), _) = ui.container(
             EntrySpec {
                 button,
@@ -100,20 +69,11 @@ impl<'a> SidebarEntry<'a> {
             },
             |ui| {
                 if let Some(icon) = self.icon {
-                    let color = if active {
-                        Color::OnAccent
-                    } else {
-                        Color::Accent
-                    };
+                    let color = if active { Color::OnAccent } else { Color::Accent };
                     icon.show(ui, 16., color);
                 }
-                text(self.label.as_ref())
-                    .ellipsis(true)
-                    .grow(1.)
-                    .color(color)
-                    .opacity(self.label_opacity)
-                    .semantic_hidden()
-                    .show(ui);
+                text(self.label.as_ref()).ellipsis(true).grow(1.).color(color).opacity(self.label_opacity)
+                    .semantic_hidden().show(ui);
                 trailing(ui);
             },
         );
@@ -134,6 +94,8 @@ impl<'a> SidebarEntry<'a> {
         response
     }
 }
+
+leaf_component!(SidebarEntry<'_> => Response);
 
 /// Choose a row by its stable application identifier.
 #[must_use = "call .show(ui) to render"]
@@ -157,15 +119,10 @@ pub fn sidebar_choice<'a>(
 }
 
 impl<'a> SidebarChoice<'a> {
-    pub fn icon(mut self, icon: &'a SvgAsset) -> Self {
-        self.entry = self.entry.icon(icon);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.entry = self.entry.disabled(disabled);
-        self
-    }
+    plico::builder_setters! { via entry {
+        icon(icon: &'a SvgAsset);
+        disabled(disabled: bool);
+    } }
 
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
         self.show_with(ui, |_| {})
@@ -181,6 +138,8 @@ impl<'a> SidebarChoice<'a> {
         }
     }
 }
+
+leaf_component!(SidebarChoice<'_> => bool);
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
 pub struct SidebarSection<'a> {
@@ -201,82 +160,55 @@ impl<'a> SidebarSection<'a> {
         self
     }
 
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
         let scope = ui.env::<Scope>().copied();
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
         let mut expanded = self.branch.as_ref().map(|branch| *branch.open);
-        let margin = if ui.has_declared_sibling() {
-            spacing * 3.
-        } else {
-            0.
-        };
-        column()
-            .margin_top(margin)
-            .width_full()
-            .shrink(0.)
-            .group(self.title.as_ref())
-            .show(ui, |ui| {
-                let button = button_base(self.title.as_ref())
-                    .width_full()
-                    .min_width(0.)
-                    .align(Align::Center)
-                    .direction(direction)
-                    .padding_x(spacing * 2.)
-                    .min_height(18.)
-                    .padding_y(0.)
-                    .radius(f32::from(metrics.radius));
-                let button = if scope.is_some() {
-                    button.keep_focus()
+        let margin = if ui.has_declared_sibling() { spacing * 3. } else { 0. };
+        column().margin_top(margin).width_full().shrink(0.).group(self.title.as_ref()).show(ui, |ui| {
+            let button = button_base(self.title.as_ref()).width_full().min_width(0.).align(Align::Center)
+                .direction(direction).padding_x(spacing * 2.).min_height(18.).padding_y(0.)
+                .radius(f32::from(metrics.radius)).when(scope.is_some(), |button| button.keep_focus());
+            let (_, (response, request, _), _) = ui.container(
+                EntrySpec {
+                    button,
+                    key: None,
+                    owner: scope.map(|scope| scope.owner),
+                    level: scope.map_or(1, |scope| scope.level),
+                    item: Item::Heading(expanded),
+                    label: self.title.as_ref(),
+                },
+                |ui| {
+                    text(self.title.as_ref()).grow(1.).ellipsis(true).font_size(f32::from(metrics.label_size))
+                        .weight(600).color(Color::Muted).semantic_hidden().show(ui);
+                    if let Some(branch) = &self.branch {
+                        branch.icon(direction).show(ui, spacing * 4., Color::Muted);
+                    }
+                },
+            );
+            if let Some(Branch { open, .. }) = self.branch {
+                let next = request.unwrap_or(*open ^ response.clicked());
+                if ui.set_if_changed(open, next) {
+                    expanded = Some(next);
+                }
+            }
+            if expanded.unwrap_or(true) {
+                if let Some(scope) = scope {
+                    ui.provide(
+                        Scope {
+                            level: scope.level + 1,
+                            ..scope
+                        },
+                        body,
+                    );
                 } else {
-                    button
-                };
-                let (_, (response, request, _), _) = ui.container(
-                    EntrySpec {
-                        button,
-                        key: None,
-                        owner: scope.map(|scope| scope.owner),
-                        level: scope.map_or(1, |scope| scope.level),
-                        item: Item::Heading(expanded),
-                        label: self.title.as_ref(),
-                    },
-                    |ui| {
-                        text(self.title.as_ref())
-                            .grow(1.)
-                            .ellipsis(true)
-                            .font_size(f32::from(metrics.label_size))
-                            .weight(600)
-                            .color(Color::Muted)
-                            .semantic_hidden()
-                            .show(ui);
-                        if let Some(branch) = &self.branch {
-                            branch.icon(direction).show(ui, spacing * 4., Color::Muted);
-                        }
-                    },
-                );
-                if let Some(Branch { open, .. }) = self.branch {
-                    let next = request.unwrap_or(*open ^ response.clicked());
-                    if next != *open {
-                        *open = next;
-                        expanded = Some(next);
-                        ui.request_rebuild();
-                    }
+                    body(ui);
                 }
-                if expanded.unwrap_or(true) {
-                    if let Some(scope) = scope {
-                        ui.provide(
-                            Scope {
-                                level: scope.level + 1,
-                                ..scope
-                            },
-                            body,
-                        );
-                    } else {
-                        body(ui);
-                    }
-                }
-            });
+            }
+        });
     }
 }
 
@@ -289,7 +221,7 @@ enum Item {
 struct EntrySpec<'a> {
     button: Button<'a>,
     key: Option<Key>,
-    owner: Option<crate::NodeId>,
+    owner: Option<NodeId>,
     level: usize,
     item: Item,
     label: &'a str,
@@ -297,7 +229,7 @@ struct EntrySpec<'a> {
 
 struct Entry {
     button: ButtonWidget,
-    owner: Option<crate::NodeId>,
+    owner: Option<NodeId>,
     level: usize,
     item: Item,
     label: Rc<str>,
@@ -310,12 +242,7 @@ impl Widget for Entry {
         self.button.layout(cx, constraints)
     }
 
-    fn taffy_style(&self) -> taffy::Style {
-        self.button.taffy_style()
-    }
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.button.paint(cx, scene);
-    }
+    crate::widget::delegate_widget!(button: taffy_style, paint);
 
     fn interactive(&self) -> bool {
         self.item != Item::Heading(None) && self.button.interactive()
@@ -325,7 +252,7 @@ impl Widget for Entry {
         self.owner.is_none() && self.interactive()
     }
 
-    fn accessibility_focus_proxy(&self) -> Option<crate::NodeId> {
+    fn accessibility_focus_proxy(&self) -> Option<NodeId> {
         if self.item == Item::Choice && self.interactive() {
             self.owner
         } else {
@@ -337,8 +264,8 @@ impl Widget for Entry {
         self.owner.is_none() && self.interactive()
     }
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        self.interactive().then_some(crate::CursorStyle::Pointer)
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        self.interactive().then_some(CursorStyle::Pointer)
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -378,8 +305,6 @@ impl Widget for Entry {
             node.states.selected = Some(self.button.style.selected);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl WidgetSpec for EntrySpec<'_> {
@@ -387,7 +312,7 @@ impl WidgetSpec for EntrySpec<'_> {
 
     fn mount(self) -> (Entry, Self::Response) {
         let (button, response) = self.button.mount();
-        let label: Rc<str> = self.label.to_lowercase().into();
+        let label: Rc<str> = self.label.into();
         (
             Entry {
                 button,
@@ -405,7 +330,7 @@ impl WidgetSpec for EntrySpec<'_> {
         let label_changed = widget.button.label != self.label;
         let (mut dirty, response) = self.button.update(&mut widget.button);
         if label_changed {
-            widget.label = self.label.to_lowercase().into();
+            widget.label = self.label.into();
         }
         if (widget.owner, widget.level, widget.item) != (self.owner, self.level, self.item) {
             widget.owner = self.owner;

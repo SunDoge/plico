@@ -1,4 +1,5 @@
 //! Composable surfaces and state for small interactive workflows.
+use crate::Component;
 use std::time::Duration;
 
 mod photo_reveal;
@@ -9,8 +10,8 @@ pub use sliding_segments::sliding_segments;
 pub use word_reveal::WordReveal;
 
 use crate::{
-    Elevation, Ui, component,
-    widgets::{Flex, column},
+    Elevation, FULL, Ui, component,
+    widgets::{Flex, box_, column},
 };
 
 /// A constrained, elevated surface that leaves its content and theme to the caller.
@@ -39,7 +40,7 @@ impl InteractionCue {
     }
 
     pub fn sample(self, ui: &mut Ui<'_>) -> f32 {
-        if ui.display_preferences().reduce_motion || self.duration.is_zero() {
+        if ui.reduced_motion() || self.duration.is_zero() {
             return 1.;
         }
         let elapsed = ui.now().saturating_sub(self.started);
@@ -53,13 +54,10 @@ impl InteractionCue {
 
     /// Reveal content while retaining its layout footprint.
     #[component]
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
         let progress = self.sample(ui);
-        column()
-            .width_full()
-            .opacity(progress)
-            .translate(0., 8. * (1. - progress))
-            .show(ui, content);
+        column().width_full().opacity(progress).translate(0., 8. * (1. - progress)).show(ui, content);
     }
 }
 
@@ -78,12 +76,10 @@ impl<T> UndoRemoval<T> {
         }
     }
 
-    pub fn expires(&self) -> Duration {
-        self.expires
-    }
-
-    pub fn value(&self) -> &T {
-        &self.value
+    plico::field_getters! {
+        (&self);
+        expires: Duration,
+        value: &T => &self.value,
     }
 
     pub fn restore(self, now: Duration) -> Option<T> {
@@ -102,123 +98,81 @@ pub enum CodeFeedback {
     Accepted(f32),
 }
 
-/// Render individual slots with feedback from an asynchronous verifier.
-#[component]
-pub fn code_slots_feedback(
-    ui: &mut Ui<'_>,
-    value: &str,
+/// A read-only code display. Use [`one_time_code_input`] for editable fields.
+#[derive(plico::Defaults)]
+#[required(value, length)]
+#[must_use]
+pub struct CodeSlots<'a> {
+    value: &'a str,
     length: usize,
     feedback: CodeFeedback,
     active: Option<usize>,
-) {
-    render_code_slots(
-        ui,
-        value,
-        length,
-        feedback,
-        active,
-        SlotStyle::DEFAULT,
-        None,
-    );
+    presence: Option<&'a [f32]>,
+    style: SlotStyle,
 }
 
-/// Draw the same code slots at explicit digit poses from a recording or
-/// a scrubber. Drawing a middle frame does not start a new digit animation.
-#[component]
-pub fn code_slots_sampled(
-    ui: &mut Ui<'_>,
-    value: &str,
-    length: usize,
-    feedback: CodeFeedback,
-    active: Option<usize>,
-    presence: &[f32],
-) {
-    render_code_slots(
-        ui,
-        value,
-        length,
-        feedback,
-        active,
-        SlotStyle::DEFAULT,
-        Some(presence),
-    );
+pub fn code_slots(value: &str, length: usize) -> CodeSlots<'_> {
+    CodeSlots::with_defaults(value, length)
 }
 
-#[derive(Clone, Copy)]
+#[derive(plico::Defaults)]
 struct SlotStyle {
     group: Option<usize>,
     selection: (usize, usize),
+    #[initial(66.)]
     height: f32,
+    #[initial(9.)]
     gap: f32,
+    #[initial(7.)]
     separator: f32,
+    #[initial(14.)]
     radius: f32,
     success: Option<u32>,
 }
 
-impl SlotStyle {
-    const DEFAULT: Self = Self {
-        group: None,
-        selection: (0, 0),
-        height: 66.,
-        gap: 9.,
-        separator: 7.,
-        radius: 14.,
-        success: None,
-    };
-}
+impl<'a> CodeSlots<'a> {
+    plico::builder_setters! {
+        feedback(feedback: CodeFeedback);
+        /// Show the caret in this empty slot.
+        active(slot: Option<usize>) => active = slot;
+        /// Sample a recording or scrubber without starting new digit animations.
+        sampled(presence: &'a [f32]) => presence = Some(presence);
+    }
 
-#[component]
-fn render_code_slots(
-    ui: &mut Ui<'_>,
-    value: &str,
-    length: usize,
-    feedback: CodeFeedback,
-    active: Option<usize>,
-    style: SlotStyle,
-    presence: Option<&[f32]>,
-) {
-    use crate::{
-        Color,
-        widgets::{box_, row, text},
-    };
-    let mut digits = value.chars();
-    let theme = ui.theme();
-    let reduced = ui.display_preferences().reduce_motion;
-    let (tone, strength) = match feedback {
-        CodeFeedback::Normal | CodeFeedback::Checking(_) => (Color::Foreground, 0.),
-        CodeFeedback::Rejected => (Color::Danger, 0.10),
-        CodeFeedback::Accepted(progress) => (
-            Color::Success,
-            0.15 + (if style.success.is_some() { 0.85 } else { 0.74 }) * progress.clamp(0., 1.),
-        ),
-    };
-    let tint = match tone {
-        Color::Danger => theme.danger,
-        Color::Success => style.success.unwrap_or(theme.success),
-        _ => theme.foreground,
-    };
-    let background = Color::Literal(mix_rgb(theme.surface, tint, strength));
-    let group = style.group.unwrap_or(if length == 6 { 3 } else { 0 });
-    row()
-        .direction(plico::Direction::Ltr)
-        .width_full()
-        .gap(style.gap)
-        .show(ui, |ui| {
+    #[component]
+    #[rustfmt::skip]
+    pub fn show(self, ui: &mut Ui<'_>) {
+        let Self {
+            value,
+            length,
+            feedback,
+            active,
+            presence,
+            style,
+        } = self;
+        use crate::{
+            Color,
+            widgets::{box_, row, text},
+        };
+        let mut digits = value.chars();
+        let theme = ui.theme();
+        let reduced = ui.reduced_motion();
+        let (tone, strength) = match feedback {
+            CodeFeedback::Normal | CodeFeedback::Checking(_) => (Color::Foreground, 0.),
+            CodeFeedback::Rejected => (Color::Danger, 0.10),
+            CodeFeedback::Accepted(progress) => (
+                Color::Success,
+                0.15 + (if style.success.is_some() { 0.85 } else { 0.74 }) * progress.clamp(0., 1.),
+            ),
+        };
+        let tint = style.success.filter(|_| tone == Color::Success).map_or(tone, Color::Literal);
+        let background = theme.blend(Color::Surface, tint, strength);
+        let group = style.group.unwrap_or(if length == 6 { 3 } else { 0 });
+        row().direction(plico::Direction::Ltr).width_full().gap(style.gap).show(ui, |ui| {
             for slot in 0..length {
                 if group != 0 && slot > 0 && slot.is_multiple_of(group) {
-                    column()
-                        .key(("separator", slot))
-                        .size(style.separator, style.height)
-                        .clip(true)
-                        .center()
-                        .show(ui, |ui| {
-                            text("–")
-                                .selectable(false)
-                                .semantic_hidden()
-                                .font_size(12.)
-                                .color(Color::Muted)
-                                .show(ui);
-                        });
+                    column().key(("separator", slot)).size(style.separator, style.height).clip(true).center().child(
+                        text("–").selectable(false).semantic_hidden().font_size(12.).color(Color::Muted)).show(ui);
                 }
                 let digit = digits.next();
                 let presence = if reduced {
@@ -226,36 +180,15 @@ fn render_code_slots(
                 } else if let Some(presence) = presence {
                     presence.get(slot).copied().unwrap_or(1.).clamp(0., 1.)
                 } else {
-                    ui.animate_to_keyed(
-                        ("code slot", slot),
-                        f32::from(digit.is_some()),
-                        plico::Animation::SNAPPY,
-                    )
+                    ui.animate_to_keyed(("code slot", slot), f32::from(digit.is_some()), plico::Animation::SNAPPY)
                 };
-                column()
-                    .key(slot)
-                    .width(0.)
-                    .grow(1.)
-                    .height(style.height)
-                    .radius(style.radius)
-                    .center()
+                column().key(slot).flex_width().height(style.height).radius(style.radius).center()
                     .background(if (style.selection.0..style.selection.1).contains(&slot) {
                         Color::Selection
-                    } else if digit.is_some() {
-                        background
-                    } else {
-                        Color::Surface
-                    })
-                    .border(
-                        if active == Some(slot) { 1.7 } else { 0. },
-                        Color::Foreground,
-                    )
-                    .show(ui, |ui| {
-                        if let Some(digit) = digit {
-                            column()
-                                .translate(0., 7. * (1. - presence))
-                                .opacity(presence)
-                                .show(ui, |ui| {
+                    } else if digit.is_some() { background } else { Color::Surface }).border(
+                        if active == Some(slot) { 1.7 } else { 0. }, Color::Foreground).show(ui, |ui| {
+                            if let Some(digit) = digit {
+                                column().translate(0., 7. * (1. - presence)).opacity(presence).show(ui, |ui| {
                                     let opacity = match feedback {
                                         CodeFeedback::Accepted(progress) => {
                                             let range =
@@ -266,26 +199,24 @@ fn render_code_slots(
                                             let center = 1.56 * progress.clamp(0., 1.) - 0.28;
                                             let position = (slot as f32 + 0.5) / length as f32;
                                             let distance = (position - center) / 0.28;
-                                            1. - 0.46 * (1. - distance * distance).max(0.).powi(2)
+                                            1. - 0.46
+                                                * (1. - distance * distance).max(0.).powi(2)
                                         }
                                         _ => 1.,
                                     };
-                                    text(digit.to_string())
-                                        .selectable(false)
-                                        .semantic_hidden()
-                                        .font_size(28.)
-                                        .weight(570)
-                                        .color(tone)
-                                        .opacity(opacity)
-                                        .show(ui);
+                                    text(digit.to_string()).selectable(false).semantic_hidden().font_size(28.)
+                                        .weight(570).color(tone).opacity(opacity).show(ui);
                                 });
-                        } else if active == Some(slot) {
-                            box_().size(1., 21.).background(Color::Foreground).show(ui);
-                        }
-                    });
+                            } else if active == Some(slot) {
+                                box_().size(1., 21.).background(Color::Foreground).show(ui);
+                            }
+                        });
             }
         });
+    }
 }
+
+leaf_component!(CodeSlots<'_> => ());
 
 /// Three coordinated phases of a confirmation transition, normalized to 0–1.
 pub struct CodeResultPose {
@@ -297,6 +228,7 @@ pub struct CodeResultPose {
 /// Gather the colored code slots into a pill, retaining the code's footprint.
 /// `success_rgb` is an sRGB color packed as `0xRRGGBB`.
 #[component]
+#[rustfmt::skip]
 pub fn code_result(
     ui: &mut Ui<'_>,
     value: &str,
@@ -306,65 +238,35 @@ pub fn code_result(
 ) {
     use crate::{Color, Length, Position, widgets::text};
     let gather = pose.gather.clamp(0., 1.);
-    let height = 66. - 10. * gather;
+    let mut style = SlotStyle::default();
+    let full_height = style.height;
+    let height = full_height - 10. * gather;
     let seam = ((gather - 0.32) / 0.45).clamp(0., 1.);
     let edge = ((gather - 0.46) / 0.44).clamp(0., 1.);
-    let style = SlotStyle {
-        height,
-        gap: 9. * (1. - seam),
-        separator: 7. * (1. - seam),
-        radius: 14. - 14. * seam,
-        success: Some(success_rgb),
-        ..SlotStyle::DEFAULT
-    };
-    column()
-        .width_full()
-        .height(66.)
-        .position(Position::Relative)
-        .show(ui, |ui| {
-            column()
-                .absolute(0., (66. - height) * 0.5)
-                .width(Length::Percent(100. - 60. * gather))
-                .height(height)
-                .radius(height * 0.5 * edge)
-                .clip(true)
-                .show(ui, |ui| {
-                    if pose.label < 1. {
-                        render_code_slots(
-                            ui,
-                            value,
-                            value.chars().count(),
-                            CodeFeedback::Accepted(pose.fill),
-                            None,
-                            style,
-                            Some(&[]),
-                        );
-                    }
-                    if gather >= 0.78 {
-                        let solid = ((gather - 0.78) / 0.12).clamp(0., 1.);
-                        column()
-                            .absolute(0., 0.)
-                            .size_full()
-                            .background(Color::Literal(success_rgb))
-                            .opacity(solid)
-                            .show(ui, |_| {});
-                    }
-                    if pose.label > 0.005 {
-                        column()
-                            .absolute(0., 0.)
-                            .size_full()
-                            .opacity(pose.label)
-                            .center()
-                            .show(ui, |ui| {
-                                text(label)
-                                    .font_size(15.)
-                                    .weight(650)
-                                    .color(Color::Literal(0xffffff))
-                                    .show(ui);
-                            });
-                    }
-                });
-        });
+    style.height = height;
+    style.gap *= 1. - seam;
+    style.separator *= 1. - seam;
+    style.radius -= style.radius * seam;
+    style.success = Some(success_rgb);
+    column().size(FULL, full_height).position(Position::Relative).show(ui, |ui| {
+        column().absolute(0., (full_height - height) * 0.5).size(Length::Percent(100. - 60. * gather), height)
+            .radius(height * 0.5 * edge).clip(true).show(ui, |ui| {
+                if pose.label < 1. {
+                    let mut slots = code_slots(value, value.chars().count())
+                        .feedback(CodeFeedback::Accepted(pose.fill)).sampled(&[]);
+                    slots.style = style;
+                    slots.show(ui);
+                }
+                if gather >= 0.78 {
+                    let solid = ((gather - 0.78) / 0.12).clamp(0., 1.);
+                    box_().absolute_fill().background(Color::Literal(success_rgb)).opacity(solid).show(ui);
+                }
+                if pose.label > 0.005 {
+                    column().absolute_fill().opacity(pose.label).center().child(
+                        text(label).font_size(15.).weight(650).color(Color::Literal(0xffffff))).show(ui);
+                }
+            });
+    });
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -408,159 +310,43 @@ impl OneTimeCodeInput<'_> {
         autofocus(enabled: bool);
         feedback(feedback: CodeFeedback);
     }
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> CodeResponse {
         let options = self.options;
         if self.value.len() > options.length
-            || !self
-                .value
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (options.letters && b.is_ascii_alphabetic()))
+            || !self.value.bytes().all(|b| b.is_ascii_digit() || (options.letters && b.is_ascii_alphabetic()))
         {
             *self.value = options.filter(self.value);
         }
-        column()
-            .width_full()
-            .height(SlotStyle::DEFAULT.height)
-            .position(crate::Position::Relative)
-            .show(ui, |ui| {
-                let label = if self.label.is_empty() {
-                    let unit = if options.letters {
-                        "character"
-                    } else {
-                        "digit"
-                    };
-                    std::borrow::Cow::Owned(format!("{}-{unit} code", options.length))
-                } else {
-                    std::borrow::Cow::Borrowed(self.label)
-                };
-                let mut editor = super::text_input(label, self.value)
-                    .absolute(0., 0.)
-                    .size_full()
-                    .rebuild_on_focus(true)
-                    .autofocus(self.autofocus);
-                editor.code = Some(options);
-                let input = editor.show(ui);
-                let (head, anchor) = input.code_selection;
-                let caret = (input.focused
-                    && head == anchor
-                    && !matches!(
-                        self.feedback,
-                        CodeFeedback::Checking(_) | CodeFeedback::Accepted(_)
-                    ))
-                .then_some(head.min(self.value.len()).min(options.length - 1));
-                let selection = if input.focused {
-                    (head.min(anchor), head.max(anchor))
-                } else {
-                    (0, 0)
-                };
-                let style = SlotStyle {
-                    group: Some(options.group()),
-                    selection,
-                    ..SlotStyle::DEFAULT
-                };
-                render_code_slots(
-                    ui,
-                    self.value,
-                    options.length,
+        column().size(FULL, SlotStyle::default().height).position(crate::Position::Relative).show(ui, |ui| {
+            let label = if self.label.is_empty() {
+                let unit = if options.letters { "character" } else { "digit" };
+                std::borrow::Cow::Owned(format!("{}-{unit} code", options.length))
+            } else {
+                std::borrow::Cow::Borrowed(self.label)
+            };
+            let mut editor = super::text_input(label, self.value).absolute_fill().rebuild_on_focus(true)
+                .autofocus(self.autofocus);
+            editor.code = Some(options);
+            let input = editor.show(ui);
+            let (head, anchor) = input.code_selection;
+            let caret = (input.focused
+                && head == anchor
+                && !matches!(
                     self.feedback,
-                    caret,
-                    style,
-                    None,
-                );
-                CodeResponse {
-                    completed: input.code_completed,
-                    input,
-                }
-            })
-            .inner
+                    CodeFeedback::Checking(_) | CodeFeedback::Accepted(_)
+                )).then_some(head.min(self.value.len()).min(options.length - 1));
+            let selection = if input.focused { (head.min(anchor), head.max(anchor)) } else { (0, 0) };
+            let mut slots = code_slots(self.value, options.length).feedback(self.feedback).active(caret);
+            slots.style.group = Some(options.group());
+            slots.style.selection = selection;
+            slots.show(ui);
+            CodeResponse {
+                completed: input.code_completed,
+                input,
+            }
+        }).inner
     }
 }
 
-fn mix_rgb(from: u32, to: u32, amount: f32) -> u32 {
-    let channel = |shift: u32| {
-        let a = (from >> shift & 255u32) as f32;
-        let b = (to >> shift & 255u32) as f32;
-        ((a + (b - a) * amount).round() as u32) << shift
-    };
-    channel(16) | channel(8) | channel(0)
-}
-
-/// A progress ring that preserves the gaps between steps while the fill moves.
-#[component]
-pub fn step_progress_ring(
-    ui: &mut Ui<'_>,
-    steps: u16,
-    fraction: f32,
-    size: f32,
-    fill: crate::Color,
-    track: crate::Color,
-) {
-    step_progress_ring_with_gap(ui, steps, fraction, size, fill, track, 1.);
-}
-
-/// Draw a stepped progress ring whose segment gaps can close into a full circle.
-/// A gap of one uses the standard spacing. Zero joins adjacent segments.
-#[component]
-pub fn step_progress_ring_with_gap(
-    ui: &mut Ui<'_>,
-    steps: u16,
-    fraction: f32,
-    size: f32,
-    fill: crate::Color,
-    track: crate::Color,
-    gap: f32,
-) {
-    let steps = steps.clamp(1, 32);
-    let fraction = if fraction.is_finite() {
-        fraction.clamp(0., 1.)
-    } else {
-        0.
-    };
-    let label = format!("{:.0}% complete", 100. * fraction);
-    let gap = if gap.is_finite() {
-        gap.clamp(0., 1.)
-    } else {
-        1.
-    };
-    crate::widgets::canvas((steps, fraction, fill, track, gap), paint_step_ring)
-        .size(size, size)
-        .named_semantics(plico_renderer::SemanticRole::ProgressBar, &label)
-        .show(ui);
-}
-
-fn paint_step_ring(
-    &(steps, progress, fill, track, gap_factor): &(u16, f32, crate::Color, crate::Color, f32),
-    frame: crate::widgets::CanvasFrame,
-    drawing: &mut plico::drawing::Drawing,
-) -> bool {
-    use kurbo::{Arc, Cap, Point, Vec2};
-    use std::f64::consts::{FRAC_PI_2, TAU};
-    let center = Point::new(
-        f64::from(frame.size.width) * 0.5,
-        f64::from(frame.size.height) * 0.5,
-    );
-    let radius = center.x.min(center.y) - 2.4;
-    if radius <= 0. {
-        return false;
-    }
-    let stride = TAU / f64::from(steps);
-    let gap = (7. / radius).min(stride * 0.32) * f64::from(gap_factor);
-    for index in 0..steps {
-        let angle = -FRAC_PI_2 + stride * f64::from(index) + gap * 0.5;
-        let arc = |portion| {
-            Arc::new(
-                center,
-                Vec2::new(radius, radius),
-                angle,
-                (stride - gap) * portion,
-                0.,
-            )
-        };
-        drawing.stroke_arc(arc(1.), track, 1., 4.2, Cap::Round);
-        let filled = (f64::from(progress) * f64::from(steps) - f64::from(index)).clamp(0., 1.);
-        if filled > 0. {
-            drawing.stroke_arc(arc(filled), fill, 1., 4.2, Cap::Round);
-        }
-    }
-    false
-}
+leaf_component!(OneTimeCodeInput<'_> => CodeResponse);

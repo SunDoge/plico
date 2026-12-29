@@ -1,12 +1,7 @@
-use plico_tree::testing::TestView;
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 use plico::Motion;
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerPhase, SemanticRole,
-    TabletPadControl, TabletPadEvent, UiEvent, WheelDeltaMode,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::{GesturePhase, TabletPadControl, TabletPadEvent};
 
 #[derive(Default)]
 struct Demo {
@@ -26,40 +21,25 @@ impl TreeView for Demo {
         true
     }
 
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
-        scroll().width(150.).height(88.).padding(8.).show(ui, |ui| {
-            if button("Open").show(ui).clicked() {
-                self.outer = true;
-            }
-            if button("Background").show(ui).clicked() {
-                self.background += 1;
-            }
-            if modal("Outer", self.outer)
-                .dismiss_on_backdrop(!self.locked)
-                .dismiss_on_escape(!self.locked)
-                .show(ui, |ui| {
+        scroll().size(150., 88.).padding(8.).show(ui, |ui| {
+            button("Open").on_click(|| self.outer = true).show(ui);
+            button("Background").on_click(|| self.background += 1).show(ui);
+            if modal("Outer", self.outer).dismiss_on_backdrop(!self.locked)
+                .dismiss_on_escape(!self.locked).show(ui, |ui| {
                     if self.empty {
                         text("Only text").show(ui);
                     } else {
                         text_input("Project name", &mut self.name).show(ui);
-                        if button("Open nested").show(ui).clicked() {
-                            self.nested = true;
-                        }
-                        if button("Close").show(ui).clicked() {
-                            self.outer = false;
-                        }
+                        button("Open nested").on_click(|| self.nested = true).show(ui);
+                        button("Close").on_click(|| self.outer = false).show(ui);
                     }
-                    if modal("Inner", self.nested)
-                        .show(ui, |ui| {
-                            text("Nested text only").show(ui);
-                        })
-                        .dismissed()
-                    {
+                    if modal("Inner", self.nested).child(text("Nested text only")).show(ui).dismissed() {
                         self.nested = false;
                     }
-                })
-                .dismissed()
+                }).dismissed()
             {
                 self.outer = false;
             }
@@ -72,10 +52,7 @@ fn modal_blocks_tablet_pad_actions_but_cancels_held_controls() {
     use TabletPadControl::*;
     let mut tester = TreeTester::new(Demo::default());
     let send = |tester: &mut TreeTester<Demo>, control| {
-        tester.source.dispatch(
-            &mut tester.text,
-            UiEvent::TabletPad(TabletPadEvent { device: 0, control }),
-        );
+        tester.dispatch_without_frame(UiEvent::TabletPad(TabletPadEvent { device: 0, control }));
     };
     let button = |pressed| Button { index: 0, pressed };
     let ring = |phase, degrees| Ring {
@@ -119,16 +96,16 @@ fn modal_blocks_tablet_pad_actions_but_cancels_held_controls() {
 }
 
 fn fixture() -> TreeTester<Demo> {
-    TreeTester::with_viewport(Demo::default(), Size::new(600., 500.))
+    TreeTester::with_viewport(Demo::default(), (600., 500.))
 }
 
 fn point<V: TreeView>(ui: &TreeTester<V>, label: &str) -> (f32, f32) {
-    let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
+    let [left, top, right, bottom] = ui.expect(label).bounds;
     ((left + right) * 0.5, (top + bottom) * 0.5)
 }
 
 fn click_open(ui: &mut TreeTester<Demo>) -> u64 {
-    let opener = ui.find("Open").unwrap().id;
+    let opener = ui.expect("Open").id;
     let (x, y) = point(ui, "Open");
     ui.click_point(x, y);
     assert!(ui.view().outer);
@@ -139,30 +116,24 @@ fn click_open(ui: &mut TreeTester<Demo>) -> u64 {
 fn modal_escapes_the_scroll_clip_traps_focus_and_restores_both_openers() {
     let mut ui = fixture();
     let opener = click_open(&mut ui);
-    let outer = ui.find("Outer").unwrap();
+    let outer = ui.expect("Outer");
     assert_eq!(ui.semantics().modal_root, Some(outer.id));
     assert!(outer.bounds[2] > 150. && outer.bounds[1] > 88.);
-    assert_eq!(
-        ui.semantics().focus,
-        Some(ui.find("Project name").unwrap().id)
-    );
+    ui.assert_focused(ui.expect("Project name").id);
     for _ in 0..6 {
         ui.press_key("Tab");
         assert_ne!(ui.semantics().focus, Some(opener));
     }
 
-    let open_nested = ui.find("Open nested").unwrap().id;
+    let open_nested = ui.expect("Open nested").id;
     let (x, y) = point(&ui, "Open nested");
     ui.click_point(x, y);
-    assert_eq!(
-        ui.semantics().modal_root,
-        Some(ui.find("Inner").unwrap().id)
-    );
+    assert_eq!(ui.semantics().modal_root, Some(ui.expect("Inner").id));
     assert_eq!(ui.semantics().focus, None);
     ui.advance(Duration::from_millis(150));
     ui.press_key("Escape");
     assert!(ui.view().outer && !ui.view().nested);
-    assert_eq!(ui.semantics().focus, Some(open_nested));
+    ui.assert_focused(open_nested);
     assert!(ui.frame_pending());
     let shows = ui.view().shows;
     ui.advance(Duration::from_millis(50));
@@ -172,7 +143,7 @@ fn modal_escapes_the_scroll_clip_traps_focus_and_restores_both_openers() {
     ui.press_key("Escape");
     ui.advance(Duration::from_millis(150));
     assert_eq!(ui.semantics().modal_root, None);
-    assert_eq!(ui.semantics().focus, Some(opener));
+    ui.assert_focused(opener);
 }
 
 #[test]
@@ -181,15 +152,9 @@ fn backdrop_releases_only_a_completed_press_and_never_clicks_through() {
     let background = point(&ui, "Background");
     click_open(&mut ui);
     for phase in [PointerPhase::Down, PointerPhase::Cancel, PointerPhase::Up] {
-        ui.dispatch_event(UiEvent::mouse(
+        ui.dispatch_event(PointerButton::Primary.at(
             phase,
-            Point {
-                x: f64::from(background.0),
-                y: f64::from(background.1),
-            },
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
+            Point::new(f64::from(background.0), f64::from(background.1)),
         ));
     }
     assert!(ui.view().outer);
@@ -207,12 +172,11 @@ fn ime_gets_escape_first_and_locked_modal_rejects_both_dismiss_actions() {
     let mut ui = fixture();
     click_open(&mut ui);
     ui.dispatch_event(UiEvent::ime_preedit("合成", None));
-    assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
+    assert!(ui.ime_input().marked_range_utf16.is_some());
     ui.press_key("Escape");
     assert!(ui.view().outer);
-    assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
-    ui.source.update(|view| view.locked = true);
-    ui.frame();
+    assert!(ui.ime_input().marked_range_utf16.is_none());
+    ui.update(|view| view.locked = true);
     ui.press_key("Escape");
     ui.click_point(5., 5.);
     assert!(ui.view().outer);
@@ -223,31 +187,28 @@ fn ime_gets_escape_first_and_locked_modal_rejects_both_dismiss_actions() {
 #[test]
 fn empty_modal_clears_background_focus_and_blocks_text_input() {
     let mut ui = fixture();
-    ui.source.update(|view| view.empty = true);
-    ui.frame();
+    ui.update(|view| view.empty = true);
     let opener = click_open(&mut ui);
     assert_eq!(ui.semantics().focus, None);
     ui.dispatch_event(UiEvent::TextInput("blocked".into()));
     ui.press_key("Tab");
     assert_eq!(ui.semantics().focus, None);
     assert_eq!(ui.view().name, "");
-    ui.source.update(|view| view.empty = false);
-    ui.frame();
+    ui.update(|view| view.empty = false);
     ui.focus_input("Project name");
-    let input = ui.find("Project name").unwrap().id;
-    ui.source.update(|view| view.nested = true);
-    ui.frame();
+    let input = ui.expect("Project name").id;
+    ui.update(|view| view.nested = true);
     assert_eq!(ui.semantics().focus, None);
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(input));
+    ui.assert_focused(input);
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(opener));
+    ui.assert_focused(opener);
 }
 
 #[test]
 fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
-    let view = TestView(|ui| {
-        scroll().width(120.).height(100.).show(ui, |ui| {
+    let mut ui = TreeTester::render((320., 240.), |ui| {
+        scroll().size(120., 100.).show(ui, |ui| {
             box_().height(600.).show(ui);
             modal("Long settings", true)
                 .motion(Motion::None)
@@ -261,10 +222,9 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
                 });
         });
     });
-    let mut ui = TreeTester::with_viewport(view, Size::new(320., 240.));
     let dialog = ui.node_bounds(SemanticRole::Dialog, "Long settings");
     assert!(dialog[0] >= 16. && dialog[1] >= 16. && dialog[2] <= 304. && dialog[3] <= 224.);
-    let wheel = |x, y| UiEvent::scroll(Point { x, y }, [0., 70.], WheelDeltaMode::Pixel);
+    let wheel = |x, y| UiEvent::scroll_pixels(Point { x, y }, [0., 70.]);
     ui.dispatch_event(wheel(5., 5.));
     assert!(
         ui.scroll_offsets(ScrollAxis::Vertical)
@@ -295,19 +255,14 @@ fn viewport_constrains_modal_and_wheels_scroll_its_body_only() {
 
 #[test]
 fn modal_scrollport_reserves_the_focus_ring_inside_existing_padding() {
-    let view = TestView(|ui| {
-        modal("Search", true)
-            .width(320.)
-            .padding(16.)
-            .motion(Motion::None)
-            .show(ui, |ui| {
-                text_input("Query", &mut String::new())
-                    .width_full()
-                    .autofocus(true)
-                    .show(ui);
-            });
-    });
-    let ui = TreeTester::with_viewport(view, Size::new(480., 300.));
+    #[rustfmt::skip]
+    fn search_dialog(ui: &mut Ui<'_>) {
+        modal("Search", true).width(320.).padding(16.).motion(Motion::None).show(ui, |ui| {
+            text_input("Query", &mut String::new()).width_full().autofocus(true).show(ui);
+        });
+    }
+
+    let ui = TreeTester::render((480., 300.), search_dialog);
     let [left, top, right, bottom] = ui
         .node_bounds(SemanticRole::TextInput, "Query")
         .map(f64::from);

@@ -1,49 +1,39 @@
 #[path = "support/highlight.rs"]
 mod highlight;
 
-use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
-
-#[derive(Default)]
-struct Channels {
-    selected: usize,
-}
-
-impl TreeView for Channels {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        let labels = [
-            "Stable channel",
-            "Unavailable",
-            "Public beta",
-            "Developer beta",
-            "Nightly build",
-            "Release candidate with extended compatibility",
-        ];
-        let options = std::array::from_fn::<_, 6, _>(|index| {
-            SelectOption::new(index, index, labels[index]).disabled(index == 1)
-        });
-        column().size_full().padding(8.).show(ui, |ui| {
-            select("Channel", &mut self.selected, &options)
-                .width(208.)
-                .show(ui);
-        });
-    }
-}
+use plico_tree::testing::prelude::*;
 
 #[test]
 fn selecting_offscreen_options_reveals_them_without_taking_focus() {
-    let mut ui = TreeTester::with_viewport(Channels::default(), Size::new(180., 156.));
-    ui.press_key("Tab");
-    ui.press_key("Enter");
+    let mut ui = TreeTester::render_with(
+        (180., 156.),
+        Default::default(),
+        |selected: &mut usize, ui| {
+            let labels = [
+                "Stable channel",
+                "Unavailable",
+                "Public beta",
+                "Developer beta",
+                "Nightly build",
+                "Release candidate with extended compatibility",
+            ];
+            let options = std::array::from_fn::<_, 6, _>(|index| {
+                SelectOption::new(index, index, labels[index]).disabled(index == 1)
+            });
+            column()
+                .size_full()
+                .padding(8.)
+                .child(select("Channel", selected, &options).width(208.))
+                .show(ui);
+        },
+    );
+    ui.press_keys(&["Tab", "Enter"]);
 
     let snapshot = ui.semantics();
     let trigger = snapshot.expect_node(SemanticRole::ComboBox, "Channel");
     let trigger_id = trigger.id;
     let disabled = snapshot.expect_node(SemanticRole::Option, "Unavailable").id;
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: disabled })
-    );
+    assert!(!ui.handle_action(SemanticAction::Focus { target: disabled }));
 
     ui.press_key("ArrowDown");
     let snapshot = ui.semantics();
@@ -55,11 +45,11 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
             .node_by_role(SemanticRole::Option, "Public beta", None)
             .map(|node| node.id),
     );
-    assert_eq!(ui.view().selected, 0);
+    assert_eq!(ui.view().model, 0);
 
     let label = "Release candidate with extended compatibility";
     let last = snapshot.expect_node(SemanticRole::Option, label).id;
-    ui.perform_action(SemanticAction::Focus { target: last });
+    ui.focus(last);
     let snapshot = ui.semantics();
     let trigger = snapshot.expect_node(SemanticRole::ComboBox, "Channel");
     let panel = snapshot.expect_node(SemanticRole::ListBox, "Channel");
@@ -69,11 +59,11 @@ fn selecting_offscreen_options_reveals_them_without_taking_focus() {
     assert!(option.bounds[2] - option.bounds[0] <= panel.bounds[2] - panel.bounds[0]);
     assert!(option.bounds[3] <= panel.bounds[3]);
     assert!(trigger.bounds[2] <= 180.);
-    assert_eq!(ui.view().selected, 0);
+    assert_eq!(ui.view().model, 0);
 
     ui.press_key("Enter");
     let snapshot = ui.semantics();
-    assert_eq!(ui.view().selected, 5);
+    assert_eq!(ui.view().model, 5);
     assert_eq!(snapshot.focus, Some(trigger_id));
     snapshot.expect_absent(SemanticRole::ListBox, "Channel");
 }
@@ -107,14 +97,14 @@ impl TreeView for ReleaseChannel {
 
 fn focus_channel(ui: &mut TreeTester<ReleaseChannel>) -> u64 {
     let target = ui.node_id(SemanticRole::ComboBox, "Release channel");
-    ui.perform_action(SemanticAction::Focus { target });
+    ui.focus(target);
     target
 }
 
 fn assert_active_channel(ui: &TreeTester<ReleaseChannel>, label: &str) {
     let trigger = ui.node(SemanticRole::ComboBox, "Release channel");
     let option = ui.node(SemanticRole::Option, label);
-    assert_eq!(ui.semantics().focus, Some(trigger.id));
+    ui.assert_focused(trigger.id);
     assert_eq!(trigger.active_descendant, Some(option.id));
     assert_eq!(option.states.selected, Some(true));
 }
@@ -126,7 +116,7 @@ fn assert_channel_closed(ui: &TreeTester<ReleaseChannel>) {
 
 #[test]
 fn select_keyboard_skips_disabled_cancels_then_commits_once() {
-    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), (600., 400.));
     let trigger = focus_channel(&mut ui);
     assert_eq!(
         ui.node(SemanticRole::ComboBox, "Release channel")
@@ -148,7 +138,7 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
     assert_eq!(nightly.states.set_size, Some(3));
     ui.press_key("Escape");
     assert_channel_closed(&ui);
-    assert_eq!(ui.semantics().focus, Some(trigger));
+    ui.assert_focused(trigger);
     assert_eq!((ui.view().value, ui.view().changes), (0, 0));
 
     for key in ["Enter", "End", "Space"] {
@@ -162,15 +152,13 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
 
 #[test]
 fn option_keys_preserve_focus_across_reorder_and_first_letter_search() {
-    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), (600., 400.));
     focus_channel(&mut ui);
-    ui.press_key("Enter");
-    ui.press_key("n");
+    ui.press_keys(&["Enter", "n"]);
     assert_active_channel(&ui, "Nightly");
     let nightly = ui.node_id(SemanticRole::Option, "Nightly");
 
-    ui.source.update(|view| view.reverse = true);
-    ui.frame();
+    ui.update(|view| view.reverse = true);
     assert_eq!(ui.node_id(SemanticRole::Option, "Nightly"), nightly);
     assert_active_channel(&ui, "Nightly");
     ui.press_key("Enter");
@@ -184,16 +172,12 @@ fn empty_options_disable_trigger_and_unknown_value_is_preserved() {
         empty: true,
         ..Default::default()
     };
-    let mut ui = TreeTester::with_viewport(view, Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(view, (600., 400.));
     let target = ui.node_id(SemanticRole::ComboBox, "Release channel");
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target }));
     assert_eq!(ui.view().value, 99);
 
-    ui.source.update(|view| view.empty = false);
-    ui.frame();
+    ui.update(|view| view.empty = false);
     focus_channel(&mut ui);
     ui.press_key("Enter");
     assert_active_channel(&ui, "Stable");
@@ -202,16 +186,13 @@ fn empty_options_disable_trigger_and_unknown_value_is_preserved() {
 
 #[test]
 fn tab_closes_select_and_moves_past_the_trigger() {
-    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), (600., 400.));
     focus_channel(&mut ui);
     ui.press_key("Enter");
     assert_active_channel(&ui, "Stable");
     ui.press_key("Tab");
     assert_channel_closed(&ui);
-    assert_eq!(
-        ui.semantics().focus,
-        Some(ui.node_id(SemanticRole::Button, "After"))
-    );
+    ui.assert_focused(ui.node_id(SemanticRole::Button, "After"));
     assert_eq!(ui.view().changes, 0);
 }
 
@@ -220,7 +201,7 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
     use plico_renderer::{Point, UiEvent};
     use std::time::Duration;
 
-    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), (600., 400.));
     focus_channel(&mut ui);
     ui.press_key("Enter");
     ui.advance(Duration::from_millis(350));
@@ -234,35 +215,22 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
     ui.press_key("Home");
     ui.dispatch_event(hover);
     assert_active_channel(&ui, "Stable");
-    ui.press_key("End");
-    ui.press_key("Enter");
+    ui.press_keys(&["End", "Enter"]);
     assert_eq!((ui.view().value, ui.view().changes), (2, 1));
-}
-
-#[derive(Default)]
-struct LongList {
-    value: usize,
-}
-
-impl TreeView for LongList {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        let labels: Vec<_> = (0..120).map(|index| format!("Option {index}")).collect();
-        let options: Vec<_> = labels
-            .iter()
-            .enumerate()
-            .map(|(index, label)| SelectOption::new(index, index, label))
-            .collect();
-        column().padding(12.).show(ui, |ui| {
-            select("Long list", &mut self.value, &options).show(ui);
-        });
-    }
 }
 
 #[test]
 fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
-    let mut ui = TreeTester::with_viewport(LongList { value: 110 }, Size::new(400., 900.));
-    ui.press_key("Tab");
-    ui.press_key("Enter");
+    #[rustfmt::skip]
+    fn long_select(value: &mut usize, ui: &mut Ui<'_>) {
+        let labels: Vec<_> = (0..120).map(|index| format!("Option {index}")).collect();
+        let options: Vec<_> = labels.iter().enumerate().map(|(index, label)| SelectOption::new(index, index, label))
+            .collect();
+        column().padding(12.).child(select("Long list", value, &options)).show(ui);
+    }
+
+    let mut ui = TreeTester::render_with((400., 900.), 110, long_select);
+    ui.press_keys(&["Tab", "Enter"]);
     let panel = ui.node(SemanticRole::ListBox, "Long list");
     assert!(panel.bounds[3] - panel.bounds[1] > 280.);
     assert!(panel.bounds[3] <= 892.);
@@ -276,7 +244,7 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
         }
         let option = ui.node(SemanticRole::Option, label);
         let trigger = ui.node(SemanticRole::ComboBox, "Long list");
-        assert_eq!(ui.semantics().focus, Some(trigger.id));
+        ui.assert_focused(trigger.id);
         assert_eq!(trigger.active_descendant, Some(option.id));
         assert!(
             option.bounds[1] >= panel.bounds[1] && option.bounds[3] <= panel.bounds[3],
@@ -286,15 +254,14 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
         );
     }
     ui.press_key("Enter");
-    assert_eq!(ui.view().value, 0);
+    assert_eq!(ui.view().model, 0);
 }
 
 #[test]
 fn keyboard_highlight_paints_the_accent_and_its_contrasting_text() {
-    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), Size::new(600., 400.));
+    let mut ui = TreeTester::with_viewport(ReleaseChannel::default(), (600., 400.));
     focus_channel(&mut ui);
-    ui.press_key("Enter");
-    ui.press_key("End");
+    ui.press_keys(&["Enter", "End"]);
     highlight::assert_highlight(&mut ui, SemanticRole::Option, "Nightly");
 }
 
@@ -307,29 +274,26 @@ struct SelectSizing {
 }
 
 impl TreeView for SelectSizing {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let options = [
             SelectOption::new("short", 0, "Short"),
             SelectOption::new("long", 1, LONG_OPTION),
         ];
-        column()
-            .width_full()
-            .align(Align::End)
-            .padding(16.)
-            .show(ui, |ui| {
-                let control = select("Size", &mut self.value, &options);
-                let control = match self.width {
-                    Some(width) => control.width(width),
-                    None => control,
-                };
-                control.show(ui);
-            });
+        column().width_full().align(Align::End).padding(16.).show(ui, |ui| {
+            let control = select("Size", &mut self.value, &options);
+            let control = match self.width {
+                Some(width) => control.width(width),
+                None => control,
+            };
+            control.show(ui);
+        });
     }
 }
 
 #[test]
 fn intrinsic_select_sizes_trigger_to_value_and_fits_popup_to_options() {
-    let mut ui = TreeTester::with_viewport(SelectSizing::default(), Size::new(580., 400.));
+    let mut ui = TreeTester::with_viewport(SelectSizing::default(), (580., 400.));
     let width = |bounds: [f32; 4]| bounds[2] - bounds[0];
     let trigger = ui.node(SemanticRole::ComboBox, "Size");
     let minimum = f32::from(ui.source.tree.theme().metrics.spacing) * 35.;
@@ -355,8 +319,7 @@ fn intrinsic_select_sizes_trigger_to_value_and_fits_popup_to_options() {
     assert_eq!(trigger.value.as_deref(), Some(LONG_OPTION));
     assert!(width(trigger.bounds) > minimum);
 
-    ui.source.update(|view| view.width = Some(180.));
-    ui.frame();
+    ui.update(|view| view.width = Some(180.));
     ui.click("Size");
     assert_eq!(width(ui.node_bounds(SemanticRole::ComboBox, "Size")), 180.);
     assert_eq!(width(ui.node_bounds(SemanticRole::ListBox, "Size")), 180.);

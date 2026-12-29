@@ -22,26 +22,6 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// Errors creating, attaching or navigating an AppKit WebKit page.
-#[derive(Debug, snafu::Snafu)]
-pub enum WebViewError {
-    #[snafu(display("this window has no live AppKit surface"))]
-    /// The native content surface is unavailable.
-    WindowUnavailable,
-    #[snafu(display("the window already has an underlay host or cannot composite alpha"))]
-    /// An underlay host is already attached or the surface is opaque.
-    HostUnavailable,
-    #[snafu(display("the AppKit window or web view has closed"))]
-    /// The owning window or page has been destroyed.
-    Closed,
-    #[snafu(display("web view resource keys are exhausted"))]
-    /// No more identifiers can be allocated.
-    KeyExhausted,
-    #[snafu(display("WebKit rejected the navigation request"))]
-    /// WebKit declined the requested navigation.
-    NavigationRejected,
-}
-
 struct Hit {
     placement: EmbeddedViewPlacement,
     outline: PaintShape,
@@ -220,7 +200,9 @@ fn ns_rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
 }
 
-struct State {
+#[derive(plico_renderer::Defaults)]
+#[required(surface, redraw)]
+pub(super) struct State {
     surface: Retained<NSView>,
     router: Option<Retained<PointerRouter>>,
     redraw: Rc<dyn Fn()>,
@@ -261,7 +243,7 @@ impl Drop for State {
     }
 }
 
-struct Host(Rc<RefCell<State>>);
+pub(super) struct Host(pub(super) Rc<RefCell<State>>);
 
 impl EmbeddedViewHost for Host {
     fn mounted_views(&self) -> Vec<EmbeddedViewKey> {
@@ -358,12 +340,11 @@ impl EmbeddedViewHost for Host {
     }
 }
 
-/// Access to the system WebKit views owned by one AppKit window.
-pub struct WebViews(Weak<RefCell<State>>);
+pub(super) type HostState = RefCell<State>;
+pub use webview_host::{WebView, WebViewError, WebViews};
 
-impl WebViews {
-    /// Install the WebKit host for a window opened with an alpha-capable surface.
-    pub fn attach(
+impl Host {
+    pub(super) fn new(
         context: &mut ExtensionContext<'_>,
         key: WindowResourceKey,
     ) -> Result<Self, WebViewError> {
@@ -377,28 +358,17 @@ impl WebViews {
         // AppKit main thread. The host retains it until it removes its siblings.
         let surface = unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
             .ok_or(WebViewError::WindowUnavailable)?;
-        let state = Rc::new(RefCell::new(State {
-            surface,
-            router: None,
-            redraw,
-            pages: HashMap::new(),
-            mounted: Vec::new(),
-            tab_exits: Rc::default(),
-        }));
-        let views = Self(Rc::downgrade(&state));
-        context
-            .attach_embedded_view_host(key, Box::new(Host(state)))
-            .then_some(views)
-            .ok_or(WebViewError::HostUnavailable)
+        let state = Rc::new(RefCell::new(State::with_defaults(surface, redraw)));
+        Ok(Self(state))
     }
+}
 
-    /// Create a persistent WKWebView. Declare its key in the intended layout slot.
-    pub fn create(&self) -> Result<WebView, WebViewError> {
-        let state = self.0.upgrade().ok_or(WebViewError::Closed)?;
+impl WebViews {
+    pub(super) fn create_page(state: &HostState) -> Result<EmbeddedViewKey, WebViewError> {
         let mut host = state.borrow_mut();
         let mtm = MainThreadMarker::new().ok_or(WebViewError::WindowUnavailable)?;
         host.install_router(mtm)?;
-        let key = webview_host::next_key().ok_or(WebViewError::KeyExhausted)?;
+        let key = webview_host::next_key()?;
         let page = Page::new(
             key,
             Rc::downgrade(&host.tab_exits),
@@ -408,27 +378,16 @@ impl WebViews {
         host.pages.insert(key, page);
         host.mounted.push(key);
         (host.redraw)();
-        Ok(WebView {
-            state: self.0.clone(),
-            key,
-        })
+        Ok(key)
     }
-}
-
-/// A retained WebKit page. The owning window controls its placement and lifetime.
-pub struct WebView {
-    state: Weak<RefCell<State>>,
-    key: EmbeddedViewKey,
 }
 
 impl WebView {
-    /// Stable key for the embedded layout slot.
-    pub fn key(&self) -> EmbeddedViewKey {
-        self.key
-    }
-
-    /// Load HTML in WebKit. An optional base URL resolves relative resources.
-    pub fn load_html(&self, html: &str, base: Option<&url::Url>) -> Result<(), WebViewError> {
+    pub(super) fn load_markup(
+        &self,
+        html: &str,
+        base: Option<&url::Url>,
+    ) -> Result<(), WebViewError> {
         let page = self.browser()?;
         let base = base.map(native_url).transpose()?;
         // SAFETY: The method receives owned Objective-C string/URL objects.
@@ -448,25 +407,22 @@ impl WebView {
             .ok_or(WebViewError::NavigationRejected)
     }
 
-    /// Close the page after the window retires its last accepted placement.
-    pub fn close(self) {
-        if let Some(state) = self.state.upgrade() {
-            let mut state = state.borrow_mut();
-            state.mounted.retain(|key| *key != self.key);
-            if state
-                .pages
-                .get(&self.key)
-                .is_some_and(|page| page.clip.isHidden())
-                && let Some(page) = state.pages.remove(&self.key)
-            {
-                page.clip.removeFromSuperview();
-            }
-            (state.redraw)();
+    pub(super) fn retire(&self, state: &HostState) {
+        let mut state = state.borrow_mut();
+        state.mounted.retain(|key| *key != self.key);
+        if state
+            .pages
+            .get(&self.key)
+            .is_some_and(|page| page.clip.isHidden())
+            && let Some(page) = state.pages.remove(&self.key)
+        {
+            page.clip.removeFromSuperview();
         }
+        (state.redraw)();
     }
 
     fn browser(&self) -> Result<Retained<WKWebView>, WebViewError> {
-        let state = self.state.upgrade().ok_or(WebViewError::Closed)?;
+        let state = self.host()?;
         let state = state.borrow();
         state
             .pages

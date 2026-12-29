@@ -9,7 +9,7 @@ use std::{
 use kurbo::{Affine, Rect, Vec2};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
-    corner_shape::corner_shape, style::CornerRadii, text::brush_for_color,
+    corner_shape::corner_shape, style::CornerRadii,
 };
 
 use crate::{
@@ -35,6 +35,8 @@ pub(crate) struct InlineTip {
     pub(crate) preview: Option<(Key, Arc<str>)>,
 }
 
+#[derive(plico::Defaults)]
+#[required(id, message)]
 struct Tip {
     id: NodeId,
     message: Arc<str>,
@@ -262,7 +264,7 @@ impl Tooltips {
             return shown;
         }
         if self.transition.is_none_or(|(old, _)| old != id) {
-            self.transition = Some((id, plico::ValueChannel::new(0., now)));
+            self.transition = Some((id, plico::ValueChannel::new(0.)));
         }
         let (_, channel) = self.transition.as_mut()?;
         let duration = Duration::from_millis(metrics.interaction_ms.into());
@@ -491,7 +493,7 @@ impl Tooltips {
             tip.message.clone(),
             f32::from(theme.metrics.label_size),
             400.,
-            brush_for_color(resolve_color(theme, Color::Surface)),
+            theme.resolve_rgba(Color::Surface).to_be_bytes(),
             Some(width as f32),
             false,
         );
@@ -504,7 +506,7 @@ impl Tooltips {
             return;
         }
         let transform = if self.opacity < 1. {
-            scene.push_opacity_layer(self.opacity);
+            scene.push_layer(self.opacity);
             let remaining = f64::from(1. - self.opacity);
             let scale = 1. - f64::from(1. - theme.metrics.overlay_start_scale) * remaining;
             let distance = f64::from(theme.metrics.popup_slide);
@@ -525,8 +527,7 @@ impl Tooltips {
             transform,
             rect + Vec2::new(0., 2.),
             peniko::Color::from_rgba8(0, 0, 0, 51),
-            radius,
-            4.,
+            plico_renderer::ShadowProfile::new(radius, 4.),
         );
         scene.fill_transformed(transform, resolve_color(theme, Color::Foreground), &shape);
         scene.push_clip_layer(transform, &shape);
@@ -548,14 +549,7 @@ fn update_inline_tip(slot: &mut Option<(InlineTip, Tip)>, next: Option<InlineTip
         let reused =
             previous.filter(|(old, _)| old.anchor == next.anchor && old.index == next.index);
         let id = reused.map_or_else(|| NodeId::allocate(next.anchor.slot()), |(_, tip)| tip.id);
-        let tip = Tip {
-            id,
-            message: Arc::clone(&next.message),
-            immediate: false,
-            attached: false,
-            custom: None,
-            custom_rect: None,
-        };
+        let tip = Tip::with_defaults(id, Arc::clone(&next.message));
         (next, tip)
     });
 }

@@ -1,12 +1,12 @@
 //! A screen title with leading and trailing actions and an optional large title.
 //! @family Navigation
 
+use super::support::controls::mobile_appearance;
 use plico_tree::prelude::*;
 use plico_tree::widgets::mobile::{self, Look, TopBarOptions};
 
 #[derive(Default)]
 struct State {
-    platform: usize,
     large: bool,
     editing: bool,
 }
@@ -14,10 +14,10 @@ struct State {
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
-        column().width_percent(100.).max_width(px(440.)).gap(16.).show(ui, |ui| {
-            segmented(&mut state.platform, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
+        column().width_full().max_width(px(440.)).gap(16.).show(ui, |ui| {
+            let look = mobile_appearance(ui, Look::Cupertino);
             let options = TopBarOptions {
-                look: if state.platform == 0 { Look::Cupertino } else { Look::Material },
+                look,
                 large: state.large,
                 background: Some(Color::Panel),
             };
@@ -28,14 +28,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 if editing { "Edit folders" } else { "Folders" },
                 options,
                 |ui| {
-                    if button("").icon(&plico::icons::CHEVRON_LEFT).aria_label("Back").show(ui).clicked() {
-                        next_editing.set(false);
-                    }
+                    button("").icon(&plico::icons::CHEVRON_LEFT).aria_label("Back")
+                        .on_click(|| next_editing.set(false)).show(ui);
                 },
                 |ui| {
-                    if button(if editing { "Done" } else { "Edit" }).show(ui).clicked() {
-                        next_editing.set(!editing);
-                    }
+                    button(if editing { "Done" } else { "Edit" }).on_click(|| next_editing.set(!editing)).show(ui);
                 },
             );
             state.editing = next_editing.get();

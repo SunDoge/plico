@@ -1,8 +1,8 @@
 //! Deterministic captures and layout measurements driven by a virtual clock.
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico::{Animation, Easing, VirtualClock};
+use plico::VirtualClock;
 use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
 use plico_tree::prelude::*;
 use serde_json::{Value, json};
@@ -133,21 +133,15 @@ struct Batch {
 }
 
 impl TreeView for Batch {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         let target = if self.expanded { 200. } else { 100. };
         let animation = Animation::tween(Duration::from_millis(200), Easing::Linear);
         column().width_full().show(ui, |ui| {
             for id in 0..self.count {
-                row()
-                    .key(id)
-                    .width(target)
-                    .animate_style(animation)
-                    .height(24.)
-                    .shrink(0.)
-                    .show(ui, |ui| {
-                        text("Animated").show(ui);
-                    });
+                row().key(id).width(target).animate_style(animation).height(24.).shrink(0.).child(text("Animated"))
+                    .show(ui);
             }
         });
     }

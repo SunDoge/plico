@@ -150,13 +150,8 @@ fn overlay(
         retain(cursor, range.start, &mut out);
         cursor = range.end;
         out.push(TextRun {
-            range,
-            font_size: FONT,
-            font_weight: 400.,
-            font_italic: false,
             line_height: Some((LINE, false)),
-            strikethrough: false,
-            color: t.color,
+            ..TextRun::new(range, FONT, t.color)
         });
     }
     retain(cursor, end - start, &mut out);

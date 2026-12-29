@@ -27,6 +27,8 @@ pub struct Tile {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(plico::Defaults)]
+#[required(rng)]
 pub struct Game {
     pub tiles: Vec<Tile>,
     ghosts: Vec<Tile>,
@@ -43,20 +45,7 @@ pub struct Game {
 }
 impl Default for Game {
     fn default() -> Self {
-        let mut game = Self {
-            tiles: vec![],
-            ghosts: vec![],
-            score: 0,
-            best: 0,
-            won: false,
-            keep_playing: false,
-            over: false,
-            next_id: 0,
-            rng: 0x2048_504c_4943_4f21,
-            started: Duration::ZERO,
-            time: Duration::ZERO,
-            gained: 0,
-        };
+        let mut game = Self::with_defaults(0x2048_504c_4943_4f21);
         game.spawn();
         game.spawn();
         game

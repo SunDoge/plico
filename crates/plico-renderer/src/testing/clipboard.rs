@@ -73,10 +73,7 @@ impl TestClipboard {
 }
 
 fn plain(text: String) -> ClipboardContent {
-    ClipboardContent {
-        text: Some(text),
-        ..Default::default()
-    }
+    ClipboardContent::text(text)
 }
 
 pub(super) fn route_event(

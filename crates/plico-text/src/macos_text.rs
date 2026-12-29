@@ -63,6 +63,13 @@ pub enum FontWeight {
     Normalized(f64),
 }
 impl FontWeight {
+    fn valid(self) -> bool {
+        match self {
+            Self::Normalized(w) => (-1. ..=1.).contains(&w),
+            Self::Regular | Self::Bold => true,
+        }
+    }
+
     fn native_value(self) -> f64 {
         match self {
             // SAFETY: Immutable AppKit constants on supported macOS versions.
@@ -81,9 +88,7 @@ impl FontWeight {
             NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSFontWeightThin,
             NSFontWeightUltraLight,
         };
-        if !weight.is_finite() || !(1. ..=1000.).contains(&weight) {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!((1. ..=1000.).contains(&weight), InvalidRequestSnafu);
         // SAFETY: Framework-owned immutable constants; use platform values
         // rather than embedding guessed CoreText/CSS conversion coefficients.
         let anchors = unsafe {
@@ -132,19 +137,9 @@ pub struct StyleSpan {
 fn valid_style_spans(text: &str, spans: &[StyleSpan]) -> bool {
     spans.len() <= 4096
         && spans.iter().all(|span| {
-            span.range.start <= span.range.end
-                && span.range.end <= text.len()
-                && text.is_char_boundary(span.range.start)
-                && text.is_char_boundary(span.range.end)
-                && span.size.is_finite()
-                && span.size > 0.
-                && span.size <= 4096.
-                && match span.style.weight {
-                    FontWeight::Regular | FontWeight::Bold => true,
-                    FontWeight::Normalized(weight) => {
-                        weight.is_finite() && (-1. ..=1.).contains(&weight)
-                    }
-                }
+            text.get(span.range.clone()).is_some()
+                && crate::engine::valid_font_size(span.size)
+                && span.style.weight.valid()
         })
 }
 /// Actual base-face traits, which may differ from a normalized weight request.
@@ -182,6 +177,14 @@ pub struct Request<'a> {
     /// style; `Some(FontStyle::default())` explicitly requests regular/upright.
     pub style: Option<FontStyle>,
 }
+fn family_or_system(family: &str) -> &str {
+    if family.is_empty() {
+        "system-ui"
+    } else {
+        family
+    }
+}
+
 impl<'a> Request<'a> {
     /// Use the regular system UI font at 14 logical points.
     pub fn new(text: &'a str) -> Self {
@@ -196,6 +199,41 @@ impl<'a> Request<'a> {
             style: None,
         }
     }
+
+    /// Resolve a different system or private font family for this run.
+    pub fn family(self, family: &'a str) -> Self {
+        Self { family, ..self }
+    }
+
+    /// Restrict custom font lookup to this collection.
+    pub fn fonts(self, fonts: &'a FontCollection) -> Self {
+        Self {
+            fonts: Some(fonts),
+            ..self
+        }
+    }
+
+    /// Set the font size in logical points.
+    pub fn size(self, size: f64) -> Self {
+        Self { size, ..self }
+    }
+
+    /// Select a specific weight and slant instead of the named face's traits.
+    pub fn style(self, style: FontStyle) -> Self {
+        Self {
+            style: Some(style),
+            ..self
+        }
+    }
+
+    /// Set the native tracking distance in logical points.
+    pub fn letter_spacing(self, letter_spacing: f64) -> Self {
+        Self {
+            letter_spacing,
+            ..self
+        }
+    }
+
     fn valid(&self) -> bool {
         self.valid_paragraph()
             && !self
@@ -206,19 +244,11 @@ impl<'a> Request<'a> {
     fn valid_paragraph(&self) -> bool {
         self.text.len() <= 1024 * 1024
             && self.text.chars().take(100_001).count() <= 100_000
-            && self.family.len() <= 4096
-            && !self.family.contains('\0')
-            && self.size.is_finite()
-            && self.size > 0.
-            && self.size <= 4096.
+            && crate::engine::valid_family(self.family)
+            && crate::engine::valid_font_size(self.size)
             && self.letter_spacing.is_finite()
             && self.letter_spacing.abs() <= 4096.
-            && self.style.is_none_or(|style| match style.weight {
-                FontWeight::Normalized(weight) => {
-                    weight.is_finite() && (-1. ..=1.).contains(&weight)
-                }
-                _ => true,
-            })
+            && self.style.is_none_or(|style| style.weight.valid())
     }
 }
 /// Native typographic metrics; none are physical-pixel raster bounds.
@@ -328,16 +358,15 @@ impl Line {
         spans: &[StyleSpan],
         paragraph: bool,
     ) -> Result<(CFRetained<CTFont>, CFRetained<CFMutableAttributedString>)> {
-        if !(if paragraph {
-            request.valid_paragraph()
-        } else {
-            request.valid()
-        }) {
-            return Err(Error::InvalidRequest);
-        }
-        if !valid_style_spans(request.text, spans) {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            (if paragraph {
+                request.valid_paragraph()
+            } else {
+                request.valid()
+            }),
+            InvalidRequestSnafu
+        );
+        snafu::ensure!(valid_style_spans(request.text, spans), InvalidRequestSnafu);
         let (font, attributes) = fonts::resolve_with_attributes(request)?;
         let string = CFString::from_str(request.text);
         let attributed = CFMutableAttributedString::new(None, 0).ok_or(Error::Allocation)?;
@@ -378,18 +407,13 @@ impl Line {
         }
         let indices = TextIndices::new(request.text);
         for span in spans {
-            let start = indices
-                .utf16(span.range.start)
+            let [start, end] = indices
+                .utf16_range(span.range.clone())
                 .ok_or(Error::InvalidRequest)?;
-            let end = indices.utf16(span.range.end).ok_or(Error::InvalidRequest)?;
             if start == end {
                 continue;
             }
-            let span_request = Request {
-                size: span.size,
-                style: Some(span.style),
-                ..*request
-            };
+            let span_request = request.size(span.size).style(span.style);
             let span_font = fonts::resolve(&span_request)?;
             let color = CGColor::new_srgb(
                 f64::from(span.color[0]) / 255.,
@@ -535,9 +559,7 @@ impl Line {
             self.native
                 .offset_for_string_index((units + self.utf16_start) as isize, &mut secondary)
         };
-        if !primary.is_finite() || !secondary.is_finite() {
-            return Err(Error::Metrics);
-        }
+        snafu::ensure!(primary.is_finite() && secondary.is_finite(), MetricsSnafu);
         Ok(CaretOffsets { primary, secondary })
     }
     /// Hit-test a logical x coordinate, returning an original UTF-8 boundary.
@@ -556,6 +578,11 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[track_caller]
+    fn raster(line: &Line, color: [u8; 4]) -> Rasterized {
+        line.rasterize(1.5, [0.25, 0.], color).unwrap().unwrap()
+    }
+
     #[test]
     fn native_single_lines_keep_utf8_geometry_and_fallback_metrics() {
         for text in ["", "ffi e\u{301}", "中文 日本語 🙂", "العربية שלום"] {
@@ -619,34 +646,28 @@ mod tests {
                     },
                     italic,
                 };
-                let line = Line::new(&Request {
-                    family: "Helvetica",
-                    size: 24.,
-                    style: Some(style),
-                    ..Request::new("Office S 中文")
-                })
+                let line = Line::new(
+                    &Request::new("Office S 中文")
+                        .family("Helvetica")
+                        .size(24.)
+                        .style(style),
+                )
                 .unwrap();
                 assert_eq!(line.font_style().bold, bold);
                 assert_eq!(line.font_style().italic, italic);
                 assert!(!line.font_postscript_name().is_empty());
                 let before = line.metrics();
-                let a = line
-                    .rasterize(1.5, [0.25, 0.], [30, 50, 70, 255])
-                    .unwrap()
-                    .unwrap();
-                let b = line
-                    .rasterize(1.5, [0.25, 0.], [30, 50, 70, 255])
-                    .unwrap()
-                    .unwrap();
+                let a = raster(&line, [30, 50, 70, 255]);
+                let b = raster(&line, [30, 50, 70, 255]);
                 assert_eq!(a, b);
                 assert_eq!(line.metrics().width, before.width);
                 // Explicit regular style also removes a named bold face's trait.
                 if bold && !italic {
-                    let regular = Line::new(&Request {
-                        family: "Helvetica-Bold",
-                        style: Some(FontStyle::default()),
-                        ..Request::new("text")
-                    })
+                    let regular = Line::new(
+                        &Request::new("text")
+                            .family("Helvetica-Bold")
+                            .style(FontStyle::default()),
+                    )
                     .unwrap();
                     assert!(!regular.font_style().bold);
                     assert!(!regular.font_style().italic);
@@ -657,13 +678,10 @@ mod tests {
     #[test]
     fn normalized_weights_are_native_bounded_and_observable() {
         for weight in [-1., -0.4, 0., 0.23, 0.3, 0.4, 1.] {
-            let line = Line::new(&Request {
-                style: Some(FontStyle {
-                    weight: FontWeight::Normalized(weight),
-                    italic: false,
-                }),
-                ..Request::new("Weight S 中文")
-            })
+            let line = Line::new(&Request::new("Weight S 中文").style(FontStyle {
+                weight: FontWeight::Normalized(weight),
+                italic: false,
+            }))
             .unwrap();
             let resolved = line.font_style();
             assert!(!resolved.italic);
@@ -676,14 +694,12 @@ mod tests {
             );
         }
         for weight in [0., 0.4] {
-            let line = Line::new(&Request {
-                family: "Helvetica",
-                style: Some(FontStyle {
+            let line = Line::new(
+                &Request::new("Italic").family("Helvetica").style(FontStyle {
                     weight: FontWeight::Normalized(weight),
                     italic: true,
                 }),
-                ..Request::new("Italic")
-            })
+            )
             .unwrap();
             assert!(line.font_style().italic);
         }
@@ -703,11 +719,7 @@ mod tests {
     #[test]
     fn tracking_updates_native_advance_carets_and_retained_pixels() {
         let normal = Line::new(&Request::new("NNNN")).unwrap();
-        let tracked = Line::new(&Request {
-            letter_spacing: 3.,
-            ..Request::new("NNNN")
-        })
-        .unwrap();
+        let tracked = Line::new(&Request::new("NNNN").letter_spacing(3.)).unwrap();
         assert!(tracked.metrics().width > normal.metrics().width);
         let before = normal.caret_offsets(2).unwrap().primary;
         let after = tracked.caret_offsets(2).unwrap().primary;
@@ -718,27 +730,11 @@ mod tests {
             let caret = tracked.caret_offsets(byte).unwrap().primary;
             assert_eq!(tracked.hit_test_x(caret), Some(byte));
         }
-        let normal_pixels = normal
-            .rasterize(1.5, [0.25, 0.], [0, 0, 0, 255])
-            .unwrap()
-            .unwrap();
-        let pixels = tracked
-            .rasterize(1.5, [0.25, 0.], [0, 0, 0, 255])
-            .unwrap()
-            .unwrap();
+        let normal_pixels = raster(&normal, [0, 0, 0, 255]);
+        let pixels = raster(&tracked, [0, 0, 0, 255]);
         assert_ne!(pixels, normal_pixels);
-        assert_eq!(
-            tracked
-                .rasterize(1.5, [0.25, 0.], [0, 0, 0, 255])
-                .unwrap()
-                .unwrap(),
-            pixels
-        );
-        let tight = Line::new(&Request {
-            letter_spacing: -0.5,
-            ..Request::new("NNNN")
-        })
-        .unwrap();
+        assert_eq!(raster(&tracked, [0, 0, 0, 255]), pixels);
+        let tight = Line::new(&Request::new("NNNN").letter_spacing(-0.5)).unwrap();
         assert!(tight.metrics().width < normal.metrics().width);
         for letter_spacing in [f64::NAN, f64::INFINITY, -4097., 4097.] {
             assert!(matches!(
@@ -768,10 +764,7 @@ mod tests {
         let line = Line::new(&Request::new("Italic f 中文🙂")).unwrap();
         let bounds = line.ink_bounds().unwrap().unwrap();
         assert!(bounds[2] > bounds[0] && bounds[3] > bounds[1]);
-        let raster = line
-            .rasterize(1.5, [0.25, 0.], [0, 0, 0, 255])
-            .unwrap()
-            .unwrap();
+        let raster = raster(&line, [0, 0, 0, 255]);
         assert!(raster.origin[0] as f64 <= bounds[0] * 1.5 + 0.25);
         assert!(raster.origin[1] as f64 <= bounds[1] * 1.5);
         assert!(

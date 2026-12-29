@@ -21,15 +21,20 @@ pub struct Cell {
     /// Seconds on the injected clock at which the reveal wave reaches this tile.
     pub reveal_at: f64,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct Mines {
+    #[initial(16)]
     pub columns: usize,
+    #[initial(16)]
     pub rows: usize,
+    #[initial(40)]
     pub mine_count: usize,
     pub playing: bool,
+    #[initial(Status::Ready)]
     pub status: Status,
     pub cells: Vec<Cell>,
+    #[initial(0x504c_4943_4f4d_494e)]
     pub seed: u64,
     pub cursor: usize,
     pub reduced_motion: bool,
@@ -45,6 +50,7 @@ pub struct Mines {
     #[serde(skip)]
     pressed_cell: Option<usize>,
     #[serde(skip)]
+    #[initial(true)]
     replace_number: bool,
     #[serde(skip)]
     fields: [String; 3],
@@ -53,34 +59,7 @@ pub struct Mines {
     #[serde(skip)]
     keyboard_cursor: bool,
 }
-impl Default for Mines {
-    fn default() -> Self {
-        Self {
-            columns: 16,
-            rows: 16,
-            mine_count: 40,
-            playing: false,
-            status: Status::Ready,
-            cells: Vec::new(),
-            seed: 0x504c_4943_4f4d_494e,
-            cursor: 0,
-            reduced_motion: false,
-            custom_mines: false,
-            selected_field: 0,
-            time: Duration::ZERO,
-            started: Duration::ZERO,
-            finished: Duration::ZERO,
-            result_at: 0.,
-            exploded: None,
-            hovered: None,
-            pressed_cell: None,
-            replace_number: true,
-            fields: Default::default(),
-            focus_cursor: false,
-            keyboard_cursor: false,
-        }
-    }
-}
+
 impl Mines {
     pub fn maximum_mines(columns: usize, rows: usize) -> usize {
         let n = columns.clamp(1, 64) * rows.clamp(1, 64);

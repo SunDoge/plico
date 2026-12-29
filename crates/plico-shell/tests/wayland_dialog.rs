@@ -207,17 +207,14 @@ fn dialogs_use_their_wayland_parent() {
             }),
             WindowOptions::new().title("Plico parent probe"),
         )],
-        EventLoopOptions {
-            extensions: vec![Box::new(ReleaseParent {
-                pending: runtime.join(if fallback {
-                    "hide-parent"
-                } else {
-                    "portal-pending"
-                }),
-                hidden: false,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(ReleaseParent {
+            pending: runtime.join(if fallback {
+                "hide-parent"
+            } else {
+                "portal-pending"
+            }),
+            hidden: false,
+        }),
     );
     outcome.unwrap();
     if let Ok(expected) = std::env::var("WAYLAND_DIALOG_EXPECT_GTK") {
@@ -332,13 +329,10 @@ fn file_chooser_falls_back_without_portal() {
             }),
             WindowOptions::new().title("Plico file parent"),
         )],
-        EventLoopOptions {
-            extensions: vec![Box::new(ReleaseParent {
-                pending: runtime.join("hide-parent"),
-                hidden: false,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(ReleaseParent {
+            pending: runtime.join("hide-parent"),
+            hidden: false,
+        }),
     );
     outcome.unwrap();
     if builtin {

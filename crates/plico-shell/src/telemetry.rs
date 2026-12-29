@@ -41,8 +41,11 @@ struct Event {
     tid: u64,
     args: BTreeMap<String, u64>,
 }
+#[derive(plico_renderer::Defaults)]
 struct State {
+    #[initial(Mode::Off)]
     mode: Mode,
+    #[initial(16384)]
     capacity: usize,
     generation: u64,
     dropped: u64,
@@ -70,14 +73,7 @@ impl Recorder {
             mode: AtomicU8::new(0),
             sequence: AtomicU64::new(1),
             overhead_ns: AtomicU64::new(0),
-            state: Mutex::new(State {
-                mode: Mode::Off,
-                capacity: 16384,
-                generation: 0,
-                dropped: 0,
-                groups: BTreeMap::new(),
-                events: VecDeque::new(),
-            }),
+            state: Mutex::new(State::default()),
         }
     }
     /// Set recording mode and maximum retained event count.
@@ -106,11 +102,7 @@ impl Recorder {
     /// Start a duration measurement, recorded when dropped.
     pub fn span(&self, category: &str, name: &str) -> Span<'_> {
         if self.mode.load(Ordering::Acquire) == 0 {
-            return Span {
-                recorder: None,
-                event: None,
-                generation: 0,
-            };
+            return Span::default();
         }
         let setup = Instant::now();
         let generation = self.state.lock().unwrap().generation;
@@ -259,6 +251,7 @@ fn thread_id() -> u64 {
     THREAD_ID.with(|id| *id)
 }
 /// Duration measurement completed when dropped.
+#[derive(Default)]
 pub struct Span<'a> {
     recorder: Option<&'a Recorder>,
     event: Option<Event>,
@@ -274,10 +267,7 @@ impl Span<'_> {
             .unwrap_or(0)
     }
     // Share the two existing frame spans, each limited to eight attributes.
-    #[cfg(any(
-        test,
-        not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-    ))]
+    #[cfg(any(fallback_host, test))]
     pub(crate) fn text_routes(&mut self, stats: plico_renderer::text::TextFrameStats) {
         self.attribute("text_explicit", stats.explicit.into());
         self.attribute("text_unavailable", stats.unavailable.into());
@@ -286,10 +276,7 @@ impl Span<'_> {
         self.attribute("text_rejected", stats.rejected.into());
     }
 
-    #[cfg(any(
-        test,
-        not(any(target_os = "linux", target_os = "windows", target_os = "macos"))
-    ))]
+    #[cfg(any(fallback_host, test))]
     pub(crate) fn text_sample(&mut self, stats: plico_renderer::text::TextFrameStats) {
         self.attribute("text_native", stats.native.into());
         self.attribute("text_fallback", stats.fallbacks().into());
@@ -559,7 +546,7 @@ mod contracts {
 }
 
 /// Preserve renderer diagnostics even when an application installs no subscriber.
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+#[cfg(fallback_host)]
 pub(crate) fn report_error(context: &'static str, error: &impl std::fmt::Display) {
     if tracing::dispatcher::has_been_set() {
         tracing::error!(%error,context);

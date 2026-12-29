@@ -1,10 +1,7 @@
 //! Single-message desktop notification. A new event replaces the previous
 //! message and restarts both entry and the accessible live announcement.
 use super::TextRole;
-use plico::{
-    SvgAsset,
-    widgets::{Toast, ToastHost},
-};
+use plico::SvgAsset;
 use plico_tree::prelude::*;
 
 /// Mount once per frame above the page. Supply Some only on a new event.
@@ -44,46 +41,30 @@ fn render(
     label: &str,
     glyph: &'static SvgAsset,
 ) -> bool {
-    let now = ui.now();
-    let ms = if ui.display_preferences().reduce_motion { 0 } else { 200 };
-    let (cards, _) = host.step_frame(now, ms);
-    let Some(card) = cards.first() else {
-        return false;
-    };
-    let width = (ui.viewport_width() - 2. * super::INSET).clamp(0., 388.);
-    let hidden = 1. - card.value;
-    let (dx, dy) = if card.exiting { ((width + super::INSET) * hidden, 0.) } else { (0., 112. * hidden) };
-    let mut dismiss = false;
-    let mut activate = false;
-    let mut paused = false;
-    super::card().key(generation).absolute_bottom_right(super::INSET - dx, super::INSET - dy).width(width).track_hover()
-        .padding_right(40.).gap(4.).aria_log("Toasts").show(ui, |ui| {
-            paused = ui.hover_within();
-            TextRole::Headline.text(&card.title).color(card.accent).show(ui);
-            if let Some(body) = &card.description {
-                TextRole::Body.text(body).color(Color::Muted).show(ui);
-            }
-            if let Some(action) = &card.action {
-                let response = super::button(action).show(ui);
-                activate = response.clicked();
-                paused |= response.focused();
-            }
-            let close = button_base(label).absolute_right(8., 8.).size(24., 24.).radius(4.).center()
-                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                    icon(glyph).size(16., 16.).color(Color::Muted).show(ui);
-                });
-            dismiss = close.clicked();
-            paused |= close.focused();
-        });
-    let id = std::slice::from_ref(&card.id);
-    let result = host.finish_frame(now, paused, if activate { id } else { &[] }, if dismiss { id } else { &[] });
-    if result.state_changed {
-        ui.request_rebuild();
-    }
-    if result.animating {
-        ui.request_animation_frame();
-    } else if let Some(deadline) = result.next_expiry {
-        ui.request_rebuild_at(deadline);
-    }
-    result.has_visible
+    toast_viewport(host).interaction_ms(200).show_with(ui, |ui, cards, _| {
+        let Some(card) = cards.first_mut() else {
+            return;
+        };
+        let width = (ui.viewport_width() - 2. * super::INSET).clamp(0., 388.);
+        let hidden = 1. - card.value;
+        let (dx, dy) = if card.exiting { ((width + super::INSET) * hidden, 0.) } else { (0., 112. * hidden) };
+        super::card().key(generation).absolute_bottom_right(super::INSET - dx, super::INSET - dy).width(width)
+            .track_hover().padding_right(40.).gap(4.).aria_log("Toasts").show(ui, |ui| {
+                card.held = ui.hover_within();
+                TextRole::Headline.text(card.title).color(card.accent).show(ui);
+                if let Some(body) = card.description {
+                    TextRole::Body.text(body).color(Color::Muted).show(ui);
+                }
+                if let Some(action) = card.action {
+                    let response = super::button(action).show(ui);
+                    card.activated = response.clicked();
+                    card.held |= response.focused();
+                }
+                let close = button_base(label).absolute_right(8., 8.).square(24.).radius(4.).center()
+                    .hover_background(Color::ControlHover).child(icon(glyph).square(16.).color(Color::Muted))
+                    .show(ui);
+                card.dismissed = close.clicked();
+                card.held |= close.focused();
+            });
+    })
 }

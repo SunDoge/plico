@@ -3,10 +3,10 @@
 //! ClassFill and ClassShadow). Specialized paths must be pixel-identical to the
 //! general shader, and class runs must never reorder painter sequence.
 use crate::image_fixture::rgba8_image;
-use crate::render_fixture::render_draws;
+use crate::prelude::*;
 
 use peniko::ImageAlphaType;
-use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad, mask::CoverageMask};
+use plico_wgpu::{image::ImageQuad, mask::CoverageMask};
 
 fn fixture() -> Vec<Quad> {
     // Plain fills: solid, unbordered, no mask. Includes rounded and clipped
@@ -91,9 +91,9 @@ fn image_fixture() -> ImageQuad {
 }
 
 fn warm_image_pipeline(renderer: &mut Renderer, image: &ImageQuad, size: [u32; 2]) -> Vec<u8> {
-    renderer.force_general_pipelines(false);
+    renderer.override_paths(|o| o.general_pipelines = false);
     for _ in 0..2_000 {
-        let pixels = render_draws(renderer, &[Draw::Image(image)], size, [0.03; 4]);
+        let pixels = renderer.render_draws(&[Draw::Image(image)], size, [0.03; 4]);
         if renderer.batch_stats().image_draw_calls == 1 {
             return pixels;
         }
@@ -107,8 +107,8 @@ fn specialized_image_pipeline_is_pixel_identical_to_general_sampling(mut rendere
     let image = image_fixture();
     let items = [Draw::Image(&image)];
     let specialized = warm_image_pipeline(&mut renderer, &image, [192, 144]);
-    renderer.force_general_pipelines(true);
-    let general = render_draws(&mut renderer, &items, [192, 144], [0.03; 4]);
+    renderer.override_paths(|o| o.general_pipelines = true);
+    let general = renderer.render_draws(&items, [192, 144], [0.03; 4]);
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
     assert_eq!(specialized, general);
 }
@@ -128,8 +128,8 @@ fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels(mut renderer: Renderer) 
         image.quality = quality;
         let items = [Draw::Image(&image)];
         let specialized = warm_image_pipeline(&mut renderer, &image, [128, 96]);
-        renderer.force_general_pipelines(true);
-        let general = render_draws(&mut renderer, &items, [128, 96], [0.03; 4]);
+        renderer.override_paths(|o| o.general_pipelines = true);
+        let general = renderer.render_draws(&items, [128, 96], [0.03; 4]);
         assert_eq!(specialized, general);
         for (x, expected) in [(4, [255, 0, 0, 255]), (123, [0, 0, 255, 255])] {
             let offset = (48 * 128 + x) * 4;
@@ -138,13 +138,13 @@ fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels(mut renderer: Renderer) 
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     use plico_wgpu::text::{TextRequest, TextRun};
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     // Each class must exceed joinArea independently; otherwise MyGO's
     // joinLast intentionally draws the adjacent glyph classes as one general
     // run, which is correct but cannot exercise these two pipelines.
@@ -157,7 +157,7 @@ fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     let items = [Draw::Text(run)];
     let mut specialized = Vec::new();
     for _ in 0..2_000 {
-        specialized = render_draws(&mut renderer, &items, [640, 240], [1.; 4]);
+        specialized = renderer.render_draws(&items, [640, 240], [1.; 4]);
         let stats = renderer.batch_stats();
         if stats.glyph_draw_calls > 0 && stats.color_glyph_draw_calls > 0 {
             break;
@@ -167,8 +167,8 @@ fn specialized_glyph_pipelines_are_pixel_identical_to_general_sampling() {
     let stats = renderer.batch_stats();
     assert!(stats.glyph_draw_calls > 0, "{stats:?}");
     assert!(stats.color_glyph_draw_calls > 0, "{stats:?}");
-    renderer.force_general_pipelines(true);
-    let general = render_draws(&mut renderer, &items, [640, 240], [1.; 4]);
+    renderer.override_paths(|o| o.general_pipelines = true);
+    let general = renderer.render_draws(&items, [640, 240], [1.; 4]);
     assert_eq!(renderer.batch_stats().glyph_draw_calls, 0);
     assert_eq!(renderer.batch_stats().color_glyph_draw_calls, 0);
     assert_eq!(specialized, general);
@@ -193,7 +193,7 @@ fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader(mut ren
         stats.draw_calls < stats.instances as u64,
         "runs are split by class"
     );
-    renderer.force_general_pipelines(true);
+    renderer.override_paths(|o| o.general_pipelines = true);
     let general = renderer.render(&quads, size, [0.05; 4], 0.).unwrap();
     assert_eq!(renderer.batch_stats().plain_draw_calls, 0);
     assert_eq!(renderer.batch_stats().fill_draw_calls, 0);
@@ -203,7 +203,7 @@ fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader(mut ren
         "the plain/fill class shaders must reproduce the general pipeline exactly"
     );
     // Force-general must be reversible: switching back restores class runs.
-    renderer.force_general_pipelines(false);
+    renderer.override_paths(|o| o.general_pipelines = false);
     renderer.render(&quads, size, [0.05; 4], 0.).unwrap();
     assert_eq!(renderer.batch_stats().plain_draw_calls, 1);
     assert_eq!(renderer.batch_stats().fill_draw_calls, 2);
@@ -271,23 +271,21 @@ fn plain_classification_covers_solid_fills_and_masks(mut renderer: Renderer) {
         ),
         rect: [0., 0., 16., 16.],
     };
-    let masked = render_draws(
-        &mut renderer,
+    let masked = renderer.render_draws(
         &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
         size,
         [0.; 4],
     );
     assert_eq!(renderer.batch_stats().plain_draw_calls, 1);
-    renderer.force_general_pipelines(true);
-    let masked_general = render_draws(
-        &mut renderer,
+    renderer.override_paths(|o| o.general_pipelines = true);
+    let masked_general = renderer.render_draws(
         &[Draw::SetMask(&mask), Draw::Quad(&solid), Draw::ResetMask],
         size,
         [0.; 4],
     );
     assert_eq!(masked, masked_general);
     assert_eq!(renderer.batch_stats().plain_draw_calls, 0);
-    renderer.force_general_pipelines(false);
+    renderer.override_paths(|o| o.general_pipelines = false);
 
     // A gradient fill (different endpoint colors) must not take the plain path.
     let mut gradient = Quad::new([0., 0., 16., 16.], [1., 0., 0., 1.]);

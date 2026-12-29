@@ -54,7 +54,7 @@ pub enum DrawingCommand {
         color: Color,
         opacity: f32,
         width: f64,
-        cap: kurbo::Cap,
+        cap: Cap,
     },
     PushTransform(Affine),
     PopTransform,
@@ -204,7 +204,7 @@ impl Drawing {
         color: Color,
         opacity: f32,
         width: f64,
-        cap: kurbo::Cap,
+        cap: Cap,
     ) {
         if arc.center.is_finite()
             && arc.radii.is_finite()

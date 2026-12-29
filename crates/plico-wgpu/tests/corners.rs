@@ -1,14 +1,18 @@
 //! Per-corner radii coverage: mygo-style individual corner rounding on quads
 //! and shared scenes, which previously fell back to CPU raster with a
 //! "nonuniform corner radii" rejection.
-use crate::render_fixture::render_full;
+use crate::prelude::*;
 use kurbo::RoundedRect;
-use peniko::Color;
-use plico_renderer::Scene;
-use plico_wgpu::{Quad, Renderer};
 
-fn pixel(image: &[u8], size: [u32; 2], x: u32, y: u32) -> u8 {
-    image[((y * size[0] + x) * 4 + 3) as usize]
+#[track_caller]
+fn check_alpha(pixels: &[u8], width: u32, cases: &[(u32, u32, u8, &str)]) {
+    for &(x, y, alpha, description) in cases {
+        assert_eq!(
+            pixel_at(pixels, width, x, y)[3],
+            alpha,
+            "{description} at ({x},{y})"
+        );
+    }
 }
 
 #[plico_test::gpu]
@@ -18,17 +22,18 @@ fn quad_rounds_only_the_corners_with_a_radius(mut renderer: Renderer) {
     let mut sheet = Quad::new([0., 0., 32., 32.], [1., 0., 0., 1.]);
     sheet.radii = [10., 0., 0., 0.];
     let image = renderer.render(&[sheet], size, [0.; 4], 0.).unwrap();
-    assert_eq!(pixel(&image, size, 0, 0), 0, "top-left corner is cut");
-    assert_eq!(pixel(&image, size, 31, 0), 255, "top-right stays square");
-    assert_eq!(
-        pixel(&image, size, 31, 31),
-        255,
-        "bottom-right stays square"
+    check_alpha(
+        &image,
+        size[0],
+        &[
+            (0, 0, 0, "top-left corner is cut"),
+            (31, 0, 255, "top-right stays square"),
+            (31, 31, 255, "bottom-right stays square"),
+            (0, 31, 255, "bottom-left stays square"),
+            (3, 1, 0, "inside the top-left arc"),
+            (16, 16, 255, "center covered"),
+        ],
     );
-    assert_eq!(pixel(&image, size, 0, 31), 255, "bottom-left stays square");
-    assert_eq!(pixel(&image, size, 3, 1), 0, "inside the top-left arc");
-    assert_eq!(pixel(&image, size, 16, 16), 255, "center covered");
-
     // Borders follow each corner independently: the ring keeps the arc of the
     // rounded corners (top-left, bottom-right) and sharp corners elsewhere.
     let mut bordered = Quad::new([2., 2., 28., 28.], [0., 0., 0., 0.]);
@@ -36,28 +41,18 @@ fn quad_rounds_only_the_corners_with_a_radius(mut renderer: Renderer) {
     bordered.border_width = 2.;
     bordered.border_color = [0., 0., 1., 1.];
     let image = renderer.render(&[bordered], size, [0.; 4], 0.).unwrap();
-    assert_eq!(
-        pixel(&image, size, 2, 2),
-        0,
-        "outside the rounded top-left arc"
+    check_alpha(
+        &image,
+        size[0],
+        &[
+            (2, 2, 0, "outside the rounded top-left arc"),
+            (29, 2, 255, "square top-right corner covered"),
+            (29, 29, 0, "outside the rounded bottom-right arc"),
+            (2, 29, 255, "square bottom-left corner covered"),
+            (16, 2, 255, "straight top band"),
+            (16, 16, 0, "transparent interior"),
+        ],
     );
-    assert_eq!(
-        pixel(&image, size, 29, 2),
-        255,
-        "square top-right corner covered"
-    );
-    assert_eq!(
-        pixel(&image, size, 29, 29),
-        0,
-        "outside the rounded bottom-right arc"
-    );
-    assert_eq!(
-        pixel(&image, size, 2, 29),
-        255,
-        "square bottom-left corner covered"
-    );
-    assert_eq!(pixel(&image, size, 16, 2), 255, "straight top band");
-    assert_eq!(pixel(&image, size, 16, 16), 0, "transparent interior");
 }
 
 #[plico_test::gpu]
@@ -76,10 +71,15 @@ fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback(mut rende
     let pixels = renderer
         .render_scene(&scene, size, [0.; 4], false)
         .expect("nonuniform corner radii must not be rejected");
-    assert_eq!(pixel(&pixels, size, 8, 8), 0, "top-left corner is rounded");
-    assert_eq!(pixel(&pixels, size, 8, 47), 255, "bottom-left stays square");
-    assert_eq!(pixel(&pixels, size, 32, 24), 255, "interior covered");
-
+    check_alpha(
+        &pixels,
+        size[0],
+        &[
+            (8, 8, 0, "top-left corner is rounded"),
+            (8, 47, 255, "bottom-left stays square"),
+            (32, 24, 255, "interior covered"),
+        ],
+    );
     // A mitered stroke keeps the arcs of the rounded corners (top-left,
     // bottom-left) and leaves the other corners sharp. The outer rect grows
     // by half the stroke width on every side.
@@ -98,31 +98,17 @@ fn shared_scenes_accept_nonuniform_corner_radii_without_a_cpu_fallback(mut rende
     let pixels = renderer
         .render_scene(&scene, size, [0.; 4], false)
         .expect("nonuniform stroked corners must not be rejected");
-    assert_eq!(
-        pixel(&pixels, size, 10, 10),
-        0,
-        "outside the rounded top-left arc"
-    );
-    assert_eq!(
-        pixel(&pixels, size, 12, 52),
-        0,
-        "outside the rounded bottom-left arc"
-    );
-    assert_eq!(
-        pixel(&pixels, size, 52, 12),
-        255,
-        "square top-right of the ring"
-    );
-    assert_eq!(
-        pixel(&pixels, size, 52, 52),
-        255,
-        "square bottom-right of the ring"
-    );
-    assert_eq!(pixel(&pixels, size, 32, 11), 255, "straight top band");
-    assert_eq!(
-        pixel(&pixels, size, 32, 16),
-        0,
-        "transparent inside the ring"
+    check_alpha(
+        &pixels,
+        size[0],
+        &[
+            (10, 10, 0, "outside the rounded top-left arc"),
+            (12, 52, 0, "outside the rounded bottom-left arc"),
+            (52, 12, 255, "square top-right of the ring"),
+            (52, 52, 255, "square bottom-right of the ring"),
+            (32, 11, 255, "straight top band"),
+            (32, 16, 0, "transparent inside the ring"),
+        ],
     );
 }
 
@@ -135,26 +121,36 @@ fn overlapping_adjacent_corners_shrink_proportionally_instead_of_inverting(mut r
     let mut pinch = Quad::new([0., 0., 16., 32.], [1., 0., 0., 1.]);
     pinch.radii = [12., 12., 0., 0.];
     let image = renderer.render(&[pinch], size, [0.; 4], 0.).unwrap();
-    assert_eq!(pixel(&image, size, 0, 0), 0, "corner still rounded");
+    assert_eq!(
+        pixel_at(&image, size[0], 0, 0)[3],
+        0,
+        "corner still rounded"
+    );
     assert!(
-        pixel(&image, size, 8, 0) > 200,
+        pixel_at(&image, size[0], 8, 0)[3] > 200,
         "the arc junction stays covered: {}",
-        pixel(&image, size, 8, 0)
+        pixel_at(&image, size[0], 8, 0)[3]
     );
     assert!(
-        pixel(&image, size, 4, 0) < pixel(&image, size, 8, 0),
+        pixel_at(&image, size[0], 4, 0)[3] < pixel_at(&image, size[0], 8, 0)[3],
         "away from the junction the arc sags: {}/{}",
-        pixel(&image, size, 4, 0),
-        pixel(&image, size, 8, 0)
+        pixel_at(&image, size[0], 4, 0)[3],
+        pixel_at(&image, size[0], 8, 0)[3]
     );
-    assert_eq!(pixel(&image, size, 8, 31), 255, "bottom edge straight");
-    assert_eq!(pixel(&image, size, 0, 31), 255, "bottom-left stays square");
+    check_alpha(
+        &image,
+        size[0],
+        &[
+            (8, 31, 255, "bottom edge straight"),
+            (0, 31, 255, "bottom-left stays square"),
+        ],
+    );
 }
 
 #[plico_test::gpu]
 fn continuous_fill_and_content_clip_use_identical_coverage(mut renderer: Renderer) {
     let size = [160, 120];
-    let rect = kurbo::Rect::new(8.25, 8.25, 144.25, 108.25);
+    let rect = Rect::new(8.25, 8.25, 144.25, 108.25);
     let shape = plico_renderer::corner_shape::corner_shape(
         rect,
         plico_renderer::style::CornerRadii::uniform(18.),
@@ -162,12 +158,12 @@ fn continuous_fill_and_content_clip_use_identical_coverage(mut renderer: Rendere
     );
     let mut filled = Scene::new();
     filled.fill_shape(Color::WHITE, &shape);
-    let expected = render_full(&mut renderer, &filled, size);
+    let expected = renderer.render_full(&filled, size);
     let mut clipped = Scene::new();
     clipped.push_clip(&shape);
-    clipped.fill_shape(Color::WHITE, &kurbo::Rect::new(0., 0., 160., 120.));
+    clipped.fill_rect(Color::WHITE, [0., 0., 160., 120.]);
     clipped.pop_layer();
-    let actual = render_full(&mut renderer, &clipped, size);
+    let actual = renderer.render_full(&clipped, size);
     let maximum = expected
         .iter()
         .zip(&actual)
@@ -178,6 +174,6 @@ fn continuous_fill_and_content_clip_use_identical_coverage(mut renderer: Rendere
         maximum <= 2,
         "continuous fill/clip coverage differs by {maximum}"
     );
-    assert_eq!(pixel(&actual, size, 8, 8), 0);
-    assert_eq!(pixel(&actual, size, 80, 60), 255);
+    assert_eq!(pixel_at(&actual, size[0], 8, 8)[3], 0);
+    assert_eq!(pixel_at(&actual, size[0], 80, 60)[3], 255);
 }

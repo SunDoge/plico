@@ -1,8 +1,7 @@
-use crate::render_fixture::{assert_scroll_clip, renderer_pair};
-use kurbo::{Affine, BezPath, Point, Rect, Shape, Stroke};
-use peniko::{Color, Fill, Gradient};
-use plico_renderer::Scene;
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use crate::render_fixture::assert_scroll_clip;
+use kurbo::{BezPath, Point, Shape, Stroke};
+use peniko::{Fill, Gradient};
 
 fn path(offset: f64) -> BezPath {
     let mut path = BezPath::new();
@@ -30,11 +29,10 @@ fn complex_path(scene: &mut Scene, kind: usize, shape: BezPath, transform: Affin
             &Gradient::new_sweep(Point::ZERO, 0., std::f32::consts::TAU).with_stops(stops),
             None,
         ),
-        _ => scene.stroke(
+        _ => scene.stroke_transformed(
             &Stroke::new(2.).with_dashes(0.5, [4., 3.]),
             transform,
             Color::WHITE,
-            None,
             &shape,
         ),
     }
@@ -66,7 +64,7 @@ fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns(mut rendere
     let transform = Affine::translate((64., 8.));
     for paint in 0..3 {
         let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 32., 40.));
+        scene.clip_rect([0., 0., 32., 40.]);
         match paint {
             0 => scene.fill(
                 Fill::NonZero,
@@ -82,11 +80,10 @@ fn hidden_paths_still_validate_gradient_transforms_and_dash_patterns(mut rendere
                 &Gradient::new_sweep(Point::ZERO, 0., 0.).with_stops([Color::BLACK, Color::WHITE]),
                 None,
             ),
-            _ => scene.stroke(
+            _ => scene.stroke_transformed(
                 &Stroke::new(2.).with_dashes(0., [2., 3., 4.]),
                 transform,
                 Color::WHITE,
-                None,
                 &shape,
             ),
         }
@@ -113,11 +110,10 @@ fn offscreen_paths_skip_raster_but_keep_drawing_padded_edges() {
             Color::from_rgb8(40, 110, 180),
             None,
         );
-        content.stroke(
+        content.stroke_transformed(
             &Stroke::new(9.).with_miter_limit(2.),
             Affine::translate((35.5 - scroll, 10.25)),
             Color::from_rgb8(220, 62, 90),
-            None,
             &stroked,
         );
         content.fill_transformed(
@@ -146,7 +142,7 @@ fn only_visible_paths_are_prepared() {
         if i % 2 == 0 {
             content.fill_reusable_path(transform * Affine::rotate(0.24), shape, Color::WHITE, None);
         } else {
-            content.stroke(&Stroke::new(2.), transform, Color::WHITE, None, &shape);
+            content.stroke_transformed(&Stroke::new(2.), transform, Color::WHITE, &shape);
         }
     }
     assert_path_clip_limits_preparation(&content);
@@ -165,12 +161,12 @@ fn only_visible_complex_paths_are_prepared() {
 fn assert_path_clip_limits_preparation(content: &Scene) {
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 64., height));
+        scene.clip_rect([0., 0., 64., height]);
         scene.append_cached_scene(content.clone(), Affine::IDENTITY);
         scene.pop_layer();
         scene
     });
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     for (mode, scene) in scenes.iter().enumerate() {
         renderer.trim_raster_cache();
         renderer.prepare_scene(scene, [64, 4096]).unwrap();

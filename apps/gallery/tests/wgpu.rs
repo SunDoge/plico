@@ -5,8 +5,7 @@ mod gif;
 
 use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext, testing::draw_frame};
 use plico_tree::TreeSource;
 use plico_wgpu::Renderer;
 use std::time::Duration;
@@ -63,7 +62,7 @@ fn retained_gallery_damage_matches_full_replay(mut partial: Renderer, mut full: 
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
+fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale(mut renderer: Renderer) {
     use plico_desktop::ZoomSource;
     use plico_renderer::image_surface::ImageSurface;
     use plico_tree::prelude::*;
@@ -75,16 +74,13 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
     }
 
     impl TreeView for ZoomedGallery {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().show(ui, |ui| {
                 self.gallery.show(ui);
-                hosted(&self.image)
-                    .absolute(360., 80.)
-                    .size(240., 160.)
+                hosted(&self.image).absolute(360., 80.).size(240., 160.).show(ui);
+                row().absolute(360., 50.).width(56.).child(text("plico").font_size(20.).weight(650).wrap(true))
                     .show(ui);
-                row().absolute(360., 50.).width(56.).show(ui, |ui| {
-                    text("plico").font_size(20.).weight(650).wrap(true).show(ui);
-                });
             });
         }
     }
@@ -95,7 +91,6 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
     })));
     source.set_semantics_enabled(true);
     let controller = source.controller();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
@@ -110,8 +105,7 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
         let generation = text.cache_generation();
         let snapshot = source.semantic_snapshot().unwrap();
         let logo = snapshot
-            .exposed_nodes()
-            .into_iter()
+            .exposed()
             .find(|node| node.label.as_deref() == Some("plico"))
             .unwrap();
         let [x0, y0, _, y1] = logo.bounds.map(f64::from);
@@ -135,10 +129,9 @@ fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
+fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames(mut partial: Renderer) {
     let resource = gif::animated_gif([32, 16], [[255, 0, 0, 255], [0, 0, 255, 255]]);
     assert_eq!(resource.frame_count(), 2);
-    let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1., 1.25, 2.] {
         let mut view = RetainedGallery::default();
@@ -182,13 +175,13 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
             count_color(&blue, [0, 0, 255, 255]) > 100_000,
             "animation did not advance"
         );
-        let uploads = partial.image_cache_stats().2;
+        let uploads = partial.image_uploads();
         for _ in 0..16 {
             clock.advance(Duration::from_millis(120)).unwrap();
             frame(&mut source, &mut partial);
         }
         assert_eq!(
-            partial.image_cache_stats().2,
+            partial.image_uploads(),
             uploads,
             "warm animation uploaded textures"
         );
@@ -222,10 +215,10 @@ fn animated_image_surface_plays_pauses_hides_and_reuses_uploaded_frames() {
             !state.complete(ticket, Ok(resource.clone())),
             "obsolete load replaced current state"
         );
-        assert!(matches!(
+        std::assert_matches!(
             state.status(),
             plico_renderer::image_surface::ImageLoadStatus::Loading
-        ));
+        );
         assert!(state.complete(pending, Err("Deterministic image load failure".into())));
         source.update(|view| view.shell.navigation.go(Page::Images));
         frame(&mut source, &mut partial);
@@ -300,7 +293,7 @@ fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
+fn retained_scale_motion_shapes_text_once_and_keeps_static_quality(mut renderer: Renderer) {
     use plico_renderer::{Glyph, PaintCommand};
     use plico_tree::prelude::*;
     use std::sync::Arc;
@@ -311,34 +304,26 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
     }
 
     impl TreeView for Demo {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
             column().size_full().show(ui, |ui| {
-                column()
-                    .size(260., 100.)
-                    .padding(24.)
-                    .scale(self.scale)
-                    .show_animated(
-                        ui,
-                        Animation::tween(Duration::from_millis(240), Easing::EaseOut),
-                        |ui| {
-                            text("Native 123 中文").font_size(24.).weight(600).show(ui);
-                        },
-                    );
+                column().size(260., 100.).padding(24.).scale(self.scale).show_animated(
+                    ui,
+                    Animation::tween(Duration::from_millis(240), Easing::EaseOut),
+                    |ui| {
+                        text("Native 123 中文").font_size(24.).weight(600).show(ui);
+                    },
+                );
             });
         }
     }
 
     let glyph_runs = |scene: &Scene| -> Vec<Arc<[Glyph]>> {
-        scene
-            .flattened()
-            .commands
-            .into_iter()
-            .filter_map(|command| match command {
-                PaintCommand::GlyphRun { glyphs, .. } => Some(glyphs),
-                _ => None,
-            })
-            .collect()
+        scene.collect_commands(|command| match command {
+            PaintCommand::GlyphRun { glyphs, .. } => Some(glyphs.clone()),
+            _ => None,
+        })
     };
 
     let clock = VirtualClock::default();
@@ -349,7 +334,6 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
         },
         clock.clone(),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     // Use the portable text engine to observe the retained glyph allocations.
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -418,9 +402,9 @@ fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn liquid_controls_present_while_the_lenses_are_deforming() {
-    use plico_renderer::{Modifiers, PaintCommand, Point, PointerPhase, SemanticRole, UiEvent};
-    use plico_tree::{Size, TreeTester, prelude::*};
+fn liquid_controls_present_while_the_lenses_are_deforming(mut renderer: Renderer) {
+    use plico_renderer::{PaintCommand, Point, PointerPhase, SemanticRole};
+    use plico_tree::{TreeTester, prelude::*};
 
     struct Controls {
         action: liquid::ActionState,
@@ -428,16 +412,12 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     }
 
     impl TreeView for Controls {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size_full()
-                .padding(16.)
-                .gap(12.)
-                .align(Align::Start)
-                .show(ui, |ui| {
-                    liquid::action_button(ui, "Deploy", self.action);
-                    liquid::glass_slider(ui, "Brightness", &mut self.level, 0.0..=100., 1., 200.);
-                });
+            column().size_full().padding(16.).gap(12.).align(Align::Start).show(ui, |ui| {
+                liquid::action_button(ui, "Deploy", self.action);
+                liquid::glass_slider(ui, "Brightness", &mut self.level, 0.0..=100., 1., 200.);
+            });
         }
     }
 
@@ -446,9 +426,8 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
             action: liquid::ActionState::Idle,
             level: 40.,
         },
-        Size::new(360., 190.),
+        (360., 190.),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     renderer.configure_text(&mut ui.text, 1.).unwrap();
     ui.frame();
 
@@ -457,17 +436,10 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
             .render_scene(scene, [360, 190], [1.; 4], true)
             .unwrap()
     };
-    let slider = |ui: &mut TreeTester<Controls>| {
-        ui.semantics()
-            .expect_node(SemanticRole::Slider, "Brightness")
-            .clone()
-    };
+    let slider = |ui: &mut TreeTester<Controls>| ui.node(SemanticRole::Slider, "Brightness");
     let thumb = |scene: &Scene| {
         scene
-            .flattened()
-            .commands
-            .into_iter()
-            .find_map(|command| match command {
+            .find_command_map(|command| match command {
                 PaintCommand::Shader { effect, transform }
                     if effect.values().get(13) == Some(&7.) =>
                 {
@@ -483,10 +455,7 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     };
     let optics = |scene: &Scene| {
         scene
-            .flattened()
-            .commands
-            .into_iter()
-            .find_map(|command| match command {
+            .find_command_map(|command| match command {
                 PaintCommand::Shader { effect, .. } if effect.values().get(24) == Some(&1.) => {
                     Some(effect.values()[11])
                 }
@@ -503,11 +472,7 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     let y = f64::from((top + bottom) * 0.5);
     let grab = left + width * 0.4 + 14.;
     let pointer = |ui: &mut TreeTester<Controls>, phase: PointerPhase, x| {
-        ui.dispatch_event(UiEvent::mouse_drag(
-            phase,
-            Point { x, y },
-            Modifiers::empty(),
-        ));
+        ui.drag_phase(phase, Point { x, y });
     };
 
     pointer(&mut ui, PointerPhase::Down, grab);
@@ -556,30 +521,26 @@ fn liquid_controls_present_while_the_lenses_are_deforming() {
     assert!(ui.settle_for(180, Duration::from_millis(16)));
 
     let separated = optics(&ui.scene);
-    ui.source
-        .update(|view| view.action = liquid::ActionState::Pending);
-    ui.frame();
+    ui.update(|view| view.action = liquid::ActionState::Pending);
     for _ in 0..10 {
         ui.advance(Duration::from_millis(16));
         render(&mut renderer, &ui.scene);
     }
     assert!(optics(&ui.scene) < separated, "action lenses did not merge");
-    assert!(ui.find("Deploy").unwrap().disabled);
+    assert!(ui.expect("Deploy").disabled);
     let spinning = render(&mut renderer, &ui.scene);
     ui.advance(Duration::from_millis(32));
     assert!(render(&mut renderer, &ui.scene) != spinning);
 
-    ui.source
-        .update(|view| view.action = liquid::ActionState::Success);
-    ui.frame();
+    ui.update(|view| view.action = liquid::ActionState::Success);
     assert!(ui.settle_for(220, Duration::from_millis(16)));
     render(&mut renderer, &ui.scene);
 }
 
 #[plico_test::gpu]
-fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
+fn liquid_controls_present_slide_lens_through_drag_and_cancel(mut renderer: Renderer) {
     use plico_renderer::{Modifiers, PaintCommand, Point, PointerButton, PointerPhase};
-    use plico_tree::{Size, TreeTester, prelude::*};
+    use plico_tree::{TreeTester, prelude::*};
 
     struct Slide(bool);
     impl TreeView for Slide {
@@ -595,12 +556,11 @@ fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
         }
     }
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for xl in [false, true] {
-        let mut ui = TreeTester::with_viewport(Slide(xl), Size::new(320., 128.));
+        let mut ui = TreeTester::with_viewport(Slide(xl), (320., 128.));
         renderer.configure_text(&mut ui.text, 1.).unwrap();
         ui.frame();
-        let bounds = ui.find("Slide").unwrap().bounds;
+        let bounds = ui.expect("Slide").bounds;
         let [left, top, _, bottom] = bounds;
         let y = f64::from((top + bottom) * 0.5);
         let x = f64::from(left + (bottom - top) * 0.5);
@@ -614,7 +574,7 @@ fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
             ));
         };
         let lens = |scene: &Scene| {
-            scene.flattened().commands.into_iter().find_map(|command| {
+            scene.find_command_map(|command| {
                 if let PaintCommand::Shader { effect, transform } = command
                     && effect.values().get(13) == Some(&7.)
                 {
@@ -644,7 +604,7 @@ fn liquid_controls_present_slide_lens_through_drag_and_cancel() {
         ui.advance(Duration::from_millis(32));
         let (moved, [w, h], _) = lens(&ui.scene).expect("moving glass thumb");
         assert!(moved > start && w > h);
-        assert_eq!(bounds, ui.find("Slide").unwrap().bounds);
+        assert_eq!(bounds, ui.expect("Slide").bounds);
         render(&ui.scene);
         pointer(&mut ui, PointerPhase::Cancel, x + 110.);
         assert!(ui.settle_for(180, Duration::from_millis(16)));

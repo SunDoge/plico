@@ -20,6 +20,8 @@ fn wait<T>(rx: &Receiver<T>) -> T {
         .expect("decoder notification")
 }
 
+#[derive(plico::Defaults)]
+#[required(count, closed)]
 struct Colors {
     at: usize,
     count: usize,
@@ -74,18 +76,7 @@ impl FrameDecoder for Colors {
 
 fn decoder(count: usize) -> (Colors, Receiver<()>) {
     let (closed, rx) = mpsc::channel();
-    (
-        Colors {
-            at: 0,
-            count,
-            calls: Default::default(),
-            block: None,
-            fast_seek: false,
-            fail_at: None,
-            closed,
-        },
-        rx,
-    )
+    (Colors::with_defaults(count, closed), rx)
 }
 
 fn playback(dec: Colors) -> (FramePlayer<usize>, Receiver<()>) {

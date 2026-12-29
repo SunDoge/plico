@@ -54,23 +54,16 @@ impl ButtonSize {
 }
 
 fn raised() -> Elevation {
-    Elevation {
-        contact: Some(BoxShadow {
-            color: Color::Literal(0),
-            offset_x: 0.,
-            offset_y: 1.,
-            blur: 3.,
-            spread: 0.,
-            opacity: 0.20,
-        }),
-        ambient: None,
-    }
+    Elevation::contact(BoxShadow::new([0., 1.], 3., 0.20))
 }
 
 #[must_use]
+#[derive(plico::Defaults)]
+#[required(label, variant)]
 pub struct Button<'a> {
     label: &'a str,
     variant: ButtonVariant,
+    #[initial(ButtonSize::Small)]
     size: ButtonSize,
     icon: Option<BoundIcon>,
     icon_only: bool,
@@ -80,16 +73,7 @@ pub struct Button<'a> {
 }
 
 pub fn button(label: &str) -> Button<'_> {
-    Button {
-        label,
-        variant: ButtonVariant::Filled,
-        size: ButtonSize::Small,
-        icon: None,
-        icon_only: false,
-        square: false,
-        floating: false,
-        disabled: false,
-    }
+    Button::with_defaults(label, ButtonVariant::Filled)
 }
 
 /// The label is the accessible name even when only the icon is visible.
@@ -179,6 +163,7 @@ impl Component for Button<'_> {
 }
 
 /// Keep ripple clipping and the accessible name identical across icon actions.
+#[rustfmt::skip]
 pub(crate) fn action_content(
     ui: &mut Ui,
     base: plico_tree::widgets::Button<'_>,
@@ -186,17 +171,15 @@ pub(crate) fn action_content(
     leading: Option<(BoundIcon, f32)>,
     caption: Option<(&str, Type)>,
 ) -> Response {
-    base.clip(true)
-        .show_children(ui, |ui| {
-            crate::ripple(ui);
-            if let Some((icon, size)) = leading {
-                icon.show(ui, size, ink);
-            }
-            if let Some((label, role)) = caption {
-                role.control_label(label, ink).show(ui);
-            }
-        })
-        .response
+    base.clip(true).show_children(ui, |ui| {
+        crate::ripple(ui);
+        if let Some((icon, size)) = leading {
+            icon.show(ui, size, ink);
+        }
+        if let Some((label, role)) = caption {
+            role.control_label(label, ink).show(ui);
+        }
+    }).response
 }
 
 #[derive(Default, Clone, Copy)]
@@ -212,14 +195,10 @@ pub fn card() -> Card {
 }
 
 impl Card {
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let p = Palette::of(ui);
-        let base = column()
-            .width_full()
-            .shrink(0.)
-            .padding(16.)
-            .gap(12.)
-            .radius(12.);
+        let base = column().width_full().shrink(0.).padding(16.).gap(12.).radius(12.);
         let panel = match self {
             Self::Filled => base.background(p.surface_highest),
             Self::Elevated => base.background(p.surface_low).elevation(raised()),

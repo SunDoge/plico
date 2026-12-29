@@ -1,35 +1,23 @@
-use crate::render_fixture::render_full;
+use crate::prelude::*;
 use plico_renderer::testing::draw_frame;
-use plico_renderer::{PaintCommand, Scene, TextContext};
 use plico_tree::prelude::*;
-use plico_wgpu::Renderer;
 
 #[plico_test::gpu]
-fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
-    struct Label(f32);
-    impl TreeView for Label {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().size_full().show(ui, |ui| {
-                column()
-                    .size(140., 100.)
-                    .padding(24.)
-                    .scale(self.0)
-                    .show(ui, |ui| {
-                        text("HHHH").font_size(35.).show(ui);
-                    });
-            });
-        }
+fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs(mut renderer: Renderer) {
+    #[rustfmt::skip]
+    fn show(model: &mut f32, ui: &mut Ui<'_>) {
+        column().size_full().child(
+            column().size(140., 100.).padding(24.).scale(*model).child(text("HHHH").font_size(35.))).show(ui);
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     // Exercise the portable fallback as well as native shaping with the same transforms.
     for native in [false, true] {
         let mut tcx = TextContext::new();
         if native && !crate::render_fixture::configure_native_text(&mut renderer, &mut tcx, 1.5) {
             continue;
         }
-        let mut source = TreeSource::new(Label(1.));
-        let mut render = |scale, source: &mut TreeSource<Label>| {
-            source.update(|view| view.0 = scale);
+        let mut source = TreeSource::new(plico_tree::testing::TestState::new(1., show));
+        let mut render = |scale, source: &mut TreeSource<plico_tree::testing::TestState<f32>>| {
+            source.update(|view| view.model = scale);
             let mut scene = Scene::new();
             draw_frame(source, &mut scene, &mut tcx, (140, 100), 1.5);
             let mut text = scene.flattened();
@@ -39,7 +27,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
                 _ => None,
             });
             assert_eq!(before, Some(scale == 1.));
-            let actual = render_full(&mut renderer, &text, [210, 150]);
+            let actual = renderer.render_full(&text, [210, 150]);
             for command in text.commands.iter_mut() {
                 match command {
                     PaintCommand::GlyphRun { hint, .. } => *hint = true,
@@ -49,7 +37,7 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
                     _ => {}
                 }
             }
-            let fitted = render_full(&mut renderer, &text, [210, 150]);
+            let fitted = renderer.render_full(&text, [210, 150]);
             (actual, fitted)
         };
         let (rest, fitted_rest) = render(1., &mut source);
@@ -80,12 +68,11 @@ fn scaling_text_distinguishes_device_dpi_and_uses_unfitted_glyphs() {
     any(target_os = "linux", target_os = "windows")
 ))]
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
+fn native_paragraph_renderer_honors_the_unhinted_raster_request(mut renderer: Renderer) {
     use kurbo::Affine;
     use plico_renderer::style::Paint;
     use std::sync::Arc;
 
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.5).unwrap();
     let mut request = text
@@ -103,7 +90,7 @@ fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
         let mut scene = Scene::new();
         let transform = Affine::translate((36., 36.)) * Affine::scale(1.5 * scale);
         scene.draw_paragraph(Arc::new(request.clone()), transform);
-        crate::render_fixture::render_full(&mut renderer, &scene, [210, 150])
+        renderer.render_full(&scene, [210, 150])
     };
     assert!(
         [1.02, 1.065]
@@ -112,35 +99,24 @@ fn native_paragraph_renderer_honors_the_unhinted_raster_request() {
     );
 }
 
-#[cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "macos", target_os = "windows")
-))]
+#[cfg(native_text)]
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn native_digits_and_multiline_strikes_survive_style_changes() {
+fn native_digits_and_multiline_strikes_survive_style_changes(mut renderer: Renderer) {
     struct Label(bool, bool);
     impl TreeView for Label {
         #[component]
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let spans = [plico::TextSpan {
-                range: 1..8,
-                weight: 400,
-                italic: false,
-                font_size_percent: None,
                 strikethrough: self.1,
-                color: None,
+                ..plico::TextSpan::new(1..8, 400, None)
             }];
             column().size_full().show(ui, |ui| {
-                text("0111\n8880")
-                    .font_size(24.)
-                    .tabular_nums(self.0)
-                    .spans(&spans)
-                    .show(ui);
+                text("0111\n8880").font_size(24.).tabular_nums(self.0).spans(&spans).show(ui);
                 fmt!("{}", 42).tabular_nums(self.0).show(ui);
             });
         }
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut context = TextContext::new();
     renderer.configure_text(&mut context, 1.).unwrap();
     let mut source = TreeSource::new(Label(false, false));
@@ -163,7 +139,7 @@ fn native_digits_and_multiline_strikes_survive_style_changes() {
                 .tabular_nums,
             digits
         );
-        let pixels = render_full(&mut renderer, &scene, [240, 128]);
+        let pixels = renderer.render_full(&scene, [240, 128]);
         (first.fingerprint(), pixels)
     };
     let plain = frame(false, false);
@@ -190,33 +166,23 @@ fn native_digits_and_multiline_strikes_survive_style_changes() {
     assert_eq!(frame(false, false), plain);
 }
 
-#[cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "windows", target_os = "macos")
-))]
+#[cfg(native_text)]
 #[test]
 fn native_control_labels_use_the_shared_headless_system() {
-    struct Labels(bool);
-    impl TreeView for Labels {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().size_full().show(ui, |ui| {
-                button("Apply").show(ui);
-                checkbox("Include", &mut self.0).show(ui);
-                switch("Enable", &mut self.0).show(ui);
-                numeric_text("2048", false).show(ui);
-                form().show(ui, |ui| {
-                    field("Field").show(ui, |ui| {
-                        text("Content").show(ui);
-                    });
-                });
-            });
-        }
+    #[component]
+    fn show(checked: &mut bool, ui: &mut Ui<'_>) {
+        column().size_full().show(ui, |ui| {
+            button("Apply").show(ui);
+            checkbox("Include", &mut *checked).show(ui);
+            switch("Enable", checked).show(ui);
+            numeric_text("2048", false).show(ui);
+            form().child(field("Field").child(text("Content"))).show(ui);
+        });
     }
     let mut context = TextContext::new();
     let system = plico_text::TextSystem::new().unwrap();
     context.set_paragraph_engine(Box::new(system.clone()));
-    let mut source = TreeSource::new(Labels(false));
+    let mut source = TreeSource::new(plico_tree::testing::TestState::new(false, show));
     let mut scene = Scene::new();
     draw_frame(&mut source, &mut scene, &mut context, (480, 400), 1.);
     assert_eq!(context.take_native_paragraph_error(), None);
@@ -253,10 +219,7 @@ fn native_control_labels_use_the_shared_headless_system() {
     assert_eq!(multiline.fallbacks(), 1);
 }
 
-#[cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "windows", target_os = "macos")
-))]
+#[cfg(native_text)]
 #[plico_test::gpu("requires a working wgpu adapter and fonts")]
 fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
     use plico_text::{
@@ -289,23 +252,20 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
             self.0.clear();
         }
     }
-    struct Mixed;
-    impl TreeView for Mixed {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().size_full().show(ui, |ui| {
-                text("Portable").font_size(24.).show(ui);
-                text("Native").font_size(24.).show(ui);
-            });
-        }
+    #[component]
+    fn show(ui: &mut Ui<'_>) {
+        column().size_full().show(ui, |ui| {
+            text("Portable").font_size(24.).show(ui);
+            text("Native").font_size(24.).show(ui);
+        });
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let mut context = TextContext::new();
     renderer.configure_text(&mut context, 1.).unwrap();
     context.set_paragraph_engine(Box::new(RejectOne(TextSystem::new().unwrap())));
     let mut scene = Scene::new();
     draw_frame(
-        &mut TreeSource::new(Mixed),
+        &mut TreeSource::new(plico_tree::testing::TestView(show)),
         &mut scene,
         &mut context,
         (320, 120),
@@ -329,28 +289,17 @@ fn rejected_native_layout_falls_back_per_paragraph_and_renders() {
         (other.unsupported, other.explicit, other.fallbacks()),
         (1, 1, 1)
     );
-    let scene = scene.flattened();
-    assert!(
-        scene
-            .commands
-            .iter()
-            .any(|cmd| matches!(cmd, PaintCommand::GlyphRun { .. }))
-    );
-    let mut labels = Vec::new();
-    for cmd in &scene.commands {
-        if let PaintCommand::Paragraph { request, .. } = cmd {
-            labels.push(request.text.as_ref());
-        }
-    }
-    assert_eq!(labels, ["Native"]);
-    let pixels = render_full(&mut renderer, &scene, [320, 120]);
+    plico_renderer::assert_draws!(scene, PaintCommand::GlyphRun { .. });
+    let labels = scene.collect_commands(|cmd| match cmd {
+        PaintCommand::Paragraph { request, .. } => Some(request.text.clone()),
+        _ => None,
+    });
+    assert_eq!(labels, ["Native".into()]);
+    let pixels = renderer.render_full(&scene, [320, 120]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
 }
 
-#[cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "windows", target_os = "macos")
-))]
+#[cfg(native_text)]
 #[test]
 fn native_only_context_keeps_application_font_registration() {
     use plico_renderer::paragraph::ParagraphLayout;

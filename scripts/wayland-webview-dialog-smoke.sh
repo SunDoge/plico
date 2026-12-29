@@ -35,6 +35,9 @@ wait_log() {
 }
 wait_log 'zxdg_exported_v2.*\.handle\('
 wait_log 'set_destination\(640, 460\)'
+# The first configure precedes mapping. KWin can swallow the first click if
+# the parent has no seat focus yet, even with the correct viewport size.
+wait_log 'wl_keyboard#.*[.]enter[(]'
 fakeland ctl wait settled
 fakeland ctl move --window focused 400 280
 sleep .5

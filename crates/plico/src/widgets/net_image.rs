@@ -23,7 +23,7 @@ pub fn image_fade_opacity(age: Duration) -> f32 {
 }
 
 /// Presentation and retained bitmap size for pictures supplied by a host.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct NetImageOptions {
     pub placeholder: Color,
     pub fit: ImageFit,

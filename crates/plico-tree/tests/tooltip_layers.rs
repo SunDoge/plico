@@ -1,7 +1,4 @@
-use std::time::Duration;
-
-use plico_renderer::{Point, SemanticRole};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 const DESCRIPTION: &str = "Preview details";
 
@@ -39,13 +36,10 @@ fn bounds(ui: &TreeTester<Custom>) -> [f32; 4] {
 
 #[test]
 fn measured_tooltip_builds_on_themed_deadline_reanchors_and_stays_out_of_tab_order() {
-    let mut ui = TreeTester::with_viewport(Custom::default(), Size::new(320., 160.));
-    let anchor = ui.find("Anchor").unwrap();
+    let mut ui = TreeTester::with_viewport(Custom::default(), (320., 160.));
+    let anchor = ui.expect("Anchor");
     let [l, t, r, b] = anchor.bounds;
-    let event = plico_renderer::UiEvent::mouse_move(Point {
-        x: f64::from(l + r) / 2.,
-        y: f64::from(t + b) / 2.,
-    });
+    let event = UiEvent::mouse_move(Point::new(f64::from(l + r) / 2., f64::from(t + b) / 2.));
     ui.dispatch_event(event);
     ui.advance(Duration::from_millis(29));
     assert_eq!(ui.view().content_builds, 0);
@@ -58,12 +52,11 @@ fn measured_tooltip_builds_on_themed_deadline_reanchors_and_stays_out_of_tab_ord
     assert!(ui.find("Decorative").is_none());
 
     ui.press_key("Tab");
-    assert_eq!(ui.semantics().focus, Some(anchor.id));
-    ui.source.update(|view| view.offset = 16.);
-    ui.frame();
+    ui.assert_focused(anchor.id);
+    ui.update(|view| view.offset = 16.);
     assert_eq!(bounds(&ui)[1], initial[1] + 16.);
     ui.press_key("Escape");
     assert_eq!(bounds(&ui), [0.; 4]);
     ui.press_key("Tab");
-    assert_eq!(ui.semantics().focus, Some(ui.find("After").unwrap().id));
+    ui.assert_focused(ui.expect("After").id);
 }

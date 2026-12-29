@@ -2,7 +2,7 @@
 
 use super::{PRESS_SPRING, control_lens, spring};
 use crate::{
-    Color, Elevation, LiquidGlass, Ui,
+    Color, Elevation, Ui,
     widgets::{box_, row, slider},
 };
 use plico::BoxShadow;
@@ -57,7 +57,7 @@ pub fn glass_slider(
         let shown = ui.animate_to(fraction, spring(30., 1.)).clamp(0., 1.);
         let pressed = ui.animate_to(f32::from(response.pressed()), PRESS_SPRING);
         let time = ui.now();
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let stretch = ui.local(
             || Motion {
                 time,
@@ -66,9 +66,7 @@ pub fn glass_slider(
             },
             |motion, _| motion.sample(time, shown, width, reduced),
         );
-        if stretch != 0. {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(stretch != 0.);
 
         let track = if ui.theme().surface & 255 < 128 { 0x34353b } else { 0xc6c5c9 };
         row().absolute(0., (HEIGHT - 12.) * 0.5).size(width, 12.).radius(6.).clip(true)
@@ -93,25 +91,13 @@ fn thumb(ui: &mut Ui<'_>, track_width: f32, fraction: f32, pressed: f32, stretch
     let inset = width * 0.5;
     let center = (fraction * track_width - 22. * UNIT * clear - 60. * UNIT * stretch).clamp(inset, track_width - inset);
     let radius = width.min(height) * 0.5;
-    let glass = LiquidGlass {
-        tint: Color::Literal(0xffffff),
-        tint_opacity: 1. - clear,
-        bevel: (68. * 0.42 + (62. - 68. * 0.42) * clear) * UNIT,
-        rim: 0.55 * (0.04 + 0.96 * clear),
-        fallback: Color::Literal(0xffffff),
-        ..LiquidGlass::lens()
-    };
-    row().absolute(center - inset, (HEIGHT - height) * 0.5).size(width, height).radius(radius).elevation(Elevation {
-        contact: Some(BoxShadow {
-            offset_x: 0.,
-            offset_y: 2. + 7. * clear,
-            blur: 4. + 8. * clear,
-            spread: 0.,
-            opacity: 0.04 + 0.13 * clear,
-            color: Color::Literal(0),
-        }),
-        ambient: None,
-    }).show(ui, |ui| {
+    let glass = super::thumb_glass(68., 1., UNIT, clear);
+    row().absolute(center - inset, (HEIGHT - height) * 0.5).size(width, height).radius(radius)
+        .elevation(Elevation::contact(BoxShadow::new(
+        [0., 2. + 7. * clear],
+        4. + 8. * clear,
+        0.04 + 0.13 * clear,
+    ))).show(ui, |ui| {
         let deformation = (6. + 31. * clear) * (0.06 + 0.94 * clear) * UNIT;
         control_lens(ui, glass, radius, deformation);
     });

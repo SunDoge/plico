@@ -21,11 +21,10 @@ impl FrameSource for Overlay {
             Rect::new(35., 35., 350., 76.),
             Rect::new(35., 90., 270., 131.),
         ] {
-            scene.stroke(
+            scene.stroke_transformed(
                 &Stroke::new(3.),
                 Affine::scale(scale),
                 Color::from_rgb8(72, 190, 255),
-                None,
                 &rect,
             );
         }

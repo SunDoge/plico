@@ -1,9 +1,6 @@
 use plico_markdown::{LinkHandlers, Stream, ViewOptions};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyPhase, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent,
-    platform::EffectPayload,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::platform::EffectPayload;
+use plico_tree::testing::prelude::*;
 
 const RELATIVE: &str = "../guide?mode=read#install";
 const MAIL: &str = "mailto:hello@example.org?subject=Markdown";
@@ -103,15 +100,9 @@ fn routes_relative_destinations_including_table_links_without_host_effects() {
     assert!(link(&mut source, "File").is_none());
     assert!(link(&mut source, "Remote").is_none());
     for key in ["Tab", "Enter"] {
-        assert!(
-            source
-                .handle_event(UiEvent::Key(KeyEvent::logical(
-                    KeyPhase::Down,
-                    key,
-                    Modifiers::empty(),
-                )))
-                .handled
-        );
+        source
+            .handle_event(UiEvent::key_down(key, Modifiers::empty()))
+            .assert_handled();
     }
     source.prepare_layout(&mut text, 480, 320).unwrap();
     assert_eq!(source.view().router.history.current(), Page::Guide);
@@ -192,7 +183,7 @@ fn routed_preview_switches_pages_on_the_retained_host_path() {
     let stream = crate::stream(MARKDOWN, true);
     let mut router = Router::new(Page::Home);
     router.history.transition = plico::RouterTransition::None;
-    let mut ui = TreeTester::with_viewport(RoutedPreview { stream, router }, Size::new(480., 320.));
+    let mut ui = TreeTester::with_viewport(RoutedPreview { stream, router }, (480., 320.));
     let target = ui.node_id(SemanticRole::Link, "Guide");
     ui.perform_action(SemanticAction::Click { target });
     assert!(ui.has_text("Guide page"));

@@ -21,11 +21,19 @@ impl NativeDragOffer {
 }
 
 impl DropData {
-    fn representation(&self) -> Representation {
+    pub fn format(&self) -> DropFormat {
         match self {
-            Self::Text(s) => Representation::bytes(transfer::TEXT, s.as_bytes()),
-            Self::Html(s) => Representation::bytes(transfer::HTML, s.as_bytes()),
-            Self::Png(b) => Representation::bytes(transfer::PNG, b.clone()),
+            Self::Text(_) => DropFormat::Text,
+            Self::Uris(_) => DropFormat::UriList,
+            Self::Html(_) => DropFormat::Html,
+            Self::Png(_) => DropFormat::Png,
+        }
+    }
+
+    fn representation(&self) -> Representation {
+        let bytes: std::sync::Arc<[u8]> = match self {
+            Self::Text(s) | Self::Html(s) => s.as_bytes().into(),
+            Self::Png(b) => b.clone(),
             Self::Uris(urls) => {
                 // A single entry cannot contribute extra lines to a URI list.
                 let mut lines = String::new();
@@ -35,10 +43,11 @@ impl DropData {
                     }
                     lines.push_str(uri);
                 }
-                Representation::bytes(transfer::URI_LIST, lines.into_bytes())
+                lines.into_bytes().into()
             }
-        }
-        .expect("built-in transfer formats are valid")
+        };
+        Representation::bytes(self.format().mime(), bytes)
+            .expect("built-in transfer formats are valid")
     }
 }
 

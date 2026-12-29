@@ -6,14 +6,12 @@
 use std::sync::Arc;
 use web_time::Instant;
 
-use crate::Scene;
 pub use crate::platform::widget::{WidgetAccessibility, WidgetImePurpose, WidgetImeState};
 use crate::style::{Paint, TextAlign};
-use crate::text::SingleLineTextMetrics;
-use crate::text::TextContext;
-use crate::{ClipboardRequest, EffectCompletion, EffectRequest, UiEvent, WakeCallback};
+use crate::text::{SingleLineTextMetrics, TextContext};
+use crate::{ClipboardRequest, EffectCompletion, EffectRequest, Scene, UiEvent, WakeCallback};
 use kurbo::{Affine, Rect};
-use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use peniko::{Blob, Color, ImageAlphaType, ImageBrush};
 
 /// Immutable RGBA8 pixels which an application-defined widget can paint.
 ///
@@ -59,35 +57,16 @@ impl WidgetRasterImage {
         height: u32,
         pixels: Blob<u8>,
     ) -> Result<Self, WidgetRasterImageError> {
-        let expected = usize::try_from(width)
-            .ok()
-            .and_then(|width| {
-                usize::try_from(height)
-                    .ok()
-                    .and_then(|height| width.checked_mul(height))
-            })
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or(WidgetRasterImageError {
-                width,
-                height,
-                expected: None,
-                actual: pixels.len(),
-            })?;
-        if width == 0 || height == 0 || pixels.len() != expected {
+        let expected = plico_platform::rgba8_len(width, height);
+        if pixels.is_empty() || expected != Some(pixels.len()) {
             return Err(WidgetRasterImageError {
                 width,
                 height,
-                expected: Some(expected),
+                expected,
                 actual: pixels.len(),
             });
         }
-        let data = ImageData {
-            data: pixels,
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::Alpha,
-            width,
-            height,
-        };
+        let data = crate::image::rgba8_image([width, height], ImageAlphaType::Alpha, pixels);
         Ok(Self {
             brush: ImageBrush::new(data),
             width,
@@ -202,19 +181,14 @@ impl<'a> MeasureContext<'a> {
         }
     }
 
-    /// Dimensions already resolved by CSS, or `None` for intrinsic axes.
-    pub fn known_size(&self) -> [Option<f32>; 2] {
-        self.known_size
-    }
-
-    /// Constraints offered by the containing layout for width and height.
-    pub fn available_space(&self) -> [WidgetAvailableSpace; 2] {
-        self.available_space
-    }
-
-    /// Return the normalized physical-pixels-per-logical-pixel scale.
-    pub fn device_scale(&self) -> f64 {
-        self.device_scale
+    plico::field_getters! {
+        (&self);
+        /// Dimensions already resolved by CSS, or `None` for intrinsic axes.
+        known_size: [Option<f32>; 2],
+        /// Constraints offered by the containing layout for width and height.
+        available_space: [WidgetAvailableSpace; 2],
+        /// Return the normalized physical-pixels-per-logical-pixel scale.
+        device_scale: f64,
     }
 
     /// Borrow Wabou's shared font and shaping resources.
@@ -254,7 +228,7 @@ pub struct PaintContext<'a> {
     text: &'a mut TextContext,
     local_to_window: Affine,
     scene: Scene,
-    owns_clip: bool,
+    clip_depth: usize,
 }
 
 impl<'a> PaintContext<'a> {
@@ -267,87 +241,34 @@ impl<'a> PaintContext<'a> {
             text,
             local_to_window: Affine::IDENTITY,
             scene: Scene::new(),
-            owns_clip: false,
+            clip_depth: 0,
         }
     }
 
-    /// Create a context whose complete widget fragment is clipped in local
-    /// coordinates. The clip is encoded before widget-owned drawing and scene
-    /// appends, avoiding backend-dependent clipping at the parent append site.
-    pub fn new_clipped(
+    /// Clip the complete widget fragment in local coordinates. Pass either a
+    /// uniform radius or four resolved content-box radii. Encoding the clip
+    /// here also clips appends without relying on clipping at the parent site.
+    pub fn clipped(mut self, radii: impl Into<crate::style::CornerRadii>) -> Self {
+        let rect = Rect::new(0., 0., self.width.into(), self.height.into());
+        self.scene
+            .push_clip(&rect.to_rounded_rect(radii.into().as_f64_tuple()));
+        self.clip_depth += 1;
+        self
+    }
+
+    plico::builder_setters! {
+        /// Set the logical window transform used to position glyphs.
+        local_to_window(transform: Affine) => local_to_window = transform;
+    }
+
+    plico::field_getters! {
+        (&self);
+        /// Content-box width in logical pixels.
         width: f32,
+        /// Content-box height in logical pixels.
         height: f32,
-        radius: f64,
+        /// Physical pixels per logical pixel for the target window.
         device_scale: f64,
-        text: &'a mut TextContext,
-    ) -> Self {
-        Self::new_clipped_with_radii(
-            width,
-            height,
-            crate::style::CornerRadii::uniform(radius as f32),
-            device_scale,
-            text,
-        )
-    }
-
-    /// Create a context clipped by four independently resolved content-box radii.
-    pub fn new_clipped_with_radii(
-        width: f32,
-        height: f32,
-        radii: crate::style::CornerRadii,
-        device_scale: f64,
-        text: &'a mut TextContext,
-    ) -> Self {
-        let mut context = Self::new(width, height, device_scale, text);
-        context.scene.push_clip(
-            &Rect::new(0.0, 0.0, f64::from(width), f64::from(height))
-                .to_rounded_rect(radii.as_f64_tuple()),
-        );
-        context.owns_clip = true;
-        context
-    }
-
-    /// Create a clipped widget context with its logical window transform.
-    pub fn new_clipped_at(
-        width: f32,
-        height: f32,
-        radius: f64,
-        device_scale: f64,
-        local_to_window: [f64; 6],
-        text: &'a mut TextContext,
-    ) -> Self {
-        let mut context = Self::new_clipped(width, height, radius, device_scale, text);
-        context.local_to_window = Affine::new(local_to_window);
-        context
-    }
-
-    /// Create a four-corner clipped context with its logical window transform.
-    pub fn new_clipped_with_radii_at(
-        width: f32,
-        height: f32,
-        radii: crate::style::CornerRadii,
-        device_scale: f64,
-        local_to_window: [f64; 6],
-        text: &'a mut TextContext,
-    ) -> Self {
-        let mut context = Self::new_clipped_with_radii(width, height, radii, device_scale, text);
-        context.local_to_window = Affine::new(local_to_window);
-        context
-    }
-
-    /// Content-box width in logical pixels.
-    pub fn width(&self) -> f32 {
-        self.width
-    }
-
-    /// Content-box height in logical pixels.
-    pub fn height(&self) -> f32 {
-        self.height
-    }
-
-    /// Physical pixels per logical pixel for the target window.
-    pub fn device_scale(&self) -> f64 {
-        self.device_scale
     }
 
     /// Content-box `[width, height]` in logical pixels.
@@ -411,42 +332,21 @@ impl<'a> PaintContext<'a> {
         time: f32,
         values: Arc<[f32]>,
     ) {
-        if self.width <= 0.0 || self.height <= 0.0 {
-            return;
-        }
-        let values = if values.iter().all(|value| value.is_finite()) {
-            values
-        } else {
-            values
-                .iter()
-                .map(|value| if value.is_finite() { *value } else { 0.0 })
-                .collect::<Arc<_>>()
-        };
-        let physical = |logical: f32| {
-            (f64::from(logical) * self.device_scale)
-                .ceil()
-                .clamp(1.0, f64::from(u16::MAX)) as u16
-        };
         self.scene.draw_shader_effect(
-            crate::ShaderEffect {
+            crate::ShaderEffect::new(
                 id,
                 source,
-                time: if time.is_finite() { time } else { 0.0 },
+                [self.width, self.height],
+                self.device_scale,
+                time,
                 values,
-                physical_size: [physical(self.width), physical(self.height)],
-                logical_size: [self.width, self.height],
-                device_scale: self.device_scale as f32,
-            },
+            ),
             Affine::IDENTITY,
         );
     }
 
     /// Paint shaped text at a content-local origin with final pixel alignment.
-    pub fn draw_text_layout(
-        &mut self,
-        layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
-        origin: [f64; 2],
-    ) {
+    pub fn draw_text_layout(&mut self, layout: &Arc<parley::Layout<[u8; 4]>>, origin: [f64; 2]) {
         let transform = self.positioned_glyph_transform(origin);
         let glyphs = self
             .text
@@ -459,7 +359,7 @@ impl<'a> PaintContext<'a> {
     /// the host rasterizer. With other host transforms the full layout is drawn.
     pub fn draw_text_layout_in_viewport(
         &mut self,
-        layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
+        layout: &Arc<parley::Layout<[u8; 4]>>,
         origin: [f64; 2],
     ) {
         if matches!(self.local_to_window.as_coeffs(), [1., 0., 0., 1., ..]) {
@@ -484,9 +384,9 @@ impl<'a> PaintContext<'a> {
         destination_to_output.inverse() * text_to_output * Affine::scale(self.device_scale.recip())
     }
 
-    /// Finish the fragment, balancing a context-owned clip if present.
+    /// Finish the fragment, balancing all context-owned clips.
     pub fn finish(mut self) -> Scene {
-        if self.owns_clip {
+        for _ in 0..self.clip_depth {
             self.scene.pop_layer();
         }
         self.scene
@@ -576,42 +476,23 @@ impl WidgetEventResult {
     };
 
     /// The widget consumed the event and needs repainting.
-    pub const HANDLED: Self = Self {
-        changes: WidgetChanges::HANDLED.union(WidgetChanges::REDRAW),
-        clipboard: None,
-    };
+    pub const HANDLED: Self = Self::handled_with(WidgetChanges::REDRAW);
 
     /// The widget consumed the event, changed value, and needs repainting.
-    pub const VALUE_CHANGED: Self = Self {
-        changes: WidgetChanges::HANDLED
-            .union(WidgetChanges::VALUE)
-            .union(WidgetChanges::REDRAW),
-        clipboard: None,
-    };
+    pub const VALUE_CHANGED: Self = Self::HANDLED.with_changes(WidgetChanges::VALUE);
 
-    /// Whether event propagation should stop at this widget.
-    pub const fn is_handled(&self) -> bool {
-        self.changes.contains(WidgetChanges::HANDLED)
-    }
-
-    /// Whether the widget changed its value.
-    pub const fn value_changed(&self) -> bool {
-        self.changes.contains(WidgetChanges::VALUE)
-    }
-
-    /// Whether the widget scene fragment needs repainting.
-    pub const fn requests_redraw(&self) -> bool {
-        self.changes.contains(WidgetChanges::REDRAW)
-    }
-
-    /// Whether the host should suppress the key's following text event.
-    pub const fn consumes_key_text(&self) -> bool {
-        self.changes.contains(WidgetChanges::CONSUME_KEY_TEXT)
-    }
-
-    /// Whether the host must synchronize [`Widget::text_selection`] to JS.
-    pub const fn selection_changed(&self) -> bool {
-        self.changes.contains(WidgetChanges::SELECTION)
+    plico::field_getters! {
+        const (&self);
+        /// Whether event propagation should stop at this widget.
+        is_handled: bool => self.changes.contains(WidgetChanges::HANDLED),
+        /// Whether the widget changed its value.
+        value_changed: bool => self.changes.contains(WidgetChanges::VALUE),
+        /// Whether the widget scene fragment needs repainting.
+        requests_redraw: bool => self.changes.contains(WidgetChanges::REDRAW),
+        /// Whether the host should suppress the key's following text event.
+        consumes_key_text: bool => self.changes.contains(WidgetChanges::CONSUME_KEY_TEXT),
+        /// Whether the host must synchronize [`Widget::text_selection`] to JS.
+        selection_changed: bool => self.changes.contains(WidgetChanges::SELECTION),
     }
 
     /// Consume an event after changing the native presentation selection.
@@ -623,30 +504,24 @@ impl WidgetEventResult {
     ///
     /// Text editors commonly change value and caret in one operation. Keeping
     /// this composable avoids dropping either half of that observable state.
-    pub const fn with_selection_changed(mut self) -> Self {
-        self.changes = self.changes.union(WidgetChanges::SELECTION);
+    pub const fn with_selection_changed(self) -> Self {
+        self.with_changes(WidgetChanges::SELECTION)
+    }
+
+    /// Extend an event response without replacing its clipboard operation.
+    pub const fn with_changes(mut self, changes: WidgetChanges) -> Self {
+        self.changes = self.changes.union(changes);
         self
     }
 
     /// Consume a key event and suppress its following text event.
     pub const fn handled_consuming_key_text() -> Self {
-        Self {
-            changes: WidgetChanges::HANDLED
-                .union(WidgetChanges::REDRAW)
-                .union(WidgetChanges::CONSUME_KEY_TEXT),
-            clipboard: None,
-        }
+        Self::HANDLED.with_changes(WidgetChanges::CONSUME_KEY_TEXT)
     }
 
     /// Report a value change while suppressing the following text event.
     pub const fn value_changed_consuming_key_text() -> Self {
-        Self {
-            changes: WidgetChanges::HANDLED
-                .union(WidgetChanges::VALUE)
-                .union(WidgetChanges::REDRAW)
-                .union(WidgetChanges::CONSUME_KEY_TEXT),
-            clipboard: None,
-        }
+        Self::VALUE_CHANGED.with_changes(WidgetChanges::CONSUME_KEY_TEXT)
     }
 
     /// Return the complete set of requested invalidations.
@@ -666,35 +541,28 @@ impl WidgetEventResult {
 
     /// Request that the host write `text` to the system clipboard.
     pub fn copy(text: String) -> Self {
-        Self {
-            changes: WidgetChanges::HANDLED,
-            clipboard: Some(ClipboardRequest::Write(text)),
-        }
+        Self::clipboard(ClipboardRequest::Write(text))
     }
 
     /// Write multiple representations of a clipboard item.
     pub fn copy_content(content: Box<crate::platform::ClipboardContent>) -> Self {
-        Self {
-            changes: WidgetChanges::HANDLED,
-            clipboard: Some(ClipboardRequest::WriteContent(content)),
-        }
+        Self::clipboard(ClipboardRequest::WriteContent(content))
     }
 
     /// Write `text` to the clipboard and synchronize a changed value.
     pub fn copy_with_value_change(text: String) -> Self {
-        Self {
-            changes: WidgetChanges::HANDLED
-                .union(WidgetChanges::VALUE)
-                .union(WidgetChanges::REDRAW),
-            clipboard: Some(ClipboardRequest::Write(text)),
-        }
+        Self::copy(text).with_changes(Self::VALUE_CHANGED.changes)
     }
 
     /// Request clipboard text; the host returns it as a later paste event.
     pub fn paste() -> Self {
+        Self::clipboard(ClipboardRequest::Read)
+    }
+
+    fn clipboard(request: ClipboardRequest) -> Self {
         Self {
             changes: WidgetChanges::HANDLED,
-            clipboard: Some(ClipboardRequest::Read),
+            clipboard: Some(request),
         }
     }
 
@@ -879,51 +747,24 @@ pub trait Widget {
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.ime_cursor_area().map(|cursor_area| WidgetImeState {
             cursor_area,
-            surrounding_text: String::new(),
-            surrounding_cursor: 0,
-            surrounding_anchor: 0,
-            selection_utf16: 0..0,
-            selection_reversed: false,
-            marked_range_utf16: None,
-            purpose: WidgetImePurpose::Normal,
-            multiline: false,
-            completion: false,
-            spellcheck: false,
+            ..Default::default()
         })
-    }
-
-    /// Return text in a JavaScript-compatible UTF-16 range.
-    fn ime_text_for_range(&self, _range_utf16: std::ops::Range<usize>) -> Option<String> {
-        None
-    }
-
-    /// Return the local visual bounds of a UTF-16 text range.
-    fn ime_bounds_for_range(&self, _range_utf16: std::ops::Range<usize>) -> Option<[f32; 4]> {
-        None
     }
 
     /// Query text together with the UTF-16 range actually represented.
     fn ime_query_text(
         &self,
-        range: std::ops::Range<usize>,
+        _range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<String>> {
-        self.ime_text_for_range(range)
-            .map(|value| plico::ImeRangeResult {
-                value,
-                actual_range: None,
-            })
+        None
     }
 
-    /// Query geometry together with the UTF-16 range actually represented.
+    /// Query local bounds together with the UTF-16 range actually represented.
     fn ime_query_bounds(
         &self,
-        range: std::ops::Range<usize>,
+        _range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
-        self.ime_bounds_for_range(range)
-            .map(|value| plico::ImeRangeResult {
-                value,
-                actual_range: None,
-            })
+        None
     }
 
     /// Resolve a widget-local point to a UTF-16 text offset.
@@ -1038,8 +879,7 @@ impl<W: Widget> WidgetHarness<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
+    use std::{cell::RefCell, rc::Rc};
 
     #[test]
     fn paint_context_carries_frame_geometry_and_normalizes_scale() {

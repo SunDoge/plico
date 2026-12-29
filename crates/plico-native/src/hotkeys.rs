@@ -22,9 +22,9 @@ pub struct Error {
     message: String,
 }
 impl Error {
-    fn new(message: impl Into<String>) -> Self {
+    fn new(message: impl std::fmt::Display) -> Self {
         Self {
-            message: message.into(),
+            message: message.to_string(),
         }
     }
 }
@@ -101,7 +101,7 @@ struct Binding {
 }
 /// A host's pending xdg-foreign window handle.
 #[doc(hidden)]
-pub type PortalParent = std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send>>;
+pub type PortalParent = std::pin::Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 struct Entry<A> {
     binding: Binding,
     action: A,
@@ -202,9 +202,7 @@ impl<A> GlobalShortcuts<A> {
         action: A,
         #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] parent: Option<PortalParent>,
     ) -> Result<(), Error> {
-        let hotkey = accelerator
-            .parse::<HotKey>()
-            .map_err(|e| Error::new(e.to_string()))?;
+        let hotkey = accelerator.parse::<HotKey>().map_err(Error::new)?;
         self.validate(id, hotkey)?;
         self.generation += 1;
         let generation = self.generation;
@@ -249,7 +247,7 @@ impl<A> GlobalShortcuts<A> {
                 .values()
                 .any(|e| e.binding.hotkey.id() == hotkey.id())
         {
-            return Err(Error::new(format!(
+            return Err(Error::new(format_args!(
                 "duplicate action ID or accelerator: {id}"
             )));
         }
@@ -358,14 +356,11 @@ mod tests {
         assert!(keys.register("invalid", "not-a-key", "Invalid", 2).is_err());
         assert_eq!(keys.action("palette"), Some(&1));
         assert_eq!(keys.status("palette"), Some(&RegistrationStatus::Pending));
-        assert!(matches!(
-            keys.try_next(),
-            Some(HotkeyEvent::Registered { .. })
-        ));
-        assert!(matches!(
+        std::assert_matches!(keys.try_next(), Some(HotkeyEvent::Registered { .. }));
+        std::assert_matches!(
             keys.status("palette"),
             Some(RegistrationStatus::Active { .. })
-        ));
+        );
     }
     #[test]
     fn stale_events_cannot_activate_rebound_action_and_failures_are_visible() {
@@ -381,10 +376,7 @@ mod tests {
                 activation_token: None,
             },
         );
-        assert!(matches!(
-            keys.try_next(),
-            Some(HotkeyEvent::Registered { .. })
-        ));
+        std::assert_matches!(keys.try_next(), Some(HotkeyEvent::Registered { .. }));
         assert_eq!(keys.try_next(), None);
         keys.sender.send(
             keys.generation,

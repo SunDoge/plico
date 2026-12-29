@@ -40,7 +40,7 @@ impl TimelineOffset {
 
     /// A negative offset, used to overlap adjacent tweens.
     pub fn before(duration: Duration) -> Self {
-        Self(-(duration.as_nanos().min(i128::MAX as u128) as i128))
+        Self(-Self::after(duration).0)
     }
 }
 
@@ -50,52 +50,32 @@ impl From<Duration> for TimelineOffset {
     }
 }
 
-/// Where a tween or label begins on a [`Timeline`].
+/// Where a tween or label begins in a [timeline pass](TimelinePass).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Placement {
-    kind: PlacementKind,
-    offset: TimelineOffset,
-    label: Option<&'static str>,
-}
+pub struct Placement(Anchor, TimelineOffset);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlacementKind {
-    AfterPrevious,
-    WithPrevious,
-    AtTime,
-    AtLabel,
+enum Anchor {
+    PreviousEnd,
+    PreviousStart,
+    Origin,
+    Label(&'static str),
 }
 
 pub fn after_previous(offset: impl Into<TimelineOffset>) -> Placement {
-    Placement {
-        kind: PlacementKind::AfterPrevious,
-        offset: offset.into(),
-        label: None,
-    }
+    Placement(Anchor::PreviousEnd, offset.into())
 }
 
 pub fn with_previous(offset: impl Into<TimelineOffset>) -> Placement {
-    Placement {
-        kind: PlacementKind::WithPrevious,
-        offset: offset.into(),
-        label: None,
-    }
+    Placement(Anchor::PreviousStart, offset.into())
 }
 
 pub fn at_time(time: Duration) -> Placement {
-    Placement {
-        kind: PlacementKind::AtTime,
-        offset: time.into(),
-        label: None,
-    }
+    Placement(Anchor::Origin, time.into())
 }
 
 pub fn at_label(label: &'static str, offset: impl Into<TimelineOffset>) -> Placement {
-    Placement {
-        kind: PlacementKind::AtLabel,
-        offset: offset.into(),
-        label: Some(label),
-    }
+    Placement(Anchor::Label(label), offset.into())
 }
 
 /// One scalar value moving between two endpoints.
@@ -123,7 +103,7 @@ impl Tween {
     }
 }
 
-/// Playback controls for a [`Timeline`].
+/// Playback controls for a [timeline](TimelinePlayhead).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TimelineOptions {
     /// Changing this value restarts playback.
@@ -145,20 +125,9 @@ pub struct TimelineOptions {
     pub non_motion: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Segment {
-    start: Duration,
-    duration: Duration,
-    from: f32,
-    to: f32,
-    ease: Easing,
-}
-
+/// Standalone playhead state for retained-tree timelines.
 #[derive(Default)]
-struct TimelineState {
-    declared_epoch: u64,
-    started: bool,
-    built: bool,
+pub struct TimelinePlayhead {
     moving: bool,
     reverse: bool,
     holding: bool,
@@ -167,18 +136,10 @@ struct TimelineState {
     duration: Duration,
     build: Duration,
     time: Duration,
-    last_now: Duration,
+    last_now: Option<Duration>,
     done: bool,
     over: bool,
     at_start: bool,
-    rested_epoch: u64,
-}
-
-/// Standalone playhead state for retained-tree timelines.
-#[derive(Default)]
-pub struct TimelinePlayhead {
-    state: TimelineState,
-    epoch: u64,
 }
 
 impl TimelinePlayhead {
@@ -199,37 +160,106 @@ impl TimelinePlayhead {
             options.seek.is_none() || options.progress.is_none(),
             "a timeline takes seek or progress, not both"
         );
-        self.epoch = self.epoch.wrapping_add(1);
-        let epoch = self.epoch;
-        self.state.declared_epoch = epoch;
-        self.state.duration = options.duration.unwrap_or(self.state.build);
-        self.state.build = Duration::ZERO;
-        let mut request_frame = false;
-        tick(
-            &mut self.state,
-            options,
-            now,
-            reduced_motion,
-            epoch,
-            &mut request_frame,
-        );
-        TimelinePass {
-            state: &mut self.state,
-            epoch,
-            request_frame,
-            fixed_duration: options.duration.is_some(),
-            previous_start: Duration::ZERO,
-            previous_end: Duration::ZERO,
-            labels: Vec::new(),
+        self.duration = options.duration.unwrap_or(self.build);
+        self.build = Duration::ZERO;
+        let was_done = self.done && self.run == options.run;
+        let first = self.last_now.is_none();
+        self.tick(options, now);
+        let seeking = self.cue(options, first, reduced_motion);
+        let fixed_duration = options.duration.is_some();
+        // A seek with an implicit length needs the duration learned in the first pass.
+        let needs_duration = first && seeking && !self.done && !fixed_duration;
+        let arrived = self.done && !was_done;
+        TimelinePass::with_defaults(self, arrived, needs_duration, fixed_duration)
+    }
+
+    // Advance according to the previous frame's direction before applying
+    // this frame's new seek, pause or reversal.
+    fn tick(&mut self, options: TimelineOptions, now: Duration) {
+        let previous = self.last_now.replace(now);
+        if let Some(previous) = previous
+            && self.run == options.run
+        {
+            if self.moving {
+                let delta = now.saturating_sub(previous);
+                self.raw = if self.reverse {
+                    self.raw
+                        .saturating_sub(delta)
+                        .max(options.delay.min(self.raw))
+                } else {
+                    self.raw.saturating_add(delta)
+                };
+            }
+            return;
         }
+
+        self.run = options.run;
+        self.over = false;
+        self.raw = if options.reverse && (previous.is_some() || options.duration.is_some()) {
+            options
+                .delay
+                .saturating_add(total_duration(self.duration, options).unwrap_or(self.duration))
+        } else {
+            Duration::ZERO
+        };
+    }
+
+    fn cue(&mut self, options: TimelineOptions, first: bool, reduced_motion: bool) -> bool {
+        self.reverse = options.reverse;
+        let seek = options.seek.or_else(|| {
+            options
+                .progress
+                .map(|p| self.duration.mul_f32(p.clamp(0., 1.)))
+        });
+        if let Some(at) = seek {
+            self.raw = options.delay.saturating_add(at);
+            self.over = false;
+        } else if !options.paused && !options.non_motion && reduced_motion {
+            self.over = true;
+        }
+        if self.over {
+            self.at_start =
+                options.reverse || options.alternate && (options.repeat.saturating_add(1)) % 2 == 0;
+            self.time = if self.at_start {
+                Duration::ZERO
+            } else {
+                self.duration
+            };
+            self.done = true;
+        } else {
+            if let Some(end) = total_duration(self.duration, options) {
+                self.raw = self.raw.min(options.delay.saturating_add(end));
+            }
+            let raw = self.raw.saturating_sub(options.delay);
+            let (time, _, done) = playhead(
+                raw,
+                self.duration,
+                options.repeat,
+                options.alternate,
+                options.repeat_delay,
+            );
+            self.time = time;
+            self.done = if !raw.is_zero() && self.duration.is_zero() {
+                !first
+            } else if options.reverse {
+                raw.is_zero()
+            } else {
+                done
+            };
+        }
+        self.holding = self.over || options.paused || seek.is_some();
+        self.moving = !self.done && !self.holding;
+        seek.is_some()
     }
 }
 
 /// One frame's timeline pass backed by [`TimelinePlayhead`].
+#[derive(crate::Defaults)]
+#[required(state, arrived, needs_duration, fixed_duration)]
 pub struct TimelinePass<'a> {
-    state: &'a mut TimelineState,
-    epoch: u64,
-    request_frame: bool,
+    state: &'a mut TimelinePlayhead,
+    arrived: bool,
+    needs_duration: bool,
     fixed_duration: bool,
     previous_start: Duration,
     previous_end: Duration,
@@ -238,26 +268,15 @@ pub struct TimelinePass<'a> {
 
 impl TimelinePass<'_> {
     pub fn tween(&mut self, tween: Tween) -> f32 {
-        self.sample(tween, None)
+        self.tween_at(tween, after_previous(Duration::ZERO))
     }
 
     pub fn tween_at(&mut self, tween: Tween, placement: Placement) -> f32 {
-        self.sample(tween, Some(placement))
-    }
-
-    fn sample(&mut self, tween: Tween, placement: Option<Placement>) -> f32 {
         assert!(
             tween.from.is_finite() && tween.to.is_finite(),
             "timeline tween endpoints must be finite"
         );
         let start = self.place(placement);
-        let segment = Segment {
-            start,
-            duration: tween.duration,
-            from: tween.from,
-            to: tween.to,
-            ease: tween.ease,
-        };
         let end = start.saturating_add(tween.duration);
         if end > self.state.build {
             self.state.build = end;
@@ -269,24 +288,33 @@ impl TimelinePass<'_> {
                 && end > self.state.duration
             {
                 self.state.moving = true;
-                self.request_frame = true;
             }
         }
-        let value = show(self.state, segment, self.fixed_duration);
         self.previous_start = start;
         self.previous_end = end;
-        value
+        if self.state.over && (!self.fixed_duration || self.state.at_start) {
+            return if self.state.at_start {
+                tween.from
+            } else {
+                tween.to
+            };
+        }
+        let at = self.state.time;
+        if at < start || (at == start && !tween.duration.is_zero()) {
+            return tween.from;
+        }
+        if at >= end {
+            return tween.to;
+        }
+        let progress = (at - start).as_secs_f64() / tween.duration.as_secs_f64();
+        tween.from + (tween.to - tween.from) * tween.ease.sample(progress) as f32
     }
 
     pub fn label(&mut self, name: &'static str) {
-        self.mark_label(name, None);
+        self.label_at(name, after_previous(Duration::ZERO));
     }
 
     pub fn label_at(&mut self, name: &'static str, placement: Placement) {
-        self.mark_label(name, Some(placement));
-    }
-
-    fn mark_label(&mut self, name: &'static str, placement: Option<Placement>) {
         let at = self.place(placement);
         self.labels.push((name, at));
     }
@@ -327,29 +355,26 @@ impl TimelinePass<'_> {
     }
 
     pub fn arrived(&self) -> bool {
-        self.state.rested_epoch == self.epoch
+        self.arrived
     }
 
     pub fn needs_animation_frame(&self) -> bool {
-        self.request_frame
+        self.state.moving || self.needs_duration
     }
 
-    fn place(&self, placement: Option<Placement>) -> Duration {
-        let placement = placement.unwrap_or_else(|| after_previous(Duration::ZERO));
-        let base = match placement.kind {
-            PlacementKind::AfterPrevious => self.previous_end,
-            PlacementKind::WithPrevious => self.previous_start,
-            PlacementKind::AtTime => Duration::ZERO,
-            PlacementKind::AtLabel => {
-                let label = placement.label.expect("label placement has a label");
-                self.labels
-                    .iter()
-                    .rev()
-                    .find_map(|(name, at)| (*name == label).then_some(*at))
-                    .unwrap_or_else(|| panic!("timeline has no label {label}"))
-            }
+    fn place(&self, Placement(anchor, offset): Placement) -> Duration {
+        let base = match anchor {
+            Anchor::PreviousEnd => self.previous_end,
+            Anchor::PreviousStart => self.previous_start,
+            Anchor::Origin => Duration::ZERO,
+            Anchor::Label(label) => self
+                .labels
+                .iter()
+                .rev()
+                .find_map(|(name, at)| (*name == label).then_some(*at))
+                .unwrap_or_else(|| panic!("timeline has no label {label}")),
         };
-        add_offset(base, placement.offset)
+        add_offset(base, offset)
     }
 }
 
@@ -359,151 +384,6 @@ fn add_offset(base: Duration, offset: TimelineOffset) -> Duration {
         base.saturating_sub(magnitude)
     } else {
         base.saturating_add(magnitude)
-    }
-}
-
-fn show(state: &TimelineState, segment: Segment, fixed_duration: bool) -> f32 {
-    if state.over && (!fixed_duration || state.at_start) {
-        return if state.at_start {
-            segment.from
-        } else {
-            segment.to
-        };
-    }
-    if segment.duration.is_zero() {
-        return if state.time >= segment.start {
-            segment.to
-        } else {
-            segment.from
-        };
-    }
-    if state.time <= segment.start {
-        return segment.from;
-    }
-    let end = segment.start.saturating_add(segment.duration);
-    if state.time >= end {
-        return segment.to;
-    }
-    let progress = (state.time - segment.start).as_secs_f64() / segment.duration.as_secs_f64();
-    let eased = segment.ease.sample(progress) as f32;
-    segment.from + (segment.to - segment.from) * eased
-}
-
-fn tick(
-    state: &mut TimelineState,
-    options: TimelineOptions,
-    now: Duration,
-    reduced_motion: bool,
-    epoch: u64,
-    request_frame: &mut bool,
-) {
-    if !state.started {
-        state.started = true;
-        state.last_now = now;
-        state.run = options.run;
-        if options.reverse && options.duration.is_some() {
-            state.raw = options
-                .delay
-                .saturating_add(total_duration(state.duration, options).unwrap_or(state.duration));
-        }
-        cue(state, options, reduced_motion, epoch, request_frame);
-        return;
-    }
-    state.built = true;
-    let delta = now.saturating_sub(state.last_now);
-    state.last_now = now;
-    if !delta.is_zero() && state.moving {
-        if state.reverse {
-            state.raw = state
-                .raw
-                .saturating_sub(delta)
-                .max(options.delay.min(state.raw));
-        } else {
-            state.raw = state.raw.saturating_add(delta);
-        }
-    }
-    cue(state, options, reduced_motion, epoch, request_frame);
-}
-
-fn cue(
-    state: &mut TimelineState,
-    options: TimelineOptions,
-    reduced_motion: bool,
-    epoch: u64,
-    request_frame: &mut bool,
-) {
-    if state.run != options.run {
-        state.run = options.run;
-        state.raw = Duration::ZERO;
-        state.done = false;
-        state.over = false;
-        state.rested_epoch = 0;
-        if options.reverse {
-            state.raw = options
-                .delay
-                .saturating_add(total_duration(state.duration, options).unwrap_or(state.duration));
-        }
-    }
-    state.reverse = options.reverse;
-    let held = if let Some(seek) = options.seek {
-        state.raw = options.delay.saturating_add(seek);
-        true
-    } else if let Some(progress) = options.progress {
-        state.raw = options
-            .delay
-            .saturating_add(state.duration.mul_f32(progress.clamp(0., 1.)));
-        true
-    } else {
-        false
-    };
-    if held {
-        state.over = false;
-    } else if !options.paused && !options.non_motion && reduced_motion {
-        state.over = true;
-    }
-    if state.over {
-        state.at_start =
-            options.reverse || options.alternate && (options.repeat.saturating_add(1)) % 2 == 0;
-        state.time = if state.at_start {
-            Duration::ZERO
-        } else {
-            state.duration
-        };
-        state.done = true;
-        state.moving = false;
-        state.holding = true;
-        if state.rested_epoch == 0 {
-            state.rested_epoch = epoch;
-        }
-        return;
-    }
-    if let Some(end) = total_duration(state.duration, options) {
-        state.raw = state.raw.min(options.delay.saturating_add(end));
-    }
-    let raw = state.raw.saturating_sub(options.delay);
-    let (time, _, done) = playhead(
-        raw,
-        state.duration,
-        options.repeat,
-        options.alternate,
-        options.repeat_delay,
-    );
-    state.time = time;
-    state.done = if options.reverse { raw.is_zero() } else { done };
-    if !raw.is_zero() && state.duration.is_zero() {
-        state.done = state.built;
-    }
-    state.holding = options.paused || held;
-    state.moving = !state.done && !state.holding;
-    if state.done {
-        if state.rested_epoch == 0 {
-            state.rested_epoch = epoch;
-        }
-        return;
-    }
-    state.rested_epoch = 0;
-    if state.moving || held && !state.built && options.duration.is_none() {
-        *request_frame = true;
     }
 }
 
@@ -608,6 +488,51 @@ mod fixed_duration_tests {
         assert_eq!(end.tween(TRACK), 0.);
         assert!(end.settled());
         assert!(!end.needs_animation_frame());
+    }
+
+    #[test]
+    fn relative_placement_uses_the_last_segment_and_the_latest_matching_label() {
+        let mut head = TimelinePlayhead::default();
+        let options = TimelineOptions {
+            duration: Some(CLIP),
+            seek: Some(CLIP / 2),
+            ..Default::default()
+        };
+        let mut pass = head.begin(options, Duration::ZERO, false);
+        assert_eq!(pass.tween_at(TRACK, at_time(CLIP / 4)), 0.25);
+        assert_eq!(
+            pass.tween_at(TRACK, with_previous(TimelineOffset::before(CLIP))),
+            0.5
+        );
+        pass.label("cut");
+        assert_eq!(
+            pass.tween_at(TRACK, at_label("cut", TimelineOffset::before(CLIP * 3 / 4))),
+            0.25
+        );
+        pass.label_at("cut", at_time(CLIP / 2));
+        let step = Tween::new(0., 1., Duration::ZERO);
+        assert_eq!(pass.tween_at(step, at_label("cut", Duration::ZERO)), 1.);
+        assert_eq!(pass.tween_at(step, after_previous(CLIP)), 0.);
+    }
+
+    #[test]
+    fn a_held_seek_learns_the_clip_length_then_announces_each_finish_once() {
+        let mut head = TimelinePlayhead::default();
+        let mut options = TimelineOptions {
+            progress: Some(1.),
+            ..Default::default()
+        };
+        let mut first = head.begin(options, Duration::ZERO, false);
+        assert_eq!(first.tween(TRACK), 0.);
+        assert!(first.needs_animation_frame());
+        for (run, arrived) in [(0, true), (0, false), (1, true), (1, false)] {
+            options.run = run;
+            let mut pass = head.begin(options, CLIP, false);
+            assert_eq!(pass.tween(TRACK), 1.);
+            assert_eq!(pass.arrived(), arrived);
+            assert!(pass.settled());
+            assert!(!pass.needs_animation_frame());
+        }
     }
 
     #[test]

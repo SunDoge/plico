@@ -1,5 +1,4 @@
-use plico_tree::testing::TestView;
-use plico_tree::{NodeId, Size, TreeTester, component, prelude::*};
+use plico_tree::testing::prelude::*;
 
 fn label(ui: &mut Ui<'_>, caption: &str) -> NodeId {
     text(caption).key("name").show_with_links(ui).0
@@ -21,17 +20,14 @@ struct Layout {
 
 impl TreeView for Layout {
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             if self.show_previous {
                 component_view(|ui: &mut Ui<'_>| pair(ui, ["Previous 1", "Previous 2"])).show(ui);
             }
-            self.ids[0] = component_view(|ui: &mut Ui<'_>| pair(ui, ["First 1", "First 2"]))
-                .show(ui)
-                .map(Some);
-            self.ids[1] = component_view(|ui: &mut Ui<'_>| pair(ui, ["Second 1", "Second 2"]))
-                .show(ui)
-                .map(Some);
+            self.ids[0] = component_view(|ui: &mut Ui<'_>| pair(ui, ["First 1", "First 2"])).show(ui).map(Some);
+            self.ids[1] = component_view(|ui: &mut Ui<'_>| pair(ui, ["Second 1", "Second 2"])).show(ui).map(Some);
         });
     }
 }
@@ -55,11 +51,32 @@ fn component_keys_are_nested_and_attach_directly_to_the_external_layout() {
             .all(|pair| y(&test, pair[1]) > y(&test, pair[0]))
     );
 
-    test.source.update(|view| view.show_previous = true);
-    test.frame();
+    test.update(|view| view.show_previous = true);
     assert_eq!(test.view().ids, initial);
     assert!(test.text_bounds("Previous 2").unwrap().y0 < y(&test, ids[0]));
     assert_eq!(test.source.tree.last_created_nodes(), 2);
+}
+
+#[test]
+fn composed_button_toggles_immediately_and_keeps_its_identity() {
+    let mut test = TreeTester::render_with((320., 120.), false, |active, ui| {
+        column().show(ui, |ui| {
+            row()
+                .child(
+                    button_base("Switch")
+                        .child(text("Mode").semantic_hidden())
+                        .toggle_on_click(active),
+                )
+                .show(ui);
+            text(if *active { "On" } else { "Off" }).show(ui);
+        });
+    });
+    let initial = test.expect("Switch").id;
+    for label in ["On", "Off"] {
+        test.click_button("Switch");
+        assert!(test.has_text(label));
+        assert_eq!(test.expect("Switch").id, initial);
+    }
 }
 
 struct Counters {
@@ -68,15 +85,11 @@ struct Counters {
 
 fn counter(name: &str) -> impl Component<Response = ()> + '_ {
     component_view(move |ui| {
-        ui.local(
-            || 0usize,
-            |count, ui| {
-                if button(format!("{name}: {count}")).show(ui).clicked() {
-                    *count += 1;
-                    ui.request_rebuild();
-                }
-            },
-        );
+        ui.local_value(0usize, |count, ui| {
+            button(format!("{name}: {count}"))
+                .on_click(|| *count += 1)
+                .show(ui);
+        });
     })
 }
 
@@ -89,7 +102,7 @@ impl TreeView for Counters {
                 counter("Second").show(ui);
             } else {
                 for &name in &self.items {
-                    row().key(name).show(ui, |inner| counter(name).show(inner));
+                    row().key(name).child(counter(name)).show(ui);
                 }
             }
         });
@@ -102,28 +115,22 @@ fn component_state_follows_the_business_key_in_a_list() {
         Counters {
             items: vec!["A", "B"],
         },
-        Size::new(320., 240.),
+        (320., 240.),
     );
     test.click_button("B: 0");
-    assert!(test.has_text("B: 1"));
-    assert!(test.has_text("A: 0"));
-    let initial = test.find("B: 1").unwrap().id;
-    test.source.update(|view| view.items.swap(0, 1));
-    test.frame();
-    assert_eq!(test.find("B: 1").unwrap().id, initial);
+    test.assert_texts(&["B: 1", "A: 0"]);
+    let initial = test.expect("B: 1").id;
+    test.update(|view| view.items.swap(0, 1));
+    assert_eq!(test.expect("B: 1").id, initial);
     assert!(test.has_text("A: 0"));
 }
 
 #[test]
 fn separate_component_calls_keep_independent_local_state() {
     let mut test = TreeTester::new(Counters { items: Vec::new() });
-    assert_ne!(
-        test.find("First: 0").unwrap().id,
-        test.find("Second: 0").unwrap().id
-    );
+    assert_ne!(test.expect("First: 0").id, test.expect("Second: 0").id);
     test.click("Second: 0");
-    assert!(test.has_text("First: 0"));
-    assert!(test.has_text("Second: 1"));
+    test.assert_texts(&["First: 0", "Second: 1"]);
 }
 
 #[component]
@@ -155,8 +162,7 @@ fn free_components_keep_distinct_sites_through_conditional_siblings() {
     let mut test = TreeTester::new(View::default());
     let ids = test.view().ids.unwrap();
     assert_ne!(ids[0], ids[1]);
-    test.source.update(|view| view.extra = true);
-    test.frame();
+    test.update(|view| view.extra = true);
     assert_eq!(test.view().ids, Some(ids));
     assert!(test.has_text("Extra"));
 }
@@ -243,8 +249,7 @@ fn component_keeps_instance_and_internal_call_sites_distinct_without_explicit_ke
         assert!(test.has_text(text));
     }
 
-    test.source.update(|view| view.updated = true);
-    test.frame();
+    test.update(|view| view.updated = true);
     assert_eq!(test.view().ids, before);
     assert_eq!(test.source.tree.last_created_nodes(), 2);
     assert!(test.has_text("45%"));
@@ -264,21 +269,20 @@ fn component_factory_arguments_can_return_from_the_caller() {
 #[test]
 fn component_literals_blocks_and_free_calls_preserve_early_return() {
     #[component]
+    #[rustfmt::skip]
     fn show_pair(ui: &mut Ui<'_>, label: Result<&str, ()>) -> Result<(), ()> {
         declare_label(ui, label?);
         Readout {
             label: label?,
             value: "literal",
-        }
-        .show(ui);
+        }.show(ui);
         {
             let value = label?;
             Readout {
                 label: value,
                 value: "block",
             }
-        }
-        .show(ui);
+        }.show(ui);
         Ok(())
     }
 
@@ -288,8 +292,7 @@ fn component_literals_blocks_and_free_calls_preserve_early_return() {
     });
 
     let test = TreeTester::new(view);
-    assert!(test.has_text("literal"));
-    assert!(test.has_text("block"));
+    test.assert_texts(&["literal", "block"]);
 }
 
 #[test]
@@ -306,13 +309,10 @@ fn retained_hooks_keep_their_slots_when_a_conditional_hook_unmounts() {
             if self.extra {
                 ui.local(String::new, |_, _| {});
             }
-            ui.local(
-                || 0u32,
-                |count, _| {
-                    *count += 1;
-                    self.count = *count;
-                },
-            );
+            ui.local_value(0u32, |count, _| {
+                *count += 1;
+                self.count = *count;
+            });
             ui.memo((), |ui| {
                 self.memo_runs += 1;
                 text("Memoized").show(ui);
@@ -325,13 +325,12 @@ fn retained_hooks_keep_their_slots_when_a_conditional_hook_unmounts() {
         count: 0,
         memo_runs: 0,
     });
-    let original = test.find("Memoized").unwrap().id;
+    let original = test.expect("Memoized").id;
     let count = test.view().count;
-    test.source.update(|view| view.extra = false);
-    test.frame();
+    test.update(|view| view.extra = false);
     assert_eq!(test.view().count, count + 1);
     assert_eq!(test.view().memo_runs, 1);
-    assert_eq!(test.find("Memoized").unwrap().id, original);
+    assert_eq!(test.expect("Memoized").id, original);
 }
 
 #[test]
@@ -346,18 +345,14 @@ fn removing_inline_links_clears_targets_even_when_reusing_a_formatted_label() {
     }
 
     impl TreeView for Caption {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             if self.linked {
                 let link = plico::InlineLink::web(0..4, "https://example.org", "Open").unwrap();
-                let (_, event) = text("Read more")
-                    .key("caption")
-                    .inline_links(&[link])
-                    .show_with_links(ui);
+                let (_, event) = text("Read more").key("caption").inline_links(&[link]).show_with_links(ui);
                 self.activations += usize::from(event.is_some());
             } else if self.formatted {
-                text_fmt(format_args!("Read {}", "more"))
-                    .key("caption")
-                    .show(ui);
+                text_fmt(format_args!("Read {}", "more")).key("caption").show(ui);
             } else {
                 text("Read more").key("caption").show(ui);
             }
@@ -365,20 +360,18 @@ fn removing_inline_links_clears_targets_even_when_reusing_a_formatted_label() {
     }
 
     let mut ui = TreeTester::new(Caption::default());
-    let caption = ui.find("Read more").unwrap().id;
+    let caption = ui.expect("Read more").id;
     for formatted in [false, true] {
-        ui.source.update(|v| v.linked = true);
-        ui.frame();
+        ui.update(|v| v.linked = true);
         ui.press_key("Tab");
         let link = ui.node(SemanticRole::Link, "Read");
-        assert_eq!(ui.semantics().focus, Some(link.id));
+        ui.assert_focused(link.id);
         ui.press_key("Enter");
-        ui.source.update(|v| {
+        ui.update(|v| {
             v.linked = false;
             v.formatted = formatted;
         });
-        ui.frame();
-        assert_eq!(ui.find("Read more").unwrap().id, caption);
+        assert_eq!(ui.expect("Read more").id, caption);
         assert_ne!(ui.semantics().focus, Some(link.id));
         assert!(
             ui.semantics()
@@ -388,4 +381,40 @@ fn removing_inline_links_clears_targets_even_when_reusing_a_formatted_label() {
         );
     }
     assert_eq!(ui.view().activations, 2);
+}
+
+#[test]
+fn composed_builders_preserve_child_results_and_identity_without_a_wrapper_node() {
+    fn action(label: &str) -> impl Component<Response = plico_tree::InnerResponse<Response>> + '_ {
+        row().child(button(label).key("action"))
+    }
+
+    #[derive(Default)]
+    struct Actions {
+        extra: bool,
+        saved: bool,
+    }
+
+    impl TreeView for Actions {
+        #[component]
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                if self.extra {
+                    action("Cancel").show(ui);
+                }
+                self.saved |= action("Save").show(ui).inner.clicked();
+            });
+        }
+    }
+
+    let mut ui = TreeTester::new(Actions::default());
+    assert_eq!(ui.source.tree.last_created_nodes(), 3);
+    let save = ui.expect("Save").id;
+    ui.update(|view| view.extra = true);
+    assert_eq!(ui.source.tree.last_created_nodes(), 2);
+    assert_eq!(ui.expect("Save").id, save);
+    ui.click("Cancel");
+    assert!(!ui.view().saved);
+    ui.click("Save");
+    assert!(ui.view().saved);
 }

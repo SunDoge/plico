@@ -218,11 +218,10 @@ impl<S: Tyle + Clone + for<'a> Read<'a>> ScriptView<S> {
         Ok(())
     }
 
-    pub fn state(&self) -> &S {
-        &self.state
-    }
-    pub fn error(&self) -> Option<&ScriptError> {
-        self.error.as_ref()
+    plico::field_getters! {
+        (&self);
+        state: &S => &self.state,
+        error: Option<&ScriptError> => self.error.as_ref(),
     }
 
     pub fn dispatch(&mut self, action: String) -> Result<(), ScriptError> {

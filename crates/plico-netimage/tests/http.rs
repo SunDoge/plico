@@ -155,7 +155,7 @@ fn simultaneous_readers_of_one_cache_share_the_network_request() {
     let server = Server::new(vec![("200 OK", "", "pic:A")]);
     let cache = NetImageCache::new(Some(dir.path().to_owned()));
     let barrier = std::sync::Barrier::new(8);
-    std::thread::scope(|scope| {
+    thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
                 barrier.wait();
@@ -217,7 +217,7 @@ fn forgetting_or_clearing_in_flight_downloads_and_revalidations_keeps_newer_entr
             std::fs::write(&unrelated, "keep").unwrap();
             let started = std::sync::Barrier::new(2);
             let finish = std::sync::Barrier::new(2);
-            std::thread::scope(|scope| {
+            thread::scope(|scope| {
                 let pending = scope.spawn(|| {
                     old.load(&server.url, false, |bytes| {
                         started.wait();

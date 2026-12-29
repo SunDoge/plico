@@ -1,11 +1,23 @@
 use super::*;
 
+pub(super) fn labeled(
+    id: u64,
+    role: SemanticRole,
+    label: impl Into<String>,
+    bounds: [f32; 4],
+) -> SemanticNode {
+    SemanticNode::new(id, role, Some(label.into()), bounds)
+}
+
+fn semantic(id: u64, role: SemanticRole, label: impl Into<String>) -> SemanticNode {
+    labeled(id, role, label, [0., 0., 100., 20.])
+}
+
 #[test]
 fn multiple_input_documents_publish_ranges_and_incremental_selection() {
     use plico_renderer::platform::accessibility::{SemanticText, SemanticTextRun};
     let render = |revision| SemanticText {
         revision: SemanticText::INPUT_REVISION | revision,
-        selection: [0, 0],
         runs: vec![SemanticTextRun {
             value: "a😀b".into(),
             character_lengths: vec![1, 4, 1],
@@ -13,17 +25,14 @@ fn multiple_input_documents_publish_ranges_and_incremental_selection() {
             ..Default::default()
         }]
         .into(),
-        origin: [0., 0.],
-        scale: 1.,
-        custom_links: false,
-        visible: Vec::new(),
+        ..Default::default()
     };
     let editor = |id| SemanticNode {
         value: Some("a😀b".into()),
-        ..SemanticNode::new(
+        ..labeled(
             id,
             SemanticRole::TextInput,
-            Some(format!("Editor {id}")),
+            format!("Editor {id}"),
             [0., 0., 120., 40.],
         )
     };
@@ -195,25 +204,21 @@ fn repeated_announcements_are_new_live_nodes_and_do_not_take_focus() {
 fn live_region_roles_reach_accesskit() {
     let snapshot = SemanticSnapshot {
         revision: 1,
-        nodes: vec![
-            SemanticNode {
-                value: Some("complete".into()),
-                ..SemanticNode::new(
-                    2,
-                    SemanticRole::Status,
-                    Some("Saved".into()),
-                    [0.0, 0.0, 100.0, 20.0],
-                )
-            },
-            SemanticNode::new(
-                3,
-                SemanticRole::Alert,
-                Some("Connection lost".into()),
-                [0.0, 20.0, 100.0, 40.0],
-            ),
-        ],
-        root_children: vec![2, 3],
-        ..SemanticSnapshot::default()
+        ..SemanticSnapshot::from_nodes(
+            vec![
+                SemanticNode {
+                    value: Some("complete".into()),
+                    ..semantic(2, SemanticRole::Status, "Saved")
+                },
+                labeled(
+                    3,
+                    SemanticRole::Alert,
+                    "Connection lost",
+                    [0.0, 20.0, 100.0, 40.0],
+                ),
+            ],
+            vec![2, 3],
+        )
     };
     let update = root_update("Gallery".into(), 200.0, 100.0, 1.0, true, Some(&snapshot));
     assert_eq!(update.nodes[1].1.role(), Role::Status);
@@ -236,12 +241,7 @@ fn live_region_roles_reach_accesskit() {
 fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
     let mut input = SemanticNode {
         value: Some("invoice".into()),
-        ..SemanticNode::new(
-            2,
-            SemanticRole::TextInput,
-            Some("Search mail".into()),
-            [0.; 4],
-        )
+        ..labeled(2, SemanticRole::TextInput, "Search mail", [0.; 4])
     };
     assert_eq!(accesskit_node(&input, 1., None).role(), Role::TextInput);
     input.states.search = true;
@@ -269,7 +269,7 @@ fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
 
 #[test]
 fn static_label_text_reaches_the_accesskit_value() {
-    let mut label = SemanticNode::new(2, SemanticRole::Label, Some("最后一行".into()), [0.; 4]);
+    let mut label = labeled(2, SemanticRole::Label, "最后一行", [0.; 4]);
     assert_eq!(accesskit_node(&label, 1., None).value(), Some("最后一行"));
     label.value = Some("explicit value".into());
     assert_eq!(
@@ -285,14 +285,10 @@ fn static_label_text_reaches_the_accesskit_value() {
 fn linux_csd_offsets_semantic_bounds_but_not_the_window_root() {
     let snapshot = SemanticSnapshot {
         revision: 1,
-        nodes: vec![SemanticNode::new(
-            2,
-            SemanticRole::Button,
-            Some("Save".into()),
-            [2., 3., 42., 23.],
-        )],
-        root_children: vec![2],
-        ..SemanticSnapshot::default()
+        ..SemanticSnapshot::from_nodes(
+            vec![labeled(2, SemanticRole::Button, "Save", [2., 3., 42., 23.])],
+            vec![2],
+        )
     };
     let update = root_update_with_offset(
         "Gallery".into(),
@@ -315,12 +311,7 @@ fn linux_csd_offsets_semantic_bounds_but_not_the_window_root() {
 
 #[test]
 fn interactive_grid_cells_expose_actions_but_static_cells_do_not() {
-    let mut semantic = SemanticNode::new(
-        2,
-        SemanticRole::GridCell,
-        Some("B1 6".into()),
-        [0.0, 0.0, 120.0, 44.0],
-    );
+    let mut semantic = labeled(2, SemanticRole::GridCell, "B1 6", [0.0, 0.0, 120.0, 44.0]);
     for (direction, expected) in [
         (
             crate::SemanticSortDirection::Ascending,
@@ -400,12 +391,7 @@ fn interaction_states_reach_accesskit() {
             modal: Some(true),
             ..crate::SemanticStates::default()
         },
-        ..SemanticNode::new(
-            2,
-            SemanticRole::CheckBox,
-            Some("Partial selection".into()),
-            [0.0, 0.0, 100.0, 20.0],
-        )
+        ..semantic(2, SemanticRole::CheckBox, "Partial selection")
     };
 
     let node = accesskit_node(&semantic, 1.0, None);
@@ -499,10 +485,10 @@ fn numeric_range_reaches_accesskit() {
         numeric_value: Some(64.0),
         min_numeric_value: Some(0.0),
         max_numeric_value: Some(100.0),
-        ..SemanticNode::new(
+        ..labeled(
             2,
             SemanticRole::ProgressBar,
-            Some("Build progress".into()),
+            "Build progress",
             [0.0, 0.0, 100.0, 8.0],
         )
     };
@@ -513,7 +499,7 @@ fn numeric_range_reaches_accesskit() {
     assert_eq!(node.numeric_value(), Some(64.0));
     assert_eq!(node.min_numeric_value(), Some(0.0));
     assert_eq!(node.max_numeric_value(), Some(100.0));
-    let mut slider = semantic.clone();
+    let mut slider = semantic;
     slider.role = SemanticRole::Slider;
     slider.states.slider_vertical = Some(true);
     slider.numeric_value_step = Some(0.25);
@@ -546,12 +532,7 @@ fn composite_widget_relations_reach_accesskit_and_filter_hidden_targets() {
             invalid: true,
             ..Default::default()
         },
-        ..SemanticNode::new(
-            2,
-            SemanticRole::ComboBox,
-            Some("Workspace".into()),
-            [0.0, 0.0, 100.0, 20.0],
-        )
+        ..semantic(2, SemanticRole::ComboBox, "Workspace")
     };
 
     let mut editable = semantic.clone();
@@ -582,20 +563,16 @@ fn composite_widget_relations_reach_accesskit_and_filter_hidden_targets() {
 
 #[test]
 fn tooltip_description_tree_updates_keep_names_and_remove_closed_links() {
-    let semantic = |id, role, label: &str| {
-        SemanticNode::new(id, role, Some(label.into()), [0.0, 0.0, 100.0, 20.0])
-    };
     let mut snapshot = SemanticSnapshot {
         revision: 1,
-        nodes: vec![
-            semantic(2, SemanticRole::Button, "Invite"),
-            semantic(3, SemanticRole::Tooltip, "Invite a teammate"),
-        ],
-        root_children: vec![2, 3],
         focus: Some(2),
-        modal_root: None,
-        hosted_text: None,
-        input_text: Default::default(),
+        ..SemanticSnapshot::from_nodes(
+            vec![
+                semantic(2, SemanticRole::Button, "Invite"),
+                semantic(3, SemanticRole::Tooltip, "Invite a teammate"),
+            ],
+            vec![2, 3],
+        )
     };
     snapshot.nodes[0].described_by = vec![3];
     let opened = root_update("Gallery".into(), 600.0, 400.0, 2.0, true, Some(&snapshot));
@@ -665,19 +642,15 @@ impl accesskit_consumer::TreeChangeHandler for IgnoreChanges {
 fn focus_and_caption_updates_only_send_changed_nodes() {
     let nodes = (1..=1024)
         .map(|id| {
-            SemanticNode::new(
+            labeled(
                 id,
                 SemanticRole::Button,
-                Some(format!("Row {id}")),
+                format!("Row {id}"),
                 [0., id as f32, 100., id as f32 + 1.],
             )
         })
         .collect();
-    let before = SemanticSnapshot {
-        nodes,
-        root_children: (1..=1024).collect(),
-        ..Default::default()
-    };
+    let before = SemanticSnapshot::from_nodes(nodes, (1..=1024).collect());
     let initial = root_update("Rows".into(), 100., 600., 1., true, Some(&before));
     assert_eq!(initial.nodes.len(), 1025);
     let mut consumer = accesskit_consumer::Tree::new(initial, true);
@@ -709,22 +682,13 @@ fn focus_and_caption_updates_only_send_changed_nodes() {
 fn publication_filters_dangling_structural_ids_before_accesskit() {
     let semantic = |id, children| SemanticNode {
         children,
-        ..SemanticNode::new(
-            id,
-            SemanticRole::Group,
-            Some(format!("node {id}")),
-            [0.0, 0.0, 100.0, 20.0],
-        )
+        ..semantic(id, SemanticRole::Group, format!("node {id}"))
     };
     let stale = 4_294_967_682;
     let initial = SemanticSnapshot {
         revision: 1,
-        nodes: vec![semantic(2, vec![3]), semantic(3, Vec::new())],
-        root_children: vec![2],
         focus: Some(3),
-        modal_root: None,
-        hosted_text: None,
-        input_text: Default::default(),
+        ..SemanticSnapshot::from_nodes(vec![semantic(2, vec![3]), semantic(3, Vec::new())], vec![2])
     };
     let mut consumer = accesskit_consumer::Tree::new(
         root_update("Plico".into(), 600.0, 400.0, 1.0, true, Some(&initial)),
@@ -733,12 +697,8 @@ fn publication_filters_dangling_structural_ids_before_accesskit() {
 
     let snapshot = SemanticSnapshot {
         revision: 2,
-        nodes: vec![semantic(2, vec![stale])],
-        root_children: vec![2, stale],
         focus: Some(stale),
-        modal_root: None,
-        hosted_text: None,
-        input_text: Default::default(),
+        ..SemanticSnapshot::from_nodes(vec![semantic(2, vec![stale])], vec![2, stale])
     };
 
     let update = root_update("Plico".into(), 600.0, 400.0, 1.0, false, Some(&snapshot));
@@ -800,34 +760,29 @@ fn structural_roles_reach_accesskit_without_becoming_generic_containers() {
 fn modal_snapshot_exposes_only_the_modal_at_the_window_root() {
     let snapshot = SemanticSnapshot {
         revision: 1,
-        nodes: vec![
-            SemanticNode::new(
-                2,
-                SemanticRole::Button,
-                Some("Background".into()),
-                [0.0, 0.0, 50.0, 20.0],
-            ),
-            SemanticNode {
-                children: vec![4],
-                ..SemanticNode::new(
-                    3,
-                    SemanticRole::Dialog,
-                    Some("Settings".into()),
-                    [10.0, 10.0, 90.0, 90.0],
-                )
-            },
-            SemanticNode::new(
-                4,
-                SemanticRole::Button,
-                Some("Save".into()),
-                [60.0, 60.0, 80.0, 75.0],
-            ),
-        ],
-        root_children: vec![2, 3],
         focus: Some(3),
         modal_root: Some(3),
-        hosted_text: None,
-        input_text: Default::default(),
+        ..SemanticSnapshot::from_nodes(
+            vec![
+                labeled(
+                    2,
+                    SemanticRole::Button,
+                    "Background",
+                    [0.0, 0.0, 50.0, 20.0],
+                ),
+                SemanticNode {
+                    children: vec![4],
+                    ..labeled(
+                        3,
+                        SemanticRole::Dialog,
+                        "Settings",
+                        [10.0, 10.0, 90.0, 90.0],
+                    )
+                },
+                labeled(4, SemanticRole::Button, "Save", [60.0, 60.0, 80.0, 75.0]),
+            ],
+            vec![2, 3],
+        )
     };
     let update = root_update("Gallery".into(), 200.0, 200.0, 2.0, true, Some(&snapshot));
     assert_eq!(update.focus, NodeId(3));

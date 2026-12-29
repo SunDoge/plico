@@ -1,8 +1,7 @@
 //! MIME conversion stays in the shell. The driver owns selection serials and pipes.
 use super::{App, discovery, native_format};
 use crate::{
-    ClipboardContent, ClipboardImage, EffectCompletion, EffectErrorCode, EffectPayload,
-    EffectRequest, EffectResult,
+    ClipboardContent, ClipboardImage, EffectErrorCode, EffectPayload, EffectRequest, EffectResult,
 };
 use image::{ImageDecoder, ImageFormat};
 use plico_renderer::{
@@ -40,10 +39,7 @@ struct ImageOffer {
 fn outcome(result: Result<(), String>) -> EffectResult {
     match result {
         Ok(()) => EffectResult::Unit,
-        Err(message) => EffectResult::Error {
-            code: EffectErrorCode::PlatformFailure,
-            message,
-        },
+        Err(message) => EffectErrorCode::PlatformFailure.with_message(message),
     }
 }
 impl Client {
@@ -138,21 +134,13 @@ impl App {
             _ => return false,
         };
         let text_only = names.is_none();
-        let id = request.id;
-        let op = request.payload.op();
-        let tx = self.effect_sender();
-        let wake = self.wake_callback.clone();
+        let reply = self.deferred_reply(request.id, request.payload.op());
         selection.read(names, move |content| {
-            let result = if text_only {
+            reply(if text_only {
                 EffectResult::ClipboardText(content.text)
             } else {
                 EffectResult::ClipboardContent(content)
-            };
-            if tx.send(EffectCompletion { id, op, result }).is_ok()
-                && let Some(wake) = wake
-            {
-                wake();
-            }
+            });
         });
         true
     }
@@ -198,23 +186,7 @@ fn encode(content: ClipboardContent) -> Result<SelectionData, String> {
         data.insert(URI_LIST.into(), uris.into_bytes());
     }
     if let Some(img) = content.image {
-        use image::ImageEncoder;
-        let len = (img.width as usize)
-            .checked_mul(img.height as usize)
-            .and_then(|n| n.checked_mul(4));
-        if img.rgba.is_empty() || len != Some(img.rgba.len()) {
-            return Err("Invalid clipboard RGBA dimensions".into());
-        }
-        let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut png)
-            .write_image(
-                &img.rgba,
-                img.width,
-                img.height,
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(|e| e.to_string())?;
-        data.insert(PNG.into(), png);
+        data.insert(PNG.into(), super::encode_png(&img)?);
     }
     Ok(data)
 }
@@ -230,15 +202,14 @@ fn decode(mut data: SelectionData, image_offer: Option<ImageOffer>) -> Clipboard
     let files = data
         .remove(URI_LIST)
         .and_then(|b| String::from_utf8(b).ok())
-        .map(|s| {
+        .map_or_default(|s| {
             s.lines()
                 .filter_map(|line| {
                     let url = url::Url::parse(line).ok()?;
                     url.to_file_path().ok()?.into_os_string().into_string().ok()
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let image = image_offer.and_then(|offer| {
         let image = decode_image(data.get(offer.mime)?, offer.format);
         if !offer.retain_original {
@@ -343,9 +314,7 @@ fn qualified_clipboard_html_and_text_use_the_declared_encoding() {
 
 #[test]
 fn delayed_paste_is_discarded_even_when_keyboard_focus_returns() {
-    use plico_renderer::{
-        ClipboardRequest, EventResponse, FrameSource, ImeState, KeyEvent, KeyPhase,
-    };
+    use plico_renderer::{ClipboardRequest, EventResponse, FrameSource, ImeState};
     use plico_window::SelectionRead;
 
     #[derive(Default)]
@@ -370,10 +339,6 @@ fn delayed_paste_is_discarded_even_when_keyboard_focus_returns() {
         pastes: Rc<RefCell<Vec<String>>>,
     }
     impl FrameSource for Editor {
-        fn base_color(&self) -> peniko::Color {
-            peniko::Color::BLACK
-        }
-
         fn ime_state(&self) -> Option<ImeState> {
             Some(ImeState::new(self.editor, [0.; 4]))
         }
@@ -402,7 +367,7 @@ fn delayed_paste_is_discarded_even_when_keyboard_focus_returns() {
     );
     let transport = Rc::new(DelayedClipboard::default());
     app.selection = Some(Client::new(transport.clone()));
-    let key = |key| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Default::default()));
+    let key = |key| UiEvent::key_down(key, Default::default());
     let finish_read = |text: &str| {
         let complete = transport.0.borrow_mut().pop_front().unwrap();
         complete([(TEXT.into(), text.as_bytes().to_vec())].into());

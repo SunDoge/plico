@@ -17,9 +17,10 @@ impl TreeView for View {
             Color::Literal(0xd1432e)
         };
         column().size_full().background(color).show(ui, |ui| {
-            if button("Toggle").height(28.).show(ui).clicked() {
-                self.clicked = !self.clicked;
-            }
+            button("Toggle")
+                .height(28.)
+                .toggle_on_click(&mut self.clicked)
+                .show(ui);
         });
     }
 }
@@ -97,4 +98,22 @@ fn recording_tree_applies_scripted_input_and_matches_final_capture() {
         frames[2].1,
         recipe().render_tree(|_| View { clicked: false }).unwrap()
     );
+}
+
+#[test]
+fn command_payloads_stay_flat_and_reject_unknown_fields() {
+    use plico_desktop::testing::Command;
+    use serde_json::{from_value, json, to_value};
+    let check = |mut wire: serde_json::Value| {
+        let command: Command = from_value(wire.clone()).unwrap();
+        assert_eq!(to_value(command).unwrap(), wire);
+        wire["typo"] = json!(0);
+        assert!(from_value::<Command>(wire).is_err());
+    };
+    for action in ["click", "pointer_click", "secondary_click", "focus"] {
+        check(json!({"action":action,"role":"button","label":"OK","occurrence":1}));
+    }
+    for action in ["pointer_move", "pointer_down", "pointer_up"] {
+        check(json!({"action":action,"x":1.5,"y":3.0}));
+    }
 }

@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use rio_graphics::{ColorType, GraphicData, atlas_image_key, kitty_image_key};
 use rio_vt::ansi::graphics::UpdateQueues;

@@ -55,9 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let view = demo::view()?;
     desktop::run_tree(
         view,
-        desktop::WindowOptions::new()
-            .title("Radix · Plico + Tyle")
-            .initial_inner_size(620, 670),
+        desktop::WindowOptions::titled("Radix · Plico + Tyle", 620, 670),
     )?;
     Ok(())
 }

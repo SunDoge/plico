@@ -8,8 +8,7 @@ use crate::wake_queue::WakeQueue;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use notify::event::ModifyKind;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::ModifyKind};
 use snafu::{ResultExt, Snafu};
 
 use plico_renderer::WakeCallback;

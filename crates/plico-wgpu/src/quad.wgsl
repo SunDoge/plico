@@ -12,8 +12,6 @@ var glyph_sampler: sampler;
 var clip_mask: texture_2d<f32>;
 @group(2) @binding(1)
 var clip_sampler: sampler;
-// PLICO_INTERFACE
-// PLICO_MATERIAL
 struct QuadGeometry {
     position: vec4f,
     local: vec2f,
@@ -102,56 +100,76 @@ fn oriented_quad_geometry(index: u32, rect: vec4f, orientation: vec4f) -> QuadGe
     let world = center + orientation.x * delta + orientation.y * vec2f(-delta.y, delta.x);
     return QuadGeometry(quad_position(world), local, orientation.zw);
 }
-@vertex
-fn vs_main(
+// All pipelines read the same instance buffer. Keep only the common
+// attributes here so specialized shaders need not fetch unused paint data.
+struct QuadSource {
     @builtin(vertex_index) index: u32,
     @location(0) rect: vec4f,
     @location(1) color: vec4f,
+    @location(5) clip: vec4f,
+    @location(6) uv: vec4f,
+    @location(8) clip_params: vec4f,
+    @location(9) mask_rect: vec4f,
+}
+struct QuadPaint {
     @location(2) color2: vec4f,
     @location(3) border: vec4f,
     @location(4) config: vec4f,
-    @location(5) clip: vec4f,
-    @location(6) uv: vec4f,
     @location(7) gradient: vec4f,
-    @location(8) clip_params: vec4f,
-    @location(9) mask_rect: vec4f,
     @location(10) radii: vec4f,
-) -> Vertex {
-    let split_image = config.z == 4. && config.y < 0.;
+}
+
+fn quad_uv(src: QuadSource, local: vec2f) -> vec2f {
+    return src.uv.xy + local / src.rect.zw * src.uv.zw;
+}
+
+fn image_coords(src: QuadSource, paint: QuadPaint, local: vec2f) -> vec2f {
+    if paint.config.x < 0. {
+        return local / src.rect.zw;
+    }
+    if src.clip_params.y > 0.5 {
+        let world = src.rect.xy + local;
+        let uv = src.uv;
+        return vec2f(uv.x * world.x + uv.z * world.y, uv.y * world.x + uv.w * world.y) + paint.gradient.zw;
+    }
+    return quad_uv(src, local);
+}
+
+@vertex
+fn vs_main(src: QuadSource, paint: QuadPaint) -> Vertex {
+    let split_image = paint.config.z == 4. && paint.config.y < 0.;
     var geometry: QuadGeometry;
-    if config.z == 3. && config.w > 0. {
-        geometry = glyph_geometry(index, rect, true);
+    if paint.config.z == 3. && paint.config.w > 0. {
+        geometry = glyph_geometry(src.index, src.rect, true);
     } else if split_image {
-        geometry = image_geometry(index, rect, gradient, true);
-    } else if config.z == OUTER_SHADOW {
-        geometry = image_geometry(index, rect, uv, uv.z > uv.x);
+        geometry = image_geometry(src.index, src.rect, paint.gradient, true);
+    } else if paint.config.z == OUTER_SHADOW {
+        geometry = image_geometry(src.index, src.rect, src.uv, src.uv.z > src.uv.x);
     } else {
-        geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
+        geometry = oriented_quad_geometry(src.index, src.rect, select(vec4f(0.), src.uv, paint.config.z == 0.));
     }
     let local = geometry.local;
-    let world = rect.xy + local;
     var out: Vertex;
     out.position = geometry.position;
     out.local = local;
     out.size = geometry.size;
-    out.color = color;
-    out.color2 = color2;
-    out.clip_params = clip_params;
-    out.mask_rect = mask_rect;
-    out.radii = radii;
+    out.color = src.color;
+    out.color2 = paint.color2;
+    out.clip_params = src.clip_params;
+    out.mask_rect = src.mask_rect;
+    out.radii = paint.radii;
     // Reconstruct shadow positions from a flat origin. Interpolating local
     // coordinates across four strips can round differently from a full quad.
-    out.third_color = select(uv, rect, config.z == OUTER_SHADOW);
-    out.gradient = select(gradient, vec4f(0.), split_image);
-    out.uv = uv.xy + local / rect.zw * uv.zw;
-    if config.z == 4. && config.x < 0. {
-        out.uv = local / rect.zw;
-    } else if config.z == 4. && clip_params.y > 0.5 {
-        out.uv = vec2f(uv.x * world.x + uv.z * world.y, uv.y * world.x + uv.w * world.y) + gradient.zw;
+    out.third_color = select(src.uv, src.rect, paint.config.z == OUTER_SHADOW);
+    out.gradient = select(paint.gradient, vec4f(0.), split_image);
+    if paint.config.z == 4. {
+        out.uv = image_coords(src, paint, local);
+    } else {
+        out.uv = quad_uv(src, local);
     }
-    out.border = border;
-    out.config = config;
-    out.clip = clip;
+    out.border = paint.border;
+    out.config = paint.config;
+    out.clip = src.clip;
     return out;
 }
 fn coverage(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
@@ -658,149 +676,75 @@ fn outer_shadow_coverage(p: vec2f, config: vec4f, gradient: vec4f, caster: vec4f
     return outside * shadow_coverage(p - vec2f(gradient.x), gradient.zw, config.x, gradient.y, config.w);
 }
 
-@fragment
-fn fs_main(input: Vertex) -> @location(0) vec4f {
-    let world = (input.position.xy - frame.origin.zw) + frame.origin.xy;
-    let clip_alpha = clip_coverage(world, input.clip, input.clip_params, input.mask_rect);
-    if clip_alpha <= 0. {
+fn fragment_world(position: vec4f) -> vec2f {
+    return (position.xy - frame.origin.zw) + frame.origin.xy;
+}
+
+fn fragment_clip(position: vec4f, clip: vec4f, params: vec4f, mask_rect: vec4f) -> f32 {
+    let alpha = clip_coverage(fragment_world(position), clip, params, mask_rect);
+    if alpha <= 0. {
         discard;
     }
-    if input.config.z == OUTER_SHADOW {
-        let alpha =
-            input.color.a
-            * outer_shadow_coverage(world - input.third_color.xy, input.config, input.gradient, input.border)
-            * clip_alpha;
-        return vec4f(input.color.rgb * alpha, alpha);
-    }
-    if input.config.z == 8. {
-        let half_width = input.config.y;
-        let covered = circular_arc_coverage(
-                input.local - input.border.xy,
-                input.border.z,
-                half_width,
-                input.gradient,
-                input.config.w,
-            );
-        let alpha = input.color.a * covered * clip_alpha;
-        return vec4f(input.color.rgb * alpha, alpha);
-    }
-    if input.config.z == 7. {
-        let covered = elliptical_ring_coverage(input.local - input.size * 0.5, input.gradient, input.config.y);
-        let alpha = input.color.a * covered * clip_alpha;
-        return vec4f(input.color.rgb * alpha, alpha);
-    }
-    if input.config.z >= 6. {
-        let hole = input.gradient;
-        var covered = 0.;
-        if all(hole.zw > vec2f(0.)) {
-            if input.config.y > 0. {
-                covered = shadow_coverage(
-                        input.local - hole.xy,
-                        hole.zw,
-                        input.config.x,
-                        input.config.y,
-                        input.config.w,
-                    );
-            } else {
-                covered = shadow_contour_coverage(input.local - hole.xy, hole.zw, input.config.x, input.config.w);
-            }
+    return alpha;
+}
+
+fn inset_shadow_pixel(local: vec2f, hole: vec4f, config: vec4f, color: vec4f, clip_alpha: f32) -> vec4f {
+    var covered = 0.;
+    if all(hole.zw > vec2f(0.)) {
+        if config.y > 0. {
+            covered = shadow_coverage(local - hole.xy, hole.zw, config.x, config.y, config.w);
+        } else {
+            covered = shadow_contour_coverage(local - hole.xy, hole.zw, config.x, config.w);
         }
-        let alpha = input.color.a * (1. - covered) * clip_alpha;
-        return vec4f(input.color.rgb * alpha, alpha);
     }
-    if input.config.z >= 5. {
-        if input.config.y > 0. && input.gradient.y == 0. {
-            let size = input.gradient.zw;
-            let radius = clamp(input.config.x, 0., min(size.x, size.y) * 0.5);
-            return contour_pixel(
-                    input.local,
-                    size,
-                    radius,
-                    input.config.w,
-                    input.config.y,
-                    input.color,
-                    input.border,
-                    input.clip_params.y < 0.,
-                    clip_alpha,
-                );
-        }
-        let alpha = input.color.a * shadow_coverage(
-                input.local - vec2f(input.gradient.x),
-                input.gradient.zw,
-                input.config.x,
-                input.gradient.y,
-                input.config.w,
-            ) * clip_alpha;
-        return vec4f(input.color.rgb * alpha, alpha);
-    }
-    if input.config.z >= 4. {
-        if input.config.x < 0. {
-            let mask = sample_image(input.uv, input.local, vec2f(0.), input.border, -1., 0., 1.).r;
-            let pixel = path_gradient_color(
-                    array(input.color, input.color2, input.third_color, input.radii),
-                    input.local,
-                    input.gradient,
-                    vec4f(input.config.y, input.gradient.w, input.clip_params.yw),
-                    input.config.x,
-                    mask,
-                );
-            return pixel * coverage(input.local, input.size, vec4f(0.)) * clip_alpha;
-        }
-        let sampled = sample_image(
-                input.uv,
-                input.local,
-                input.gradient.xy,
-                input.border,
-                input.clip_params.w,
-                input.config.x,
-                input.color2.x,
-            );
-        let pixel = image_color(sampled, input.color2, input.color);
-        return pixel * coverage(input.local, input.size, input.radii) * clip_alpha;
-    }
-    if input.config.z >= 2. {
-        let glyph = textureSampleLevel(glyph_atlas, glyph_sampler, input.uv, 0.);
-        if input.config.z >= 3. {
-            return glyph * input.color.a * clip_alpha;
-        }
-        return vec4f(input.color.rgb * glyph.a * input.color.a, glyph.a * input.color.a) * clip_alpha;
-    }
-    let outer = coverage(input.local, input.size, input.radii);
-    let width = min(input.config.y, min(input.size.x, input.size.y) * 0.5);
-    var fill = input.color;
+    let alpha = color.a * (1. - covered) * clip_alpha;
+    return vec4f(color.rgb * alpha, alpha);
+}
+
+fn quad_gradient(local: vec2f, size: vec2f, color: vec4f, color2: vec4f, gradient: vec4f, mix_mode: f32) -> vec4f {
+    var fill = color;
     // Flat fills carry identical gradient endpoints; skip both dot products.
-    if any(input.gradient.xy != input.gradient.zw) || input.clip_params.y > 0.5 {
-        let start = input.gradient.xy * input.size;
-        let direction = (input.gradient.zw - input.gradient.xy) * input.size;
-        let t = clamp(dot(input.local - start, direction) / max(dot(direction, direction), 0.000001), 0., 1.);
-        fill = mix(input.color, input.color2, t);
-        if input.clip_params.y > 0.5 {
-            let a = vec4f(input.color.rgb * input.color.a, input.color.a);
-            let b = vec4f(input.color2.rgb * input.color2.a, input.color2.a);
+    if any(gradient.xy != gradient.zw) || mix_mode > 0.5 {
+        let start = gradient.xy * size;
+        let direction = (gradient.zw - gradient.xy) * size;
+        let t = clamp(dot(local - start, direction) / max(dot(direction, direction), 0.000001), 0., 1.);
+        fill = mix(color, color2, t);
+        if mix_mode > 0.5 {
+            let a = vec4f(color.rgb * color.a, color.a);
+            let b = vec4f(color2.rgb * color2.a, color2.a);
             let premultiplied = mix(a, b, t);
             fill = vec4f(premultiplied.rgb / max(premultiplied.a, 0.000001), premultiplied.a);
         }
     }
-    if input.config.z > 0.5 {
-        let uv = input.local / input.size;
-        fill = plico_material(
-                Material(uv, input.size, input.color, input.color2, frame.size_time_scale.z, input.config.w),
-            );
-    }
+    return fill;
+}
+
+fn quad_pixel(
+    local: vec2f,
+    size: vec2f,
+    radii: vec4f,
+    fill: vec4f,
+    border: vec4f,
+    border_width: f32,
+    mix_mode: f32,
+    clip_alpha: f32,
+) -> vec4f {
+    let outer = coverage(local, size, radii);
+    let width = min(border_width, min(size.x, size.y) * 0.5);
     if width <= 0. {
         // Borderless quads fill the whole outer coverage; no inner solve.
         let alpha = fill.a * outer;
         return vec4f(fill.rgb * alpha, alpha) * clip_alpha;
     }
-    let inner_size = max(input.size - 2. * width, vec2f(0));
+    let inner_size = max(size - 2. * width, vec2f(0));
     var inner = 0.;
     if all(inner_size > vec2f(0)) {
-        inner = coverage(input.local - vec2f(width), inner_size, max(input.radii - vec4f(width), vec4f(0.)));
+        inner = coverage(local - vec2f(width), inner_size, max(radii - vec4f(width), vec4f(0.)));
     }
-    if input.clip_params.y < 0. {
-        return border_over_fill(fill, input.border, outer, max(outer - inner, 0.), clip_alpha);
+    if mix_mode < 0. {
+        return border_over_fill(fill, border, outer, max(outer - inner, 0.), clip_alpha);
     }
     let alpha = fill.a * inner;
-    let border_alpha = input.border.a * max(outer - inner, 0.);
-    return vec4f(fill.rgb * alpha + input.border.rgb * border_alpha, alpha + border_alpha) * clip_alpha;
+    let border_alpha = border.a * max(outer - inner, 0.);
+    return vec4f(fill.rgb * alpha + border.rgb * border_alpha, alpha + border_alpha) * clip_alpha;
 }

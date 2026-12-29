@@ -4,7 +4,7 @@ use kurbo::{Affine, Circle, Rect, Stroke};
 use peniko::{Color as BrushColor, Gradient};
 use plico_renderer::{ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 
-use crate::{Color, PaintCx, Scene, style::resolve_color};
+use crate::{PaintCx, Scene};
 
 const WHITE: BrushColor = BrushColor::WHITE;
 const BLACK: BrushColor = BrushColor::BLACK;
@@ -40,13 +40,7 @@ pub(super) fn saturation(
     let thumb = Circle::new(center, f64::from(metrics.spacing) * 1.75);
     scene.stroke_shape(&Stroke::new(4.), BLACK.multiply_alpha(0.3), &thumb);
     scene.stroke_shape(&Stroke::new(2.), WHITE, &thumb);
-    if cx.focus_visible() {
-        scene.stroke_shape(
-            &Stroke::new(1.5),
-            resolve_color(cx.theme(), Color::Focus),
-            &shape,
-        );
-    }
+    cx.paint_focus_outline(scene, &shape, 1.5);
 }
 
 fn checkers(scene: &mut Scene, rect: Rect, step: f64) {
@@ -82,7 +76,7 @@ pub(super) fn swatch(cx: &PaintCx<'_>, scene: &mut Scene, rgba: u32, radius: f32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Channel {
+pub(in crate::widgets) enum Channel {
     Hue,
     Opacity(u32),
 }
@@ -129,23 +123,13 @@ pub(super) fn channel(
     let scale = f64::from(grow);
     let thumb = Rect::from_center_size(center, (knob * scale, bounds.height() * scale));
     let radius = thumb.width() * 0.5;
-    scene.draw_box_shadow_profile(
+    scene.draw_box_shadow(
         Affine::translate((0., 1.)),
         thumb,
         BLACK.multiply_alpha(0.3),
-        ShadowProfile {
-            radius,
-            std_dev: 1.5,
-            corner_smoothing: 0.,
-        },
+        ShadowProfile::new(radius, 1.5).smoothing(0.),
     );
     let shape = corner_shape(thumb, CornerRadii::uniform(radius as f32), 0.);
     scene.fill_shape(WHITE, &shape);
-    if cx.focus_visible() {
-        scene.stroke_shape(
-            &Stroke::new(1.5),
-            resolve_color(cx.theme(), Color::Focus),
-            &shape,
-        );
-    }
+    cx.paint_focus_outline(scene, &shape, 1.5);
 }

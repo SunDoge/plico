@@ -124,7 +124,7 @@ fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NumericRange {
     pub min: f64,
     pub max: f64,
@@ -137,6 +137,36 @@ pub struct NumericRange {
     pub reversed: bool,
 }
 impl NumericRange {
+    /// Build a finite horizontal range. Reversed bounds are sorted. A zero
+    /// step gives continuous input. Setting a step leaves external values unsnapped.
+    pub fn new(value: f64, bounds: std::ops::RangeInclusive<f64>, step: f64) -> Self {
+        let start = if bounds.start().is_finite() {
+            *bounds.start()
+        } else {
+            0.
+        };
+        let end = if bounds.end().is_finite() && (*bounds.end() - start).is_finite() {
+            *bounds.end()
+        } else {
+            start
+        };
+        let min = start.min(end);
+        let max = start.max(end);
+        Self {
+            min,
+            max,
+            value: if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                min
+            },
+            step: if step.is_finite() { step.abs() } else { 0. },
+            high: None,
+            vertical: false,
+            reversed: false,
+        }
+    }
+
     pub fn valid(self) -> bool {
         [self.min, self.max, self.value, self.step]
             .iter()
@@ -148,6 +178,7 @@ impl NumericRange {
                 high.is_finite() && self.min <= self.value && self.value <= high && high <= self.max
             })
     }
+    /// Snap interior values but preserve both slider endpoints.
     pub fn normalize(self, value: f64) -> f64 {
         if !self.valid() {
             return if self.min.is_finite() { self.min } else { 0. };
@@ -165,6 +196,11 @@ impl NumericRange {
         }
         (self.min + steps.round() * self.step).clamp(self.min, self.max)
     }
+    /// Map a track fraction to the unsnapped value. The caller chooses whether
+    /// endpoints or the nearest reachable step take priority.
+    pub fn value_at_fraction(self, fraction: f64) -> f64 {
+        self.min + fraction * (self.max - self.min)
+    }
     pub fn fraction(self) -> f64 {
         self.fraction_of(self.value)
     }
@@ -175,21 +211,12 @@ impl NumericRange {
             ((value - self.min) / (self.max - self.min)).clamp(0., 1.)
         }
     }
-    /// Snap a value to the step grid and clamp it into the range.
-    pub fn normalized(self, value: f64) -> f64 {
-        self.normalize(value)
-    }
     pub fn increment(self) -> f64 {
         if self.step > 0. {
             self.step
         } else {
             (self.max - self.min) / 100.
         }
-    }
-
-    /// Normalize a discrete stepper to its grid, including at an off-grid maximum.
-    pub fn normalize_stepper(self, value: f64) -> f64 {
-        self.snap_to_grid(value)
     }
 
     /// Snap to a reachable step, including at the upper endpoint (MyGO ui/widgets.go).

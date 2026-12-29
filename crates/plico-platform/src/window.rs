@@ -222,6 +222,12 @@ impl WindowOptions {
         Self::default()
     }
 
+    /// Open with a title and a logical client-area size. All other options
+    /// keep the platform defaults and can be configured on the returned value.
+    pub fn titled(title: impl Into<String>, width: u32, height: u32) -> Self {
+        Self::new().title(title).initial_inner_size(width, height)
+    }
+
     /// Request a transparent, undecorated, pointer-transparent floating window.
     ///
     /// The native Wayland host uses the compositor's overlay layer when

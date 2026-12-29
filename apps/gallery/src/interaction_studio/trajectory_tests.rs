@@ -1,6 +1,4 @@
-use std::time::Duration;
-
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::{TreeTester, prelude::*};
 
 use super::Studio;
 
@@ -20,7 +18,7 @@ fn onboarding_moves_then_updates_the_count_and_lands() {
             presentation: true,
             ..Studio::default()
         }),
-        Size::new(540., 540.),
+        (540., 540.),
     );
     let ms = Duration::from_millis;
     let trace = gallery.trace_motion(
@@ -36,7 +34,7 @@ fn onboarding_moves_then_updates_the_count_and_lands() {
         ],
         |ui| {
             (
-                ui.find("Reset").unwrap().bounds[1],
+                ui.expect("Reset").bounds[1],
                 ui.find("Completed (3) ⌃").is_some(),
                 ui.text_bounds("3 of 5 complete").is_some(),
             )

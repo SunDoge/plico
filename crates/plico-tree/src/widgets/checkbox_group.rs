@@ -34,9 +34,9 @@ pub fn checkbox_group(ui: &mut Ui<'_>, label: &str, items: &mut [CheckboxGroupIt
     let metrics = ui.theme().metrics;
     let gap = f32::from(metrics.space(2));
     let indent = f32::from(metrics.space(6));
-    let direction = ui.env::<plico::Direction>().copied().unwrap_or(plico::Direction::Ltr);
+    let direction = ui.direction();
     let list = column().direction(direction).align(crate::Align::Stretch).gap(gap).group(label);
-    let list = if direction == plico::Direction::Rtl { list.padding_right(indent) } else { list.padding_left(indent) };
+    let list = if direction.is_rtl() { list.padding_right(indent) } else { list.padding_left(indent) };
     ui.scope(|ui| {
         column().gap(gap).direction(direction).align(crate::Align::Stretch).shrink(0.).show(ui, |ui| {
             let changed = checkbox(label, &mut state).disabled(items.is_empty()).show(ui).changed();

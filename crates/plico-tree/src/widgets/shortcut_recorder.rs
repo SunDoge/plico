@@ -69,18 +69,14 @@ impl<'a> ShortcutRecorder<'a> {
         disabled(value: bool);
         validate(check: &'a dyn Fn(Shortcut) -> Result<(), String>) => validate = Some(check);
     }
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) -> RecorderResponse {
         let old = *self.value;
         let prompt = ui.tr("record-shortcut", "Press shortcut").into_owned();
-        let trigger = choice_trigger(self.label, ui.theme().metrics)
-            .disabled(self.disabled)
-            .aria_value(old.map(Shortcut::label).unwrap_or_default());
+        let trigger = choice_trigger(self.label, ui.theme().metrics).disabled(self.disabled)
+            .aria_value(old.map_or_default(Shortcut::label));
         let (id, response) = ui.widget(trigger);
-        let owner = ui
-            .tree
-            .shortcut_capture
-            .as_ref()
-            .is_some_and(|c| c.owner == id);
+        let owner = ui.tree.shortcut_capture.as_ref().is_some_and(|c| c.owner == id);
         if self.disabled && owner {
             ui.tree.shortcut_capture = None;
         } else if response.clicked() && !self.disabled && !owner {
@@ -94,11 +90,7 @@ impl<'a> ShortcutRecorder<'a> {
         }
         let mut refused = None;
         if owner
-            && let Some(next) = ui
-                .tree
-                .shortcut_capture
-                .as_mut()
-                .and_then(|c| c.pending.take())
+            && let Some(next) = ui.tree.shortcut_capture.as_mut().and_then(|c| c.pending.take())
         {
             if let Some(s) = next
                 && old != next
@@ -123,16 +115,10 @@ impl<'a> ShortcutRecorder<'a> {
                 if capture.held.is_empty() {
                     prompt
                 } else {
-                    Shortcut::new("", capture.held)
-                        .label()
-                        .trim_end_matches('+')
-                        .to_owned()
+                    Shortcut::new("", capture.held).label().trim_end_matches('+').to_owned()
                 }
             }),
-            None => self
-                .value
-                .map(Shortcut::label)
-                .unwrap_or_else(|| ui.tr("shortcut-empty", "Record shortcut").into_owned()),
+            None => self.value.map_or_else(|| ui.tr("shortcut-empty", "Record shortcut").into_owned(), Shortcut::label),
         };
         ui.with_parent(id, |ui| text(caption).semantic_hidden().show(ui));
         RecorderResponse {
@@ -141,3 +127,5 @@ impl<'a> ShortcutRecorder<'a> {
         }
     }
 }
+
+leaf_component!(ShortcutRecorder<'_> => RecorderResponse);

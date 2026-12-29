@@ -1,5 +1,4 @@
-use plico_renderer::{SemanticNode, SemanticRole, SemanticToggleState};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Document {
@@ -16,9 +15,7 @@ impl TreeView for Document {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().gap(8.).show(ui, |ui| {
             toolbar().aria_label("Document").wrap(self.wraps).show(ui, |ui| {
-                if button("Save").show(ui).clicked() {
-                    self.saves += 1;
-                }
+                button("Save").on_click(|| self.saves += 1).show(ui);
                 spacer().show(ui);
                 row().group("Flags").gap(4.).show(ui, |ui| {
                     toggle_button("Keep pinned", &mut self.pinned).show(ui);
@@ -44,7 +41,7 @@ fn control(ui: &TreeTester<Document>, role: SemanticRole, label: &str) -> Option
 
 #[test]
 fn toolbar_overflow_preserves_identity_and_forwards_stateful_actions() {
-    let mut ui = TreeTester::with_viewport(Document::default(), Size::new(620., 300.));
+    let mut ui = TreeTester::with_viewport(Document::default(), (620., 300.));
     let pinned = control(&ui, SemanticRole::Button, "Keep pinned").unwrap();
     assert!(control(&ui, SemanticRole::Button, "More").is_none());
     ui.click("Save");
@@ -93,7 +90,7 @@ fn a_wrapping_toolbar_keeps_commands_inline() {
             wraps: true,
             ..Default::default()
         },
-        Size::new(166., 300.),
+        (166., 300.),
     );
     assert!(control(&ui, SemanticRole::Button, "More").is_none());
     assert!(control(&ui, SemanticRole::Button, "Keep pinned").is_some());
@@ -102,7 +99,7 @@ fn a_wrapping_toolbar_keeps_commands_inline() {
 
 #[test]
 fn overflow_menu_opens_a_hidden_trigger_menu_from_more_and_closes_on_resize() {
-    let mut ui = TreeTester::with_viewport(Document::default(), Size::new(166., 300.));
+    let mut ui = TreeTester::with_viewport(Document::default(), (166., 300.));
     assert!(control(&ui, SemanticRole::Button, "Format").is_none());
     let more = control(&ui, SemanticRole::Button, "More").unwrap();
     ui.click("More");
@@ -121,14 +118,14 @@ fn overflow_menu_opens_a_hidden_trigger_menu_from_more_and_closes_on_resize() {
     ui.click("Export PDF");
     assert_eq!(ui.view().exports, 1);
     assert!(!ui.view().menu);
-    assert_eq!(ui.semantics().focus, Some(more.id));
+    ui.assert_focused(more.id);
 
     ui.click("More");
     ui.click("Format");
     ui.resize(620, 300);
     assert!(!ui.view().menu);
     let trigger = control(&ui, SemanticRole::Button, "Format").unwrap();
-    assert_eq!(ui.semantics().focus, Some(trigger.id));
+    ui.assert_focused(trigger.id);
     assert!(control(&ui, SemanticRole::Menu, "Format").is_none());
 }
 
@@ -140,26 +137,21 @@ fn native_overflow_command_uses_the_visible_anchor_and_rejects_a_late_reply() {
         platform::{EffectPayload, EffectResult},
     };
 
-    #[derive(Default)]
-    struct Native {
-        picked: Option<String>,
-    }
-
-    impl TreeView for Native {
-        fn show(&mut self, ui: &mut Ui<'_>) {
+    let mut ui = TreeTester::render_with(
+        (165., 280.),
+        Default::default(),
+        |state: &mut Option<String>, ui| {
             toolbar().show(ui, |ui| {
                 button("A command with a longer name").show(ui);
                 let picked = native_menu_button("Export").show(ui, || {
                     vec![plico::ContextMenuCommand::new("pdf", "PDF").into()]
                 });
                 if picked.is_some() {
-                    self.picked = picked;
+                    *state = picked;
                 }
             });
-        }
-    }
-
-    let mut ui = TreeTester::with_viewport(Native::default(), Size::new(165., 280.));
+        },
+    );
     let snapshot = ui.semantics();
     let more = snapshot.expect_node(SemanticRole::Button, "More");
     let selected = |request: &plico_renderer::EffectRequest| {
@@ -176,14 +168,14 @@ fn native_overflow_command_uses_the_visible_anchor_and_rejects_a_late_reply() {
     assert_eq!(position.x, more.bounds[0].round() as i32);
     assert_eq!(position.y, more.bounds[3].round() as i32);
     ui.source.complete_effect(selected(&request));
-    assert_eq!(ui.view().picked.as_deref(), Some("pdf"));
+    assert_eq!(ui.view().model.as_deref(), Some("pdf"));
 
-    ui.view_mut().picked = None;
+    ui.view_mut().model = None;
     ui.frame();
     ui.click("More");
     ui.click("Export");
     let request = ui.source.take_effect().unwrap();
     ui.resize(620, 280);
     ui.source.complete_effect(selected(&request));
-    assert_eq!(ui.view().picked, None);
+    assert_eq!(ui.view().model, None);
 }

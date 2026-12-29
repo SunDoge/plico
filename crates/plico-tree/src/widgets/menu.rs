@@ -3,13 +3,12 @@
 mod native;
 pub(super) use native::{native_choice, native_items};
 
+use crate::{Align, BuilderExt, Color, FULL, LiquidGlass, NodeId, Ui};
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 use kurbo::{Point, Rect};
 use plico::{AttachmentPoint, Direction, Shortcut, SvgAsset, icons};
 use plico_renderer::{SemanticPopup, SemanticRole};
-
-use crate::{Align, Color, LiquidGlass, NodeId, Ui};
 
 use super::{AnchoredPopover, BoundIcon, anchored_popover, box_, column, popup::Portal, text};
 
@@ -28,6 +27,8 @@ enum Entry<'a, A> {
 
 /// A stable command identifier, presentation, and optionally a submenu.
 /// Identifiers are unique among siblings and independent of the displayed label.
+#[derive(plico::Defaults)]
+#[required(label, entry)]
 pub struct MenuItem<'a, A = &'a str> {
     label: &'a str,
     entry: Entry<'a, A>,
@@ -42,17 +43,7 @@ pub struct MenuItem<'a, A = &'a str> {
 
 impl<'a, A> MenuItem<'a, A> {
     fn item(label: &'a str, entry: Entry<'a, A>) -> Self {
-        Self {
-            label,
-            entry,
-            mark: None,
-            icon: None,
-            icon_color: None,
-            disabled: false,
-            destructive: false,
-            shortcut: None,
-            tooltip: None,
-        }
+        Self::with_defaults(label, entry)
     }
 
     pub fn new(action: A, label: &'a str) -> Self {
@@ -63,7 +54,7 @@ impl<'a, A> MenuItem<'a, A> {
         Self::item(
             label,
             Entry::Submenu(id, children, |direction| {
-                BoundIcon::new(if direction == Direction::Rtl {
+                BoundIcon::new(if direction.is_rtl() {
                     &icons::CHEVRON_LEFT
                 } else {
                     &icons::CHEVRON_RIGHT
@@ -98,8 +89,7 @@ pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
     Menu {
         row_height: None,
         popup: anchored_popover(label, open)
-            .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
-            .width(220.),
+            .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart),
     }
 }
 
@@ -110,15 +100,17 @@ impl<'a> Menu<'a> {
         self
     }
 
-    pub fn width(mut self, width: f32) -> Self {
-        self.popup = self.popup.width(width);
-        self
-    }
-
-    pub fn material(mut self, material: LiquidGlass) -> Self {
-        self.popup = self.popup.material(material);
-        self
-    }
+    plico::builder_setters! { via popup {
+        width(width: f32);
+        tooltip(text: impl Into<Cow<'a, str>>);
+        material(material: LiquidGlass);
+        /// Paint a preview while closed, without activating its commands.
+        preview(visible: bool);
+        focus_on_open(focus: bool);
+        /// Use a styled label or icon while preserving menu focus and popup semantics.
+        trigger(trigger: super::Button<'a>);
+        icon_trigger(asset: &SvgAsset);
+    } }
 
     /// Use a refractive panel that stretches from the trigger or morphs over it.
     pub fn glass(mut self) -> Self {
@@ -132,17 +124,6 @@ impl<'a> Menu<'a> {
         self
     }
 
-    /// Paint a preview while closed, without activating its commands.
-    pub fn preview(mut self, visible: bool) -> Self {
-        self.popup = self.popup.preview(visible);
-        self
-    }
-
-    pub fn focus_on_open(mut self, focus: bool) -> Self {
-        self.popup = self.popup.focus_on_open(focus);
-        self
-    }
-
     pub fn over_anchor(mut self, centered: bool) -> Self {
         if centered {
             self.popup = self
@@ -150,22 +131,6 @@ impl<'a> Menu<'a> {
                 .attachment(AttachmentPoint::Center, AttachmentPoint::Center)
                 .gap(0.);
         }
-        self
-    }
-
-    pub fn tooltip(mut self, text: impl Into<Cow<'a, str>>) -> Self {
-        self.popup = self.popup.tooltip(text);
-        self
-    }
-
-    /// Use a styled label or icon while preserving menu focus and popup semantics.
-    pub fn trigger(mut self, trigger: super::Button<'a>) -> Self {
-        self.popup = self.popup.trigger(trigger);
-        self
-    }
-
-    pub fn icon_trigger(mut self, asset: &SvgAsset) -> Self {
-        self.popup = self.popup.icon_trigger(asset);
         self
     }
 
@@ -191,7 +156,7 @@ impl<'a> Menu<'a> {
         content: Option<&mut dyn FnMut(&mut Ui)>,
     ) -> Option<A> {
         let layout = MenuLayout {
-            direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
+            direction: ui.direction(),
             width: self.popup.preferred_width(),
             glass: self.popup.has_glass_motion(),
             row_height: self.row_height,
@@ -304,8 +269,8 @@ pub(super) fn show_level<A: Copy + Hash>(
             for (i, item) in items.iter().enumerate() {
                 match item.entry {
                     Entry::Separator => {
-                        column().key(("separator", i)).named_semantics(SemanticRole::Separator, "").height(1.)
-                            .width_full().background(Color::Border).show(ui, |_| {});
+                        column().key(("separator", i)).named_semantics(SemanticRole::Separator, "").size(FULL, 1.)
+                            .background(Color::Border).show_empty(ui);
                     }
                     Entry::Command(id) | Entry::Submenu(id, ..) => {
                         let command = ui.keyed(id, |ui| {
@@ -349,30 +314,22 @@ fn show_item<A: Copy + Hash>(
     let old_open = level.submenu;
     let builder = super::option_rows::popup_row(item.label, theme.metrics).track_menu_hover().direction(direction)
         .gap(columns.space * 2.).shrink(0.).hover_background(Color::ControlHover)
-        .pressed_background(Color::ControlPressed).disabled(item.disabled);
-    let builder = if layout.glass { builder.height(40.).padding_y(0.).radius(18.) } else { builder };
-    let builder = if let Some(h) = layout.row_height { builder.min_height(h) } else { builder };
-    let builder = if highlighted {
-        builder.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
-    } else {
-        builder
-    };
+        .pressed_background(Color::ControlPressed).disabled(item.disabled)
+        .when(layout.glass, super::option_rows::glass_row)
+        .when_some(layout.row_height, |row, height| row.min_height(height)).when(highlighted, |row| {
+        row.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
+    });
+    let shortcut = item.shortcut.map(Shortcut::label);
     let builder = match item.mark {
         Some(Mark::Check(checked)) => builder.menu_check(checked.is_some()),
         Some(Mark::Radio(selected)) => builder.menu_radio(selected),
         None => builder.menu_item(),
-    };
-    let shortcut = item.shortcut.map(Shortcut::label);
-    let builder = if let Some(label) = shortcut.as_deref() { builder.aria_shortcut(label) } else { builder };
-    let builder = if let Some(tooltip) = item.tooltip { builder.tooltip(tooltip) } else { builder };
-    let builder = if is_submenu {
+    }.when_some(shortcut.as_deref(), |row, label| row.aria_shortcut(label))
+        .when_some(item.tooltip, |row, tooltip| row.tooltip(tooltip)).when(is_submenu, |row| {
         // The keyed row scope has exactly one content button; preserve its
         // expanded state across layout, input and rebuilds.
-        let expanded = ui.first_child().is_some_and(|id| Some(id) == old_open);
-        builder.submenu(expanded)
-    } else {
-        builder
-    };
+        row.submenu(ui.first_child().is_some_and(|id| Some(id) == old_open))
+    });
     let (anchor, response) = builder.show_children_id(ui, |ui| {
         if columns.marks {
             match item.mark {
@@ -380,13 +337,13 @@ fn show_item<A: Copy + Hash>(
                     glyph(ui, check, columns.slot, color);
                 }
                 Some(Mark::Radio(true)) => {
-                    box_().size(columns.slot, columns.slot).shrink(0.).align(Align::Center)
+                    box_().square(columns.slot).shrink(0.).align(Align::Center)
                         .justify(crate::Justify::Center).with(ui, |ui| {
-                            box_().size(columns.space, columns.space).radius(columns.space).background(color).show(ui);
+                            box_().square(columns.space).radius(columns.space).background(color).show(ui);
                         });
                 }
                 _ => {
-                    box_().size(columns.slot, columns.slot).shrink(0.).show(ui);
+                    box_().square(columns.slot).shrink(0.).show(ui);
                 }
             }
         }
@@ -395,7 +352,7 @@ fn show_item<A: Copy + Hash>(
                 glyph(ui, asset, columns.slot,
                     if item.disabled || highlighted { color } else { item.icon_color.unwrap_or(color) });
             } else {
-                box_().size(columns.slot, columns.slot).shrink(0.).show(ui);
+                box_().square(columns.slot).shrink(0.).show(ui);
             }
         }
         text(item.label).grow(1.).ellipsis(true).font_size(columns.font).color(color).semantic_hidden().show(ui);
@@ -422,9 +379,7 @@ fn show_item<A: Copy + Hash>(
     if response.clicked() && is_submenu {
         level.submenu = Some(anchor);
     }
-    if level.submenu != old_open {
-        ui.request_rebuild();
-    }
+    ui.request_rebuild_if(level.submenu != old_open);
     let children = match item.entry {
         Entry::Submenu(_, children, _) => children,
         Entry::Command(command) => return response.clicked().then_some(command),
@@ -463,7 +418,7 @@ pub(super) fn command_shortcuts<A: Copy>(items: &[MenuItem<'_, A>]) -> Vec<(Shor
 }
 
 fn glyph(ui: &mut Ui<'_>, asset: BoundIcon, size: f32, color: Color) {
-    box_().size(size, size).shrink(0.).with(ui, |ui| {
+    box_().square(size).shrink(0.).with(ui, |ui| {
         asset.show(ui, size, color);
     });
 }

@@ -1,6 +1,7 @@
 //! Adversarial inputs for declaration fast paths: changing styles/order/membership.
 use plico_tree::{Tree, prelude::*};
 use std::time::Instant;
+#[rustfmt::skip]
 fn show(ui: &mut Ui<'_>, mode: &str, phase: usize) {
     for slot in 0..1000u64 {
         let id = match mode {
@@ -9,22 +10,12 @@ fn show(ui: &mut Ui<'_>, mode: &str, phase: usize) {
             _ => slot,
         };
         let style = mode == "all_styles" && phase == 1;
-        row()
-            .key(id)
-            .opacity(if style { 0.5 } else { 1. })
-            .show(ui, |ui| {
-                for index in 0..2 {
-                    text("Stable text")
-                        .key(index)
-                        .font_size(if style { 18. } else { 14. })
-                        .color(if style {
-                            Color::Literal(0xff0000)
-                        } else {
-                            Color::Foreground
-                        })
-                        .show(ui);
-                }
-            });
+        row().key(id).opacity(if style { 0.5 } else { 1. }).show(ui, |ui| {
+            for index in 0..2 {
+                text("Stable text").key(index).font_size(if style { 18. } else { 14. })
+                    .color(if style { Color::Literal(0xff0000) } else { Color::Foreground }).show(ui);
+            }
+        });
     }
 }
 fn main() {

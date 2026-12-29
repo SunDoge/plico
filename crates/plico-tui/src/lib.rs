@@ -70,7 +70,7 @@ impl<'frame> Widgets<'frame> {
         let (id, slot) = region.show_id(ui, |_| {});
         FocusedWidget {
             id,
-            enabled: slot.response.enabled(),
+            enabled: slot.enabled(),
             widgets: self,
         }
     }

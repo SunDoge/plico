@@ -1,16 +1,11 @@
-#![cfg(all(feature = "system-text", target_os = "linux"))]
+#![cfg(linux_text)]
 
-use crate::key_events;
-use crate::render_fixture::{
-    render_against, render_full, render_incremental, render_on_white, renderer_pair,
-};
-use crate::scene_fixture::{clip_rect, fill_rgba};
-use kurbo::{Affine, Circle};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{
-    FrameSource, PaintCommand, Scene, TextContext, paragraph::request_from_paint, style::Paint,
-};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+
+use kurbo::Circle;
+use plico_renderer::FrameSource;
+use plico_renderer::style::Paint;
+use plico_renderer::testing::plain_paragraph;
 use std::sync::Arc;
 
 fn configured_text(renderer: &mut Renderer, scale: f64) -> TextContext {
@@ -22,29 +17,16 @@ fn configured_text(renderer: &mut Renderer, scale: f64) -> TextContext {
 #[plico_test::gpu]
 fn static_paragraph_reuses_preparation_when_its_clip_changes(mut renderer: Renderer) {
     let mut text = configured_text(&mut renderer, 1.);
-    let request = Arc::new(
-        request_from_paint(
-            &Paint {
-                text: Some("Clipped label".into()),
-                font_size: 20.,
-                ..Default::default()
-            },
-            None,
-        )
-        .unwrap(),
-    );
+    let request = Arc::new(plain_paragraph("Clipped label", 20., None));
     let scene = |width, y| {
         let mut scene = Scene::new();
-        clip_rect(&mut scene, [0., 0., width, 32.]);
-        scene.commands.push(PaintCommand::Paragraph {
-            request: request.clone(),
-            transform: Affine::translate((2., y)),
-        });
+        scene.clip_rect([0., 0., width, 32.]);
+        scene.draw_paragraph(request.clone(), Affine::translate((2., y)));
         scene.pop_layer();
         scene
     };
     let size = [160, 32];
-    let render = |renderer: &mut Renderer, scene: &Scene| render_full(renderer, scene, size);
+    let render = |renderer: &mut Renderer, scene: &Scene| renderer.render_full(scene, size);
     let full = render(&mut renderer, &scene(160., 2.));
     let stats = renderer.paragraph_cache_stats();
     let narrow = scene(40., 2.);
@@ -71,21 +53,10 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization(
     let text = configured_text(&mut renderer, 1.);
     let mut scene = Scene::new();
     scene.push_clip(&Circle::new((32., 32.), 16.));
-    let request = request_from_paint(
-        &Paint {
-            text: Some("WWWWWWWW".into()),
-            font_size: 24.,
-            ..Default::default()
-        },
-        None,
-    )
-    .unwrap();
-    scene.commands.push(PaintCommand::Paragraph {
-        request: Arc::new(request),
-        transform: Affine::translate((0., 16.)),
-    });
+    let request = plain_paragraph("WWWWWWWW", 24., None);
+    scene.draw_paragraph(Arc::new(request), Affine::translate((0., 16.)));
     scene.pop_layer();
-    let actual = render_incremental(&mut renderer, &scene, [96, 64]);
+    let actual = renderer.render_incremental(&scene, [96, 64]);
     assert!(actual.iter().any(|v| *v > 0));
     for y in 0..64 {
         for x in 0..96 {
@@ -98,7 +69,9 @@ fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization(
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() {
+fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi(
+    mut renderer: Renderer,
+) {
     use plico_renderer::{Modifiers, SemanticAction, SemanticRole, UiEvent};
     #[derive(Default)]
     struct Form {
@@ -109,7 +82,6 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
             plico_tree::widgets::text_input("Native input", &mut self.value).show(ui);
         }
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for scale in [1., 1.25, 2.] {
         let mut text = configured_text(&mut renderer, scale);
         let mut source =
@@ -118,77 +90,79 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         let size = [(320. * scale) as u32, (100. * scale) as u32];
-        render_on_white(&mut renderer, &scene, size, true);
+        renderer.render_on_white(&scene, size, true);
         let id = source
             .semantics()
             .expect_node(SemanticRole::TextInput, "Native input")
             .id;
         assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
         let value = "你好🙂 e\u{301} العربية";
-        assert!(source.handle_event(UiEvent::Paste(value.into())).handled);
+        source
+            .handle_event(UiEvent::Paste(value.into()))
+            .assert_handled();
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
-        let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+        let mut oracle = crate::render_fixture::fresh_renderer();
         oracle
             .configure_text(&mut TextContext::new(), scale)
             .unwrap();
-        let expected = render_on_white(&mut oracle, &scene, size, false);
-        let actual = render_on_white(&mut renderer, &scene, size, true);
-        assert_eq!(actual, expected, "input damage left stale pixels");
+        let expected = oracle.render_on_white(&scene, size, false);
+        let actual = renderer.render_on_white(&scene, size, true);
+        assert_pixels!(actual, expected, 0, "input damage left stale pixels");
         assert_eq!(source.view().value, value);
-        assert!(scene.flattened().commands.iter().any(|c|matches!(c,PaintCommand::Paragraph { request,.. } if request.text.as_ref()==value)),"committed input not painted");
+        plico_renderer::assert_draws!(
+            scene,
+            PaintCommand::Paragraph { request,.. }
+                if request.text.as_ref()==value,
+            "committed input not painted"
+        );
         assert!(text.take_native_paragraph_error().is_none());
         assert_eq!(text.cache_entries(), (0, 0), "input fell back to Parley");
-        assert!(
-            !scene
-                .flattened()
-                .commands
-                .iter()
-                .any(|c| matches!(c, PaintCommand::GlyphRun { .. }))
-        );
+        assert!(!scene.any_command(|c| matches!(c, PaintCommand::GlyphRun { .. })));
         let ime = source.ime_state().unwrap();
-        assert_eq!(ime.surrounding_cursor, value.len());
+        assert_eq!(ime.input.surrounding_cursor, value.len());
         assert!((ime.cursor_area[2] - ime.cursor_area[0] - 1. / scale).abs() < 0.001);
         let size = [(320. * scale) as u32, (100. * scale) as u32];
-        render_on_white(&mut renderer, &scene, size, true);
+        renderer.render_on_white(&scene, size, true);
         source.handle_event(UiEvent::ime_preedit("にほん", None));
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, value, "preedit became committed text");
-        assert!(scene.flattened().commands.iter().any(
-            |c| matches!(c,PaintCommand::Paragraph {request,..} if request.text.ends_with("にほん"))
-        ));
-        render_on_white(&mut renderer, &scene, size, true);
+        plico_renderer::assert_draws!(
+            scene,
+            PaintCommand::Paragraph {request,..}
+                if request.text.ends_with("にほん")
+        );
+        renderer.render_on_white(&scene, size, true);
         source.handle_event(UiEvent::ime_commit("日本"));
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
         assert_eq!(source.view().value, format!("{value}日本"));
-        let key = |value: &str| key_events::press(value, Modifiers::CONTROL);
+        let key = |value: &str| plico_renderer::testing::key_press(value, Modifiers::CONTROL);
         source.handle_event(key("a"));
         source.prepare_for_event(&mut text).unwrap();
         draw_frame(&mut source, &mut scene, &mut text, (320, 100), scale);
-        render_on_white(&mut renderer, &scene, size, true);
-        assert!(
-            matches!(source.handle_event(key("c")).clipboard,Some(plico_renderer::ClipboardRequest::Write(text)) if text==format!("{value}日本"))
+        renderer.render_on_white(&scene, size, true);
+        std::assert_matches!(
+            source.handle_event(key("c")).clipboard,
+            Some(plico_renderer::ClipboardRequest::Write(text)) if text == format!("{value}日本")
         );
     }
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn native_password_input_shapes_only_masked_presentation() {
+fn native_password_input_shapes_only_masked_presentation(mut renderer: Renderer) {
     use plico_renderer::{SemanticAction, SemanticRole, UiEvent};
     struct Form {
         buffer: plico::TextBuffer,
         reveal: bool,
     }
     impl plico_tree::TreeView for Form {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-            plico_tree::widgets::password_input("Password", &self.buffer)
-                .password_visible(self.reveal)
-                .show(ui);
+            plico_tree::widgets::password_input("Password", &self.buffer).password_visible(self.reveal).show(ui);
         }
     }
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = configured_text(&mut renderer, 1.);
     let mut source = plico_tree::TreeSource::with_clock(
         Form {
@@ -204,11 +178,9 @@ fn native_password_input_shapes_only_masked_presentation() {
         .expect_node(SemanticRole::TextInput, "Password")
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target: id }));
-    assert!(
-        source
-            .handle_event(UiEvent::Paste("private🙂value".into()))
-            .handled
-    );
+    source
+        .handle_event(UiEvent::Paste("private🙂value".into()))
+        .assert_handled();
     draw_frame(&mut source, &mut scene, &mut text, (320, 100), 1.);
     let flat = scene.flattened();
     let paragraphs: Vec<_> = flat
@@ -225,26 +197,33 @@ fn native_password_input_shapes_only_masked_presentation() {
             .iter()
             .all(|request| request.text.as_ref() == "•••••••••••••")
     );
-    assert_eq!(source.ime_state().unwrap().surrounding_text, "");
+    assert_eq!(source.ime_state().unwrap().input.surrounding_text, "");
     assert_eq!(text.cache_entries(), (0, 0));
-    let masked = render_on_white(&mut renderer, &scene, [320, 100], true);
+    let masked = renderer.render_on_white(&scene, [320, 100], true);
 
     source.update(|view| view.reveal = true);
     draw_frame(&mut source, &mut scene, &mut text, (320, 100), 1.);
-    assert!(scene.flattened().commands.iter().all(|command| {
-        !matches!(
+    assert!(!scene.any_command(|command| {
+        matches!(
             command,
             PaintCommand::Paragraph { .. } | PaintCommand::MovingParagraph { .. }
         )
     }));
-    assert!(source.ime_state().unwrap().surrounding_text.is_empty());
-    let revealed = render_on_white(&mut renderer, &scene, [320, 100], true);
+    assert!(
+        source
+            .ime_state()
+            .unwrap()
+            .input
+            .surrounding_text
+            .is_empty()
+    );
+    let revealed = renderer.render_on_white(&scene, [320, 100], true);
     assert_ne!(masked, revealed);
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
-    use plico_renderer::{Point, WheelDeltaMode};
+    use plico_renderer::Point;
     use std::time::Duration;
 
     use plico_tree::{NodeId, TreeSource, prelude::*};
@@ -256,14 +235,12 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
     }
 
     impl TreeView for ScrollPage {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
             scroll().size(280., 108.).gap(3.).show(ui, |ui| {
                 for id in 0..60_u64 {
-                    let label = text("abc S 中文 日本語 0123456789")
-                        .key(id)
-                        .font_size(14.)
-                        .show_id(ui);
+                    let label = text("abc S 中文 日本語 0123456789").key(id).font_size(14.).show_id(ui);
                     if id == 0 {
                         self.first = Some(label);
                     }
@@ -283,8 +260,8 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
         let mut scene = Scene::new();
         draw_frame(&mut source, &mut scene, &mut text, (320, 160), scale);
         let size = [(320. * scale) as u32, (160. * scale) as u32];
-        render_on_white(&mut renderer, &scene, size, true);
-        let position = Point { x: 20., y: 20. };
+        renderer.render_on_white(&scene, size, true);
+        let position = Point::new(20., 20.);
         let shows = source.view().shows;
         let first = source.view().first.unwrap();
         let initial_y = source.tree.rect_of(first).unwrap().y0;
@@ -293,23 +270,22 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
         for frame in 0..48 {
             if frame % 12 == 0 {
                 source.prepare_for_event(&mut text).unwrap();
-                assert!(
-                    source
-                        .handle_event(plico_renderer::UiEvent::scroll(
-                            position,
-                            [0., if frame % 24 == 0 { 96. } else { -96. }],
-                            WheelDeltaMode::Pixel,
-                        ))
-                        .handled
-                );
+                source
+                    .handle_event(plico_renderer::UiEvent::scroll_pixels(
+                        position,
+                        [0., if frame % 24 == 0 { 96. } else { -96. }],
+                    ))
+                    .assert_handled();
             }
             clock.advance(Duration::from_millis(16)).unwrap();
             draw_frame(&mut source, &mut scene, &mut text, (320, 160), scale);
             max_scroll = max_scroll.max(initial_y - source.tree.rect_of(first).unwrap().y0);
-            let expected = render_on_white(&mut oracle, &scene, size, false);
-            let actual = render_on_white(&mut renderer, &scene, size, true);
-            assert_eq!(
-                actual, expected,
+            let expected = oracle.render_on_white(&scene, size, false);
+            let actual = renderer.render_on_white(&scene, size, true);
+            assert_pixels!(
+                actual,
+                expected,
+                0,
                 "scroll damage mismatch: scale={scale} frame={frame}"
             );
             assert!(text.take_native_paragraph_error().is_none());
@@ -336,40 +312,18 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry(
     mut oracle: Renderer,
 ) {
     use plico_renderer::text::TextRun;
-    let paint = Paint {
-        text: Some("ABC 日本語 XYZ".into()),
-        font_size: 20.,
-        ..Paint::default()
-    };
-    let mut request = request_from_paint(&paint, None).unwrap();
+    let mut request = plain_paragraph("ABC 日本語 XYZ", 20., None);
     request.color = [0, 0, 0, 255];
     request.runs = vec![
+        TextRun::new(0..3, 20., [255, 0, 0, 255]),
         TextRun {
-            range: 0..3,
-            font_size: 20.,
-            font_weight: 400.,
-            font_italic: false,
-            line_height: None,
-            strikethrough: false,
-            color: [255, 0, 0, 255],
-        },
-        TextRun {
-            range: 4..13,
-            font_size: 28.,
             font_weight: 700.,
-            font_italic: false,
             line_height: Some((1.5, true)),
-            strikethrough: false,
-            color: [0, 255, 0, 255],
+            ..TextRun::new(4..13, 28., [0, 255, 0, 255])
         },
         TextRun {
-            range: 14..17,
-            font_size: 20.,
-            font_weight: 400.,
             font_italic: true,
-            line_height: None,
-            strikethrough: false,
-            color: [0, 0, 255, 128],
+            ..TextRun::new(14..17, 20., [0, 0, 255, 128])
         },
     ]
     .into();
@@ -400,14 +354,14 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry(
             assert_eq!(measured.metrics().width, original.metrics().width);
             assert_eq!(measured.metrics().height, original.metrics().height);
             let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request: Arc::new(current),
-                transform: Affine::scale(scale) * Affine::translate((8., 8.)),
-            });
+            scene.draw_paragraph(
+                Arc::new(current),
+                Affine::scale(scale) * Affine::translate((8., 8.)),
+            );
             let size = [(320. * scale) as u32, (100. * scale) as u32];
-            let expected = render_full(&mut oracle, &scene, size);
-            let actual = render_incremental(&mut renderer, &scene, size);
-            assert_eq!(actual, expected, "rich text damage at scale={scale}");
+            let expected = oracle.render_full(&scene, size);
+            let actual = renderer.render_incremental(&scene, size);
+            assert_pixels!(actual, expected, 0, "rich text damage at scale={scale}");
             let has = |channel: usize| {
                 actual
                     .as_chunks::<4>()
@@ -439,7 +393,9 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry(
 }
 
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
-fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
+fn application_font_registered_before_or_after_provider_survives_dpi_changes(
+    mut renderer: Renderer,
+) {
     use plico_renderer::text::FontAsset;
     let asset = FontAsset::from_static(include_bytes!(
         "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
@@ -451,7 +407,6 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
         font_size: 20.,
         ..Paint::default()
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut first_metrics = None;
     for before in [true, false] {
         let mut text = TextContext::new();
@@ -474,19 +429,16 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
                 first_metrics = Some(width);
             }
             let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request,
-                transform: Affine::scale(scale) * Affine::translate((8., 8.)),
-            });
+            scene.draw_paragraph(request, Affine::scale(scale) * Affine::translate((8., 8.)));
             let size = [(300. * scale) as u32, (80. * scale) as u32];
-            let full = render_full(&mut renderer, &scene, size);
-            let partial = render_incremental(&mut renderer, &scene, size);
+            let full = renderer.render_full(&scene, size);
+            let partial = renderer.render_incremental(&scene, size);
             assert_eq!(partial, full);
             let uploads = renderer.text_stats().uploaded_bytes;
             assert!(renderer.paragraph_cache_stats().layouts > 0);
             renderer.trim_text_cache();
             assert_eq!(renderer.paragraph_cache_stats().layouts, 0);
-            assert_eq!(renderer.paragraph_cache_stats().rust_payload_bytes, 0);
+            assert_eq!(renderer.paragraph_cache_stats().layout_bytes, 0);
             assert_eq!(renderer.paragraph_cache_stats().fonts, 1);
             assert_eq!(
                 renderer.paragraph_cache_stats().font_bytes,
@@ -496,7 +448,7 @@ fn application_font_registered_before_or_after_provider_survives_dpi_changes() {
             assert_eq!(renderer.text_stats().atlas_cpu_bytes, 0);
             assert_eq!(renderer.text_stats().atlas_gpu_bytes, 4);
             assert!(paragraph.caret_rect(1).is_some());
-            let restored = render_incremental(&mut renderer, &scene, size);
+            let restored = renderer.render_incremental(&scene, size);
             assert_eq!(restored, full, "trim broke a retained scene/font");
             assert!(renderer.text_stats().uploaded_bytes > uploads);
             assert!(partial.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
@@ -510,21 +462,18 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes(
     mut renderer: Renderer,
     mut oracle: Renderer,
 ) {
-    let paint = Paint {
-        text: Some("First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.".into()),
-        font_size: 18., ..Paint::default()
-    };
-    let base = request_from_paint(&paint, Some(130.)).unwrap();
+    let base = plain_paragraph(
+        "First paragraph with wrapping words 日本語.\n\nSecond paragraph with more content and 中文文字.\nThird paragraph.",
+        18.,
+        Some(130.),
+    );
     for scale in [1., 1.25, 2.] {
         let mut text = configured_text(&mut renderer, scale);
         let size = [(240. * scale) as u32, (260. * scale) as u32];
         let transform = Affine::scale(scale) * Affine::translate((8., 8.));
         let mut complete = Scene::new();
-        complete.commands.push(PaintCommand::Paragraph {
-            request: Arc::new(base.clone()),
-            transform,
-        });
-        let complete_pixels = render_full(&mut oracle, &complete, size);
+        complete.draw_paragraph(Arc::new(base.clone()), transform);
+        let complete_pixels = oracle.render_full(&complete, size);
         for limit in [1, 2, 3, 1, 0, 2] {
             let mut request = base.clone();
             request.max_lines = limit;
@@ -532,14 +481,13 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes(
             let paragraph = text.native_paragraph(Arc::new(request.clone())).unwrap();
             let height = paragraph.metrics().height;
             let mut scene = Scene::new();
-            scene.commands.push(PaintCommand::Paragraph {
-                request: Arc::new(request),
-                transform,
-            });
-            let expected = render_full(&mut oracle, &scene, size);
-            let actual = render_incremental(&mut renderer, &scene, size);
-            assert_eq!(
-                actual, expected,
+            scene.draw_paragraph(Arc::new(request), transform);
+            let expected = oracle.render_full(&scene, size);
+            let actual = renderer.render_incremental(&scene, size);
+            assert_pixels!(
+                actual,
+                expected,
+                0,
                 "line-limit damage: scale={scale}, limit={limit}"
             );
             let stride = size[0] as usize * 4;
@@ -566,17 +514,7 @@ fn clipped_native_lines_keep_full_layout_pixels_and_damage_when_limit_changes(
 #[plico_test::gpu("requires a working wgpu adapter and system fonts")]
 fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
     let (mut partial, mut full) = renderer_pair();
-    let request = Arc::new(
-        request_from_paint(
-            &Paint {
-                text: Some("Sss 中文 日本語".into()),
-                font_size: 15.,
-                ..Default::default()
-            },
-            None,
-        )
-        .unwrap(),
-    );
+    let request = Arc::new(plain_paragraph("Sss 中文 日本語", 15., None));
     let size = [360, 150];
     for scale in [1., 1.25, 1.5, 2.] {
         let mut text = configured_text(&mut partial, scale);
@@ -587,21 +525,23 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
             .enumerate()
         {
             let mut scene = Scene::new();
-            clip_rect(&mut scene, [12.25, 20.5, 310.75, 94.25]);
+            scene.clip_rect([12.25, 20.5, 310.75, 94.25]);
             // The penultimate frame removes the text; the last restores it.
             if frame != 8 {
-                scene.commands.push(PaintCommand::Paragraph {
-                    request: request.clone(),
-                    transform: Affine::new([scale, 0., 0., scale, 18. + offset, 31. + offset]),
-                });
+                scene.draw_paragraph(
+                    request.clone(),
+                    Affine::new([scale, 0., 0., scale, 18. + offset, 31. + offset]),
+                );
             }
             scene.pop_layer();
             // Replay must preserve painter order where translucent content overlaps text.
-            fill_rgba(&mut scene, [30, 90, 180, 90], [64., 15., 98., 110.]);
-            let expected = render_on_white(&mut full, &scene, size, false);
-            let actual = render_on_white(&mut partial, &scene, size, true);
-            assert_eq!(
-                actual, expected,
+            scene.fill_rgba([30, 90, 180, 90], [64., 15., 98., 110.]);
+            let expected = full.render_on_white(&scene, size, false);
+            let actual = partial.render_on_white(&scene, size, true);
+            assert_pixels!(
+                actual,
+                expected,
+                0,
                 "scale={scale}, frame={frame}, offset={offset}"
             );
             if frame > 0 && partial.scene_damage_coverage(size) < 1. {
@@ -617,7 +557,7 @@ fn fractional_text_damage_matches_full_replay_at_phase_and_clip_boundaries() {
 }
 
 #[plico_test::gpu]
-fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
+fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale(mut renderer: Renderer) {
     use plico_tree::{TreeSource, prelude::*};
     use std::time::Duration;
 
@@ -626,23 +566,18 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         shows: usize,
     }
     impl TreeView for MotionView {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
             let motion = Animation::tween(Duration::from_millis(200), Easing::Linear);
-            column()
-                .absolute(18., 9.)
-                .translate(0.3, 0.6)
-                .show(ui, |ui| {
-                    column()
-                        .translate(if self.moving { 17.5 } else { 0. }, 0.)
+            column().absolute(18., 9.).translate(0.3, 0.6).show(ui, |ui| {
+                column().translate(if self.moving { 17.5 } else { 0. }, 0.).show_animated(ui, motion, |ui| {
+                    column().translate(0., if self.moving { 21.25 } else { 0. })
                         .show_animated(ui, motion, |ui| {
-                            column()
-                                .translate(0., if self.moving { 21.25 } else { 0. })
-                                .show_animated(ui, motion, |ui| {
-                                    text("Resting glyph phase").show(ui);
-                                });
-                        });
+                        text("Resting glyph phase").show(ui);
+                    });
                 });
+            });
         }
     }
 
@@ -657,7 +592,6 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         },
         clock.clone(),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = configured_text(&mut renderer, scale);
     let mut scene = Scene::new();
     let sample = |source: &mut TreeSource<MotionView>,
@@ -665,15 +599,12 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
                   scene: &mut Scene,
                   text: &mut TextContext| {
         draw_frame(source, scene, text, logical, scale);
-        render_against(renderer, scene, device, [0., 0., 0., 1.])
+        renderer.render_against(scene, device, [0., 0., 0., 1.])
     };
 
     let original = sample(&mut source, &mut renderer, &mut scene, &mut text);
     let layout_origin = scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| {
+        .find_command_map(|command| {
             if let PaintCommand::Paragraph { request, transform } = command
                 && request.text.as_ref() == "Resting glyph phase"
             {
@@ -693,10 +624,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         clock.set(Duration::from_millis(ms)).unwrap();
         let pixels = sample(&mut source, &mut renderer, &mut scene, &mut text);
         let resting = scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| {
+            .find_command_map(|command| {
                 if let PaintCommand::MovingParagraph {
                     transform, offset, ..
                 } = command
@@ -727,10 +655,11 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
     clock.set(Duration::from_millis(400)).unwrap();
     let returned = sample(&mut source, &mut renderer, &mut scene, &mut text);
     assert!(!source.has_anim());
-    assert!(scene.flattened().commands.iter().any(|command| {
-        matches!(command, PaintCommand::Paragraph { request, .. }
-            if request.text.as_ref() == "Resting glyph phase")
-    }));
+    plico_renderer::assert_draws!(
+        scene,
+        PaintCommand::Paragraph { request, .. }
+        if request.text.as_ref() == "Resting glyph phase"
+    );
     assert_eq!(returned, original);
     assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
 }

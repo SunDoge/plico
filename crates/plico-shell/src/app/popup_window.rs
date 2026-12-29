@@ -1,7 +1,6 @@
 //! Window-backed command menu for hosts using the custom desktop presentation.
 use super::*;
-use crate::ContextMenuItem;
-use crate::effect::MenuMark;
+use crate::{ContextMenuItem, effect::MenuMark};
 use dpi::LogicalPosition;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::Color;
@@ -390,13 +389,7 @@ impl Menu {
             height - 0.5 / scale,
         )
         .to_rounded_rect(f64::from(PANEL_RADIUS));
-        scene.stroke(
-            &Stroke::new(1. / scale),
-            transform,
-            gray(border),
-            None,
-            &panel,
-        );
+        scene.stroke_transformed(&Stroke::new(1. / scale), transform, gray(border), &panel);
         let marks = has_mark_column(self.levels.last().unwrap());
         let mut bottom = f64::from(PAD);
         for row in self.visible_rows() {
@@ -469,7 +462,7 @@ impl Menu {
                 mark.line_to((inline(x + dx), center));
                 mark.line_to((inline(x), center + 4.));
             }
-            scene.stroke(&Stroke::new(1.5), transform, gray(ink), None, &mark);
+            scene.stroke_transformed(&Stroke::new(1.5), transform, gray(ink), &mark);
             let start = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
             let room = width - start - TEXT_INSET - if submenu { 20. } else { 0. };
 

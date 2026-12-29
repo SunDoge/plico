@@ -4,6 +4,10 @@ use kurbo::Rect;
 
 pub(crate) const MAX_GROUP_MEMBERS: usize = 16;
 
+pub(crate) fn region_bounds([x, y, width, height]: [u32; 4]) -> Rect {
+    Rect::new(x.into(), y.into(), (x + width).into(), (y + height).into())
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
     pub instance: usize,
@@ -63,13 +67,7 @@ impl Plan {
                     continue;
                 }
                 let earliest = *earliest.get_or_insert_with(|| {
-                    let [x, y, width, height] = b.region;
-                    let input = Rect::new(
-                        f64::from(x),
-                        f64::from(y),
-                        f64::from(x + width),
-                        f64::from(y + height),
-                    );
+                    let input = region_bounds(b.region);
                     // Cache bounds only within this capture's lookahead. Readers
                     // sharing a candidate need many of the same writes.
                     let count = b.instance - a.instance;
@@ -170,30 +168,23 @@ pub(crate) fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(instance: usize, region: [u32; 4]) -> Request {
+        Request {
+            instance,
+            region,
+            levels: 3,
+            gaussian: None,
+            snapshot: None,
+        }
+    }
+
     #[test]
     fn stages_ignore_unrelated_writes_but_split_dependent_or_different_size_inputs() {
         let requests = [
-            Request {
-                instance: 0,
-                region: [0, 0, 16, 16],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            },
-            Request {
-                instance: 2,
-                region: [24, 0, 16, 16],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            },
-            Request {
-                instance: 4,
-                region: [48, 0, 16, 16],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            },
+            request(0, [0, 0, 16, 16]),
+            request(2, [24, 0, 16, 16]),
+            request(4, [48, 0, 16, 16]),
         ];
         let writes = [
             Some(Rect::new(0., 0., 16., 16.)),
@@ -226,13 +217,7 @@ mod tests {
     #[test]
     fn batches_have_bounded_layers_and_payload() {
         let requests: Vec<_> = (0..40)
-            .map(|i| Request {
-                instance: i,
-                region: [i as u32 * 20, 0, 16, 16],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            })
+            .map(|i| request(i, [i as u32 * 20, 0, 16, 16]))
             .collect();
         let writes: Vec<_> = requests
             .iter()
@@ -256,33 +241,14 @@ mod tests {
         );
         assert_eq!(inspected.get(), 37);
         let huge = [
-            Request {
-                instance: 0,
-                region: [0, 0, 4096, 4096],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            },
-            Request {
-                instance: 1,
-                region: [5000, 0, 4096, 4096],
-                levels: 3,
-                gaussian: None,
-                snapshot: None,
-            },
+            request(0, [0, 0, 4096, 4096]),
+            request(1, [5000, 0, 4096, 4096]),
         ];
         assert!(Plan::new(&huge, |_| None).groups.is_empty());
     }
 
     #[test]
     fn samples_writes_only_between_compatible_nearby_readers() {
-        let request = |instance, region| Request {
-            instance,
-            region,
-            levels: 3,
-            gaussian: None,
-            snapshot: None,
-        };
         let first = request(4096, [0, 0, 16, 16]);
         let second = request(4100, [32, 0, 16, 16]);
         let incompatible = request(4101, [64, 0, 20, 20]);

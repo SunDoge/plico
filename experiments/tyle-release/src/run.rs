@@ -7,10 +7,7 @@ impl TreeView for State {
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(12.).gap(4.).show(ui, |ui| {
-            if button("Next").show(ui).clicked() {
-                self.count += 1;
-                ui.request_rebuild();
-            }
+            button("Next").on_click(|| self.count += 1).show(ui);
             for i in 0..self.rows {
                 text(format!("Item {i} · {}", self.count)).key(i).show(ui);
             }
@@ -42,9 +39,7 @@ fn create(rows: i64) -> View {
 pub fn main() {
     plico_desktop::run_source(
         TreeSource::new(create(32)),
-        plico_desktop::WindowOptions::new()
-            .title("List")
-            .initial_inner_size(800, 600),
+        plico_desktop::WindowOptions::titled("List", 800, 600),
     )
     .unwrap();
 }
@@ -52,8 +47,7 @@ pub fn main() {
 #[cfg(feature = "bench")]
 pub fn main() {
     use plico_tree::TreeTester;
-    use std::hint::black_box;
-    use std::time::Instant;
+    use std::{hint::black_box, time::Instant};
     fn report(rows: i64, stage: &str, mut samples: Vec<u128>) {
         samples.sort_unstable();
         println!(
@@ -89,8 +83,7 @@ pub fn main() {
             let click = start.elapsed().as_nanos();
             assert!(t.has_text(&format!("Item {} · {i}", rows - 1)));
             let start = Instant::now();
-            t.source.update(|_| {});
-            t.frame();
+            t.update(|_| {});
             let rebuild = start.elapsed().as_nanos();
             if i > 30 {
                 clicks.push(click);

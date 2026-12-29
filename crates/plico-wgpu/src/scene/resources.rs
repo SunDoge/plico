@@ -1,4 +1,6 @@
 use super::PreparedScene;
+#[cfg(test)]
+use crate::render_fixture::SceneFixture;
 use plico_renderer::ShaderEffect;
 use rustc_hash::FxHashSet;
 use std::{
@@ -89,7 +91,7 @@ mod tests {
     use crate::{Draw, Renderer};
     use kurbo::{Affine, Circle, Rect, Shape};
     use peniko::ImageBrush;
-    use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+    use plico_renderer::{Scene, ShaderEffectId};
     use std::collections::HashMap;
 
     #[plico_test::gpu]
@@ -100,29 +102,29 @@ mod tests {
         for i in 0..160 {
             let x = f64::from(i % 16) * 2.5 + 4.;
             let y = f64::from(i / 16) * 4. + 4.;
-            run.fill_shape(peniko::Color::WHITE, &Rect::new(x, y, x + 2., y + 4.));
+            run.fill_rect(peniko::Color::WHITE, [x, y, x + 2., y + 4.]);
             run.draw_image((&image).into(), Affine::translate((x, y)));
         }
         run.pop_layer();
 
         let id = ShaderEffectId::new();
-        let mut text = TextContext::new();
-        let mut paint = plico_renderer::widget::PaintContext::new(32., 32., 1., &mut text);
-        paint.draw_shader_effect(
+
+        let effect = ShaderEffect::new(
             id,
-            ShaderEffectSource::new("fn plico_effect(uv: vec2f) -> vec4f { return vec4f(1.); }")
-                .unwrap(),
+            crate::render_fixture::effect_shader("return vec4f(1.);"),
+            [32., 32.],
+            1.,
             0.,
             [].into(),
         );
-        let effect = paint.finish();
+        let effect = Scene::from(effect);
         let mut scene = Scene::new();
         scene.append_cached_scene(run.clone(), Affine::IDENTITY);
         scene.push_clipped_layer(0.5, &Rect::new(0., 0., 64., 64.));
         scene.draw_image((&image).into(), Affine::scale(32.));
-        scene.append_scene(effect.clone(), Affine::IDENTITY);
+        scene.append(effect.clone());
         scene.pop_layer();
-        scene.append_scene(effect, Affine::IDENTITY);
+        scene.append(effect);
         scene.append_cached_scene(run, Affine::IDENTITY);
         scene.fill_shape(
             peniko::Color::WHITE,

@@ -2,16 +2,10 @@
 
 mod grid;
 
-use std::rc::Rc;
-
+use crate::widget::prelude::*;
 use plico::{CalendarDate, CalendarMode, CalendarState, Direction, Localizer, WeekStart};
-use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
 
 use super::{Flex, FlexWidget, column};
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, Length, NodeId, PaintCx,
-    Scene, Size, Ui, Widget, WidgetSpec,
-};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct CalendarResponse {
@@ -22,6 +16,8 @@ pub struct CalendarResponse {
 }
 
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(state)]
 pub struct Calendar<'a> {
     state: &'a mut CalendarState,
     localizer: Option<&'a dyn Localizer>,
@@ -34,16 +30,7 @@ pub struct Calendar<'a> {
 }
 
 pub fn calendar(state: &mut CalendarState) -> Calendar<'_> {
-    Calendar {
-        state,
-        localizer: None,
-        week_start: None,
-        today: None,
-        browse: false,
-        focus: false,
-        reset_cursor: false,
-        day_size: None,
-    }
+    Calendar::with_defaults(state)
 }
 
 /// Calendar grid width before any surface padding.
@@ -94,12 +81,12 @@ impl<'a> Calendar<'a> {
     }
 
     fn declare(self, ui: &mut Ui<'_>, cursor: &mut Cursor) -> CalendarResponse {
-        let inherited = ui.env::<Rc<dyn Localizer>>().cloned();
+        let inherited = ui.inherited_localizer();
         let locale = self
             .localizer
             .or(inherited.as_deref())
             .unwrap_or_else(|| plico::english());
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let week_start = self.week_start.unwrap_or_else(|| locale.week_start());
         let state = self.state;
         if state.mode() == CalendarMode::Single
@@ -181,9 +168,7 @@ impl<'a> Calendar<'a> {
             ui.tree.mark_dirty(id, DirtyFlags::ACCESS);
         }
         cursor.displayed = *state;
-        if *state != before || picked {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(*state != before || picked);
         CalendarResponse {
             day_selected: picked,
             changed: state.selected() != before.selected()
@@ -191,6 +176,8 @@ impl<'a> Calendar<'a> {
         }
     }
 }
+
+leaf_component!(Calendar<'_> => CalendarResponse);
 
 fn navigate(
     state: &mut CalendarState,
@@ -220,7 +207,7 @@ enum Move {
 
 impl Move {
     fn apply(self, day: CalendarDate, direction: Direction) -> Option<CalendarDate> {
-        let next = if direction == Direction::Rtl { -1 } else { 1 };
+        let next = if direction.is_rtl() { -1 } else { 1 };
         match self {
             Self::Left => day.checked_add_days(-next),
             Self::Right => day.checked_add_days(next),
@@ -247,17 +234,7 @@ struct Table {
 }
 
 impl Widget for Table {
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.layout.layout(cx, constraints)
-    }
-
-    fn taffy_style(&self) -> taffy::Style {
-        self.layout.taffy_style()
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.layout.paint(cx, scene);
-    }
+    crate::widget::delegate_widget!(layout: layout, taffy_style, paint);
 
     crate::widget::capabilities!(focusable = true, interactive = true);
 
@@ -288,8 +265,7 @@ impl Widget for Table {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Table;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Table, &self.label);
         node.active_descendant = self.active.map(NodeId::raw);
         node.states.focusable_collection = true;
     }
@@ -318,7 +294,7 @@ impl WidgetSpec for TableSpec {
 
     fn update(self, widget: &mut Table) -> (DirtyFlags, Self::Response) {
         let (mut dirty, _) = self.layout.update(&mut widget.layout);
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, ACCESS => label);
         (dirty, widget.action.take())
     }
 }

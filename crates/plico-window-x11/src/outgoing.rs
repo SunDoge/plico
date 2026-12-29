@@ -14,6 +14,8 @@ struct Target {
     version: u32,
     accepted: Option<DropAction>,
 }
+#[derive(plico_renderer::Defaults)]
+#[required(source, request, formats)]
 pub(super) struct Outgoing {
     source: Window,
     request: NativeDragRequest,
@@ -237,15 +239,7 @@ impl X11Loop {
             let _ = c.change_property32(PropMode::REPLACE, source, name, AtomEnum::ATOM, &data);
         }
         let _ = c.set_selection_owner(source, a.XdndSelection, 0u32);
-        let mut drag = Outgoing {
-            source,
-            request,
-            formats,
-            target: None,
-            deadline: None,
-            pending: None,
-            sent: false,
-        };
+        let mut drag = Outgoing::with_defaults(source, request, formats);
         let [x, y] = w.pointer;
         drag.motion(
             c,

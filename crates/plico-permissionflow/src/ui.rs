@@ -28,9 +28,8 @@ pub fn permission_list(ui: &mut Ui<'_>, rows: &[PermissionRow]) -> Option<Action
             ).color(Color::Muted).show(ui);
         });
         if rows.is_empty() {
-            column().grow(1.).justify(Justify::Center).align(Align::Center).show(ui, |ui| {
-                text("This system keeps none of these permissions for apps.").color(Color::Muted).show(ui);
-            });
+            column().grow(1.).center().child(
+                text("This system keeps none of these permissions for apps.").color(Color::Muted)).show(ui);
         } else {
             scroll().grow(1.).min_height(0.).show(ui, |ui| {
                 column().width_full().padding_x(16.).padding_bottom(16.).gap(8.).show(ui, |ui| {
@@ -39,8 +38,8 @@ pub fn permission_list(ui: &mut Ui<'_>, rows: &[PermissionRow]) -> Option<Action
                         let title = p.title_in(ui.localizer().locale());
                         let radius = f32::from(ui.theme().metrics.radius);
                         let disabled = item.busy || item.status == Status::Granted;
-                        row().key(p.id()).width_full().gap(12.).padding_x(12.).padding_y(10.).align(Align::Center)
-                            .radius(radius).background(Color::Surface).border(1., Color::Border).show(ui, |ui| {
+                        control_row(12.).key(p.id()).width_full().padding([10., 12.]).radius(radius)
+                            .background(Color::Surface).border(1., Color::Border).show(ui, |ui| {
                                 column().min_width(0.).grow(1.).gap(2.).show(ui, |ui| {
                                     text(title).weight(700).show(ui);
                                     let status =
@@ -54,16 +53,10 @@ pub fn permission_list(ui: &mut Ui<'_>, rows: &[PermissionRow]) -> Option<Action
                                     };
                                     text(status).font_size(12.).color(color).show(ui);
                                 });
-                                if button("Request").aria_label(format!("Request {title}")).disabled(disabled)
-                                    .show(ui).clicked()
-                                {
-                                    action = Some(Action::Request(p));
-                                }
-                                if button("Guide").primary().aria_label(format!("Guide to {title}"))
-                                    .disabled(disabled).show(ui).clicked()
-                                {
-                                    action = Some(Action::Guide(p));
-                                }
+                                button("Request").aria_label(format!("Request {title}")).disabled(disabled)
+                                    .on_click(|| action = Some(Action::Request(p))).show(ui);
+                                button("Guide").primary().aria_label(format!("Guide to {title}")).disabled(disabled)
+                                    .on_click(|| action = Some(Action::Guide(p))).show(ui);
                             });
                     }
                 });

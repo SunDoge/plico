@@ -6,7 +6,6 @@ fn native_clipboard_round_trips_named_formats_with_standard_fallbacks() {
     let mut writer = App::new(Box::new(EffectRecordingSource(Arc::default())));
     let mut reader = App::new(Box::new(EffectRecordingSource(Arc::default())));
     let content = crate::ClipboardContent {
-        text: Some("hello 日本".into()),
         html: Some("<b>hello 日本</b>".into()),
         formats: [
             ("text/markdown".into(), "**hello 日本**".as_bytes().to_vec()),
@@ -16,7 +15,7 @@ fn native_clipboard_round_trips_named_formats_with_standard_fallbacks() {
             ),
         ]
         .into(),
-        ..Default::default()
+        ..crate::ClipboardContent::text("hello 日本")
     };
     let requested = content.formats.keys().cloned().collect::<Vec<_>>();
     assert_eq!(
@@ -85,14 +84,14 @@ fn x11_clear_only_relinquishes_this_process_selection() {
     };
     let wait_for_replacement = |old| {
         // The xclip parent can exit before the X server processes its child's request.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
         loop {
             let current = owner();
             if current != x11rb::NONE && current != old {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "external clipboard did not take ownership"
             );
             std::thread::yield_now();
@@ -113,9 +112,8 @@ fn x11_clear_only_relinquishes_this_process_selection() {
     assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
 
     let rich = crate::ClipboardContent {
-        text: Some("fallback".into()),
         formats: [("text/markdown".into(), b"**rich**".to_vec())].into(),
-        ..Default::default()
+        ..crate::ClipboardContent::text("fallback")
     };
     assert_eq!(app.write_clipboard_content(rich), crate::EffectResult::Unit);
     assert_eq!(app.read_clipboard_text().as_deref(), Some("fallback"));
@@ -147,13 +145,13 @@ fn x11_clear_only_relinquishes_this_process_selection() {
 fn x11_clear_requires_verifiable_ownership() {
     let mut app = App::new(Box::new(EffectRecordingSource(Arc::default())));
     app.clipboard_mut().unwrap().set_text("preserved").unwrap();
-    assert!(matches!(
+    std::assert_matches!(
         app.clear_owned_clipboard(),
         crate::EffectResult::Error {
             code: crate::EffectErrorCode::Unsupported,
             ..
         }
-    ));
+    );
     assert_eq!(app.read_clipboard_text().as_deref(), Some("preserved"));
 }
 
@@ -171,10 +169,7 @@ fn windows_clear_only_relinquishes_this_process_selection() {
     if std::env::var_os("PlicoClipboardTestChild").is_some() {
         let mut line = String::new();
         std::io::stdin().read_line(&mut line).unwrap();
-        let result = app.write_clipboard_content(crate::ClipboardContent {
-            text: Some("same".into()),
-            ..Default::default()
-        });
+        let result = app.write_clipboard_content(crate::ClipboardContent::text("same"));
         assert_eq!(result, crate::EffectResult::Unit);
         println!("selection-ready");
         std::io::stdout().flush().unwrap();
@@ -182,10 +177,9 @@ fn windows_clear_only_relinquishes_this_process_selection() {
         return;
     }
     let rich = crate::ClipboardContent {
-        text: Some("word".into()),
         html: Some("<b>word</b>".into()),
         formats: [("text/markdown".into(), b"**word**".to_vec())].into(),
-        ..Default::default()
+        ..crate::ClipboardContent::text("word")
     };
     assert_eq!(
         app.write_clipboard_content(rich.clone()),
@@ -202,14 +196,11 @@ fn windows_clear_only_relinquishes_this_process_selection() {
             files: vec![r"C:\Plico test\日本.zip".into()],
             ..Default::default()
         },
-        crate::ClipboardContent {
-            image: Some(crate::ClipboardImage {
-                width: 2,
-                height: 1,
-                rgba: vec![23, 2, 3, 255, 4, 5, 6, 128],
-            }),
-            ..Default::default()
-        },
+        crate::ClipboardContent::image(crate::ClipboardImage {
+            width: 2,
+            height: 1,
+            rgba: vec![23, 2, 3, 255, 4, 5, 6, 128],
+        }),
     ] {
         assert_eq!(
             app.write_clipboard_content(data.clone()),

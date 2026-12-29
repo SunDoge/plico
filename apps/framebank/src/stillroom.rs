@@ -20,11 +20,7 @@ const MUTED: Color = Color::Literal(0xb1bece);
 const HEADER: f32 = 62.;
 const RADIUS: f32 = 15.;
 // Magic Move's spring from MyGO Gallery. See apps/stillroom/README.md.
-const TILE_FLIGHT: SpringOptions = SpringOptions {
-    duration: Duration::from_millis(450),
-    bounce: 0.12,
-    ..SpringOptions::SMOOTH
-};
+const TILE_FLIGHT: SpringOptions = SpringOptions::perceptual(Duration::from_millis(450), 0.12);
 const RETURN_FLIGHT: SpringOptions = SpringOptions {
     duration: Duration::from_millis(330),
     bounce: 0.,
@@ -99,22 +95,22 @@ impl PreviewState {
 impl Library {
     #[rustfmt::skip]
     #[component]
-    pub(super) fn draw_stillroom(&mut self, ui: &mut Ui<'_>) {
+    pub(super) fn show_stillroom(&mut self, ui: &mut Ui<'_>) {
         let width = ui.viewport_width();
         column().size_full().background(BASE).clip(true).show(ui, |ui| {
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|a| a.id == id)).cloned() {
-                component_view(|ui| self.stillroom_preview(ui, &asset, width)).show(ui);
+                self.show_stillroom_preview(ui, &asset, width);
             } else {
-                component_view(|ui| self.stillroom_header(ui)).show(ui);
-                component_view(|ui| self.stillroom_wall(ui, width)).show(ui);
+                self.show_stillroom_header(ui);
+                self.show_stillroom_wall(ui, width);
             }
         });
     }
 
     #[rustfmt::skip]
     #[plico_tree::component]
-    fn stillroom_header(&mut self, ui: &mut Ui<'_>) {
-        row().width_full().height(HEADER).padding_x(20.).gap(12.).align(Align::Center).shrink(0.).show(ui, |ui| {
+    fn show_stillroom_header(&mut self, ui: &mut Ui<'_>) {
+        control_row(12.).size(FULL, HEADER).padding_x(20.).shrink(0.).show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.82), 0., 1.);
             text("Stillroom").font_size(20.).weight(700).color(TEXT).show(ui);
             for filter in [Filter::All, Filter::Photo, Filter::Video, Filter::Favorites] {
@@ -127,37 +123,34 @@ impl Library {
             spacer().show(ui);
             search_field("Search Stillroom", &mut self.query).placeholder("Filter wall…").width(220.)
                 .request_focus(std::mem::take(&mut self.search_focus)).show(ui);
-            if button("Import").icon(&PLUS).primary().disabled(self.importing).show(ui).clicked() {
-                self.effects.push_back(Effect::Import);
-            }
+            button("Import").icon(&PLUS).primary().disabled(self.importing)
+                .on_click(|| self.effects.push_back(Effect::Import)).show(ui);
         });
     }
 
     #[rustfmt::skip]
     #[component]
-    fn stillroom_preview(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
+    fn show_stillroom_preview(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
         let inspector_width = if width >= 1080. { 284. } else { 236. };
-        row().height(0.).grow(1.).width_full().padding(14.).gap(14.).align(Align::Stretch).show(ui, |ui| {
-            column().width(0.).min_width(0.).height_full().grow(1.).gap(10.).show(ui, |ui| {
-                component_view(|ui| self.stillroom_toolbar(ui, asset)).show(ui);
-                component_view(|ui| self.stillroom_picture(ui, asset)).show(ui);
+        row().flex_height().width_full().padding(14.).gap(14.).align(Align::Stretch).show(ui, |ui| {
+            column().flex_width().min_width(0.).height_full().gap(10.).show(ui, |ui| {
+                self.show_stillroom_toolbar(ui, asset);
+                self.show_stillroom_picture(ui, asset);
                 if asset.kind == Kind::Video {
-                    component_view(|ui| self.video_controls(ui, asset)).show(ui);
+                    self.show_video_controls(ui, asset);
                 }
-                component_view(|ui| {
-                    self.stillroom_strip(ui, asset.id, width - inspector_width - 42.)
-                }).show(ui);
+                self.show_stillroom_strip(ui, asset.id, width - inspector_width - 42.);
             });
-            component_view(|ui| self.stillroom_inspector(ui, asset, inspector_width)).show(ui);
+            self.show_stillroom_inspector(ui, asset, inspector_width);
         });
     }
 
     #[rustfmt::skip]
     #[component]
-    fn stillroom_toolbar(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
-        row().height(48.).width_full().shrink(0.).padding_x(14.).gap(8.).align(Align::Center).show(ui, |ui| {
+    fn show_stillroom_toolbar(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
+        control_row(8.).size(FULL, 48.).shrink(0.).padding_x(14.).show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.72), 24., 0.);
-            if component_view(|ui| icon_button(ui, "Back to library", &ARROW_LEFT, false)).show(ui) {
+            if icon_button(ui, "Back to library", &ARROW_LEFT, false) {
                 self.back();
                 ui.request_rebuild();
             }
@@ -173,24 +166,18 @@ impl Library {
                 self.stillroom.toggle_immersive();
                 ui.request_rebuild();
             }
-            if component_view(|ui| {
-                icon_button(ui, "Open original file", &EXTERNAL_LINK,
-                    asset.path.is_none() && asset.kind == Kind::Photo)
-            }).show(ui)
-            {
+            if icon_button(ui, "Open original file", &EXTERNAL_LINK,
+                asset.path.is_none() && asset.kind == Kind::Photo) {
                 self.effects.push_back(Effect::Open(asset.path.clone().unwrap_or_default()));
             }
-            if component_view(|ui| {
-                icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false)
-            }).show(ui)
-            {
+            if icon_button(ui, if asset.favorite { "Remove favorite" } else { "Add favorite" }, &STAR, false) {
                 self.favorite(asset.id);
             }
         });
     }
 
     #[rustfmt::skip]
-    fn stillroom_picture(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
+    fn show_stillroom_picture(&mut self, ui: &mut Ui<'_>, asset: &Asset) {
         let (w, h) = asset.dimensions;
         let ratio = w.max(1) as f32 / h.max(1) as f32;
         if asset.kind == Kind::Video {
@@ -207,13 +194,13 @@ impl Library {
         }
         let mut toggle = false;
         let draw = |ui: &mut Ui<'_>, fill: bool| {
-            button_base("Toggle immersive zoom").size_full().radius(RADIUS).show_children(ui, |ui| {
+            button_base("Toggle immersive zoom").size_full().radius(RADIUS).child(
                 image(&asset.poster).size_full().cover(fill).radius(RADIUS).shared_element(&self.stillroom.picture)
-                    .content_transition().show(ui);
-            }).clicked()
+                    .content_transition(),
+            ).show(ui).clicked()
         };
         if self.stillroom.immersive {
-            column().width_full().height(0.).grow(1.).show(ui, |ui| toggle = draw(ui, true));
+            column().width_full().flex_height().show(ui, |ui| toggle = draw(ui, true));
         } else {
             toggle = aspect_fit(ratio).show(ui, |ui| draw(ui, false));
         }
@@ -225,36 +212,26 @@ impl Library {
 
     #[rustfmt::skip]
     #[component]
-    fn stillroom_strip(&mut self, ui: &mut Ui<'_>, active: u64, width: f32) {
+    fn show_stillroom_strip(&mut self, ui: &mut Ui<'_>, active: u64, width: f32) {
         let mut target = None;
         let mut advance = None;
         let assets = self.filtered();
         let limit = ((width - 110.) / 59.).floor().max(1.) as usize;
         let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
         let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
-        row().height(50.).width_full().shrink(0.).padding_x(6.).gap(4.).center().show(ui, |ui| {
+        row().size(FULL, 50.).shrink(0.).padding_x(6.).gap(4.).center().show(ui, |ui| {
             let _ = glass_surface(ui, glass(0.75), RADIUS, 1.);
-            if component_view(|ui| {
-                icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0)
-            }).show(ui)
-            {
+            if icon_button(ui, "Previous asset", &CHEVRON_LEFT, position == 0) {
                 advance = Some(false);
             }
             for asset in assets.iter().skip(start).take(limit) {
                 let selected = asset.id == active;
-                if button_base(asset.title.as_str()).key(asset.id).selected(selected).width(55.).height(39.)
-                    .shrink(0.).radius(8.).clip(true)
-                    .border(2., if selected { Color::Accent } else { LINE }).show_children(ui, |ui| {
-                        image(&asset.thumbnail).size_full().cover(true).show(ui)
-                    }).clicked()
-                {
-                    target = Some(asset.id);
-                }
+                button_base(asset.title.as_str()).key(asset.id).selected(selected).size(55., 39.).shrink(0.)
+                    .radius(8.).clip(true).border(2., if selected { Color::Accent } else { LINE })
+                    .child(image(&asset.thumbnail).size_full().cover(true)).on_click(|| target = Some(asset.id))
+                    .show(ui);
             }
-            if component_view(|ui| {
-                icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len())
-            }).show(ui)
-            {
+            if icon_button(ui, "Next asset", &CHEVRON_RIGHT, position + 1 >= assets.len()) {
                 advance = Some(true);
             }
         });

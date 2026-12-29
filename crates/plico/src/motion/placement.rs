@@ -62,24 +62,16 @@ impl PinnedRect {
         })
     }
 
-    /// Logical origin at rest in the containing block.
-    pub fn layout_origin(self) -> [f32; 2] {
-        self.origin
-    }
-
-    /// Translation after centering the paint scale on the resting box.
-    pub fn translation(self) -> [f32; 2] {
-        self.translation
-    }
-
-    /// Layout size before applying the paint transform.
-    pub fn layout_size(self) -> [f32; 2] {
-        self.size
-    }
-
-    /// Uniform paint scale, also useful for keeping a radius fixed on screen.
-    pub fn scale(self) -> f32 {
-        self.scale
+    crate::field_getters! {
+        (self);
+        /// Logical origin at rest in the containing block.
+        layout_origin: [f32; 2] => self.origin,
+        /// Translation after centering the paint scale on the resting box.
+        translation: [f32; 2],
+        /// Layout size before applying the paint transform.
+        layout_size: [f32; 2] => self.size,
+        /// Uniform paint scale, also useful for keeping a radius fixed on screen.
+        scale: f32,
     }
 
     /// Map a sampled rectangle from the containing block into this node's

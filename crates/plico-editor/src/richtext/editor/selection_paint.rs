@@ -138,7 +138,7 @@ mod tests {
     use parley::{
         Alignment, AlignmentOptions, InlineBox, InlineBoxKind, StyleProperty, VerticalAlign,
     };
-    use plico_renderer::TextContext;
+    use plico_renderer::{TextContext, text::ParagraphRequest};
 
     #[test]
     fn viewport_selection_matches_full_parley_geometry() {
@@ -195,20 +195,11 @@ mod tests {
     fn indexed_viewport_geometry_keeps_all_visible_rectangles_in_a_long_selection() {
         let text = "Plico café עברית العربية 漢字 🙂 ".repeat(2_500);
         let mut context = TextContext::new();
-        let layout = plico_renderer::text::layout_text_styled_with_spacing(
-            &mut context,
-            text.clone().into(),
-            13.,
-            400.,
-            false,
-            0.,
-            None,
-            plico_renderer::style::TextAlign::Start,
-            [255; 4],
-            std::sync::Arc::from([]),
-            None,
-            Some(432.),
-        );
+        let layout = context.layout_portable(ParagraphRequest {
+            color: [255; 4],
+            width: Some(432.),
+            ..context.text_request(text.clone().into(), 13.)
+        });
         let unindexed = SelectionLines::default();
         let indexed = SelectionLines::new(&layout);
         for step in [0, 29, 59, 119] {

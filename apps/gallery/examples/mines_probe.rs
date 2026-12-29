@@ -1,7 +1,7 @@
 //! Real host animation work; virtual time excludes vsync and scheduling noise.
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico::VirtualClock;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext, testing::draw_frame};
 use plico_tree::TreeSource;
 use std::time::{Duration, Instant};
 fn main() {
@@ -18,9 +18,7 @@ fn main() {
         let mut text = TextContext::new();
         renderer.configure_text(&mut text, 1.).unwrap();
         let mut scene = Scene::new();
-        source
-            .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-            .unwrap();
+        draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
         let label = format!("Row {}, column {}: hidden", rows / 2 + 1, columns / 2 + 1);
         let target = source
             .semantics()
@@ -33,9 +31,8 @@ fn main() {
         for frame in 0..45 {
             clock.set(Duration::from_millis(frame * 17)).unwrap();
             let start = Instant::now();
-            let (nodes, build_ms, paint_ms) = source
-                .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-                .unwrap();
+            let (nodes, build_ms, paint_ms) =
+                draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
             let cpu_us = start.elapsed().as_micros();
             let gpu = Instant::now();
             renderer
@@ -53,9 +50,8 @@ fn main() {
         let mut timer = vec![];
         for ms in [2000, 2017, 2034, 2500, 3000] {
             clock.set(Duration::from_millis(ms)).unwrap();
-            let (_, build_ms, paint_ms) = source
-                .render_frame(&mut scene, &mut text, (1120, 820), 1.)
-                .unwrap();
+            let (_, build_ms, paint_ms) =
+                draw_frame(&mut source, &mut scene, &mut text, (1120, 820), 1.);
             timer.push(serde_json::json!({
                 "ms": ms, "build_ms": build_ms, "paint_ms": paint_ms,
                 "layout_runs": source.tree.last_layout_runs(),

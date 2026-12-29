@@ -57,8 +57,10 @@ try {
     app = await create("webgl");
   }
   window.addEventListener("plico-wake", schedule);
+  if (component && params.get("theme") === "dark") app.set_preview_dark(true);
   window.plico = { backend: app.renderer_name(), frames: 0,
     get state() { return this.frames ? JSON.parse(app.debug_state()) : null; },
+    setPreviewDark: dark => invoke(() => app.set_preview_dark(dark)),
     semantics: () => JSON.parse(app.semantics()), schedule };
   editor = bindTextInput(canvas, app, invoke);
   bindCanvasInput(canvas, app, invoke, editor);

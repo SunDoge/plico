@@ -3,7 +3,6 @@
 use plico::ShaderAsset;
 use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, WindowOptions};
 use plico_tree::prelude::*;
-use std::time::Duration;
 
 #[path = "support/paced.rs"]
 mod paced;
@@ -20,6 +19,8 @@ struct Options {
     #[usage(long, default = "10")]
     seconds: u64,
 }
+#[derive(plico::Defaults)]
+#[required(workload, labels, duration)]
 struct Demo {
     workload: String,
     labels: Vec<String>,
@@ -42,9 +43,7 @@ impl TreeView for Demo {
         let elapsed = now.saturating_sub(*self.start.get_or_insert(now));
         let active = self.workload != "idle";
         self.close = active && elapsed >= self.duration;
-        if active && !self.close {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(active && !self.close);
         let seconds = elapsed.as_secs_f64();
         let animation = matches!(self.workload.as_str(), "geometry" | "animation" | "both");
         let scrolls = matches!(self.workload.as_str(), "scroll" | "both");
@@ -66,7 +65,7 @@ impl TreeView for Demo {
                                     } else {
                                         1.
                                     };
-                                    box_().key(dot).size(8., 8.).radius(4.).opacity(opacity as f32)
+                                    box_().key(dot).square(8.).radius(4.).opacity(opacity as f32)
                                         .background(Color::Accent).show(ui);
                                 }
                             });
@@ -76,12 +75,14 @@ impl TreeView for Demo {
             if self.workload == "shader" {
                 shader(&EFFECT).size(680., 48.).animated(!self.close).show(ui).expect("valid shader");
             }
-            let list = scroll().height(0.).grow(1.).gap(6.).padding(12.).background(Color::Panel).radius(12.);
-            let list = if scrolls { list.scroll_to((160. + 140. * (seconds * 0.8).sin()) as f32) } else { list };
+            let list = scroll().flex_height().gap(6.).padding(12.).background(Color::Panel).radius(12.)
+                .when(scrolls, |list| {
+                list.scroll_to((160. + 140. * (seconds * 0.8).sin()) as f32)
+            });
             list.show(ui, |ui| {
                 for (index, label) in self.labels.iter().enumerate() {
-                    row().key(index).height(24.).shrink(0.).gap(12.).align(Align::Center).show(ui, |ui| {
-                        box_().size(12., 12.).radius(3.).background(Color::Accent).show(ui);
+                    control_row(12.).key(index).height(24.).shrink(0.).show(ui, |ui| {
+                        box_().square(12.).radius(3.).background(Color::Accent).show(ui);
                         if self.workload != "geometry" {
                             text(label).font_size(15.).show(ui);
                         }
@@ -101,22 +102,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _trace = plico_shell::telemetry::init_tracing();
     tracing::info!(renderer="wgpu",workload=%options.workload,"probe.start");
     let active = options.workload != "idle";
-    let app = Demo {
-        workload: options.workload,
-        labels: (0..40)
+    let app = Demo::with_defaults(
+        options.workload,
+        (0..40)
             .map(|i| format!("Row {i:02} · 中文 / 日本語 · cached desktop content"))
             .collect(),
-        start: None,
-        duration: Duration::from_secs(options.seconds),
-        close: false,
-        effects: EffectQueue::default(),
-    };
+        Duration::from_secs(options.seconds),
+    );
     let source = TreeSource::with_clock(app, plico::SystemClock::default());
     plico_desktop::run_source(
         Paced::new(source, active),
-        WindowOptions::new()
-            .title("Plico CPU fallback comparison")
-            .initial_inner_size(800, 700),
+        WindowOptions::titled("Plico CPU fallback comparison", 800, 700),
     )?;
     Ok(())
 }
@@ -130,14 +126,11 @@ mod tests {
     fn each_workload_builds_valid_ui_across_clock_ticks() {
         for workload in ["idle", "geometry", "animation", "scroll", "both", "shader"] {
             let clock = plico::VirtualClock::default();
-            let app = Demo {
-                workload: workload.into(),
-                labels: (0..40).map(|i| format!("Row {i}")).collect(),
-                start: None,
-                duration: Duration::from_secs(10),
-                close: false,
-                effects: EffectQueue::default(),
-            };
+            let app = Demo::with_defaults(
+                workload.into(),
+                (0..40).map(|i| format!("Row {i}")).collect(),
+                Duration::from_secs(10),
+            );
             let mut source = TreeSource::with_clock(app, clock.clone());
             let mut text = TextContext::new();
             let mut scene = Scene::new();

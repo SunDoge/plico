@@ -18,6 +18,8 @@ use std::{
 static NEXT_SURFACE_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Native video painted into a Plico layout slot on the window's wgpu device.
+#[derive(plico::Defaults)]
+#[required(snapshot, wake, id)]
 pub struct GstreamerSurface {
     snapshot: Arc<Mutex<GstreamerSnapshot>>,
     wake: Arc<Mutex<Option<WakeCallback>>>,
@@ -71,18 +73,11 @@ impl GstreamerSurface {
         snapshot: Arc<Mutex<GstreamerSnapshot>>,
         wake: Arc<Mutex<Option<WakeCallback>>>,
     ) -> Self {
-        Self {
+        Self::with_defaults(
             snapshot,
             wake,
-            gpu: None,
-            textures: None,
-            last_planes: Weak::new(),
-            raster: None,
-            id: NEXT_SURFACE_ID.fetch_add(1, Ordering::Relaxed),
-            revision: 0,
-            status: Status::default(),
-            progress_interval: Duration::ZERO,
-        }
+            NEXT_SURFACE_ID.fetch_add(1, Ordering::Relaxed),
+        )
     }
 
     /// Set the minimum media-time advance that refreshes the host view during
@@ -216,23 +211,7 @@ struct Nv12Textures {
 
 impl Nv12Textures {
     fn new(device: &wgpu::Device, size: [u32; 2], color: Colorimetry) -> Self {
-        let planes = [
-            (wgpu::TextureFormat::R8Unorm, size),
-            (
-                wgpu::TextureFormat::Rg8Unorm,
-                size.map(|side| side.div_ceil(2)),
-            ),
-        ]
-        .map(|(format, [width, height])| {
-            plico_wgpu::texture::create_2d(
-                device,
-                Some("Plico GStreamer video plane"),
-                plico_wgpu::texture::extent_2d([width, height]),
-                1,
-                format,
-                wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            )
-        });
+        let planes = ExternalNv12Texture::allocate_planes(device, size);
         let surface = ExternalNv12Texture::new(
             planes[0].clone(),
             planes[1].clone(),
@@ -250,13 +229,8 @@ impl Nv12Textures {
 
     fn upload(&self, queue: &wgpu::Queue, frame: &GstreamerNv12Frame) {
         let (luma, chroma) = frame.planes();
-        for ((texture, pixels), channels) in self.planes.iter().zip([luma, chroma]).zip([1, 2]) {
-            queue.write_texture(
-                texture.as_image_copy(),
-                pixels,
-                plico_wgpu::texture::row_layout(texture.width() * channels, Some(texture.height())),
-                texture.size(),
-            );
+        for (texture, pixels) in self.planes.iter().zip([luma, chroma]) {
+            plico_wgpu::texture::upload(queue, texture, pixels);
         }
     }
 }

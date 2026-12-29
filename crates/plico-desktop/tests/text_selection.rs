@@ -1,10 +1,5 @@
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
-use plico_renderer::{
-    ClipboardRequest, FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase,
-    Scene, SemanticRole, TextContext, UiEvent,
-};
-use plico_tree::prelude::*;
+use plico_renderer::ClipboardRequest;
+use plico_tree::testing::prelude::*;
 #[derive(Default)]
 struct Document {
     suffix: bool,
@@ -13,34 +8,19 @@ struct Document {
     input: String,
 }
 impl TreeView for Document {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column()
-            .width(300.)
-            .align(Align::Start)
-            .gap(12.)
-            .show(ui, |ui| {
-                text_input("Search", &mut self.input).show(ui);
-                if !self.hidden {
-                    column().selectable(true).gap(10.).show(ui, |ui| {
-                        text(if self.replace {
-                            "Replaced"
-                        } else {
-                            "First 中文 paragraph"
-                        })
-                        .show(ui);
-                        text(if self.suffix {
-                            "Second paragraph appended"
-                        } else {
-                            "Second paragraph"
-                        })
-                        .show(ui);
-                    });
-                }
-                column().selectable(true).show(ui, |ui| {
-                    text("Separate document").show(ui);
+        column().width(300.).align(Align::Start).gap(12.).show(ui, |ui| {
+            text_input("Search", &mut self.input).show(ui);
+            if !self.hidden {
+                column().selectable(true).gap(10.).show(ui, |ui| {
+                    text(if self.replace { "Replaced" } else { "First 中文 paragraph" }).show(ui);
+                    text(if self.suffix { "Second paragraph appended" } else { "Second paragraph" }).show(ui);
                 });
-                text("Not selectable").show(ui);
-            });
+            }
+            column().selectable(true).child(text("Separate document")).show(ui);
+            text("Not selectable").show(ui);
+        });
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
@@ -53,7 +33,7 @@ fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
     )
 }
 fn key(value: &str) -> UiEvent {
-    key_events::press(
+    plico_renderer::testing::key_press(
         value,
         if value == "Escape" {
             Modifiers::empty()
@@ -90,9 +70,9 @@ fn frame(s: &mut TreeSource<Document>, tcx: &mut TextContext) -> Scene {
 
 fn highlights(s: &mut TreeSource<Document>, tcx: &mut TextContext) -> usize {
     let color = plico_tree::style::resolve_color(s.tree.theme(), Color::Selection);
-    frame(s, tcx).flattened().commands.iter().filter(|command| {
+    frame(s, tcx).count_commands(|command| {
         matches!(command, PaintCommand::Fill { brush: peniko::Brush::Solid(fill), .. } if *fill == color)
-    }).count()
+    })
 }
 
 #[test]
@@ -187,9 +167,9 @@ fn ordinary_labels_do_not_select_and_input_keeps_its_own_shortcuts() {
     assert!(s.selected_text().is_none());
     let input = s
         .semantics()
-        .expect_node(plico_renderer::SemanticRole::TextInput, "Search")
+        .expect_node(SemanticRole::TextInput, "Search")
         .id;
-    s.handle_semantic_action(plico_renderer::SemanticAction::Focus { target: input });
+    s.handle_semantic_action(SemanticAction::Focus { target: input });
     s.handle_event(UiEvent::TextInput("editable".into()));
     s.handle_event(key("a"));
     assert_eq!(

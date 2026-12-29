@@ -21,22 +21,20 @@ impl Compositor {
         if self.pipeline.is_some() {
             return;
         }
-        let fragment = wgpu::ShaderStages::FRAGMENT;
-        let texture = bindings::sampled(wgpu::TextureViewDimension::D2, false);
-        let layout = bindings::layout(
+        let texture = bindings::TEXTURE_2D;
+        let layout = bindings::fragment_layout(
             device,
-            Some("backdrop composite"),
-            [
-                (fragment, texture),
-                (fragment, texture),
-                (fragment, bindings::UNIFORM),
-            ],
+            "backdrop composite",
+            [texture, texture, bindings::UNIFORM],
         );
-        let shader = crate::pipeline::shader_module(
+
+        let pipeline = crate::pipeline::fullscreen_color(
             device,
             "clipped backdrop composite",
+            &[Some(&layout), Some(mask_layout)],
             [
                 plico_renderer::shader::CAPSULE_WGSL,
+                plico_renderer::shader::CONTINUOUS_CORNER_WGSL,
                 include_str!("shape_coverage.wgsl"),
                 include_str!("clip_mask.wgsl"),
                 include_str!("backdrop_coverage.wgsl"),
@@ -45,17 +43,7 @@ impl Compositor {
             ]
             .concat()
             .into(),
-        );
-        let pipeline_layout =
-            crate::pipeline::layout(device, None, &[Some(&layout), Some(mask_layout)]);
-        let pipeline = crate::pipeline::fullscreen_color(
-            device,
-            "clipped backdrop composite",
-            &pipeline_layout,
-            &shader,
             (wgpu::TextureFormat::Rgba8Unorm, None),
-            ("vs", "fs"),
-            &[],
         );
         self.layout = Some(layout);
         self.pipeline = Some(pipeline);
@@ -77,12 +65,11 @@ impl Compositor {
             buffer.clone()
         } else {
             self.allocations += 1;
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Plico backdrop draw uniforms"),
-                size: COMPOSITE_BYTES,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buffer = bindings::uniform_buffer(
+                device,
+                Some("Plico backdrop draw uniforms"),
+                COMPOSITE_BYTES,
+            );
             self.uniforms.push(buffer.clone());
             buffer
         };

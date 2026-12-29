@@ -5,16 +5,11 @@ pub use entry::{
     SidebarChoice, SidebarEntry, SidebarSection, sidebar_choice, sidebar_entry, sidebar_section,
 };
 
-use plico::{Direction, widgets::PrefixSearch};
-use plico_renderer::{KeyPhase, SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
+use plico::widgets::PrefixSearch;
 use std::rc::Rc;
 
-use crate::{
-    AccessCx, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, LayoutCx, NodeId, Size, Ui,
-    Widget, WidgetSpec, impl_box_style_methods,
-    style::BoxStyle,
-    widgets::{column, scroll},
-};
+use crate::widgets::{column, scroll};
 
 #[derive(Clone, Copy)]
 struct Scope {
@@ -32,25 +27,22 @@ pub struct Sidebar {
 pub fn sidebar() -> Sidebar {
     Sidebar {
         label: "Sidebar".into(),
-        style: BoxStyle {
-            shrink: 0.,
-            ..BoxStyle::default()
-        },
+        style: BoxStyle::default().shrink(0.),
     }
 }
 
 impl Sidebar {
     impl_box_style_methods!(style);
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
+    plico::builder_setters! { aria_label(label: impl Into<String>) => label = label.into(); }
 
+    child_component!(C::Response);
+
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let direction = ui.direction();
         let background = self.style.background.unwrap_or(Color::Surface);
         let (owner, ()) = ui.widget(self);
         let Some(widget) = sidebar_widget(ui, owner) else {
@@ -59,18 +51,10 @@ impl Sidebar {
         let previous = widget.active.take();
         widget.rows.clear();
         let result = ui.with_parent(owner, |ui| {
-            scroll()
-                .size_full()
-                .background(background)
-                .show(ui, |ui| {
-                    column()
-                        .direction(direction)
-                        .width_full()
-                        .padding(spacing * 2.5)
-                        .show(ui, |ui| ui.provide(Scope { owner, level: 1 }, children))
-                        .inner
-                })
-                .inner
+            scroll().size_full().background(background).show(ui, |ui| {
+                column().direction(direction).width_full().padding(spacing * 2.5)
+                    .show(ui, |ui| ui.provide(Scope { owner, level: 1 }, children)).inner
+            }).inner
         });
         if let Some(widget) = sidebar_widget(ui, owner) {
             widget.pending = None;
@@ -98,6 +82,7 @@ struct Choice {
     label: Rc<str>,
 }
 
+#[derive(Default)]
 pub struct SidebarWidget {
     label: String,
     style: BoxStyle,
@@ -108,7 +93,7 @@ pub struct SidebarWidget {
 }
 
 impl SidebarWidget {
-    fn navigate(&mut self, key: &str, now: std::time::Duration) -> Option<NodeId> {
+    fn navigate(&mut self, key: &str, now: Duration) -> Option<NodeId> {
         let last = self.rows.len().checked_sub(1)?;
         let at = self
             .active
@@ -118,11 +103,13 @@ impl SidebarWidget {
             "ArrowUp" => at.map_or(last, |i| i.saturating_sub(1)),
             "Home" => 0,
             "End" => last,
-            typed => self
-                .search
-                .find(typed, now, at, self.rows.len(), |i, prefix| {
-                    self.rows[i].label.starts_with(prefix)
-                })?,
+            typed => self.search.find(
+                PrefixSearch::character(typed)?,
+                now,
+                at,
+                self.rows.len(),
+                |i| Some(&self.rows[i].label),
+            )?,
         };
         Some(self.rows[target].id)
     }
@@ -138,9 +125,7 @@ impl Widget for SidebarWidget {
         desired
     }
 
-    crate::widget::impl_paint_children!(style);
-
-    crate::widget::impl_taffy_box_style!(Column);
+    crate::widget::impl_taffy_box_style!(Column, paint);
 
     fn focusable(&self) -> bool {
         !self.style.disabled
@@ -158,7 +143,7 @@ impl Widget for SidebarWidget {
         if let UiEvent::Key(key) = event
             && cx.focused()
             && key.phase == KeyPhase::Down
-            && (key.modifiers.is_empty() || key.modifiers == plico::Modifiers::SHIFT)
+            && (key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT)
             && let Some(next) = self.navigate(&key.key, cx.now())
         {
             self.pending = Some(next);
@@ -168,8 +153,7 @@ impl Widget for SidebarWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Tree;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Tree, &self.label);
         node.active_descendant = self.active.map(NodeId::raw);
         node.states.focusable_collection = true;
         node.disabled = self.style.disabled;
@@ -177,27 +161,8 @@ impl Widget for SidebarWidget {
 }
 
 impl WidgetSpec for Sidebar {
-    type Widget = SidebarWidget;
-    type Response = ();
-
-    fn mount(self) -> (SidebarWidget, ()) {
-        (
-            SidebarWidget {
-                label: self.label,
-                style: self.style,
-                rows: Vec::new(),
-                active: None,
-                pending: None,
-                search: PrefixSearch::default(),
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut SidebarWidget) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
-        dirty.update(&mut widget.style, self.style, DirtyFlags::ALL);
-        (dirty, ())
-    }
+    retain_fields!(SidebarWidget {
+        ALL => style;
+        ACCESS => label;
+    });
 }

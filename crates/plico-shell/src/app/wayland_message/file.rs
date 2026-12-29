@@ -15,7 +15,7 @@ enum Files {
         free_list: unsafe extern "C" fn(*mut SList),
         confirm_overwrite: unsafe extern "C" fn(Object, c_int),
     },
-    #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+    #[cfg(not(gtk3_owner))]
     Gtk4 {
         get: unsafe extern "C" fn(Object) -> Object,
         len: unsafe extern "C" fn(Object) -> c_uint,
@@ -43,48 +43,44 @@ struct Chooser {
 
 impl Chooser {
     fn load(gtk: &Gtk) -> Result<Self, libloading::Error> {
-        let library = &gtk.library;
-        macro_rules! sym {
-            ($name:literal) => {
-                *library.get(concat!($name, "\0").as_bytes())?
-            };
-        }
+        let library = gtk.parent.library();
         // SAFETY: GTK and GLib APIs. The GTK owner retains the library.
         unsafe {
             let (set_folder, files) = match &gtk.event_loop {
                 DialogLoop::Gtk3 { .. } => (
-                    sym!("gtk_file_chooser_set_current_folder_file"),
+                    *library.get(b"gtk_file_chooser_set_current_folder_file\0")?,
                     Files::Gtk3 {
-                        get: sym!("gtk_file_chooser_get_files"),
-                        free_list: sym!("g_slist_free"),
-                        confirm_overwrite: sym!("gtk_file_chooser_set_do_overwrite_confirmation"),
+                        get: *library.get(b"gtk_file_chooser_get_files\0")?,
+                        free_list: *library.get(b"g_slist_free\0")?,
+                        confirm_overwrite: *library
+                            .get(b"gtk_file_chooser_set_do_overwrite_confirmation\0")?,
                     },
                 ),
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+                #[cfg(not(gtk3_owner))]
                 DialogLoop::Gtk4(_) => (
-                    sym!("gtk_file_chooser_set_current_folder"),
+                    *library.get(b"gtk_file_chooser_set_current_folder\0")?,
                     Files::Gtk4 {
-                        get: sym!("gtk_file_chooser_get_files"),
-                        len: sym!("g_list_model_get_n_items"),
-                        item: sym!("g_list_model_get_item"),
+                        get: *library.get(b"gtk_file_chooser_get_files\0")?,
+                        len: *library.get(b"g_list_model_get_n_items\0")?,
+                        item: *library.get(b"g_list_model_get_item\0")?,
                     },
                 ),
             };
             Ok(Self {
-                new: sym!("gtk_file_chooser_dialog_new"),
-                set_modal: sym!("gtk_window_set_modal"),
-                set_multiple: sym!("gtk_file_chooser_set_select_multiple"),
+                new: *library.get(b"gtk_file_chooser_dialog_new\0")?,
+                set_modal: *library.get(b"gtk_window_set_modal\0")?,
+                set_multiple: *library.get(b"gtk_file_chooser_set_select_multiple\0")?,
                 set_folder,
-                set_name: sym!("gtk_file_chooser_set_current_name"),
-                new_file: sym!("g_file_new_for_path"),
-                path: sym!("g_file_get_path"),
-                free: sym!("g_free"),
-                unref: sym!("g_object_unref"),
-                new_filter: sym!("gtk_file_filter_new"),
-                set_filter_name: sym!("gtk_file_filter_set_name"),
-                add_pattern: sym!("gtk_file_filter_add_pattern"),
-                add_filter: sym!("gtk_file_chooser_add_filter"),
-                is_floating: sym!("g_object_is_floating"),
+                set_name: *library.get(b"gtk_file_chooser_set_current_name\0")?,
+                new_file: *library.get(b"g_file_new_for_path\0")?,
+                path: *library.get(b"g_file_get_path\0")?,
+                free: *library.get(b"g_free\0")?,
+                unref: *library.get(b"g_object_unref\0")?,
+                new_filter: *library.get(b"gtk_file_filter_new\0")?,
+                set_filter_name: *library.get(b"gtk_file_filter_set_name\0")?,
+                add_pattern: *library.get(b"gtk_file_filter_add_pattern\0")?,
+                add_filter: *library.get(b"gtk_file_chooser_add_filter\0")?,
+                is_floating: *library.get(b"g_object_is_floating\0")?,
                 files,
             })
         }
@@ -114,7 +110,7 @@ impl Chooser {
                     }
                     free_list(head);
                 }
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+                #[cfg(not(gtk3_owner))]
                 Files::Gtk4 { get, len, item } => {
                     let model = get(dialog);
                     if !model.is_null() {
@@ -177,7 +173,7 @@ pub(super) fn present_file(
                 Files::Gtk3 {
                     confirm_overwrite, ..
                 } => confirm_overwrite(dialog, 1),
-                #[cfg(not(any(feature = "linux-webview", feature = "x11-clipboard")))]
+                #[cfg(not(gtk3_owner))]
                 Files::Gtk4 { .. } => {}
             }
             if let Some(name) = request.default_name.as_deref() {

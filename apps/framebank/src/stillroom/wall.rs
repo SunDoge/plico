@@ -8,7 +8,7 @@ const GAP: f32 = 13.;
 
 impl Library {
     #[rustfmt::skip]
-    pub(super) fn stillroom_wall(&mut self, ui: &mut Ui<'_>, width: f32) {
+    pub(super) fn show_stillroom_wall(&mut self, ui: &mut Ui<'_>, width: f32) {
         let columns = if width >= 1120. {
             4
         } else if width >= 720. { 3 } else { 2 };
@@ -17,12 +17,9 @@ impl Library {
         let mut masonry =
             MasonryLayout::new(columns.try_into().expect("positive column count"), GAP);
         let mut stacks = vec![Vec::new(); columns];
-        let viewport = scroll().width_full().height(0.).grow(1.).padding(GUTTER).gap(GAP);
-        let viewport = if std::mem::take(&mut self.stillroom.restore_wall_offset) {
-            viewport.scroll_to(self.stillroom.wall_offset)
-        } else {
-            viewport
-        };
+        let viewport = scroll().width_full().flex_height().padding(GUTTER).gap(GAP).when(
+            std::mem::take(&mut self.stillroom.restore_wall_offset),
+            |viewport| viewport.scroll_to(self.stillroom.wall_offset));
         for asset in self.filtered() {
             let (w, h) = asset.dimensions;
             let height = (card_width * h as f32 / w.max(1) as f32).clamp(card_width * 0.45, card_width * 1.45);
@@ -30,7 +27,7 @@ impl Library {
             stacks[slot.column].push((asset, height));
         }
         let mut open = None;
-        let (offset, ()) = viewport.show_with_offset(ui, |ui| {
+        let offset = viewport.show_with_viewport(ui, |ui, port| {
             if stacks.iter().all(Vec::is_empty) {
                 text("No matching assets").font_size(18.).weight(650).color(MUTED).show(ui);
             }
@@ -54,7 +51,8 @@ impl Library {
                     });
                 }
             });
-        });
+            port.offset
+        }).inner;
         if let Some((id, kind, node, dimensions)) = open {
             self.stillroom.wall_offset = offset;
             self.select(id);
@@ -73,26 +71,26 @@ fn wall_tile(
     height: f32,
     shared: Option<&SharedImage>,
 ) -> (NodeId, bool) {
-    let result = button_base(asset.title.as_str()).key(asset.id).width_full().height(height).shrink(0.).radius(RADIUS)
+    let result = button_base(asset.title.as_str()).key(asset.id).size(FULL, height).shrink(0.).radius(RADIUS)
         .clip(shared.is_none()).background(SURFACE).border(1., LINE).show_children(ui, |ui| {
             column().size_full().show(ui, |ui| {
                 let art = image(if shared.is_some() { &asset.poster } else { &asset.wall_preview }).width_full()
-                    .height(0.).grow(1.).cover(true);
-                let art = if let Some(shared) = shared { art.shared_element(shared).radius(RADIUS) } else { art };
+                    .flex_height().cover(true).when_some(shared, |art, shared| {
+                    art.shared_element(shared).radius(RADIUS)
+                });
                 let node = art.show_id(ui);
-                row().width_full().height(34.).shrink(0.).padding_x(10.).align(Align::Center)
-                    .gap(6.).show(ui, |ui| {
-                        text(asset.title.as_str()).font_size(13.).weight(600).color(TEXT).grow(1.).ellipsis(true)
-                            .show(ui);
-                        if asset.kind == Kind::Video {
-                            icon(&PLAY).size(12., 12.).color(MUTED).show(ui);
-                            text(time_label(asset.duration)).font_size(11.).color(MUTED).show(ui);
-                        } else {
-                            text(asset.format.as_str()).font_size(11.).color(MUTED).show(ui);
-                        }
-                    });
+                control_row(6.).size(FULL, 34.).shrink(0.).padding_x(10.).show(ui, |ui| {
+                    text(asset.title.as_str()).font_size(13.).weight(600).color(TEXT).grow(1.).ellipsis(true)
+                        .show(ui);
+                    if asset.kind == Kind::Video {
+                        icon(&PLAY).square(12.).color(MUTED).show(ui);
+                        text(time_label(asset.duration)).font_size(11.).color(MUTED).show(ui);
+                    } else {
+                        text(asset.format.as_str()).font_size(11.).color(MUTED).show(ui);
+                    }
+                });
                 node
             }).inner
         });
-    (result.inner, result.response.clicked())
+    (result.inner, result.clicked())
 }

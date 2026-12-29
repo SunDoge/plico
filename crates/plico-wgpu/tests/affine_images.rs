@@ -1,18 +1,13 @@
 use crate::image_fixture::{odd_checkerboard, sample_image};
-use crate::render_fixture::{
-    assert_replay, render_draws, render_full, render_incremental, renderer_pair,
-};
+use crate::prelude::*;
 
-use kurbo::{Affine, Circle, Rect, Shape};
+use kurbo::{Circle, Shape};
 use peniko::{Extend, Fill, ImageAlphaType, ImageBrush, ImageQuality};
-use plico_renderer::Scene;
-use plico_wgpu::Renderer;
 #[plico_test::gpu]
-fn rotated_sheared_and_reflected_images_sample_the_original_source() {
+fn rotated_sheared_and_reflected_images_sample_the_original_source(mut renderer: Renderer) {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for transform in [
         Affine::translate((40., 10.)) * Affine::rotate(0.35) * Affine::scale_non_uniform(8., 6.),
         Affine::translate((15., 20.)) * Affine::skew(0.3, -0.15) * Affine::scale(6.),
@@ -20,7 +15,7 @@ fn rotated_sheared_and_reflected_images_sample_the_original_source() {
     ] {
         let mut scene = Scene::new();
         scene.draw_image((&brush).into(), transform);
-        let actual = render_full(&mut renderer, &scene, [96, 64]);
+        let actual = renderer.render_full(&scene, [96, 64]);
         let inverse = transform.inverse();
         let mut checked = 0;
         for y in 0..64 {
@@ -39,8 +34,43 @@ fn rotated_sheared_and_reflected_images_sample_the_original_source() {
         assert!(checked > 100);
     }
 }
+
+// A 4×3 reference texture repeats on x and reflects on y. Only compare
+// samples clearly inside or outside each shape, away from the AA band.
+fn assert_tiled_circle(
+    image: &[u8],
+    [width, height]: [u32; 2],
+    texture: &[u8],
+    transform: Affine,
+    brush_transform: Affine,
+    distance: impl Fn(f64) -> f64,
+    [inside, outside]: [f64; 2],
+) {
+    let local = transform.inverse();
+    let sample = (transform * brush_transform).inverse();
+    let mut checked = 0;
+    for y in 0..height {
+        for x in 0..width {
+            let p = kurbo::Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let d = distance((local * p).distance((2., 1.5).into()));
+            let actual = pixel_at(image, width, x, y);
+            if d < inside {
+                let uv = sample * p;
+                let sx = (uv.x.floor() as i32).rem_euclid(4) as u32;
+                let sy = (uv.y.floor() as i32).rem_euclid(6) as u32;
+                let expected = pixel_at(texture, 4, sx, sy.min(5 - sy));
+                assert_eq!(actual, expected, "brush sample {x},{y}");
+                checked += 1;
+            } else if d > outside {
+                assert_eq!(actual, [0; 4], "unexpected coverage at {x},{y}");
+            }
+        }
+    }
+    assert!(checked > 100);
+}
+
 #[plico_test::gpu]
-fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
+fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates(mut renderer: Renderer) {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
@@ -58,30 +88,16 @@ fn arbitrary_image_fill_preserves_shape_and_affine_brush_coordinates() {
         Some(brush_transform),
         &shape,
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = render_full(&mut renderer, &scene, [80, 64]);
-    let inverse = transform.inverse();
-    let sample = (transform * brush_transform).inverse();
-    let mut checked = 0;
-    for y in 0..64 {
-        for x in 0..80 {
-            let point = kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
-            let local = inverse * point;
-            let distance = local.distance((2., 1.5).into());
-            let a = &actual[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
-            if distance < 0.9 {
-                let source = sample * point;
-                let sx = (source.x.floor() as i32).rem_euclid(4) as usize;
-                let sy = (source.y.floor() as i32).rem_euclid(6);
-                let sy = sy.min(5 - sy) as usize;
-                assert_eq!(a, &pixels[(sy * 4 + sx) * 4..(sy * 4 + sx) * 4 + 4]);
-                checked += 1;
-            } else if distance > 1.5 {
-                assert_eq!(a, [0; 4]);
-            }
-        }
-    }
-    assert!(checked > 100);
+    let actual = renderer.render_full(&scene, [80, 64]);
+    assert_tiled_circle(
+        &actual,
+        [80, 64],
+        &pixels,
+        transform,
+        brush_transform,
+        |d| d,
+        [0.9, 1.5],
+    );
 }
 #[plico_test::gpu]
 fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
@@ -100,39 +116,31 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
                     * Affine::scale(8.),
             );
         }
-        scene.fill_shape(
-            peniko::Color::from_rgb8(0, 255, 0),
-            &Rect::new(50., 22., 60., 32.),
-        );
+        scene.fill_rgb([0, 255, 0], [50., 22., 60., 32.]);
         scene.pop_layer();
-        let actual = render_incremental(&mut partial, &scene, [80, 64]);
-        assert_eq!(actual, render_full(&mut full, &scene, [80, 64]));
+        let actual = partial.render_incremental(&scene, [80, 64]);
+        assert_eq!(actual, full.render_full(&scene, [80, 64]));
         assert_eq!(
-            &actual[(27 * 80 + 55) * 4..(27 * 80 + 55) * 4 + 4],
+            pixel_at(&actual, 80, 55, 27),
             [0, 191, 0, 191],
             "image coverage mask leaked into following draw"
         );
     }
-    let uploads = partial.image_cache_stats().2;
+    let uploads = partial.image_uploads();
     let quad = plico_wgpu::image::ImageQuad {
         quality: ImageQuality::High,
-        ..plico_wgpu::image::ImageQuad::new(plico_wgpu::Quad::new([0., 0., 8., 8.], [1.; 4]), image)
+        ..plico_wgpu::image::ImageQuad::new(Quad::new([0., 0., 8., 8.], [1.; 4]), image)
     };
-    render_draws(
-        &mut partial,
-        &[plico_wgpu::Draw::Image(&quad)],
-        [80, 64],
-        [0.; 4],
-    );
+    partial.render_draws(&[Draw::Image(&quad)], [80, 64], [0.; 4]);
     assert_eq!(
         uploads,
-        partial.image_cache_stats().2,
+        partial.image_uploads(),
         "a live source returning after one frame should reuse its upload"
     );
 }
 
 #[plico_test::gpu]
-fn image_path_fill_preserves_even_odd_holes() {
+fn image_path_fill_preserves_even_odd_holes(mut renderer: Renderer) {
     let (image, _) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
@@ -141,8 +149,7 @@ fn image_path_fill_preserves_even_odd_holes() {
     let transform = Affine::translate((12., 5.)) * Affine::rotate(0.2) * Affine::scale(10.);
     let mut scene = Scene::new();
     scene.fill(Fill::EvenOdd, transform, &brush, None, &path);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [80, 64]);
+    let pixels = renderer.render_full(&scene, [80, 64]);
     let mut hole = 0;
     let mut filled = 0;
     for y in 0..64 {
@@ -163,7 +170,7 @@ fn image_path_fill_preserves_even_odd_holes() {
 }
 
 #[plico_test::gpu]
-fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
+fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates(mut renderer: Renderer) {
     let (image, pixels) = sample_image();
     let mut brush = ImageBrush::new(image);
     brush.sampler.quality = ImageQuality::Low;
@@ -181,38 +188,20 @@ fn image_stroke_keeps_ring_coverage_and_independent_brush_coordinates() {
         Some(brush_transform),
         &circle,
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = render_full(&mut renderer, &scene, [96, 80]);
-    let local = transform.inverse();
-    let sample = (transform * brush_transform).inverse();
-    let mut checked = 0;
-    for y in 0..80 {
-        for x in 0..96 {
-            let p = kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5);
-            let distance = (local * p).distance((2., 1.5).into());
-            let ring = (distance - 1.2).abs();
-            let actual = &actual[(y * 96 + x) * 4..(y * 96 + x) * 4 + 4];
-            if ring < 0.12 {
-                let uv = sample * p;
-                let sx = (uv.x.floor() as i32).rem_euclid(4) as usize;
-                let sy = (uv.y.floor() as i32).rem_euclid(6);
-                let sy = sy.min(5 - sy) as usize;
-                assert_eq!(
-                    actual,
-                    &pixels[(sy * 4 + sx) * 4..(sy * 4 + sx) * 4 + 4],
-                    "stroke sample {x},{y}"
-                );
-                checked += 1;
-            } else if ring > 0.4 {
-                assert_eq!(actual, [0; 4], "stroke filled its hole/outside");
-            }
-        }
-    }
-    assert!(checked > 100);
-    let uploads = renderer.image_cache_stats().2;
-    assert_eq!(render_full(&mut renderer, &scene, [96, 80]), actual);
+    let actual = renderer.render_full(&scene, [96, 80]);
+    assert_tiled_circle(
+        &actual,
+        [96, 80],
+        &pixels,
+        transform,
+        brush_transform,
+        |d| (d - 1.2).abs(),
+        [0.12, 0.4],
+    );
+    let uploads = renderer.image_uploads();
+    assert_eq!(renderer.render_full(&scene, [96, 80]), actual);
     assert_eq!(
-        renderer.image_cache_stats().2,
+        renderer.image_uploads(),
         uploads,
         "unchanged stroke reuploaded resources"
     );
@@ -242,15 +231,12 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
                 &Circle::new((32., 28.), 19.),
             );
         }
-        scene.fill_shape(
-            peniko::Color::from_rgb8(255, 0, 255),
-            &Rect::new(35., 25., 45., 35.),
-        );
+        scene.fill_rgb([255, 0, 255], [35., 25., 45., 35.]);
         scene.pop_layer();
-        let actual = assert_replay(&mut partial, &mut full, &scene, [80, 64], frame);
+        let actual = partial.assert_replay(&mut full, &scene, [80, 64], [0.; 4], frame);
         assert_eq!(
-            &actual[(30 * 80 + 40) * 4..(30 * 80 + 40) * 4 + 4],
-            &[191, 0, 191, 191],
+            pixel_at(&actual, 80, 40, 30),
+            [191, 0, 191, 191],
             "stroke mask leaked to next draw"
         );
     }
@@ -284,12 +270,17 @@ fn mipmapped_affine_brushes_cross_extension_seams_and_match_partial_redraw() {
                 &Rect::new(0., 0., 128., 96.),
             );
             scene.pop_layer();
-            let actual = render_incremental(&mut partial, &scene, [128, 96]);
+            let actual = partial.render_incremental(&scene, [128, 96]);
             if partial.scene_damage_coverage([128, 96]) < 1. {
                 partial_frames += 1;
             }
-            let expected = render_full(&mut full, &scene, [128, 96]);
-            assert_eq!(actual, expected, "damage: {quality:?} {extend:?} {frame}");
+            let expected = full.render_full(&scene, [128, 96]);
+            assert_pixels!(
+                actual,
+                expected,
+                0,
+                "damage: {quality:?} {extend:?} {frame}"
+            );
             for y in 0..96 {
                 for x in 0..128 {
                     if (x as f64 + 0.5 - 64.).hypot(y as f64 + 0.5 - 48.) < 36. {

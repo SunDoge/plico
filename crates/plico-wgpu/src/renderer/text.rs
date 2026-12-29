@@ -1,7 +1,7 @@
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 use super::*;
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 impl Renderer {
     /// Shape at the requested DPI; retain this layout until text/style/DPI changes.
     /// System fallback omissions are observable through `missing_glyphs`.
@@ -86,7 +86,7 @@ impl Renderer {
                     .map_or(run.color, |rgba| rgba.map(|v| f32::from(v) / 255.)),
                 config: [0., 0., if entry.colored { 3. } else { 2. }, 0.],
                 clip,
-                clip_params: [if run.clip_antialias { 1. } else { 0. }, 0., 0., 0.],
+                clip_params: [f32::from(run.clip_antialias), 0., 0., 0.],
                 uv: [
                     ax as f32 / side,
                     ay as f32 / uv_height,

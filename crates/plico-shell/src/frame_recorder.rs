@@ -73,6 +73,8 @@ enum Record {
     },
 }
 
+#[derive(plico_renderer::Defaults)]
+#[required(epoch, tx)]
 struct Producer {
     epoch: Instant,
     next: u64,
@@ -212,12 +214,7 @@ pub(crate) fn start() -> Option<Session> {
         let worker = thread::Builder::new()
             .name("plico-frames".into())
             .spawn(move || write_stream(BufWriter::new(file), rx))?;
-        ACTIVE.set(Some(Producer {
-            epoch: Instant::now(),
-            next: 0,
-            dropped: 0,
-            tx,
-        }));
+        ACTIVE.set(Some(Producer::with_defaults(Instant::now(), tx)));
         Ok(Session(Some(worker)))
     });
     result
@@ -249,12 +246,7 @@ mod tests {
     #[test]
     fn bounded_queue_reports_loss_without_blocking() {
         let (tx, rx) = mpsc::sync_channel(1);
-        ACTIVE.set(Some(Producer {
-            epoch: Instant::now(),
-            next: 0,
-            dropped: 0,
-            tx,
-        }));
+        ACTIVE.set(Some(Producer::with_defaults(Instant::now(), tx)));
         assert_eq!(begin().unwrap().id, 1);
         assert_eq!(begin().unwrap().id, 2);
         emit(Record::End { dropped: 0 });

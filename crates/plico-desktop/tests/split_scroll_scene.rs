@@ -1,10 +1,6 @@
 #![cfg(feature = "wgpu")]
 
-use plico::VirtualClock;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Point, Scene, TextContext, WheelDeltaMode};
-use plico_tree::{TreeSource, prelude::*};
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 struct Panes {
     alternate: bool,
@@ -25,45 +21,23 @@ impl Default for Panes {
 }
 
 impl TreeView for Panes {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        row()
-            .size(self.widths.iter().sum::<f32>() + 40., self.height + 10.)
-            .gap(12.)
-            .show(ui, |ui| {
-                scroll().size(self.widths[0], self.height).show(ui, |ui| {
-                    for row in 0..self.rows[0] {
-                        column()
-                            .key(row)
-                            .height(28.)
-                            .shrink(0.)
-                            .background(Color::Panel)
-                            .show(ui, |ui| {
-                                text(format!("Queue {row}")).show(ui);
-                            });
-                    }
-                });
-                let background = if self.alternate {
-                    Color::Accent
-                } else {
-                    Color::Panel
-                };
-                column()
-                    .size(self.widths[1], self.height)
-                    .clip(true)
-                    .radius(8.)
-                    .show(ui, |ui| {
-                        for row in 0..self.rows[1] {
-                            column()
-                                .key(row)
-                                .height(27.)
-                                .shrink(0.)
-                                .background(background)
-                                .show(ui, |ui| {
-                                    text(format!("History {row}")).show(ui);
-                                });
-                        }
-                    });
+        row().size(self.widths.iter().sum::<f32>() + 40., self.height + 10.).gap(12.).show(ui, |ui| {
+            scroll().size(self.widths[0], self.height).show(ui, |ui| {
+                for row in 0..self.rows[0] {
+                    column().key(row).height(28.).shrink(0.).background(Color::Panel)
+                        .child(text(format!("Queue {row}"))).show(ui);
+                }
             });
+            let background = if self.alternate { Color::Accent } else { Color::Panel };
+            column().size(self.widths[1], self.height).clip(true).radius(8.).show(ui, |ui| {
+                for row in 0..self.rows[1] {
+                    column().key(row).height(27.).shrink(0.).background(background)
+                        .child(text(format!("History {row}"))).show(ui);
+                }
+            });
+        });
     }
 }
 
@@ -102,15 +76,9 @@ fn cached_sidebar_matches_full_scene_through_scroll_and_invalidation(
                 source.update(|panes| panes.alternate = true);
             }
             let width = if step < 5 { 440 } else { 450 };
-            assert!(
-                source
-                    .handle_event(plico_renderer::UiEvent::scroll(
-                        Point { x: 70., y: 60. },
-                        [0., 12.],
-                        WheelDeltaMode::Pixel,
-                    ))
-                    .handled
-            );
+            source
+                .handle_event(UiEvent::scroll_pixels(Point { x: 70., y: 60. }, [0., 12.]))
+                .assert_handled();
             draw_frame(&mut source, &mut actual, &mut text, (width, 240), scale);
             let size = [(f64::from(width) * scale) as u32, (240. * scale) as u32];
             let cached = renderer.render_scene(&actual, size, [1.; 4], true).unwrap();

@@ -5,7 +5,14 @@ use quote::{format_ident, quote};
 use std::collections::{BTreeMap, HashSet};
 use syn::{Data, DeriveInput, Error, Fields, Ident, LitStr, Variant};
 
-fn binding(variant: &Variant) -> syn::Result<(String, Vec<Ident>)> {
+struct Binding {
+    method: String,
+    targets: Vec<Ident>,
+    check: Option<syn::Expr>,
+}
+
+fn binding(variant: &Variant, defaults: &[Ident]) -> syn::Result<Binding> {
+    let mut check = None;
     let mut targets = Vec::new();
     let mut alias = None;
     for attr in variant
@@ -20,6 +27,10 @@ fn binding(variant: &Variant) -> syn::Result<(String, Vec<Ident>)> {
                 }
                 let value: LitStr = meta.value()?.parse()?;
                 alias = Some(value.parse::<Ident>()?.to_string());
+            } else if meta.path.is_ident("check") {
+                if check.replace(meta.value()?.parse()?).is_some() {
+                    return Err(meta.error("duplicate property check"));
+                }
             } else {
                 targets.push(meta.path.require_ident()?.clone());
             }
@@ -27,15 +38,19 @@ fn binding(variant: &Variant) -> syn::Result<(String, Vec<Ident>)> {
         })?;
     }
     if targets.is_empty() {
+        targets.extend_from_slice(defaults);
+    }
+    if targets.is_empty() {
         return Err(Error::new_spanned(
             &variant.ident,
             "expected #[builder(...)] with at least one target",
         ));
     }
-    Ok((
-        alias.unwrap_or_else(|| variant.ident.to_string().to_snake_case()),
+    Ok(Binding {
+        method: alias.unwrap_or_else(|| variant.ident.to_string().to_snake_case()),
         targets,
-    ))
+        check,
+    })
 }
 
 pub(super) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
@@ -46,6 +61,13 @@ pub(super) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         ));
     };
     let name = input.ident;
+    let mut defaults = Vec::new();
+    for attr in input.attrs.iter().filter(|a| a.path().is_ident("builder")) {
+        attr.parse_nested_meta(|meta| {
+            defaults.push(meta.path.require_ident()?.clone());
+            Ok(())
+        })?;
+    }
     let mut native = BTreeMap::new();
     for attr in input
         .attrs
@@ -66,7 +88,11 @@ pub(super) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     let mut methods = Vec::new();
     let mut names = Vec::new();
     for variant in data.variants {
-        let (method, targets) = binding(&variant)?;
+        let Binding {
+            method,
+            targets,
+            check,
+        } = binding(&variant, &defaults)?;
         names.push(method.clone());
         for target in &targets {
             if !seen.insert((target.to_string(), method.clone())) {
@@ -146,7 +172,13 @@ pub(super) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             arms.push(quote!(#pattern => #call));
         }
         let allowed = quote!(matches!(builder, #(Builder::#targets)|*));
-        checks.push(quote!(Self::#id { .. } => #allowed));
+        checks.push(match check {
+            Some(expr) => quote!(#pattern => {
+                let _ = (#(#args,)*);
+                #allowed && (#expr)
+            }),
+            None => quote!(Self::#id { .. } => #allowed),
+        });
         methods.push(quote! {
             if #allowed && used(#method) {
                 property_method(out, name, #method, stringify!(#id), &[#(#params),*], #payload);
@@ -170,7 +202,7 @@ pub(super) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     Ok(quote! {
         impl #name {
             #(#dispatch)*
-            pub(super) fn supports(&self, kind: &UiKind) -> bool {
+            pub(super) fn valid_for(&self, kind: &UiKind) -> bool {
                 let Some(builder) = kind.builder() else { return false };
                 match self { #(#checks),* }
             }
@@ -198,12 +230,7 @@ mod tests {
                 #[builder(Text, name = "font_size")] Size(f32),
             }
         };
-        assert!(
-            expand(input)
-                .unwrap_err()
-                .to_string()
-                .contains("duplicate Text builder method 'font_size'")
-        );
+        crate::assert_rejected(expand(input), "duplicate Text builder method 'font_size'");
         let distinct = syn::parse_quote! {
             enum Props {
                 #[builder(Text)] FontSize(f32),
@@ -214,20 +241,26 @@ mod tests {
     }
 
     #[test]
+    fn inherited_targets_obey_the_same_collision_and_validation_rules() {
+        let collision = syn::parse_quote! {
+            #[builder(Layout, Button)]
+            enum Props {
+                #[builder(check = *value >= 0.)] Gap(f32),
+                #[builder(Button, name = "gap")] Spacing(f32),
+            }
+        };
+        crate::assert_rejected(expand(collision), "duplicate Button");
+        let repeated = syn::parse_quote! {
+            enum Props { #[builder(Layout, check = true, check = false)] Gap(f32) }
+        };
+        crate::assert_rejected(expand(repeated), "duplicate property check");
+    }
+
+    #[test]
     fn reject_missing_targets_and_ambiguous_arguments() {
         let missing = syn::parse_quote! { enum Props { Gap(f32) } };
-        assert!(
-            expand(missing)
-                .unwrap_err()
-                .to_string()
-                .contains("at least one target")
-        );
+        crate::assert_rejected(expand(missing), "at least one target");
         let unnamed = syn::parse_quote! { enum Props { #[builder(Layout)] Size(f32, f32) } };
-        assert!(
-            expand(unnamed)
-                .unwrap_err()
-                .to_string()
-                .contains("named fields")
-        );
+        crate::assert_rejected(expand(unnamed), "named fields");
     }
 }

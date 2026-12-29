@@ -1,8 +1,7 @@
 //! Shared inputs and page setup for Gallery integration tests.
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{Modifiers, Point, PointerPhase, UiEvent};
-use plico_tree::{Size, TreeTester, TreeView};
+use plico_tree::testing::TreeTester;
 
 pub fn gallery_at(page: Page) -> RetainedGallery {
     let mut view = RetainedGallery::default();
@@ -11,20 +10,5 @@ pub fn gallery_at(page: Page) -> RetainedGallery {
 }
 
 pub fn mount(page: Page, width: f32, height: f32) -> TreeTester<RetainedGallery> {
-    TreeTester::with_viewport(gallery_at(page), Size::new(width, height))
-}
-
-pub fn center(bounds: [f32; 4]) -> Point {
-    Point::center_of(bounds)
-}
-
-#[allow(dead_code, reason = "only the page suite simulates a primary drag")]
-pub fn primary_drag<V: TreeView>(ui: &mut TreeTester<V>, from: Point, to: Point) {
-    for (phase, position) in [
-        (PointerPhase::Down, from),
-        (PointerPhase::Move, to),
-        (PointerPhase::Up, to),
-    ] {
-        ui.dispatch_event(UiEvent::mouse_drag(phase, position, Modifiers::empty()));
-    }
+    TreeTester::with_viewport(gallery_at(page), (width, height))
 }

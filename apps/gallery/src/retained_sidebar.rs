@@ -1,8 +1,6 @@
 //! The Gallery's source list, built with the retained sidebar widget.
 
-use std::time::Duration;
-
-use plico::{Localizer, Route, Router, SvgAsset};
+use plico::{Localizer, Router, SvgAsset};
 use plico_tree::prelude::*;
 
 use crate::{LOGO, Page, i18n, icons};
@@ -25,6 +23,7 @@ pub(crate) const SECTIONS: &[(&str, &str, &[Page])] = &[
             Page::LiquidGlassShowcase,
             Page::MotionWall,
             Page::SakugaVfx,
+            Page::KubaiIcons,
             Page::Effects,
             Page::Glass,
             Page::ShaderPlayground,
@@ -115,17 +114,17 @@ impl Navigation {
         let reveal = ((width - 100.) / 50.).clamp(0., 1.);
         let title_reveal = ((width - 150.) / 30.).clamp(0., 1.);
         let before = (self.page(), self.language, self.compact, self.collapsed);
-        column().width(width).height_full().shrink(0.).clip(true).background(Color::Panel).show(ui, |ui| {
+        column().size(width, FULL).shrink(0.).clip(true).background(Color::Panel).show(ui, |ui| {
             // Keep the expanded contents laid out at a fixed width and move the clipped edge.
-            column().width(224.).height_full().shrink(0.).gap(12.).padding_y(10.).show(ui, |ui| {
-                row().height(36.).shrink(0.).padding_x(10.).align(Align::Center).gap(8.).show(ui, |ui| {
+            column().size(224., FULL).shrink(0.).gap(12.).padding_y(10.).show(ui, |ui| {
+                control_row(8.).height(36.).shrink(0.).padding_x(10.).show(ui, |ui| {
                     if reveal > 0. {
-                        svg(&LOGO).size(24., 24.).show(ui);
+                        svg(&LOGO).square(24.).show(ui);
                     }
                     text("plico").font_size(20.).weight(650).opacity(title_reveal).semantic_hidden()
                         .show(ui);
                 });
-                sidebar().aria_label(catalog.text("sidebar-navigation", "Navigation")).width_full().height(0.)
+                sidebar().aria_label(catalog.text("sidebar-navigation", "Navigation")).size(FULL, 0.)
                     .min_height(0.).grow(1.).background(Color::Panel).show(ui, |ui| {
                         for &(section, title, routes) in SECTIONS {
                             ui.keyed(section, |ui| {
@@ -153,11 +152,8 @@ impl Navigation {
                                 (i18n::Language::English, "English"),
                                 (i18n::Language::Chinese, "中文"),
                             ] {
-                                if button(label).key(label).ghost().selected(self.language == language).show(ui)
-                                    .clicked()
-                                {
-                                    self.language = language;
-                                }
+                                button(label).key(label).ghost().selected(self.language == language)
+                                    .on_click(|| self.language = language).show(ui);
                             }
                         });
                         checkbox(catalog.text("compact", "Compact"), &mut self.compact).show(ui);
@@ -170,9 +166,8 @@ impl Navigation {
                 } else {
                     &plico::icons::CHEVRON_LEFT
                 };
-                if button("").aria_label("Toggle navigation").icon(glyph).ghost().show(ui).clicked() {
-                    self.collapsed = !self.collapsed;
-                }
+                button("").aria_label("Toggle navigation").icon(glyph).ghost()
+                    .toggle_on_click(&mut self.collapsed).show(ui);
             });
         });
         let page = self.page();
@@ -181,34 +176,21 @@ impl Navigation {
         {
             ui.announce(i18n::catalog(self.language).text(page.id(), page.label()));
         }
-        if (page, self.language, self.compact, self.collapsed) != before {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if((page, self.language, self.compact, self.collapsed) != before);
     }
 }
 
 pub(crate) fn route_icon(page: Page) -> &'static SvgAsset {
+    use Page::*;
     match page {
-        Page::Workspace => &icons::FOLDER,
-        Page::ComponentBrowser => &icons::LAYOUT_GRID,
-        Page::Layout | Page::Game2048 | Page::Mines => &icons::LAYOUT_GRID,
-        Page::Controls | Page::Localization => &icons::SLIDERS_HORIZONTAL,
-        Page::Lists | Page::DataTable | Page::TreeView => &icons::LIST,
-        Page::Charts => &icons::LAYERS,
-        Page::Calendar => &icons::LAYOUT_GRID,
-        Page::Patterns
-        | Page::InteractionStudio
-        | Page::ComponentKit
-        | Page::CuiShowcase
-        | Page::NodeEditor => &icons::LAYERS,
-        Page::LiquidGlass
-        | Page::LiquidGlassShowcase
-        | Page::MotionWall
-        | Page::SakugaVfx
-        | Page::Effects
-        | Page::ShaderPlayground => &icons::SPARKLES,
-        Page::Motion | Page::Glass | Page::BlackHole => &icons::SPARKLES,
-        Page::Images => &icons::LAYERS,
-        Page::Markdown | Page::DiffViewer => &icons::MESSAGE_SQUARE,
+        Workspace => &icons::FOLDER,
+        ComponentBrowser | Layout | Game2048 | Mines | Calendar => &icons::LAYOUT_GRID,
+        Controls | Localization => &icons::SLIDERS_HORIZONTAL,
+        Lists | DataTable | TreeView => &icons::LIST,
+        Charts | Patterns | InteractionStudio | ComponentKit | CuiShowcase | NodeEditor
+        | Images | KubaiIcons => &icons::LAYERS,
+        LiquidGlass | LiquidGlassShowcase | MotionWall | SakugaVfx | Effects | ShaderPlayground
+        | Motion | Glass | BlackHole => &icons::SPARKLES,
+        Markdown | DiffViewer => &icons::MESSAGE_SQUARE,
     }
 }

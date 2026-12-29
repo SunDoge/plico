@@ -3,7 +3,7 @@ use plico::Metrics;
 use super::{
     Button, Flex, InputNavigation, TextInput, TextInputResponse, button, button_base, row,
 };
-use crate::{Align, Color, Length, Ui};
+use crate::{Align, Color, Component, Length, Ui};
 
 pub(super) fn field_row(metrics: Metrics) -> Flex {
     row()
@@ -14,11 +14,9 @@ pub(super) fn field_row(metrics: Metrics) -> Flex {
         .border(1., Color::Border)
 }
 
+#[rustfmt::skip]
 pub(super) fn choice_chevron(ui: &mut Ui<'_>, size: f32) {
-    super::icon(&plico::icons::CHEVRON_DOWN)
-        .size(size, size)
-        .color(Color::Muted)
-        .show(ui);
+    super::icon(&plico::icons::CHEVRON_DOWN).square(size).color(Color::Muted).show(ui);
 }
 
 pub(super) fn choice_trigger(label: &str, metrics: Metrics) -> Button<'_> {
@@ -63,11 +61,8 @@ pub(super) fn stepped_input(
         for (symbol, action, delta, disabled) in
             [("−", "Decrease", -1, at_min), ("+", "Increase", 1, at_max)]
         {
-            if button(symbol).aria_label(format!("{action} {label}")).padding_y(metrics.control_inset(space(1)))
-                .padding_x(space(2)).disabled(disabled).key(action).show(ui).clicked()
-            {
-                direction = delta;
-            }
+            button(symbol).aria_label(format!("{action} {label}")).padding_y(metrics.control_inset(space(1)))
+                .padding_x(space(2)).disabled(disabled).key(action).on_click(|| direction = delta).show(ui);
         }
         (response, direction)
     }).inner

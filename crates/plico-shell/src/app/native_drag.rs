@@ -81,6 +81,12 @@ impl App {
         );
     }
 
+    // Drop reads in flight own the offer. Ignore further moves and drop requests.
+    fn active_offer(&mut self, id: DataTransferId) -> Option<&mut NativeDragOffer> {
+        let drag = self.incoming_drags.get_mut(&id)?;
+        drag.pending.is_none().then_some(&mut drag.offer)
+    }
+
     pub(super) fn incoming_drag_moved(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -89,16 +95,12 @@ impl App {
         action: Option<DndAction>,
     ) {
         let position = self.logical_drag_position(position);
-        let Some(drag) = self
-            .incoming_drags
-            .get_mut(&id)
-            .filter(|drag| drag.pending.is_none())
-        else {
+        let Some(drag) = self.active_offer(id) else {
             return;
         };
-        drag.offer.position = Some(position);
-        drag.offer.proposed_action = action.and_then(core_action);
-        let offer = drag.offer.clone();
+        drag.position = Some(position);
+        drag.proposed_action = action.and_then(core_action);
+        let offer = drag.clone();
         self.incoming_drag_hover(event_loop, id, offer);
     }
 
@@ -154,15 +156,11 @@ impl App {
         id: DataTransferId,
         action: Option<DndAction>,
     ) {
-        let Some(drag) = self
-            .incoming_drags
-            .get_mut(&id)
-            .filter(|drag| drag.pending.is_none())
-        else {
+        let Some(drag) = self.active_offer(id) else {
             return;
         };
-        drag.offer.proposed_action = action.and_then(core_action);
-        let offer = drag.offer.clone();
+        drag.proposed_action = action.and_then(core_action);
+        let offer = drag.clone();
         let response =
             self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(offer)));
         let acceptance = response.native_drop.unwrap_or_default();
@@ -244,11 +242,13 @@ mod tests {
             .transfer_data()
             .unwrap(),
         );
-        assert!(
-            matches!(data.data_for_type(&TypeHint::Plaintext), Some(SendData::String(text)) if text == "Open report")
+        std::assert_matches!(
+            data.data_for_type(&TypeHint::Plaintext),
+            Some(SendData::String(text)) if text == "Open report"
         );
-        assert!(
-            matches!(data.data_for_type(&TypeHint::UriList), Some(SendData::Uris(uris)) if uris == ["file:///tmp/report%20draft.txt"])
+        std::assert_matches!(
+            data.data_for_type(&TypeHint::UriList),
+            Some(SendData::Uris(uris)) if uris == ["file:///tmp/report%20draft.txt"]
         );
         assert!(data.data_for_type(&TypeHint::Html).is_none());
     }
@@ -302,10 +302,7 @@ mod tests {
         pending.reads[0].data = Some(text.clone());
         assert_eq!(
             pending.take_drop(Some(DropAction::Copy)).unwrap(),
-            NativeDrop {
-                data: vec![text, uris],
-                action: Some(DropAction::Copy)
-            }
+            NativeDrop::copy([text, uris])
         );
     }
 }

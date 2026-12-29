@@ -19,6 +19,8 @@ impl FramePlayer<Bitmap> {
     }
 }
 
+#[derive(plico::Defaults)]
+#[required(bytes, canvas, dimensions)]
 struct Decoder {
     bytes: Arc<[u8]>,
     stream: Option<Stream>,
@@ -80,17 +82,7 @@ impl Decoder {
             ends.push(Duration::from_millis(100));
         }
         Ok((
-            Self {
-                bytes,
-                stream: None,
-                canvas: vec![0; canvas_bytes],
-                saved: Vec::new(),
-                scratch: Vec::new(),
-                previous: None,
-                dimensions,
-                next: 0,
-                current: None,
-            },
+            Self::with_defaults(bytes, vec![0; canvas_bytes], dimensions),
             ends,
         ))
     }

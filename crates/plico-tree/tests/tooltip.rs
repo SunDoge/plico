@@ -1,11 +1,6 @@
-use plico_tree::testing::TestView;
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
 
 use plico::Motion;
-use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerPhase, SemanticAction, SemanticRole, UiEvent,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
 
 const FIRST: &str = "First helpful description";
 const SECOND: &str = "Second helpful description";
@@ -21,33 +16,20 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         column().padding(20.).align(Align::Start).show(ui, |ui| {
-            if button("Behind").width(180.).height(36.).show(ui).clicked() {
-                self.clicks += 1;
-            }
+            button("Behind").size(180., 36.).on_click(|| self.clicks += 1).show(ui);
             if !self.removed {
-                button("First")
-                    .width(180.)
-                    .height(36.)
-                    .tooltip(FIRST)
-                    .disabled(self.disabled)
-                    .show(ui);
+                button("First").size(180., 36.).tooltip(FIRST).disabled(self.disabled).show(ui);
             }
-            column().tooltip("Outer description").show(ui, |ui| {
-                button("Second").tooltip(SECOND).show(ui);
-            });
+            column().tooltip("Outer description").child(button("Second").tooltip(SECOND)).show(ui);
             let (input, _) = text_input("Name", &mut self.name).show_id(ui);
             ui.tooltip(input, "Type a project name");
-            if modal("Dialog", self.dialog)
-                .motion(Motion::None)
-                .show(ui, |ui| {
-                    button("Inside")
-                        .tooltip("Inside dialog description")
-                        .show(ui);
-                })
-                .dismissed()
+            if modal("Dialog", self.dialog).motion(Motion::None).show(ui, |ui| {
+                button("Inside").tooltip("Inside dialog description").show(ui);
+            }).dismissed()
             {
                 self.dialog = false;
             }
@@ -56,7 +38,7 @@ impl TreeView for Demo {
 }
 
 fn tester(view: Demo) -> TreeTester<Demo> {
-    TreeTester::with_viewport(view, Size::new(500., 350.))
+    TreeTester::with_viewport(view, (500., 350.))
 }
 
 fn tip_bounds<V: TreeView>(ui: &TreeTester<V>, label: &str) -> Option<[f32; 4]> {
@@ -74,12 +56,9 @@ fn move_pointer<V: TreeView>(
     phase: PointerPhase,
     [x0, y0, x1, y1]: [f32; 4],
 ) {
-    let event = plico_renderer::UiEvent::mouse(
+    let event = UiEvent::mouse(
         phase,
-        Point {
-            x: f64::from(x0 + x1) / 2.,
-            y: f64::from(y0 + y1) / 2.,
-        },
+        Point::new(f64::from(x0 + x1) / 2., f64::from(y0 + y1) / 2.),
         None,
         0,
         Modifiers::empty(),
@@ -88,12 +67,8 @@ fn move_pointer<V: TreeView>(
 }
 
 fn hover<V: TreeView>(ui: &mut TreeTester<V>, name: &str) {
-    let bounds = ui.find(name).unwrap().bounds;
+    let bounds = ui.expect(name).bounds;
     move_pointer(ui, PointerPhase::Move, bounds);
-}
-
-fn focus<V: TreeView>(ui: &mut TreeTester<V>, id: u64) {
-    ui.perform_action(SemanticAction::Focus { target: id });
 }
 
 #[test]
@@ -122,17 +97,17 @@ fn focus_exposes_a_stable_description_and_escape_suppresses_until_focus_leaves()
     let snapshot = ui.semantics();
     let tip = snapshot.expect_node(SemanticRole::Tooltip, FIRST);
     assert_eq!(tip.bounds, [0.; 4]);
-    let anchor = ui.find("First").unwrap();
+    let anchor = ui.expect("First");
     assert_eq!(anchor.described_by, vec![tip.id]);
-    focus(&mut ui, anchor.id);
+    ui.focus(anchor.id);
     assert!(visible(&ui, FIRST));
-    assert_eq!(ui.find("First").unwrap().described_by, vec![tip.id]);
+    assert_eq!(ui.expect("First").described_by, vec![tip.id]);
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(anchor.id));
+    ui.assert_focused(anchor.id);
     ui.advance(Duration::from_secs(2));
     assert!(!visible(&ui, FIRST));
     ui.press_key("Tab");
-    focus(&mut ui, anchor.id);
+    ui.focus(anchor.id);
     assert!(visible(&ui, FIRST));
 }
 
@@ -156,17 +131,15 @@ fn a_disabled_anchor_keeps_its_tip_and_the_tooltip_passes_pointer_input_through(
     hover(&mut ui, "First");
     ui.advance(Duration::from_millis(600));
     let [x0, y0, x1, y1] = tip_bounds(&ui, FIRST).unwrap();
-    let behind = ui.find("Behind").unwrap().bounds;
+    let behind = ui.expect("Behind").bounds;
     assert!(y0 >= behind[1] && y1 <= behind[3]);
     ui.click_point((x0 + x1) / 2., (y0 + y1) / 2.);
     assert_eq!(ui.view().clicks, 1);
-    ui.source.update(|view| view.disabled = true);
-    ui.frame();
+    ui.update(|view| view.disabled = true);
     hover(&mut ui, "First");
     ui.advance(Duration::from_secs(1));
     assert!(visible(&ui, FIRST));
-    ui.source.update(|view| view.removed = true);
-    ui.frame();
+    ui.update(|view| view.removed = true);
     assert!(tip_bounds(&ui, FIRST).is_none());
     assert!(ui.source.animation_deadline().is_none());
 }
@@ -177,8 +150,8 @@ fn escape_hides_the_tip_inside_a_modal_before_closing_it() {
         dialog: true,
         ..Default::default()
     });
-    let id = ui.find("Inside").unwrap().id;
-    focus(&mut ui, id);
+    let id = ui.expect("Inside").id;
+    ui.focus(id);
     assert!(visible(&ui, "Inside dialog description"));
     ui.press_key("Escape");
     assert!(!visible(&ui, "Inside dialog description"));
@@ -190,13 +163,13 @@ fn escape_hides_the_tip_inside_a_modal_before_closing_it() {
 #[test]
 fn escape_cancels_ime_before_the_tip_and_window_blur_dismisses_it() {
     let mut ui = tester(Demo::default());
-    let id = ui.find("Name").unwrap().id;
-    focus(&mut ui, id);
+    let id = ui.expect("Name").id;
+    ui.focus(id);
     assert!(visible(&ui, "Type a project name"));
     ui.dispatch_event(UiEvent::ime_preedit("合成", None));
-    assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
+    assert!(ui.ime_input().marked_range_utf16.is_some());
     ui.press_key("Escape");
-    assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
+    assert!(ui.ime_input().marked_range_utf16.is_none());
     assert!(visible(&ui, "Type a project name"));
     ui.dispatch_event(UiEvent::Focus(false));
     assert!(!visible(&ui, "Type a project name"));
@@ -205,26 +178,22 @@ fn escape_cancels_ime_before_the_tip_and_window_blur_dismisses_it() {
 #[test]
 fn long_description_wraps_and_reanchors_above_the_button_on_resize() {
     const LONG: &str = "A longer description that wraps and stays within the window when the focused control is near its edge.";
-    let view = TestView(|ui| {
-        column()
-            .size_full()
-            .padding(8.)
-            .align(Align::End)
-            .justify(Justify::End)
-            .show(ui, |ui| {
-                button("Edge").tooltip(LONG).show(ui);
-            });
-    });
-    let mut ui = TreeTester::with_viewport(view, Size::new(220., 180.));
-    let target = ui.find("Edge").unwrap().id;
-    focus(&mut ui, target);
+    #[rustfmt::skip]
+    fn wrapped_tooltip(ui: &mut Ui<'_>) {
+        column().size_full().padding(8.).align(Align::End).justify(Justify::End).child(button("Edge").tooltip(LONG))
+            .show(ui);
+    }
+
+    let mut ui = TreeTester::render((220., 180.), wrapped_tooltip);
+    let target = ui.expect("Edge").id;
+    ui.focus(target);
     let mut heights = Vec::new();
     for (w, h) in [(220, 180), (400, 240)] {
         ui.resize(w, h);
         let [l, t, r, b] = tip_bounds(&ui, LONG).unwrap();
         assert!(l >= 0. && t >= 0. && r <= w as f32 && b <= h as f32);
-        assert!(b < ui.find("Edge").unwrap().bounds[1]);
-        assert_eq!(ui.semantics().focus, Some(target));
+        assert!(b < ui.expect("Edge").bounds[1]);
+        ui.assert_focused(target);
         heights.push(b - t);
     }
     assert!(heights[0] > heights[1]);
@@ -241,13 +210,9 @@ fn anonymous_layout_preserves_the_order_and_parent_of_described_children() {
         .find(|n| n.described_by.contains(&tip.id))
         .unwrap();
     assert_eq!(outer.role, SemanticRole::Generic);
-    assert_eq!(outer.children, [ui.find("Second").unwrap().id, tip.id]);
+    assert_eq!(outer.children, [ui.expect("Second").id, tip.id]);
     assert_eq!(
         &snapshot.root_children[..3],
-        &[
-            ui.find("Behind").unwrap().id,
-            ui.find("First").unwrap().id,
-            outer.id
-        ]
+        &[ui.expect("Behind").id, ui.expect("First").id, outer.id]
     );
 }

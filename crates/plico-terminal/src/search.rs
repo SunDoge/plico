@@ -16,17 +16,21 @@ pub struct SearchStatus {
     pub invalid: bool,
 }
 
+#[derive(plico::Defaults)]
+#[required(query, regex)]
 pub(super) struct Search {
     query: String,
     regex: Option<RegexSearch>,
     hits: Vec<Match>,
     selected: usize,
     bottom: Option<Pos>,
+    #[initial(true)]
     dirty: bool,
     truncated: bool,
     // Position in the stream, independent of the moving viewport.
     anchor: Option<(i64, usize)>,
     base: i64,
+    #[initial(true)]
     reveal: bool,
 }
 
@@ -40,18 +44,7 @@ impl Search {
             pattern.push(c);
         }
         pattern.push(')');
-        Self {
-            query: query.into(),
-            regex: RegexSearch::new(&pattern).ok(),
-            hits: Vec::new(),
-            selected: 0,
-            bottom: None,
-            dirty: true,
-            truncated: false,
-            anchor: None,
-            base: 0,
-            reveal: true,
-        }
+        Self::with_defaults(query.into(), RegexSearch::new(&pattern).ok())
     }
 
     fn status(&self) -> SearchStatus {

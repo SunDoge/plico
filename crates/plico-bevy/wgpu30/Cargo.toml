@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
+build = "../../plico-wgpu/build.rs"
 description = "Plico renderer built against Bevy 0.20's wgpu API"
 
 # Bevy shares its device and textures with Plico. Compile the same renderer
@@ -14,7 +15,10 @@ test = false
 doctest = false
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)', 'cfg(feature, values("profiling", "recording", "surface", "wayland-presentation", "web", "window"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)', 'cfg(feature, values("profiling", "recording", "serde", "surface", "vulkan-presentation", "wayland-presentation", "web", "window"))'] }
+
+[build-dependencies]
+cfg_aliases = "0.2"
 
 [features]
 default = ["system-text"]

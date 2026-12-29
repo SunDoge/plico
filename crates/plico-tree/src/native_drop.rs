@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use plico::{DropAcceptance, NativeDragEvent, NativeDragOffer, NativeDrop};
 use plico_renderer::EventResponse;
 
-use crate::{NodeId, tree::TreeInner, widgets::native_drop::DropWidget};
+use crate::{NodeId, tree::TreeInner, widgets::native_drop::NativeDropTarget};
 
 #[derive(Default)]
 pub(crate) struct NativeDrops {
@@ -47,11 +47,11 @@ impl TreeInner {
         let [x, y] = offer.position?;
         let hit = self.hit_at(kurbo::Point::new(x, y), |id, widget, overlay| {
             // Paint-only siblings can extend over a drop target without taking input.
-            (overlay.is_some() || widget.interactive() || widget.as_any().is::<DropWidget>())
+            (overlay.is_some() || widget.interactive() || widget.as_any().is::<NativeDropTarget>())
                 .then_some(id)
         })?;
         std::iter::successors(Some(hit), |&id| self.get_pod(id)?.parent).find_map(|id| {
-            let target = self.get_widget::<DropWidget>(id)?;
+            let target = self.get_widget::<NativeDropTarget>(id)?;
             target
                 .acceptance(offer, final_drop)
                 .map(|acceptance| (id, acceptance))
@@ -101,7 +101,7 @@ impl TreeInner {
                 if let Some(target) = self.native_drops.pending.remove(&id)
                     && !self.is_inert(target)
                     && let Some(drop) = self
-                        .get_widget::<DropWidget>(target)
+                        .get_widget::<NativeDropTarget>(target)
                         .and_then(|widget| widget.filter_drop(drop?))
                 {
                     self.native_drops

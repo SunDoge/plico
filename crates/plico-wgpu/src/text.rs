@@ -2,13 +2,16 @@
 //! rasterized for. No paragraph bitmap scaling and no geometric emboldening.
 pub use plico_text::text::{TextRequest, atlas::GlyphLayout};
 /// One text draw. Origin/clip are physical pixels; layout metrics remain logical.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, plico_renderer::Defaults)]
+#[required(layout, origin, color)]
 pub struct TextRun<'a> {
     pub layout: &'a GlyphLayout,
     pub origin: [f64; 2],
     /// Presentation-only scale of retained native coverage; defaults to exact native size.
+    #[initial(1.)]
     pub scale: f64,
     /// Vertical scale relative to the horizontal presentation scale.
+    #[initial(1.)]
     pub vertical_ratio: f64,
     pub color: [f32; 4],
     pub clip: Option<[f32; 4]>,
@@ -40,9 +43,7 @@ impl<'a> TextRun<'a> {
             || self.scale <= 0.
             || !self.origin.iter().all(|v| v.is_finite() && v.abs() < 1e9)
         {
-            return Err(crate::Error::InvalidInput {
-                reason: "invalid text origin or scale".into(),
-            });
+            return Err(crate::Error::invalid("invalid text origin or scale"));
         }
         let clip = self
             .clip
@@ -56,20 +57,7 @@ impl<'a> TextRun<'a> {
     }
 
     pub fn new(layout: &'a GlyphLayout, origin: [f64; 2], color: [f32; 4]) -> Self {
-        Self {
-            layout,
-            origin,
-            scale: 1.,
-            vertical_ratio: 1.,
-            color,
-            clip: None,
-            clip_radii: [0.; 4],
-            clip_contour: None,
-            clip_antialias: false,
-            continuous: false,
-            text_offset: [0.; 2],
-            unhinted: false,
-        }
+        Self::with_defaults(layout, origin, color)
     }
 }
 #[derive(Clone, Copy, Debug, Default)]

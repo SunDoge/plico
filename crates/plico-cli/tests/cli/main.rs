@@ -6,8 +6,10 @@ mod commands;
 mod formatting;
 mod icons;
 
-// The generated fixture refers to crate::SvgAsset.
-use icons::SvgAsset;
+// Compile the generated fixture with the real constant type and macro.
+#[path = "../../../plico/src/asset/svg.rs"]
+mod svg;
+use svg::SvgAsset;
 
 fn plico() -> Command {
     Command::new(env!("CARGO_BIN_EXE_plico"))

@@ -57,6 +57,7 @@ pub struct LoadingOptions {
     pub direction: RippleDirection,
     pub origin: WaveOrigin,
 }
+
 impl Default for LoadingOptions {
     fn default() -> Self {
         Self {
@@ -72,6 +73,7 @@ impl Default for LoadingOptions {
         }
     }
 }
+
 impl LoadingOptions {
     /// Logical height after applying the default size.
     pub fn height(self) -> f32 {

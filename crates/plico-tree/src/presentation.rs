@@ -14,23 +14,14 @@ use crate::{DirtyFlags, NodeId, Point, Size, tree::TreeInner};
 
 /// Translation, uniform center scaling, group opacity and blur in the paint tree.
 /// Layout keeps using the node's untransformed size.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, plico::Defaults)]
 pub struct Presentation {
     translation: [f32; 2],
+    #[initial(1.)]
     pub(crate) scale: f32,
+    #[initial(1.)]
     pub(crate) opacity: f32,
     pub(crate) blur: f32,
-}
-
-impl Default for Presentation {
-    fn default() -> Self {
-        Self {
-            translation: [0.; 2],
-            scale: 1.,
-            opacity: 1.,
-            blur: 0.,
-        }
-    }
 }
 
 impl Presentation {
@@ -105,11 +96,10 @@ pub(crate) struct PlacementMotion {
 }
 
 impl PlacementMotion {
-    fn new(from: Presentation, target: Presentation, animation: Animation, now: Duration) -> Self {
+    fn new(from: Presentation, target: Presentation, animation: Animation) -> Self {
         let [x, y] = from.translation;
         Self {
-            channels: [x, y, from.scale, from.opacity, from.blur]
-                .map(|value| ValueChannel::new(value, now)),
+            channels: [x, y, from.scale, from.opacity, from.blur].map(ValueChannel::new),
             target,
             animation,
         }
@@ -163,7 +153,7 @@ impl TreeInner {
         let motion = self
             .presentation_motions
             .entry(id)
-            .or_insert_with(|| PlacementMotion::new(current, target, animation, now));
+            .or_insert_with(|| PlacementMotion::new(current, target, animation));
         motion.target = target;
         motion.animation = animation;
         let (value, moving) = motion.sample(now, reduced);

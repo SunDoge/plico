@@ -29,9 +29,9 @@ impl Resampler {
     /// existing weight storage; the first downsampling rate allocates it.
     pub fn set_step(&mut self, step: f64) -> Result<()> {
         if !step.is_finite() || step <= 0. {
-            return Err(Error::Invalid {
-                reason: "resampling step must be finite and positive",
-            });
+            return Err(Error::invalid(
+                "resampling step must be finite and positive",
+            ));
         }
         if step > 1. {
             self.bank.set(step);

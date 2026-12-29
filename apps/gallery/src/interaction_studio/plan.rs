@@ -1,7 +1,5 @@
 //! A subscription pause preview driven by one selection and confirmation pose.
 
-use std::time::Duration;
-
 use plico::drawing::{Drawing, Rect, Shape};
 use plico_tree::{
     prelude::*,
@@ -36,7 +34,7 @@ impl Plan {
     #[component]
     #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let pose = if let Some(phase) = phase {
             ui.timeline(super::seek_timeline(LENGTH, super::phase_time(phase)),
                 |_, timeline| recorded(timeline, reduced))
@@ -52,23 +50,22 @@ impl Plan {
                         heading("Pro plan").show(ui);
                         caption("$12/month · Visa 4242").show(ui);
                     });
-                    component_view(|ui| status(ui, pose)).show(ui);
+                    status(ui, pose);
                 });
                 column().absolute(0., 102.).width_full().padding_x(24.).gap(7.).show(ui, |ui| {
                     let caption = if paused { "Next charge" } else { "Next charge after pause" };
-                    row().translate(0., 5. * pose.collapse).show(ui, |ui| {
-                        text(caption).font_size(15.).color(Color::Muted).show(ui);
-                    });
-                    component_view(|ui| date(ui, pose)).show(ui);
+                    row().translate(0., 5. * pose.collapse).child(text(caption).font_size(15.).color(Color::Muted))
+                        .show(ui);
+                    date(ui, pose);
                 });
                 if pose.collapse < 0.999 {
-                    column().absolute(0., 201.).width_full().height(43. * (1. - pose.collapse)).padding_x(24.)
-                        .clip(true).opacity(1. - pose.collapse).show(ui, |ui| {
+                    column().absolute(0., 201.).size(FULL, 43. * (1. - pose.collapse)).padding_x(24.).clip(true)
+                        .opacity(1. - pose.collapse).show(ui, |ui| {
                             sliding_segments(ui, &mut month, LABELS, pose.indicator, 43., &[]);
                         });
                 }
                 column().absolute(0., 265. - 57. * pose.collapse).width_full().padding_x(24.).show(ui, |ui| {
-                    component_view(|ui| calendar(ui, pose.indicator)).show(ui);
+                    calendar(ui, pose.indicator);
                 });
                 row().absolute(0., 354. - 66. * pose.collapse).width_full().padding_x(24.).show(ui, |ui| {
                     let amount = format!("You won’t be charged ${}", 12 * (pose.month + 1));
@@ -79,7 +76,7 @@ impl Plan {
                 });
                 row().absolute(0., 390. - 65. * pose.collapse).width_full().padding_x(24.)
                     .gap(6. * (1. - pose.collapse)).show(ui, |ui| {
-                        if component_view(|ui| footer(ui, pose)).show(ui) {
+                        if footer(ui, pose) {
                             paused = !paused;
                         }
                     });
@@ -90,10 +87,7 @@ impl Plan {
                 self.month = month;
                 ui.request_rebuild();
             }
-            if paused != self.paused {
-                self.paused = paused;
-                ui.request_rebuild();
-            }
+            ui.set_if_changed(&mut self.paused, paused);
         }
     }
 
@@ -169,12 +163,11 @@ fn recorded(timeline: &mut plico::TimelinePass<'_>, reduced: bool) -> Pose {
 #[component]
 #[rustfmt::skip]
 fn date(ui: &mut Ui<'_>, pose: Pose) {
-    row().width_full().height(48.).align(Align::Center).gap(4.).show(ui, |ui| {
-        column().width(132.).height_full().clip(true).justify(Justify::Center).show(ui, |ui| {
+    control_row(4.).size(FULL, 48.).show(ui, |ui| {
+        column().size(132., FULL).clip(true).justify(Justify::Center).child(
             numeric_text(DATES[pose.month], pose.month < pose.previous)
-                .at_progress(DATES[pose.previous], pose.change).font_size(37.).weight(675).travel(0.20)
-                .show(ui);
-        });
+                .at_progress(DATES[pose.previous], pose.change).font_size(37.).weight(675).travel(0.20),
+        ).show(ui);
         text("2027").font_size(37.).weight(590).color(Color::Muted).opacity(0.66).show(ui);
         spacer().grow(1.).show(ui);
         text("$12.00").font_size(17.).color(Color::Muted).show(ui);
@@ -186,13 +179,13 @@ fn date(ui: &mut Ui<'_>, pose: Pose) {
 fn calendar(ui: &mut Ui<'_>, position: f32) {
     const GAP: f32 = 4.;
     let highlight = position + 1.;
-    column().width(Length::Percent(98.)).height(63.).position(Position::Relative).show(ui, |ui| {
+    column().size(Length::Percent(98.), 63.).position(Position::Relative).show(ui, |ui| {
         row().size_full().gap(GAP).show(ui, |ui| {
             for (i, month) in ["Dec", "Jan", "Feb", "Mar", "Apr", "May"].into_iter().enumerate()
             {
                 let active = (highlight - i as f32).abs() < 0.5;
                 let past = i as f32 + 0.55 < highlight;
-                column().key(i).width(0.).grow(1.).height_full().radius(8.).gap(4.).background(Color::Surface)
+                column().key(i).flex_width().height_full().radius(8.).gap(4.).background(Color::Surface)
                     .opacity(if past { 0.45 } else { 1. }).center().show(ui, |ui| {
                         text(month).font_size(13.).color(if active { GREEN } else { Color::Foreground }).show(ui);
                         text("$12").font_size(11.).color(if active { GREEN } else { Color::Muted }).show(ui);
@@ -221,21 +214,19 @@ fn calendar_outline(highlight: &f32, frame: CanvasFrame, draw: &mut Drawing) -> 
 fn status(ui: &mut Ui<'_>, pose: Pose) {
     let alpha = pose.collapse;
     let until = ["until Jan 14", "until Feb 14", "until Mar 14"][pose.month];
-    column().width(92. + 86. * alpha).height(29.).radius(14.).position(Position::Relative)
-        .background(mix(0xe1f2e9, 0xf0f0ed, alpha)).show(ui, |ui| {
+    column().size(92. + 86. * alpha, 29.).radius(14.).position(Position::Relative).background(
+        ui.theme().blend(Color::Literal(0xe1f2e9), Color::Literal(0xf0f0ed), alpha)).show(ui, |ui| {
             if alpha < 1. {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
-                    .opacity(1. - alpha).show(ui, |ui| {
-                        badge_text(ui, "● Active", GREEN, pose.paused);
-                    });
+                row().absolute_fill().center().opacity(1. - alpha).show(ui, |ui| {
+                    badge_text(ui, "● Active", GREEN, pose.paused);
+                });
             }
             if pose.paused || alpha > 0.005 {
-                row().absolute(0., 0.).size_full().gap(4.).justify(Justify::Center).align(Align::Center)
-                    .opacity(alpha).show(ui, |ui| {
-                        svg(&crate::icons::PAUSE).size(11., 11.).color(Color::Muted).show(ui);
-                        badge_text(ui, "Paused", Color::Muted, !pose.paused);
-                        badge_text(ui, until, Color::Muted, !pose.paused);
-                    });
+                row().absolute_fill().gap(4.).center().opacity(alpha).show(ui, |ui| {
+                    svg(&crate::icons::PAUSE).square(11.).color(Color::Muted).show(ui);
+                    badge_text(ui, "Paused", Color::Muted, !pose.paused);
+                    badge_text(ui, until, Color::Muted, !pose.paused);
+                });
             }
         });
 }
@@ -261,29 +252,18 @@ fn footer(ui: &mut Ui<'_>, pose: Pose) -> bool {
     let label = format!("Pause {}", LABELS[pose.month]);
     let old = format!("Pause {}", LABELS[pose.previous]);
     let semantic_label = if pose.paused { "Resume now" } else { &label };
-    button_base(semantic_label).grow(1.).width(0.).min_width(0.).height(54.).radius(9.).clip(true)
-        .background(mix(0x1c1d1b, 0xf8f8f6, collapse)).position(Position::Relative).show_children(ui, |ui| {
-            if collapse < 0.995 {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
-                    .opacity(1. - collapse).show(ui, |ui| {
-                        numeric_text(&label, pose.month < pose.previous).at_progress(&old, pose.change)
-                            .color(Color::Literal(0xffffff)).font_size(14.).travel(0.25).show(ui);
-                    });
-            }
-            if collapse > 0.005 {
-                row().absolute(0., 0.).size_full().justify(Justify::Center).align(Align::Center)
-                    .opacity(collapse).show(ui, |ui| {
-                        text("Resume now").font_size(14.).color(Color::Foreground).semantic_hidden().show(ui);
-                    });
-            }
-        }).clicked()
-}
-
-fn mix(from: u32, to: u32, amount: f32) -> Color {
-    let channel = |shift: u32| {
-        let a = (from >> shift & 255u32) as f32;
-        let b = (to >> shift & 255u32) as f32;
-        ((a + (b - a) * amount).round() as u32) << shift
-    };
-    Color::Literal(channel(16) | channel(8) | channel(0))
+    button_base(semantic_label).flex_width().min_width(0.).height(54.).radius(9.).clip(true).background(
+        ui.theme().blend(Color::Literal(0x1c1d1b), Color::Literal(0xf8f8f6), collapse),
+    ).position(Position::Relative).show_children(ui, |ui| {
+        if collapse < 0.995 {
+            row().absolute_fill().center().opacity(1. - collapse).child(
+                numeric_text(&label, pose.month < pose.previous).at_progress(&old, pose.change)
+                    .color(Color::Literal(0xffffff)).font_size(14.).travel(0.25),
+            ).show(ui);
+        }
+        if collapse > 0.005 {
+            row().absolute_fill().center().opacity(collapse).child(
+                text("Resume now").font_size(14.).color(Color::Foreground).semantic_hidden()).show(ui);
+        }
+    }).clicked()
 }

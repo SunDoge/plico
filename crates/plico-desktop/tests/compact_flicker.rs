@@ -1,10 +1,7 @@
 //! The host must publish compact metrics, geometry and content in the same frame.
-use std::time::Duration;
 
-use plico::{Metrics, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticRole, TextContext};
-use plico_tree::prelude::*;
+use plico::Metrics;
+use plico_tree::testing::prelude::*;
 
 const COMPACT_MARKER: Color = Color::Literal(0x2368a2);
 
@@ -23,6 +20,7 @@ impl TreeView for App {
         theme
     }
 
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
         let height = f32::from(ui.theme().metrics.control_height);
@@ -30,10 +28,7 @@ impl TreeView for App {
             button("Regular label").height(height).show(ui);
             button("Second label").height(height).show(ui);
             if self.compact {
-                button("Only when compact")
-                    .height(height)
-                    .background(COMPACT_MARKER)
-                    .show(ui);
+                button("Only when compact").height(height).background(COMPACT_MARKER).show(ui);
             }
         });
     }

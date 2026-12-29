@@ -1,9 +1,8 @@
 //! Shared window and offscreen fragment replay contracts.
 use super::replay_fixture::{image, label, layer};
 use super::*;
-use crate::render_fixture::render_against;
+use crate::render_fixture::{RenderFixture, SceneFixture};
 use peniko::Color;
-use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 use std::rc::Rc;
 
 #[plico_test::gpu]
@@ -12,15 +11,10 @@ fn overlapping_resources_invalidate_independently() {
     let size = [320, 160];
     let bg = [0.1, 0.2, 0.3, 1.];
 
-    let shader = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv).bgra; }",
-        true,
-    )
-    .unwrap();
-    let mut text = plico_renderer::TextContext::new();
-    let mut paint = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
-    paint.draw_shader_effect(ShaderEffectId::new(), shader, 0., [].into());
-    let glass = panel(paint.finish());
+    let shader = crate::render_fixture::backdrop_shader("return plico_backdrop_at(uv).bgra;");
+
+    let effect = crate::render_fixture::static_effect(shader, [40., 40.]);
+    let glass = panel(Scene::from(effect));
     let mut sources = [
         panel(image([255, 0, 0, 255])),
         panel(label("Long label")),
@@ -46,10 +40,7 @@ fn overlapping_resources_invalidate_independently() {
             );
         }
         let mut root = Scene::new();
-        root.fill_shape(
-            Color::from_rgb8(19 * step, 30, 100),
-            &Rect::new(3., 3., 15., 15.),
-        );
+        root.fill_rect(Color::from_rgb8(19 * step, 30, 100), [3., 3., 15., 15.]);
         root.append_cached_scene(group, Affine::translate((2., 2.)));
         let prepared = renderer
             .prepare_scene_frame(&root, size, bg)
@@ -72,8 +63,8 @@ fn overlapping_resources_invalidate_independently() {
             assert!(!prepared.reusable_raster());
             assert_eq!(DrawSource::Prepared(&prepared).layers().count(), 1);
         }
-        let actual = renderer.render_scene(&root, size, bg, true).unwrap();
-        let expected = render_against(&mut oracle, &root.flattened(), size, bg);
+        let actual = renderer.read_scene(&root, size, bg, true);
+        let expected = oracle.render_against(&root.flattened(), size, bg);
         assert!(actual == expected, "mismatch at step {step}");
         previous = Some(prepared);
     }
@@ -83,7 +74,7 @@ fn panel(child: Scene) -> Scene {
     let mut group = Scene::new();
     for i in 0..16 {
         let x = 100. + i as f64;
-        group.fill_shape(Color::WHITE, &Rect::new(x, 60., x + 1., 62.));
+        group.fill_rect(Color::WHITE, [x, 60., x + 1., 62.]);
     }
     group.append_cached_scene(child, Affine::IDENTITY);
     group

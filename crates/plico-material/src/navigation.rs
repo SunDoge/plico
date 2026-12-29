@@ -1,5 +1,5 @@
 use crate::{Palette, Type};
-use plico::{Animation, SvgAsset};
+use plico::SvgAsset;
 use plico_tree::prelude::*;
 
 /// Height reserved by the bottom navigation bar.
@@ -48,7 +48,7 @@ pub fn navigation_bar<'a>(
                                 if let Some((_, asset)) =
                                     destinations.iter().find(|item| item.0 == label)
                                 {
-                                    icon(asset).size(22., 22.).color(ink).show(ui);
+                                    icon(asset).square(22.).color(ink).show(ui);
                                 }
                             });
                         Type::LabelMedium.control_label(label, ink).show(ui);
@@ -59,6 +59,7 @@ pub fn navigation_bar<'a>(
 }
 
 /// Small top app bar with optional leading and trailing content.
+#[rustfmt::skip]
 pub fn app_bar<'a>(
     title: &'a str,
     leading: impl FnOnce(&mut Ui) + 'a,
@@ -66,13 +67,10 @@ pub fn app_bar<'a>(
 ) -> impl Component<Response = ()> + 'a {
     component_view(move |ui| {
         let p = Palette::of(ui);
-        row()
-            .width_full()
-            .height(64.)
+        control_row(8.)
+            .size(FULL, 64.)
             .shrink(0.)
             .padding_x(12.)
-            .gap(8.)
-            .align(Align::Center)
             .background(p.surface)
             .show(ui, |ui| {
                 leading(ui);
@@ -118,6 +116,7 @@ pub fn tabs<'a>(
 }
 
 /// A selectable list card. The caller owns the key and the trailing content.
+#[rustfmt::skip]
 pub fn list_item<'a>(
     label: &'a str,
     asset: &'a SvgAsset,
@@ -139,7 +138,7 @@ pub fn list_item<'a>(
             .background(fill)
             .pressed_background(p.surface_highest)
             .show_children(ui, |ui| {
-                icon(asset).size(32., 32.).color(ink).show(ui);
+                icon(asset).square(32.).color(ink).show(ui);
                 column().min_width(0.).gap(4.).show(ui, |ui| {
                     Type::TitleMedium
                         .text(label)

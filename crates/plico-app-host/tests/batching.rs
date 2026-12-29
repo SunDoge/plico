@@ -1,7 +1,6 @@
 use plico_app_host::{HostService, Services, TreeServiceApp, TreeServiceView, WakeCallback};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene, SemanticAction, SemanticRole, TextContext};
-use plico_tree::{TreeSource, TreeTester, prelude::*};
+
+use plico_tree::testing::prelude::*;
 use std::{
     cell::Cell,
     sync::{
@@ -116,8 +115,7 @@ fn burst_drains_operations_but_projects_only_final_state() {
 fn async_commands_preserve_order_without_resettling_unchanged_snapshot() {
     let mut test = TreeTester::new(TreeServiceView::new(App::default(), Actor::default()));
     let calls = test.view().app.calls;
-    test.source.update(|view| view.app.send = true);
-    test.frame();
+    test.update(|view| view.app.send = true);
     assert_eq!(test.view().services.commands, [7, 8, 9]);
     assert_eq!(test.view().app.calls, calls + 1);
     test.frame();
@@ -127,27 +125,20 @@ fn async_commands_preserve_order_without_resettling_unchanged_snapshot() {
 
 #[test]
 fn input_boundaries_preserve_repeated_clicks() {
-    #[derive(Default)]
-    struct Counter(usize);
-    impl TreeView for Counter {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            if button("Increment").show(ui).clicked() {
-                self.0 += 1;
-            }
-            text(self.0.to_string()).show(ui);
-        }
-    }
-    let mut test = TreeTester::new(Counter::default());
+    let mut test = TreeTester::new(TestState::new(
+        Default::default(),
+        |state: &mut usize, ui| {
+            button("Increment").on_click(|| *state += 1).show(ui);
+            text(state.to_string()).show(ui);
+        },
+    ));
     let target = test.node_id(SemanticRole::Button, "Increment");
     for _ in 0..3 {
         test.source.prepare_for_event(&mut test.text).unwrap();
-        assert!(
-            test.source
-                .handle_semantic_action(SemanticAction::Click { target })
-        );
+        assert!(test.handle_action(SemanticAction::Click { target }));
     }
     test.frame();
-    assert_eq!(test.view().0, 3);
+    assert_eq!(test.view().model, 3);
     assert!(test.has_text("3"));
 }
 

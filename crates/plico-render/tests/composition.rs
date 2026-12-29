@@ -3,17 +3,12 @@ use plico_render::{Composition, Frame, FrameOptions, frames, layer, still};
 use plico_tree::{Ui, widgets::column};
 use std::{cell::RefCell, time::Duration};
 
+#[rustfmt::skip]
 fn clip(cx: &mut Ui, frame: Frame) {
-    layer()
-        .background(Color::Literal(0x0000ff))
-        .show(cx, |_| {});
+    layer().background(Color::Literal(0x0000ff)).show(cx, |_| {});
     frame.sequence(cx, 1, 1, |cx, local| {
         assert_eq!((local.index, local.count), (0, 1));
-        column()
-            .width_full()
-            .height_full()
-            .background(Color::Literal(0xff0000))
-            .show(cx, |_| {});
+        column().size_full().background(Color::Literal(0xff0000)).show_empty(cx);
     });
 }
 
@@ -65,11 +60,7 @@ fn held_composition_returns_the_same_readback_while_still_declaring_each_frame()
         } else {
             Color::Literal(0x0000ff)
         };
-        column()
-            .width(16.)
-            .height(16.)
-            .background(color)
-            .show(cx, |_| {});
+        column().square(16.).background(color).show_empty(cx);
     });
     let mut groups: Vec<plico_desktop::CapturedFrame> = Vec::new();
     frames(&mut comp, FrameOptions::default(), |_, image| {

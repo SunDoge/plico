@@ -1,7 +1,6 @@
 use super::*;
 use plico::CursorStyle;
-use sctk::seat::pointer::CursorIcon;
-use sctk::shm::Shm;
+use sctk::{seat::pointer::CursorIcon, shm::Shm};
 
 pub(crate) struct CursorHost<'a> {
     pub conn: &'a Connection,

@@ -1,13 +1,14 @@
 use super::*;
+use plico_renderer::Point;
 
 #[tyle::export]
 pub fn press_at(x: f64, y: f64) {
-    dispatch(Command::PointerDown { x, y }).unwrap();
+    dispatch(Command::PointerDown(Point::new(x, y))).unwrap();
 }
 
 #[tyle::export]
 pub fn release_at(x: f64, y: f64) {
-    dispatch(Command::PointerUp { x, y }).unwrap();
+    dispatch(Command::PointerUp(Point::new(x, y))).unwrap();
 }
 
 #[tyle::export]
@@ -40,14 +41,13 @@ fn dispatch_modified(
     command: Command,
     flags: plico::Modifiers,
 ) -> Result<(), plico_renderer::testing::Error> {
-    UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().expect("mount before input");
+    with_ui_mut(|t| {
         CLIPBOARD.with_borrow_mut(|clipboard| {
             clipboard.dispatch(&mut t.source, &mut t.text, &command, flags)
         })?;
         t.frame();
         if matches!(t.view(), Fixture::Gallery(_)) {
-            menu::drain_effects(t);
+            drain_effects(t);
         }
         Ok(())
     })
@@ -55,9 +55,7 @@ fn dispatch_modified(
 
 #[tyle::export]
 pub fn click_at(x: f64, y: f64) {
-    dispatch(Command::PointerMove { x, y }).unwrap();
-    press_at(x, y);
-    release_at(x, y);
+    click_point(Point::new(x, y), plico::Modifiers::empty());
 }
 
 #[tyle::export]
@@ -99,22 +97,12 @@ pub fn set_value(label: String, value: f64) -> bool {
 
 #[tyle::export]
 pub fn focus(role: String, label: String) {
-    dispatch(Command::Focus {
-        role,
-        label,
-        occurrence: None,
-    })
-    .unwrap();
+    dispatch(Command::Focus(Target::new(role, label))).unwrap();
 }
 
 #[tyle::export]
 pub fn click(role: String, label: String) {
-    dispatch(Command::PointerClick {
-        role,
-        label,
-        occurrence: None,
-    })
-    .unwrap();
+    dispatch(Command::PointerClick(Target::new(role, label))).unwrap();
 }
 
 #[tyle::export]
@@ -124,12 +112,12 @@ pub fn type_text(text: String) {
 
 #[tyle::export]
 pub fn move_pointer(x: f64, y: f64) {
-    dispatch(Command::PointerMove { x, y }).unwrap();
+    dispatch(Command::PointerMove(Point::new(x, y))).unwrap();
 }
 
 #[tyle::export]
 pub fn pointer_cursor() -> String {
-    UI.with_borrow(|ui| format!("{:?}", ui.as_ref().unwrap().source.pointer_cursor()))
+    with_ui(|ui| format!("{:?}", ui.source.pointer_cursor()))
 }
 
 #[tyle::export]
@@ -144,40 +132,29 @@ pub fn set_expanded(label: String, expanded: bool) {
 
 #[tyle::export]
 pub fn click_nth(role: String, label: String, index: u32) {
-    dispatch(Command::PointerClick {
-        role,
-        label,
-        occurrence: Some(index as usize),
-    })
+    dispatch(Command::PointerClick(
+        Target::new(role, label).nth(index as usize),
+    ))
     .unwrap();
 }
 
 #[tyle::export]
 pub fn semantic_click_nth(role: String, label: String, index: u32) {
-    dispatch(Command::Click {
-        role,
-        label,
-        occurrence: Some(index as usize),
-    })
-    .unwrap();
+    dispatch(Command::Click(Target::new(role, label).nth(index as usize))).unwrap();
 }
 
 #[tyle::export]
 pub fn semantic_click_rejected(role: String, label: String) -> bool {
     matches!(
-        dispatch(Command::Click {
-            role,
-            label,
-            occurrence: None
-        }),
+        dispatch(Command::Click(Target::new(role, label))),
         Err(plico_renderer::testing::Error::Rejected { .. })
     )
 }
 
 #[tyle::export]
 pub fn set_safe_area(top: f64, right: f64, bottom: f64, left: f64) {
-    UI.with_borrow_mut(|ui| {
-        ui.as_mut().unwrap().set_safe_area(plico::Edges {
+    with_ui_mut(|ui| {
+        ui.set_safe_area(Edges {
             top: top as f32,
             right: right as f32,
             bottom: bottom as f32,
@@ -188,18 +165,13 @@ pub fn set_safe_area(top: f64, right: f64, bottom: f64, left: f64) {
 
 #[tyle::export]
 pub fn try_click(role: String, label: String) -> bool {
-    dispatch(Command::PointerClick {
-        role,
-        label,
-        occurrence: None,
-    })
-    .is_ok()
+    dispatch(Command::PointerClick(Target::new(role, label))).is_ok()
 }
 
 #[tyle::export]
 pub fn motion_pending(id: String) -> bool {
-    UI.with_borrow(|ui| {
-        let tree = &ui.as_ref().unwrap().source.tree;
+    with_ui(|ui| {
+        let tree = &ui.source.tree;
         tree.target_motion_pending(id.parse().expect("numeric semantic node ID"))
     })
 }
@@ -211,22 +183,21 @@ pub fn modified_key(name: String, keys: Vec<String>) {
 #[tyle::export]
 pub fn modified_click(role: String, label: String, keys: Vec<String>) {
     dispatch_modified(
-        Command::PointerClick {
-            role,
-            label,
-            occurrence: None,
-        },
+        Command::PointerClick(Target::new(role, label)),
         modifiers(keys),
     )
     .unwrap();
 }
 #[tyle::export]
 pub fn modified_click_at(x: f64, y: f64, keys: Vec<String>) {
-    let flags = modifiers(keys);
+    click_point(Point::new(x, y), modifiers(keys));
+}
+
+fn click_point(point: Point, flags: plico::Modifiers) {
     for cmd in [
-        Command::PointerMove { x, y },
-        Command::PointerDown { x, y },
-        Command::PointerUp { x, y },
+        Command::PointerMove(point),
+        Command::PointerDown(point),
+        Command::PointerUp(point),
     ] {
         dispatch_modified(cmd, flags).unwrap();
     }

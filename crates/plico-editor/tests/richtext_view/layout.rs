@@ -2,9 +2,11 @@ use super::*;
 
 #[test]
 fn virtual_layout_follows_a_far_caret_without_shaping_the_document() {
-    let document = Document::new(Text::from_paragraphs((0..50_000).map(|i| Paragraph {
-        runs: vec![Run::new(format!("Line {i} — 文"), Attributes::default())],
-        ..Paragraph::default()
+    let document = Document::new(Text::from_paragraphs((0..50_000).map(|i| {
+        Paragraph::from_runs(vec![Run::new(
+            format!("Line {i} — 文"),
+            Attributes::default(),
+        )])
     })));
     let mut harness = harness(document.clone(), [280., 140.]);
     let last = harness.paint().flattened();
@@ -12,7 +14,16 @@ fn virtual_layout_follows_a_far_caret_without_shaping_the_document() {
     assert_eq!(visible.end, 50_000);
     assert!(visible.len() < 20);
     assert!(last.commands.len() < 180);
-    assert!(harness.widget().ime_state().unwrap().surrounding_text.len() < 4_000);
+    assert!(
+        harness
+            .widget()
+            .ime_state()
+            .unwrap()
+            .input
+            .surrounding_text
+            .len()
+            < 4_000
+    );
 
     document.set_selection(0, 0);
     harness.paint();
@@ -26,29 +37,27 @@ fn virtual_layout_follows_a_far_caret_without_shaping_the_document() {
 #[test]
 fn inline_images_and_typography_reach_the_scene() {
     let document = Document::new(Text::from_paragraphs([
-        Paragraph {
-            style: ParagraphStyle {
+        Paragraph::new(
+            ParagraphStyle {
                 heading: 1,
                 ..ParagraphStyle::default()
             },
-            runs: vec![Run::new("Heading", Attributes::default())],
-            ..Paragraph::default()
-        },
-        Paragraph {
-            style: ParagraphStyle {
+            vec![Run::plain("Heading")],
+        ),
+        Paragraph::new(
+            ParagraphStyle {
                 list: ListKind::Tasks,
                 checked: true,
                 ..ParagraphStyle::default()
             },
-            runs: vec![Run::new(
+            vec![Run::new(
                 "Inline code",
                 Attributes {
                     code: true,
                     ..Attributes::default()
                 },
             )],
-            ..Paragraph::default()
-        },
+        ),
     ]));
     document.insert_attachment(Attachment {
         image: None,
@@ -64,22 +73,19 @@ fn inline_images_and_typography_reach_the_scene() {
         WidgetRasterImage::from_rgba8(2, 2, vec![255; 16]).unwrap(),
     );
     let scene = harness.paint().flattened();
-    assert!(scene.commands.iter().any(
-        |command| matches!(command, PaintCommand::GlyphRun { font_size, .. } if *font_size > 20.)
-    ));
-    assert!(scene.commands.iter().any(|command| matches!(
-        command,
+    plico_renderer::assert_draws!(
+        scene.commands,
+        PaintCommand::GlyphRun { font_size, .. }
+            if *font_size > 20.
+    );
+    plico_renderer::assert_draws!(
+        scene.commands,
         PaintCommand::Fill {
             brush: peniko::Brush::Image(_),
             ..
         }
-    )));
-    assert!(
-        scene
-            .commands
-            .iter()
-            .any(|command| matches!(command, PaintCommand::Stroke { .. }))
     );
+    plico_renderer::assert_draws!(scene.commands, PaintCommand::Stroke { .. });
 }
 
 #[test]
@@ -114,20 +120,15 @@ fn wrapped_paragraph_paints_only_the_visible_inline_images() {
     document.set_selection(0, 0);
     document.insert_attachment(attachment);
     document.set_selection(0, 0);
-    let mut view = harness(document.clone(), [220., 90.]);
+    let mut view = harness(document, [220., 90.]);
     let image_widths = |scene: Scene| {
-        scene
-            .flattened()
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                PaintCommand::Fill {
-                    brush: peniko::Brush::Image(image),
-                    ..
-                } => Some(image.image.width),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
+        scene.collect_commands(|command| match command {
+            PaintCommand::Fill {
+                brush: peniko::Brush::Image(image),
+                ..
+            } => Some(image.image.width),
+            _ => None,
+        })
     };
     assert_eq!(image_widths(view.paint()), [2]);
     assert!(view.event(&key("End", Modifiers::CONTROL)).is_handled());
@@ -136,18 +137,14 @@ fn wrapped_paragraph_paints_only_the_visible_inline_images() {
 
 #[test]
 fn whole_paragraph_selection_only_paints_visible_rows() {
-    use plico_renderer::{Point, WheelDeltaMode};
+    use plico_renderer::Point;
 
     let document = Document::new(Text::new("Plico עברית e\u{301} ".repeat(500)));
     document.set_selection(0, document.text().len());
     let mut view = harness(document, [240., 100.]);
     let _ = view.paint();
     for delta_y in [-100_000., 800., 2500.] {
-        view.event(&UiEvent::scroll(
-            Point { x: 40., y: 40. },
-            [0., delta_y],
-            WheelDeltaMode::Pixel,
-        ));
+        view.event(&UiEvent::scroll_pixels(Point::new(40., 40.), [0., delta_y]));
         let fills = view
             .paint()
             .commands

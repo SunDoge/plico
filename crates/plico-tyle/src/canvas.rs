@@ -103,11 +103,9 @@ fn paint(ops: &Arc<[DrawOp]>, _: widgets::CanvasFrame, drawing: &mut Drawing) ->
 }
 
 #[tyle_widget]
+#[rustfmt::skip]
 fn canvas(ui: &mut Ui, width: f32, height: f32, ops: &[DrawOp]) {
-    widgets::canvas(Arc::from(ops), paint)
-        .size(width, height)
-        .clip(true)
-        .show(ui);
+    widgets::canvas(Arc::from(ops), paint).size(width, height).clip(true).show(ui);
 }
 
 impl NativeComponents {

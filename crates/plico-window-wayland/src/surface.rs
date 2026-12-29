@@ -20,10 +20,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle,
+    Connection, Proxy, QueueHandle,
     globals::GlobalList,
     protocol::{
-        wl_callback::{self, WlCallback},
+        wl_callback::WlCallback,
         wl_output::{Transform, WlOutput},
         wl_surface::WlSurface,
     },
@@ -247,36 +247,22 @@ impl SurfaceHost for Surface {
     }
 }
 
-impl Dispatch<WlCallback, WlSurface> for State {
-    fn event(
-        state: &mut Self,
-        callback: &WlCallback,
-        _: wl_callback::Event,
-        surface: &WlSurface,
-        _: &Connection,
-        _: &Queue,
-    ) {
-        if let Some(window) = state.window(surface) {
-            let mut geometry = window.surface.geometry.lock().unwrap();
-            geometry
-                .frame_callback
-                .take_if(|pending| pending == callback);
-        }
+wayland_event!(WlCallback, WlSurface, |state, callback, _, surface, _| {
+    if let Some(window) = state.window(surface) {
+        let mut geometry = window.surface.geometry.lock().unwrap();
+        geometry
+            .frame_callback
+            .take_if(|pending| pending == callback);
     }
-}
+});
 
 wayland_client::delegate_noop!(State: ignore WpViewporter);
 wayland_client::delegate_noop!(State: ignore WpViewport);
 wayland_client::delegate_noop!(State: ignore WpFractionalScaleManagerV1);
-impl Dispatch<WpFractionalScaleV1, ()> for State {
-    fn event(
-        state: &mut Self,
-        scale_object: &WpFractionalScaleV1,
-        event: wp_fractional_scale_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &Queue,
-    ) {
+wayland_event!(
+    WpFractionalScaleV1,
+    (),
+    |state, scale_object, event, _, _| {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
             && scale != 0
             && let Some(w) = state
@@ -288,7 +274,7 @@ impl Dispatch<WpFractionalScaleV1, ()> for State {
             w.metrics.scale_factor = f64::from(scale) / 120.;
         }
     }
-}
+);
 impl WindowHandler for State {
     fn request_close(&mut self, _: &Connection, _: &Queue, window: &Window) {
         if let Some(w) = self.window(window.wl_surface()) {

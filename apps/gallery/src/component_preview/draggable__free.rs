@@ -15,11 +15,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 let y = 108.0f32;
                 let points = [[0., 0.], [x, 0.], [x * 0.5, y]];
                 let snap = nearest_snap_point(&points);
-                column().width(width).height(180.).position(Position::Relative).radius(10.).border(1., Color::Border)
+                column().size(width, 180.).position(Position::Relative).radius(10.).border(1., Color::Border)
                     .clip(true).show(ui, |ui| {
                         if *snapping {
                             for (index, [px, py]) in points.into_iter().enumerate() {
-                                box_().key(index).absolute(32. + px, 32. + py).width(8.).height(8.).radius(4.)
+                                box_().key(index).absolute(32. + px, 32. + py).square(8.).radius(4.)
                                     .background(Color::Muted).show(ui);
                             }
                         }

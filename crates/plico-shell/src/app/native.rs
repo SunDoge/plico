@@ -74,7 +74,7 @@ impl Services {
             })
             .map(idle::PortalInhibit::new);
         #[cfg(any(target_os = "macos", all(target_os = "windows", feature = "dialogs")))]
-        let dialog_parent = driver.surface_parent(app.window_key);
+        let dialog_parent = driver.surface_host(app.window_key);
         Box::new(Self {
             #[cfg(all(target_os = "linux", feature = "dialogs"))]
             dialog_parent,
@@ -137,7 +137,7 @@ impl App {
         }
     }
 
-    pub(super) fn sync_native_accessibility_title(&mut self) {
+    pub(super) fn sync_native_system_services_title(&mut self) {
         if let Some(access) = self.native_host.as_mut().and_then(|s| s.access.as_mut()) {
             access.title(
                 self.window_title
@@ -436,11 +436,7 @@ impl Host for App {
                 ],
             );
         }
-        let (active, actions) = s
-            .access
-            .as_mut()
-            .map(|access| access.prepare())
-            .unwrap_or_default();
+        let (active, actions) = s.access.as_mut().map_or_default(|access| access.prepare());
         self.source
             .set_semantics_enabled(self.force_semantics || active);
         for action in actions {

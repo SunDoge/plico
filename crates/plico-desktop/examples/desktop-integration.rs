@@ -14,7 +14,7 @@ impl TreeView for Demo {
             text("Native desktop services").font_size(24.).weight(650).show(ui);
             text("Close to hide; use the tray menu to restore or quit.").show(ui);
             text(&self.status).show(ui);
-            if button("Send notification").show(ui).clicked() {
+            button("Send notification").on_click(|| {
                 self.next += 1;
                 let request = plico_desktop::NotificationRequest {
                     title: "Plico desktop example".into(),
@@ -26,8 +26,7 @@ impl TreeView for Demo {
                     Ok(()) => "Notification queued".into(),
                     Err(error) => error.to_string(),
                 };
-                ui.request_rebuild();
-            }
+            }).show(ui);
         });
     }
     fn poll_updates(&mut self) -> bool {
@@ -91,10 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )),
             WindowOptions::new().title("Plico desktop example"),
         )],
-        plico_desktop::EventLoopOptions {
-            extensions: vec![Box::new(extension)],
-            ..Default::default()
-        },
+        plico_desktop::EventLoopOptions::default().with_extension(extension),
     )?;
     Ok(())
 }

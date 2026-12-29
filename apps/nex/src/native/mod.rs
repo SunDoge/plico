@@ -65,9 +65,7 @@ pub fn run() -> Result<(), Error> {
     }
     plico_desktop::run_tree_with_services(
         app,
-        WindowOptions::new()
-            .title("Nex · Plico")
-            .initial_inner_size(1200, 800)
+        WindowOptions::titled("Nex · Plico", 1200, 800)
             .min_inner_size(640, 380)
             .background(WindowBackground::Blurred)
             .decorations(false)
@@ -82,8 +80,11 @@ pub fn run() -> Result<(), Error> {
 }
 
 type Id = u64;
+#[derive(plico::Defaults)]
+#[required(terminal, cwd)]
 struct Pane {
     terminal: Rc<RefCell<TerminalWidget>>,
+    #[initial("Shell".into())]
     title: String,
     rev: u64,
     status: Option<String>,
@@ -246,20 +247,27 @@ impl Default for GlassSettings {
     }
 }
 
+#[derive(plico::Defaults)]
+#[required(demo, light)]
 struct Workspace {
     store: Option<persistent::Store>,
     tabs: Vec<Tab>,
     current: usize,
     panes: HashMap<Id, Pane>,
+    #[initial(1)]
     next: Id,
+    #[initial(true)]
     sidebar: bool,
+    #[initial(260.)]
     width: f32,
     light: bool,
     glass: GlassSettings,
     saved_glass: Option<GlassSettings>,
+    #[initial(13.)]
     font: f32,
     demo: bool,
     wake: Option<WakeCallback>,
+    #[initial(true)]
     focus: bool,
     choice: usize,
     find: Option<find::Find>,
@@ -271,29 +279,7 @@ struct Workspace {
 }
 impl Workspace {
     fn new(demo: bool, light: bool) -> Self {
-        let mut app = Self {
-            store: None,
-            tabs: vec![],
-            current: 0,
-            panes: HashMap::new(),
-            next: 1,
-            sidebar: true,
-            width: 260.,
-            light,
-            glass: GlassSettings::default(),
-            saved_glass: None,
-            font: 13.,
-            demo,
-            wake: None,
-            focus: true,
-            choice: 0,
-            find: None,
-            dialog: None,
-            last_dialog: None,
-            input: String::new(),
-            autofocus: false,
-            effects: EffectQueue::default(),
-        };
+        let mut app = Self::with_defaults(demo, light);
         if demo {
             app.populate()
         } else {
@@ -320,14 +306,7 @@ impl Workspace {
         if let Some(w) = &self.wake {
             t.install_native_wake(w.clone());
         }
-        let mut pane = Pane {
-            terminal: Rc::new(RefCell::new(t)),
-            title: "Shell".into(),
-            status: None,
-            rev: 0,
-            ended: false,
-            cwd,
-        };
+        let mut pane = Pane::with_defaults(Rc::new(RefCell::new(t)), cwd);
         pane.configure(self.light, self.font);
         self.panes.insert(id, pane);
         id

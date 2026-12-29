@@ -51,7 +51,7 @@ pub(super) struct Native {
 }
 impl Native {
     pub fn new() -> Result<Self, Error> {
-        let manager = Manager::new().map_err(|e| Error::new(e.to_string()))?;
+        let manager = Manager::new().map_err(Error::new)?;
         #[cfg(not(target_os = "linux"))]
         {
             static INSTALL: std::sync::Once = std::sync::Once::new();
@@ -96,7 +96,7 @@ impl Native {
             if let Ok(mut routes) = routes().lock() {
                 routes.remove(&binding.hotkey.id());
             }
-            return Err(Error::new(error.to_string()));
+            return Err(Error::new(error));
         }
         self.owned.insert(binding.hotkey.id(), binding.hotkey);
         sender.send(
@@ -111,7 +111,7 @@ impl Native {
     pub fn unregister(&mut self, binding: &Binding) -> Result<(), Error> {
         self.manager
             .unregister(binding.hotkey)
-            .map_err(|e| Error::new(e.to_string()))?;
+            .map_err(Error::new)?;
         if let Ok(mut routes) = routes().lock() {
             routes.remove(&binding.hotkey.id());
         }

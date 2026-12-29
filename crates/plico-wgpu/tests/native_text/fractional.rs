@@ -1,6 +1,7 @@
 use super::{FrameSource, Renderer, Scene, configured_text};
-use plico_renderer::{Point, WheelDeltaMode};
-use plico_tree::{TreeSource, prelude::*, widgets::TextWidget};
+use crate::render_fixture::RenderFixture;
+use plico_renderer::Point;
+use plico_tree::{prelude::*, widgets::TextWidget};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Placement {
@@ -19,7 +20,7 @@ impl TreeView for Digit {
         let digit = |ui: &mut Ui<'_>| {
             text("8").wrap(false).font_size(36.).weight(600).color(Color::Literal(0xffffff)).show(ui);
         };
-        column().size(96., 96.).background(Color::Literal(0)).clip(true).show(ui, |ui| match self.0 {
+        column().square(96.).background(Color::Literal(0)).clip(true).show(ui, |ui| match self.0 {
             Placement::Translate => {
                 column().absolute(0., 24.).translate(0., -self.1).show(ui, digit);
             }
@@ -30,7 +31,7 @@ impl TreeView for Digit {
                 column().padding_top(24. - self.1).show(ui, digit);
             }
             Placement::Scroll | Placement::Wheel => {
-                let mut viewport = scroll().size(96., 96.);
+                let mut viewport = scroll().square(96.);
                 if self.0 == Placement::Scroll {
                     viewport = viewport.scroll_to(self.1);
                 }
@@ -77,12 +78,11 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest(mut renderer: Re
                 if mode != Wheel {
                     source.update(|view| view.1 = (shift / scale) as f32);
                 } else if initial.is_some() {
-                    let event = plico_renderer::UiEvent::scroll(
-                        Point { x: 12., y: 32. },
+                    let event = plico_renderer::UiEvent::scroll_pixels(
+                        Point::new(12., 32.),
                         [0., (shift - previous) / scale],
-                        WheelDeltaMode::Pixel,
                     );
-                    assert!(source.handle_event(event).handled);
+                    source.handle_event(event).assert_handled();
                 }
                 previous = shift;
                 source
@@ -93,9 +93,7 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest(mut renderer: Re
                     .find_widget::<TextWidget>(|w| w.content == "8")
                     .unwrap();
                 let y = tree.rect_of(id).unwrap().y0 * scale;
-                let pixels = renderer
-                    .render_scene(&scene, [side; 2], [0., 0., 0., 1.], true)
-                    .unwrap();
+                let pixels = renderer.read_scene(&scene, [side; 2], [0., 0., 0., 1.], true);
                 let ink = ink_center(&pixels, side as usize);
                 let (start, center) = *initial.get_or_insert((y, ink));
                 for (kind, delta) in [("layout", start - y), ("ink", center - ink)] {
@@ -110,42 +108,40 @@ fn fractional_digit_motion_matches_geometry_and_returns_to_rest(mut renderer: Re
 }
 
 #[plico_test::gpu]
-fn flip_replays_cached_ink_at_subpixel_positions_without_layout() {
+fn flip_replays_cached_ink_at_subpixel_positions_without_layout(mut renderer: Renderer) {
     use std::time::Duration;
-    struct View(f32);
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
+
+    let clock = plico::VirtualClock::default();
+    let mut source = TreeSource::with_clock(
+        plico_tree::testing::TestState::new(12., |state: &mut f32, ui| {
             column()
-                .size(96., 96.)
+                .square(96.)
                 .background(Color::Literal(0))
                 .show(ui, |ui| {
-                    box_().height(self.0).show(ui);
+                    box_().height(*state).show(ui);
                     column()
                         .animate_layout(Animation::tween(
                             Duration::from_millis(280),
                             Easing::Linear,
                         ))
-                        .show(ui, |ui| {
+                        .child(
                             text("8")
                                 .wrap(false)
                                 .font_size(36.)
                                 .weight(600)
-                                .color(Color::Literal(0xffffff))
-                                .show(ui);
-                        });
+                                .color(Color::Literal(0xffffff)),
+                        )
+                        .show(ui);
                 });
-        }
-    }
-
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let clock = plico::VirtualClock::default();
-    let mut source = TreeSource::with_clock(View(12.), clock.clone());
+        }),
+        clock.clone(),
+    );
     let mut text = configured_text(&mut renderer, 1.75);
     let mut scene = Scene::new();
     let mut center = None;
     for step in -1..=28 {
         if step == 0 {
-            source.update(|v| v.0 = 16.);
+            source.update(|v| v.model = 16.);
         } else if step > 0 {
             clock.advance(Duration::from_millis(10)).unwrap();
         }
@@ -155,9 +151,7 @@ fn flip_replays_cached_ink_at_subpixel_positions_without_layout() {
         if step > 0 {
             assert_eq!(source.tree.last_layout_runs(), 0);
         }
-        let image = renderer
-            .render_scene(&scene, [168; 2], [0., 0., 0., 1.], true)
-            .unwrap();
+        let image = renderer.read_scene(&scene, [168; 2], [0., 0., 0., 1.], true);
         let y = ink_center(&image, 168);
         let start = *center.get_or_insert(y);
         let expected = f64::from(step.max(0)) * 0.25;

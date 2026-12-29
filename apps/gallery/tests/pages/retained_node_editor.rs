@@ -1,23 +1,15 @@
-use super::support::{mount, primary_drag};
+use super::support::mount;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{PaintCommand, Point, SemanticRole};
+use plico_renderer::{PaintCommand, SemanticRole};
 use plico_tree::TreeTester;
 
 fn app() -> TreeTester<RetainedGallery> {
     mount(Page::NodeEditor, 1120., 820.)
 }
 
-fn drag(ui: &mut TreeTester<RetainedGallery>, start: [f32; 2], end: [f32; 2]) {
-    let point = |[x, y]: [f32; 2]| Point {
-        x: x.into(),
-        y: y.into(),
-    };
-    primary_drag(ui, point(start), point(end));
-}
-
 fn click_port(ui: &mut TreeTester<RetainedGallery>, label: &str) {
-    let [left, top, right, bottom] = ui.find(label).unwrap().bounds;
+    let [left, top, right, bottom] = ui.expect(label).bounds;
     assert!(
         (right - left - 18.).abs() < 0.01,
         "{label} has incorrect width"
@@ -73,20 +65,16 @@ fn zoomed_drag_uses_graph_coordinates_and_background_drag_pans() {
     let before = ui.view().node_editor.graph.nodes[0].position;
     let zoom = ui.view().node_editor.editor.zoom;
     assert!(zoom < 1.);
-    let [left, top, right, bottom] = ui.find("Move Image source").unwrap().bounds;
+    let [left, top, right, bottom] = ui.expect("Move Image source").bounds;
     let (x, y) = ((left + right) * 0.5, (top + bottom) * 0.5);
-    drag(&mut ui, [x, y], [x + 36., y + 24.]);
+    ui.drag([x, y], [x + 36., y + 24.]);
     let after = ui.view().node_editor.graph.nodes[0].position;
     assert!((after[0] - before[0] - 36. / zoom).abs() < 0.001);
     assert!((after[1] - before[1] - 24. / zoom).abs() < 0.001);
 
     let before = ui.view().node_editor.editor.pan;
-    let [left, _, _, bottom] = ui.find("Pan node canvas").unwrap().bounds;
-    drag(
-        &mut ui,
-        [left + 14., bottom - 70.],
-        [left + 38., bottom - 50.],
-    );
+    let [left, _, _, bottom] = ui.expect("Pan node canvas").bounds;
+    ui.drag([left + 14., bottom - 70.], [left + 38., bottom - 50.]);
     assert_eq!(
         ui.view().node_editor.editor.pan,
         [before[0] + 24., before[1] + 20.]

@@ -76,23 +76,33 @@ impl Animated {
     /// Current sample at the injected instant. Reaches the exact target once
     /// the flight settles; reduced-motion retargets sit on it immediately.
     pub fn value(&self, now: Duration) -> f64 {
+        self.sample(now, false).0
+    }
+
+    // A spring already solves position and velocity together. Only evaluate
+    // a tween's slope when the caller actually needs the velocity.
+    fn sample(&self, now: Duration, with_velocity: bool) -> (f64, f64) {
+        let rest = (self.target, 0.);
         match self.flight {
-            Flight::Rest => self.target,
+            Flight::Rest => rest,
             Flight::Tween {
                 from,
                 start,
                 duration,
                 easing,
             } => {
-                if from == self.target {
-                    return self.target;
+                let seconds = duration.as_secs_f64();
+                let progress = now.saturating_sub(start).as_secs_f64() / seconds;
+                if progress >= 1. || from == self.target {
+                    return rest;
                 }
-                let progress = now.saturating_sub(start).as_secs_f64() / duration.as_secs_f64();
-                if progress >= 1.0 {
-                    self.target
+                let delta = self.target - from;
+                let velocity = if with_velocity {
+                    delta * easing.slope(progress) / seconds
                 } else {
-                    from + (self.target - from) * easing.sample(progress)
-                }
+                    0.
+                };
+                (from + delta * easing.sample(progress), velocity)
             }
             Flight::Spring {
                 from,
@@ -101,15 +111,17 @@ impl Animated {
                 options,
                 settle,
             } => {
-                if now.saturating_sub(start) >= settle {
-                    return self.target;
+                let elapsed = now.saturating_sub(start);
+                if elapsed >= settle {
+                    return rest;
                 }
-                let seconds = now.saturating_sub(start).as_secs_f64();
-                let (displacement, _) = options.sample(from - self.target, velocity, seconds);
-                self.target + displacement
+                let (offset, velocity) =
+                    options.sample(from - self.target, velocity, elapsed.as_secs_f64());
+                (self.target + offset, velocity)
             }
         }
     }
+
     /// The value this animation is heading toward.
     pub const fn target(&self) -> f64 {
         self.target
@@ -126,35 +138,9 @@ impl Animated {
     /// slopes use the exact easing derivative, so cross-mode retargets carry
     /// the visible momentum instead of restarting from zero.
     pub fn velocity_at(&self, now: Duration) -> f64 {
-        match self.flight {
-            Flight::Rest => 0.,
-            Flight::Tween {
-                from,
-                start,
-                duration,
-                easing,
-            } => {
-                let progress = now.saturating_sub(start).as_secs_f64() / duration.as_secs_f64();
-                if progress >= 1.0 || from == self.target {
-                    return 0.;
-                }
-                (self.target - from) * easing.slope(progress) / duration.as_secs_f64()
-            }
-            Flight::Spring {
-                from,
-                velocity,
-                start,
-                options,
-                settle,
-            } => {
-                if now.saturating_sub(start) >= settle {
-                    return 0.;
-                }
-                let seconds = now.saturating_sub(start).as_secs_f64();
-                options.sample(from - self.target, velocity, seconds).1
-            }
-        }
+        self.sample(now, true).1
     }
+
     /// Jump to `value` and stop. Restarting sequences compose this with
     /// `retarget`: snap to the start point, then retarget to the goal.
     pub fn snap(&mut self, value: f64) {
@@ -190,8 +176,7 @@ impl Animated {
         if target == self.target {
             return;
         }
-        let from = self.value(now);
-        let velocity = self.velocity_at(now);
+        let (from, velocity) = self.sample(now, true);
         self.target = target;
         if self.reduced || (from == target && velocity == 0.) {
             self.flight = Flight::Rest;
@@ -298,6 +283,13 @@ fn non_negative_or(value: f64, fallback: f64) -> f64 {
 mod tests {
     use super::*;
 
+    const BOUNCY: SpringPhysics = SpringPhysics {
+        mass: 1.,
+        stiffness: 100.,
+        damping: 8.,
+        precision: 0.001,
+    };
+
     fn approx(left: f64, right: f64, epsilon: f64) {
         assert!((left - right).abs() <= epsilon, "{left} != {right}");
     }
@@ -388,12 +380,7 @@ mod tests {
     fn animated_spring_overshoots_settles_exactly_and_returns_to_idle() {
         // Clearly underdamped (zeta = 0.4): the flight must overshoot the
         // target before settling on it exactly.
-        let bouncy = SpringPhysics {
-            mass: 1.,
-            stiffness: 100.,
-            damping: 8.,
-            precision: 0.001,
-        };
+        let bouncy = BOUNCY;
         let mut animated = Animated::new(0.);
         animated.retarget_spring(Duration::ZERO, 100., bouncy);
         assert!(animated.active(Duration::ZERO));
@@ -414,12 +401,7 @@ mod tests {
 
     #[test]
     fn animated_spring_retarget_carries_the_visible_velocity() {
-        let bouncy = SpringPhysics {
-            mass: 1.,
-            stiffness: 100.,
-            damping: 8.,
-            precision: 0.001,
-        };
+        let bouncy = BOUNCY;
         let mut carried = Animated::new(0.);
         carried.retarget_spring(Duration::ZERO, 100., bouncy);
         let at_handoff = Duration::from_millis(200);
@@ -448,12 +430,7 @@ mod tests {
 
     #[test]
     fn animated_tween_to_spring_handoff_carries_the_tween_momentum() {
-        let bouncy = SpringPhysics {
-            mass: 1.,
-            stiffness: 100.,
-            damping: 8.,
-            precision: 0.001,
-        };
+        let bouncy = BOUNCY;
         // A linear tween at 1000 units/s hands off to a spring mid-flight:
         // the momentum must be visible as continued upward motion.
         let mut animated = Animated::new(0.);
@@ -498,12 +475,7 @@ mod tests {
 
     #[test]
     fn animated_spring_reduced_motion_and_degenerate_options_stay_bounded() {
-        let bouncy = SpringPhysics {
-            mass: 1.,
-            stiffness: 100.,
-            damping: 8.,
-            precision: 0.001,
-        };
+        let bouncy = BOUNCY;
         // Reduced motion completes springs immediately.
         let mut animated = Animated::new(0.);
         animated.set_reduced(true);
@@ -534,10 +506,8 @@ mod tests {
         // An epsilon too small to ever satisfy settles at the deadline cap:
         // the value is exact there and no frames are requested afterwards.
         let never = SpringPhysics {
-            mass: 1.,
-            stiffness: 100.,
-            damping: 8.,
             precision: 1e-20,
+            ..BOUNCY
         };
         animated.snap(0.);
         animated.retarget_spring(Duration::ZERO, 100., never);

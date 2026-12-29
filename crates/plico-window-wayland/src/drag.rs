@@ -7,13 +7,11 @@ use plico_renderer::{
     NativeDragOutcome as Outcome, NativeDragRequest, NativeDrop, transfer,
 };
 use plico_window::drag::{decode, format};
-use sctk::data_device_manager::{
-    DataDeviceManagerState, WritePipe,
-    data_source::{DataSourceHandler, DragSource},
-};
+use sctk::data_device_manager::data_source::{DataSourceHandler, DragSource};
+use sctk::data_device_manager::{DataDeviceManagerState, WritePipe};
+use sctk::reexports::calloop::channel;
 use transfer::mime::text_offer;
 
-use sctk::reexports::calloop::channel;
 use std::{rc::Rc, sync::mpsc};
 use wayland_client::{
     Proxy, QueueHandle,
@@ -26,6 +24,8 @@ use wayland_client::{
 };
 type Queue = QueueHandle<State>;
 const UTF8: &str = "text/plain;charset=utf-8";
+#[derive(plico::Defaults)]
+#[required(seat_id, manager)]
 pub(super) struct Transfer {
     seat_id: u32,
     pub manager: Option<Rc<DataDeviceManagerState>>,
@@ -48,6 +48,8 @@ struct DropAcknowledgment {
     id: i64,
     offer: Rc<Offer>,
 }
+#[derive(plico::Defaults)]
+#[required(owner, _icon, source, request)]
 struct Outgoing {
     owner: Key,
     request: NativeDragRequest,
@@ -197,16 +199,10 @@ impl Transfer {
     }
 
     pub fn new(globals: &wayland_client::globals::GlobalList, qh: &Queue, seat_id: u32) -> Self {
-        Self {
+        Self::with_defaults(
             seat_id,
-            manager: DataDeviceManagerState::bind(globals, qh).ok().map(Rc::new),
-            device: None,
-            incoming: None,
-            dropped: Vec::new(),
-            pending: Vec::new(),
-            acknowledgments: Vec::new(),
-            outgoing: None,
-        }
+            DataDeviceManagerState::bind(globals, qh).ok().map(Rc::new),
+        )
     }
     pub fn detach(&mut self, windows: &mut Windows, handle: &LoopHandle<'static, State>) {
         self.cancel(windows, handle, None);
@@ -317,16 +313,7 @@ impl Transfer {
             if let Some(i) = &icon {
                 i.0.commit();
             }
-            self.outgoing = Some(Outgoing {
-                owner: key,
-                _icon: icon,
-                source,
-                request,
-                action: None,
-                provider: None,
-                writes: Vec::new(),
-                send_failed: false,
-            });
+            self.outgoing = Some(Outgoing::with_defaults(key, icon, source, request));
         } else {
             window
                 .input_from(self.seat_id)
@@ -509,7 +496,7 @@ impl State {
         event: wl_data_device::Event,
     ) {
         let Some(index) = self.devices.iter().position(|d| d.drag.matches(device)) else {
-            if let wl_data_device::Event::DataOffer { id } = event {
+            if let DataOffer { id } = event {
                 id.destroy();
             }
             return;

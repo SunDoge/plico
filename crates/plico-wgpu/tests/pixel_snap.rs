@@ -1,16 +1,13 @@
-use crate::render_fixture::{render_against, render_full};
-use kurbo::Affine;
+use crate::prelude::*;
 use peniko::Color as PaintColor;
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene};
-use plico_wgpu::Renderer;
+use plico_renderer::FrameSource;
 
 #[plico_test::gpu]
 fn opaque_viewport_fill_folds_into_full_and_partial_clears(
     mut renderer: Renderer,
     mut reference: Renderer,
 ) {
-    reference.force_general_pipelines(true);
+    reference.override_paths(|o| o.general_pipelines = true);
 
     let size = [96, 80];
     let clear = [0.2, 0.5, 0.7, 0.];
@@ -26,13 +23,10 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears(
         (42., 0., translucent, false, false),
     ] {
         let mut scene = Scene::new();
-        scene.fill_shape(color, &kurbo::Rect::new(left, 0., 96., 80.));
-        scene.fill_shape(
-            PaintColor::from_rgba8(244, 123, 255, 110),
-            &kurbo::Rect::new(x, 20., x + 12., 32.),
-        );
-        let frame = renderer.render_scene(&scene, size, clear, partial).unwrap();
-        let expected = render_against(&mut reference, &scene, size, clear);
+        scene.fill_rect(color, [left, 0., 96., 80.]);
+        scene.fill_rgba([244, 123, 255, 110], [x, 20., x + 12., 32.]);
+        let frame = renderer.read_scene(&scene, size, clear, partial);
+        let expected = reference.render_against(&scene, size, clear);
         assert_ne!(frame, previous);
         assert_eq!(frame, expected);
         let stats = renderer.batch_stats();
@@ -48,50 +42,28 @@ fn opaque_viewport_fill_folds_into_full_and_partial_clears(
 }
 
 #[plico_test::gpu]
-fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
+fn styled_boxes_keep_fractional_translation_after_layout_snapping(mut renderer: Renderer) {
     use plico_tree::prelude::*;
 
-    struct Cards(f32);
-    impl TreeView for Cards {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().size_full().translate(self.0, 0.).show(ui, |ui| {
-                box_()
-                    .absolute(8., 8.)
-                    .size(20., 16.)
-                    .radius(5.)
-                    .background(Color::Literal(0xffffff))
-                    .elevation(plico::Elevation {
-                        ambient: None,
-                        contact: Some(plico::BoxShadow {
-                            offset_x: 0.,
-                            offset_y: 1.,
-                            blur: 2.,
-                            spread: 0.,
-                            color: Color::Literal(0x00ff00),
-                            opacity: 1.,
-                        }),
-                    })
-                    .show(ui);
-                box_()
-                    .absolute(8., 32.)
-                    .size(20., 16.)
-                    .radius(5.)
-                    .corner_smoothing(0.)
-                    .background(Color::Literal(0x0000ff))
-                    .border(1., Color::Literal(0xffffff))
-                    .show(ui);
-            });
-        }
+    #[rustfmt::skip]
+    fn show(offset: &mut f32, ui: &mut Ui<'_>) {
+        column().size_full().translate(*offset, 0.).show(ui, |ui| {
+            box_().absolute(8., 8.).size(20., 16.).radius(5.).background(Color::Literal(0xffffff))
+                .elevation(Elevation::contact(
+                plico::BoxShadow::new([0., 1.], 2., 1.).color(Color::Literal(0x00ff00)),
+            )).show(ui);
+            box_().absolute(8., 32.).size(20., 16.).radius(5.).corner_smoothing(0.).background(Color::Literal(0x0000ff))
+                .border(1., Color::Literal(0xffffff)).show(ui);
+        });
     }
 
-    let mut source = TreeSource::new(Cards(0.));
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = plico_renderer::TextContext::new();
+    let mut source = TreeSource::new(plico_tree::testing::TestState::new(0., show));
+    let mut text = TextContext::new();
     let mut scene = Scene::new();
     let mut sample = |offset| {
-        source.update(|view| view.0 = offset);
+        source.update(|view| view.model = offset);
         draw_frame(&mut source, &mut scene, &mut text, (64, 64), 1.25);
-        render_full(&mut renderer, &scene, [80, 80])
+        renderer.render_full(&scene, [80, 80])
     };
     let initial = sample(0.);
     let first = sample(0.1);
@@ -107,63 +79,51 @@ fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
 }
 
 #[plico_test::gpu]
-fn animated_switch_keeps_its_thumb_off_the_image_pipeline() {
+fn animated_switch_keeps_its_thumb_off_the_image_pipeline(mut renderer: Renderer) {
     use plico_tree::prelude::*;
 
-    struct Toggle(bool);
-    impl TreeView for Toggle {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            switch("Toggle", &mut self.0).indicator_only().show(ui);
-        }
+    fn show(on: &mut bool, ui: &mut Ui<'_>) {
+        switch("Toggle", on).indicator_only().show(ui);
     }
-    let mut ui =
-        plico_tree::TreeTester::with_viewport(Toggle(false), plico_tree::Size::new(64., 40.));
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut ui = plico_tree::TreeTester::render_with((64., 40.), false, show);
     let mut sample = |scene: &Scene| {
-        let pixels = render_full(&mut renderer, scene, [64, 40]);
+        let pixels = renderer.render_full(scene, [64, 40]);
         assert_eq!(renderer.batch_stats().image_draw_calls, 0);
         pixels
     };
     let off = sample(&ui.scene);
-    ui.source.update(|toggle| toggle.0 = true);
-    ui.frame();
-    ui.advance(std::time::Duration::from_millis(35));
+    ui.set_model(true);
+    ui.advance(Duration::from_millis(35));
     let moving = sample(&ui.scene);
-    ui.advance(std::time::Duration::from_millis(105));
+    ui.advance(Duration::from_millis(105));
     let on = sample(&ui.scene);
     assert!(off != moving && moving != on && off != on);
 }
 
 #[plico_test::gpu]
-fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels() {
+fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels(mut renderer: Renderer) {
     use plico_tree::prelude::*;
     use std::time::Duration;
 
-    struct Choice(bool);
-    impl TreeView for Choice {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            checkbox("Choice", &mut self.0).indicator_only().show(ui);
-        }
+    fn show(checked: &mut bool, ui: &mut Ui<'_>) {
+        checkbox("Choice", checked).indicator_only().show(ui);
     }
     fn contours(scene: &Scene) -> Vec<&[kurbo::PathEl]> {
         scene
             .commands
             .iter()
             .filter_map(|cmd| match cmd {
-                plico_renderer::PaintCommand::Fill { shape, .. } => shape.recorded_path_elements(),
+                PaintCommand::Fill { shape, .. } => shape.recorded_path_elements(),
                 _ => None,
             })
             .collect()
     }
 
-    let mut ui =
-        plico_tree::TreeTester::with_viewport(Choice(false), plico_tree::Size::new(64., 40.));
-    ui.source.update(|v| v.0 = true);
-    ui.frame();
+    let mut ui = plico_tree::TreeTester::render_with((64., 40.), false, show);
+    ui.set_model(true);
     ui.advance(Duration::from_millis(30));
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let first = ui.scene.flattened();
-    let pixels = render_full(&mut renderer, &first, [64, 40]);
+    let pixels = renderer.render_full(&first, [64, 40]);
     let uploaded = renderer.image_upload_bytes();
     ui.advance(Duration::from_millis(30));
     let second = ui.scene.flattened();
@@ -172,7 +132,7 @@ fn checkbox_fade_reuses_face_and_rim_without_uploading_new_pixels() {
     assert_eq!(a.len(), 2);
     assert_eq!(b.len(), 2);
     assert!(a.into_iter().zip(b).all(|(a, b)| std::ptr::eq(a, b)));
-    assert!(render_full(&mut renderer, &second, [64, 40]) != pixels);
+    assert!(renderer.render_full(&second, [64, 40]) != pixels);
     assert_eq!(renderer.image_upload_bytes(), uploaded);
 }
 
@@ -186,24 +146,22 @@ fn fractional_rounded_fills_move_between_pixel_boundaries(mut renderer: Renderer
         } else {
             scene.fill_shape(PaintColor::WHITE, &face);
         }
-        render_full(&mut renderer, &scene, [32, 32])
+        renderer.render_full(&scene, [32, 32])
     };
     assert_eq!(render(8.125, false), render(8.375, false));
     assert_ne!(render(8.125, true), render(8.375, true));
 }
 
 #[plico_test::gpu]
-fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
+fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel(mut renderer: Renderer) {
     let mut scene = Scene::new();
-    scene.stroke(
+    scene.stroke_transformed(
         &kurbo::Stroke::new(1.),
         Affine::translate((4.375, 4.375)) * Affine::scale(1.25),
         PaintColor::from_rgba8(255, 255, 255, 255),
-        None,
         &kurbo::RoundedRect::new(0.5, 0.5, 15.5, 15.5, 3.5),
     );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [32, 32]);
+    let pixels = renderer.render_full(&scene, [32, 32]);
     let alpha = |x: usize, y: usize| pixels[(y * 32 + x) * 4 + 3];
     // The physical outer rectangle snaps to [4, 24) on both axes. Sample
     // perpendicular to each straight edge, clear on either side of the rim.
@@ -224,21 +182,17 @@ fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
 }
 
 #[plico_test::gpu]
-fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
+fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes(mut renderer: Renderer) {
     use plico_renderer::{SemanticAction, SemanticRole, TextContext};
     use plico_tree::prelude::*;
     use std::time::Duration;
 
     struct Choice(bool);
     impl TreeView for Choice {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .align(Align::Start)
-                .padding_top(8.)
-                .padding_left(8.)
-                .show(ui, |ui| {
-                    checkbox("Choice", &mut self.0).show(ui);
-                });
+            column().align(Align::Start).padding_top(8.).padding_left(8.).child(checkbox("Choice", &mut self.0))
+                .show(ui);
         }
 
         fn theme(&self) -> Theme {
@@ -254,12 +208,11 @@ fn checkbox_click_preserves_four_edges_and_draws_both_check_strokes() {
 
     let clock = plico::VirtualClock::default();
     let mut source = TreeSource::with_clock(Choice(false), clock.clone());
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     let mut render = |source: &mut TreeSource<Choice>| {
         draw_frame(source, &mut scene, &mut text, (96, 48), 1.25);
-        render_full(&mut renderer, &scene, [120, 60])
+        renderer.render_full(&scene, [120, 60])
     };
     render(&mut source);
     let target = source
@@ -325,7 +278,7 @@ fn capsule_edges_match_pixel_area_at_rest_and_in_motion(mut renderer: Renderer) 
     let mut worst = 0;
     for (width, height, offset) in [(68., 40., 0.), (18., 61., 0.25), (24., 24., 0.375)] {
         let origin = 4. + offset;
-        let rect = kurbo::Rect::new(origin, origin, origin + width, origin + height);
+        let rect = Rect::new(origin, origin, origin + width, origin + height);
         let r = width.min(height) * 0.5;
         let mut scene = Scene::new();
         scene.fill_fractional_rounded_rect(
@@ -333,7 +286,7 @@ fn capsule_edges_match_pixel_area_at_rest_and_in_motion(mut renderer: Renderer) 
             rect.to_rounded_rect(r),
             PaintColor::WHITE,
         );
-        let pixels = render_full(&mut renderer, &scene, size);
+        let pixels = renderer.render_full(&scene, size);
         let inside = |x: f64, y: f64| {
             let dx = (x - x.clamp(rect.x0 + r, rect.x1 - r)).abs();
             let dy = (y - y.clamp(rect.y0 + r, rect.y1 - r)).abs();

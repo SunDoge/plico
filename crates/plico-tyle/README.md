@@ -316,11 +316,15 @@ for application builds so only reachable native controls are installed.
 ### Builder properties
 
 [The Rust property enum](src/content/properties.rs) defines the VM schema,
-parameter types, allowed builders and native setters together. For example,
-`#[builder(Text, Button)] Weight(u16)` generates `.weight(value: u16)` on those
-two builders and the corresponding native calls. Use `#[apply(...)]` for a
-different Rust setter or a value conversion. Append variants, validate their
-values and repack bytecode after schema changes. VM-only builds retain the
+parameter types, allowed builders, value checks and native setters together.
+The enum-level `#[builder(...)]` lists the targets for shared box styles.
+A variant can replace that list or add just a check. For example,
+`#[builder(Text, Button, check = (1..=1000).contains(value))] Weight(u16)`
+generates `.weight(value: u16)` for those two builders and checks the range
+even when the VM receives a raw declaration. Checks borrow `value` for tuple
+variants or the declared fields for named variants. Use `#[apply(...)]` for
+a different Rust setter or a value conversion. Append new variants to preserve
+the order and repack bytecode after schema changes. VM-only builds retain the
 validation and setter dispatch without the source generator.
 
 The editor prelude includes every setter. Application builds first collect

@@ -11,7 +11,7 @@ impl Effects {
         crate::page::title("WGSL effects").show(ui);
         text("Three MyGO-inspired GPU surfaces: frosted glass, an assistant orb and a flowing wind field.")
             .color(Color::Muted).show(ui);
-        scroll().height(0.).min_height(0.).grow(1.).show_content(ui, crate::page::body(14.), |ui| {
+        scroll().flex_height().min_height(0.).show_content(ui, crate::page::body(14.), |ui| {
             self.parameters(ui);
             self.material_preview(ui);
             crate::page::fine_print("LIQUID GLASS · framework material: curved-edge refraction, frost and rim lighting")
@@ -27,9 +27,8 @@ impl Effects {
 
     #[rustfmt::skip]
     fn parameters(&mut self, ui: &mut Ui<'_>) {
-        row().gap(12.).wrap(true).align(Align::Center).show(ui, |ui| {
-            button(if self.paused { "Resume" } else { "Pause" }).ghost().show(ui)
-                .toggle_on_click(ui, &mut self.paused);
+        control_row(12.).wrap(true).show(ui, |ui| {
+            button(if self.paused { "Resume" } else { "Pause" }).ghost().toggle_on_click(&mut self.paused).show(ui);
             crate::page::caption("Frost").show(ui);
             slider("Glass frost", &mut self.frost, 0.0..=1.0).step(0.05).width(110.).show(ui);
             crate::page::caption("Bend").show(ui);
@@ -37,7 +36,7 @@ impl Effects {
             crate::page::caption("Sheen").show(ui);
             slider("Glass sheen", &mut self.sheen, 0.0..=1.0).step(0.05).width(110.).show(ui);
         });
-        row().gap(10.).wrap(true).align(Align::Center).show(ui, |ui| {
+        control_row(10.).wrap(true).show(ui, |ui| {
             for (name, profile) in [
                 ("Custom", "custom"),
                 ("Regular", "regular"),
@@ -79,31 +78,30 @@ impl Effects {
             animated: !self.paused,
             ..material
         };
-        column().width_full().height(300.).shrink(0.).clip(true).radius(24.)
-            .background(Color::Literal(0x3c4045)).show(ui, |ui| {
-                box_().absolute(-50., -70.).size(280., 280.).radius(140.).background(Color::Literal(0xcbbfb3)).show(ui);
-                box_().absolute(150., 30.).size(240., 240.).radius(120.).background(Color::Literal(0x96aaa9)).show(ui);
-                box_().absolute(300., 160.).size(280., 280.).radius(140.).background(Color::Literal(0xa4a2af)).show(ui);
-                column().size_full().padding(if lens { 24. } else { 0. }).show(ui, |ui| {
-                    column().width_full().grow(1.).padding(28.).gap(4.).radius(24.).show(ui, |ui| {
-                        glass_surface(ui, pane, 24., 1.).expect("valid glass pane shader");
-                        let background = ui.theme().with_alpha(Color::Panel, 0.94);
-                        column().width(360.).max_width(Length::Percent(100.)).padding(18.).gap(12.).radius(20.)
-                            .background(background).elevation(Elevation::CONTROL).show(ui, |ui| {
-                                text("Material preview").font_size(24.).weight(650).show(ui);
-                                text("Sharp controls over a scene-backed surface.").font_size(13.)
-                                    .color(Color::Muted).show(ui);
-                                row().gap(8.).wrap(true).show(ui, |ui| {
-                                    liquid::material_button(ui, "Continue", material, true, true,
-                                        Some(Elevation::CONTROL));
-                                    liquid::material_button(ui, "Secondary", material, false, true,
-                                        Some(Elevation::SUBTLE));
-                                    liquid::material_button(ui, "Unavailable", material, false, false, None);
-                                });
+        column().size(FULL, 300.).shrink(0.).clip(true).radius(24.).background(Color::Literal(0x3c4045)).show(ui, |ui| {
+            box_().absolute(-50., -70.).square(280.).radius(140.).background(Color::Literal(0xcbbfb3)).show(ui);
+            box_().absolute(150., 30.).square(240.).radius(120.).background(Color::Literal(0x96aaa9)).show(ui);
+            box_().absolute(300., 160.).square(280.).radius(140.).background(Color::Literal(0xa4a2af)).show(ui);
+            column().size_full().padding(if lens { 24. } else { 0. }).show(ui, |ui| {
+                column().width_full().grow(1.).padding(28.).gap(4.).radius(24.).show(ui, |ui| {
+                    glass_surface(ui, pane, 24., 1.).expect("valid glass pane shader");
+                    let background = ui.theme().with_alpha(Color::Panel, 0.94);
+                    column().width(360.).max_width(Length::Percent(100.)).padding(18.).gap(12.).radius(20.)
+                        .background(background).elevation(Elevation::CONTROL).show(ui, |ui| {
+                            text("Material preview").font_size(24.).weight(650).show(ui);
+                            text("Sharp controls over a scene-backed surface.").font_size(13.)
+                                .color(Color::Muted).show(ui);
+                            row().gap(8.).wrap(true).show(ui, |ui| {
+                                liquid::material_button(ui, "Continue", material, true, true,
+                                    Some(Elevation::CONTROL));
+                                liquid::material_button(ui, "Secondary", material, false, true,
+                                    Some(Elevation::SUBTLE));
+                                liquid::material_button(ui, "Unavailable", material, false, false, None);
                             });
-                    });
+                        });
                 });
             });
+        });
     }
 
     #[rustfmt::skip]
@@ -112,9 +110,9 @@ impl Effects {
             shader_card(0x171126).show(ui, |ui| {
                 caption(ui, "Assistant orb", "chat-glow orb.kage · glass, drifting blobs, specular rim",
                     Color::Literal(0xf4f1ff), Color::Literal(0xb8b3d6));
-                column().width_full().height(224.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                    shader(&ORB).size(208., 208.).values(&[self.energy as f32]).animated(true)
-                        .paused(self.paused).show(ui).expect("valid orb shader");
+                column().size(FULL, 224.).center().show(ui, |ui| {
+                    shader(&ORB).square(208.).values(&[self.energy as f32]).animated(true).paused(self.paused)
+                        .show(ui).expect("valid orb shader");
                 });
                 shader_controls().show(ui, |ui| {
                     text("Energy").font_size(12.).color(Color::Literal(0xb8b3d6)).show(ui);
@@ -124,7 +122,7 @@ impl Effects {
             shader_card(0x0b1424).show(ui, |ui| {
                 caption(ui, "Wind field", "wind.kage · warped noise, luminous ribbons, drifting sparkles",
                     Color::Literal(0xe6f6ff), Color::Literal(0x9db9cc));
-                shader(&WIND).width_full().height(200.).values(&[self.glow as f32, self.hue as f32]).animated(true)
+                shader(&WIND).size(FULL, 200.).values(&[self.glow as f32, self.hue as f32]).animated(true)
                     .paused(self.paused).show(ui).expect("valid wind shader");
                 shader_controls().show(ui, |ui| {
                     text("Glow").font_size(12.).color(Color::Literal(0x9db9cc)).show(ui);
@@ -141,16 +139,11 @@ impl Effects {
 fn shadow_examples(ui: &mut Ui<'_>) {
     row().width_full().shrink(0.).gap(12.).show(ui, |ui| {
         for (label, spread) in [("Soft inset", 0.), ("Recessed surface", 1.)] {
-            column().key(label).width(0.).grow(1.).height(76.).padding(16.).radius(16.)
+            column().key(label).flex_width().height(76.).padding(16.).radius(16.)
                 .background(Color::Panel).show(ui, |ui| {
-                    inset_shadow(BoxShadow {
-                        offset_x: 0.,
-                        offset_y: 2.,
-                        blur: 10.,
-                        spread,
-                        color: Color::Literal(0x152438),
-                        opacity: 0.18,
-                    }).absolute(0., 0.).size_full().radius(16.).show(ui);
+                    inset_shadow(
+                        BoxShadow::new([0., 2.], 10., 0.18).spread(spread).color(Color::Literal(0x152438)),
+                    ).absolute(0., 0.).size_full().radius(16.).show(ui);
                     text(label).weight(550).font_size(13.).show(ui);
                     text("Inner depth · continuous corners").color(Color::Muted).font_size(11.).show(ui);
                 });
@@ -165,12 +158,12 @@ fn blur_examples(ui: &mut Ui<'_>) {
             ("Sparse samples · aliases", 0.),
             ("Prefiltered blur · preserved average", 8.),
         ] {
-            column().key(label).width(0.).grow(1.).gap(6.).show(ui, |ui| {
+            column().key(label).flex_width().gap(6.).show(ui, |ui| {
                 crate::page::caption(label).show(ui);
-                column().width_full().height(64.).radius(12.).clip(true).show(ui, |ui| {
-                    shader(&STRIPES).absolute(0., 0.).size_full().show(ui).expect("valid stripes shader");
+                column().size(FULL, 64.).radius(12.).clip(true).show(ui, |ui| {
+                    shader(&STRIPES).absolute_fill().show(ui).expect("valid stripes shader");
                     let blur = BLUR_DETAIL.prefilter_backdrop(sigma);
-                    shader(&blur).absolute(0., 0.).size_full().show(ui).expect("valid blur shader");
+                    shader(&blur).absolute_fill().show(ui).expect("valid blur shader");
                 });
             });
         }
@@ -179,8 +172,7 @@ fn blur_examples(ui: &mut Ui<'_>) {
 
 fn shader_card(background: u32) -> plico_tree::widgets::Flex {
     column()
-        .width(0.)
-        .grow(1.)
+        .flex_width()
         .height(320.)
         .clip(true)
         .radius(18.)
@@ -188,7 +180,7 @@ fn shader_card(background: u32) -> plico_tree::widgets::Flex {
 }
 
 fn shader_controls() -> plico_tree::widgets::Flex {
-    row().shrink(0.).padding_x(16.).gap(8.).align(Align::Center)
+    control_row(8.).shrink(0.).padding_x(16.)
 }
 
 #[rustfmt::skip]
@@ -204,17 +196,17 @@ impl GlassControls {
     fn show_retained(&mut self, ui: &mut Ui<'_>, paused: bool) {
         use liquid::ActionState;
         liquid::card().width_full().show(ui, |ui| {
-            row().align(Align::Center).gap(12.).show(ui, |ui| {
+            control_row(12.).show(ui, |ui| {
                 text("Liquid controls").font_size(18.).weight(650).show(ui);
                 liquid::badge_with_speed("Live", 52., if paused { 0. } else { 0.4 }).show(ui);
             });
             liquid::tabs(ui, &mut self.tab, &["Overview", "Details", "Activity"], 88.);
-            row().wrap(true).align(Align::Center).gap(12.).show(ui, |ui| {
+            control_row(12.).wrap(true).show(ui, |ui| {
                 liquid::glass_checkbox(ui, "Show labels", &mut self.checked);
                 liquid::glass_switch(ui, "Highlight", &mut self.enabled);
                 liquid::glass_slider(ui, "Intensity", &mut self.level, 0.0..=100., 1., 164.);
             });
-            row().wrap(true).align(Align::Center).gap(8.).show(ui, |ui| {
+            control_row(8.).wrap(true).show(ui, |ui| {
                 let (label, status) = if self.applied {
                     ("Applied", ActionState::Success)
                 } else {
@@ -241,36 +233,35 @@ impl GlassControls {
                         self.confirmed = false;
                     }
                 });
-                if changed {
-                    ui.request_rebuild();
-                }
+                ui.request_rebuild_if(changed);
             });
-            ui.local(
-                || [false; 2],
-                |open, ui| {
-                    row().wrap(true).gap(10.).show(ui, |ui| {
-                        liquid::select(
-                            ui,
-                            "Mode",
-                            &mut self.mode,
-                            &[
-                                SelectOption::new("regular", 0, "Regular glass"),
-                                SelectOption::new("clear", 1, "Clear glass"),
-                            ],
-                            150.,
-                        );
-                        if liquid::dropdown_menu(ui, "Actions", &mut open[0],
-                            &[MenuItem::new("reset", "Reset intensity")]).is_some()
-                        {
-                            self.level = 0.;
-                            ui.request_rebuild();
-                        }
-                        liquid::popover(ui, "Selection details", &mut open[1], |ui| {
-                            fmt!("Intensity: {:.0}%", self.level).show(ui);
-                        });
+            ui.local_value([false; 2], |open, ui| {
+                row().wrap(true).gap(10.).show(ui, |ui| {
+                    liquid::select(
+                        ui,
+                        "Mode",
+                        &mut self.mode,
+                        &[
+                            SelectOption::new("regular", 0, "Regular glass"),
+                            SelectOption::new("clear", 1, "Clear glass"),
+                        ],
+                        150.,
+                    );
+                    if liquid::dropdown_menu(
+                        ui,
+                        "Actions",
+                        &mut open[0],
+                        &[MenuItem::new("reset", "Reset intensity")],
+                    ).is_some()
+                    {
+                        self.level = 0.;
+                        ui.request_rebuild();
+                    }
+                    liquid::popover(ui, "Selection details", &mut open[1], |ui| {
+                        fmt!("Intensity: {:.0}%", self.level).show(ui);
                     });
-                },
-            );
+                });
+            });
         });
     }
 }

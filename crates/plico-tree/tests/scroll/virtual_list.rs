@@ -1,0 +1,159 @@
+use plico_tree::testing::prelude::*;
+use plico_tree::widgets::ScrollAxis::Vertical;
+
+pub(super) struct FixedList {
+    row: fn(&mut Ui<'_>, String),
+    pub(super) count: usize,
+    pub(super) built: Vec<usize>,
+}
+impl TreeView for FixedList {
+    #[rustfmt::skip]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.built.clear();
+        column().align(Align::Start).show(ui, |ui| {
+            column().width(240.).show(ui, |ui| {
+                each(0..self.count).item_height(40.).height(180.).show(ui, |ui, index| {
+                    self.built.push(index);
+                    (self.row)(ui, format!("Item {index}"));
+                });
+            });
+        });
+    }
+}
+
+fn wheel<V: TreeView>(ui: &mut TreeTester<V>, point: Point, delta: f64) {
+    let event = UiEvent::scroll_pixels(point, [0., delta]);
+    ui.dispatch_without_frame(event).assert_handled();
+    ui.frame();
+}
+
+pub(super) fn fixed_list(row: fn(&mut Ui<'_>, String)) -> TreeTester<FixedList> {
+    TreeTester::with_viewport(
+        FixedList {
+            row,
+            count: 10_000,
+            built: Vec::new(),
+        },
+        (400., 300.),
+    )
+}
+
+fn mount_fixed() -> TreeTester<FixedList> {
+    fixed_list(|ui, label| {
+        button(label).height(40.).show(ui);
+    })
+}
+
+#[test]
+fn large_list_scrolls_to_real_rows_and_clamps_after_shrink() {
+    let mut ui = mount_fixed();
+    assert_eq!(ui.view().built, (0..11).collect::<Vec<_>>());
+    assert!(ui.semantics().nodes.len() < 32);
+    assert_eq!(ui.scroll_viewports(Vertical)[0].2, 399_820.);
+    let point = Point::new(20., 20.);
+    wheel(&mut ui, point, 4_000.);
+    assert_eq!(ui.view().built, (97..108).collect::<Vec<_>>());
+    assert_eq!(ui.expect("Item 100").bounds[1], 0.);
+    assert!(ui.semantics().nodes.len() < 32);
+
+    wheel(&mut ui, point, 1_000_000.);
+    assert_eq!(ui.view().built.last(), Some(&9999));
+    ui.update(|view| view.count = 1);
+    assert_eq!(ui.view().built, [0]);
+    assert_eq!(ui.scroll_offsets(Vertical), [0.]);
+    ui.update(|view| view.count = 0);
+    assert!(ui.view().built.is_empty());
+}
+
+#[test]
+fn overlapping_rows_keep_retained_identity() {
+    let mut ui = mount_fixed();
+    let before = ui.expect("Item 3");
+    wheel(&mut ui, Point::new(20., 20.), 80.);
+    let after = ui.expect("Item 3");
+    assert_eq!(before.id, after.id);
+    assert_eq!(before.bounds[1] - after.bounds[1], 80.);
+}
+
+#[derive(Default)]
+struct FillDemo {
+    header: f32,
+    built: Vec<usize>,
+    declarations: usize,
+}
+impl TreeView for FillDemo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.declarations += 1;
+        self.built.clear();
+        column().size_full().show(ui, |ui| {
+            if self.header > 0. {
+                box_().height(self.header).shrink(0.).show(ui);
+            }
+            each(0..10_000).item_height(40.).show(ui, |ui, index| {
+                self.built.push(index);
+                text(format!("Item {index}")).show(ui);
+            });
+        });
+    }
+}
+
+#[test]
+fn fill_mode_windows_from_the_observed_viewport_and_tracks_resize() {
+    let mut ui = TreeTester::with_viewport(
+        FillDemo {
+            header: 52.,
+            ..FillDemo::default()
+        },
+        (400., 300.),
+    );
+    let (viewport, _, _) = ui.scroll_viewports(Vertical)[0];
+    assert_eq!(viewport.y0, 52.);
+    assert_eq!(viewport.height(), 248.);
+    assert_eq!(ui.view().built.len(), 13);
+    let before = ui.expect("Item 3").id;
+
+    ui.resize(400, 500);
+    assert_eq!(ui.expect("Item 3").id, before);
+    assert_eq!(ui.scroll_viewports(Vertical)[0].0.height(), 448.);
+    assert_eq!(ui.view().built.len(), 18);
+    wheel(&mut ui, Point::new(20., 72.), 400.);
+    assert_eq!(ui.scroll_offsets(Vertical), [400.]);
+    assert_eq!(ui.view().built.first(), Some(&7));
+}
+
+#[test]
+fn retained_resize_refreshes_observed_rows_before_returning_to_idle() {
+    let mut ui = TreeTester::with_viewport(FillDemo::default(), (400., 300.));
+    assert_eq!(ui.view().built.len(), 14);
+    ui.resize(400, 500);
+    assert_eq!(ui.view().built.len(), 19);
+    assert!(!ui.frame_pending());
+    let declarations = ui.view().declarations;
+    ui.frame();
+    assert_eq!(ui.view().declarations, declarations);
+}
+
+#[test]
+fn fill_inside_unbounded_content_keeps_the_mounted_window_small() {
+    let mut ui =
+        TreeTester::render_with((400., 300.), Default::default(), |state: &mut usize, ui| {
+            *state = 0;
+            column().align(Align::Start).show(ui, |ui| {
+                scroll().size(240., 128.).show(ui, |ui| {
+                    each(0..10_000)
+                        .item_height(40.)
+                        .standalone()
+                        .show(ui, |ui, index| {
+                            *state += 1;
+                            text(format!("Item {index}")).show(ui);
+                        });
+                });
+            });
+        });
+    assert_eq!(ui.scroll_viewports(Vertical)[1].0.height(), 300.);
+    assert_eq!(ui.view().model, 14);
+    ui.resize(400, 500);
+    assert_eq!(ui.scroll_viewports(Vertical)[1].0.height(), 500.);
+    assert_eq!(ui.view().model, 19);
+    assert!(!ui.frame_pending());
+}

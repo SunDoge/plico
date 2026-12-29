@@ -36,14 +36,11 @@ impl CalendarDate {
             Some(Self { year, month, day })
         }
     }
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-    pub const fn month(self) -> u8 {
-        self.month
-    }
-    pub const fn day(self) -> u8 {
-        self.day
+    crate::field_getters! {
+        const (self);
+        year: u16,
+        month: u8,
+        day: u8,
     }
     pub const fn first_of_month(self) -> Self {
         Self { day: 1, ..self }
@@ -82,6 +79,15 @@ impl CalendarDate {
     pub fn weekday(self) -> u8 {
         (self.ordinal() % 7) as u8
     }
+
+    /// Six weeks in chronological order, starting with the week containing
+    /// the first day of this month. Only dates outside years 1..=9999 are absent.
+    pub fn month_grid(self, week_start: WeekStart) -> [Option<Self>; 42] {
+        let first = self.first_of_month();
+        let leading = (usize::from(first.weekday()) + 8 - week_start.sunday_index()) % 7;
+        std::array::from_fn(|index| first.checked_add_days(index as i32 - leading as i32))
+    }
+
     pub fn checked_add_days(self, days: i32) -> Option<Self> {
         let target = self.ordinal().checked_add(days)?;
         if !(0..=3_652_058).contains(&target) {
@@ -202,14 +208,11 @@ impl CalendarState {
         self.select(date);
         self
     }
-    pub const fn month(&self) -> CalendarDate {
-        self.month
-    }
-    pub const fn mode(&self) -> CalendarMode {
-        self.mode
-    }
-    pub const fn selected(&self) -> Option<CalendarDate> {
-        self.selected
+    crate::field_getters! {
+        const (&self);
+        month: CalendarDate,
+        mode: CalendarMode,
+        selected: Option<CalendarDate>,
     }
     pub fn selected_range(&self) -> Option<(CalendarDate, Option<CalendarDate>)> {
         (self.mode == CalendarMode::Range).then_some((self.selected?, self.range_end))

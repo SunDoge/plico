@@ -56,14 +56,11 @@ pub(super) fn drain(source: &mut impl FrameSource) -> bool {
                 EffectResult::Unit
             }
             EffectPayload::AppDirsResolve(dirs) => EffectResult::AppDirectories(dirs),
-            EffectPayload::Invalid { message, .. } => EffectResult::Error {
-                code: EffectErrorCode::InvalidRequest,
-                message,
-            },
-            _ => EffectResult::Error {
-                code: EffectErrorCode::Unsupported,
-                message: format!("iOS host does not implement {op:?}"),
-            },
+            EffectPayload::Invalid { message, .. } => {
+                EffectErrorCode::InvalidRequest.with_message(message)
+            }
+            _ => EffectErrorCode::Unsupported
+                .with_message(format!("iOS host does not implement {op:?}")),
         };
         source.complete_effect(EffectCompletion {
             id: request.id,

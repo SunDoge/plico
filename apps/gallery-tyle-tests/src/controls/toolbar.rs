@@ -1,4 +1,4 @@
-use super::{Fixture as View, UI, mount};
+use super::{Fixture as View, mount};
 use plico_tree::{Size, prelude::*};
 
 #[derive(Debug)]
@@ -38,9 +38,7 @@ impl Commands {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().width_full().show(ui, |ui| {
             toolbar().aria_label("File actions").wrap(self.wraps).show(ui, |ui| {
-                if button("Save").ghost().show(ui).clicked() {
-                    self.saved += 1;
-                }
+                button("Save").ghost().on_click(|| self.saved += 1).show(ui);
                 spacer().show(ui);
                 row().gap(4.).group("Flags").show(ui, |ui| {
                     toggle_button("Keep pinned", &mut self.pinned).show(ui);
@@ -51,9 +49,7 @@ impl Commands {
                 {
                     self.exported += 1;
                 }
-                if button("Duplicate").ghost().show(ui).clicked() {
-                    self.duplicated += 1;
-                }
+                button("Duplicate").ghost().on_click(|| self.duplicated += 1).show(ui);
             });
             button("Outside").show(ui);
         });
@@ -78,7 +74,7 @@ pub fn mount_toolbar_spacer() {
 
 #[tyle::export]
 pub fn toolbar_state() -> Commands {
-    UI.with_borrow(|ui| match ui.as_ref().unwrap().view() {
+    super::with_ui(|ui| match ui.view() {
         View::Toolbar(Fixture::Commands(state)) => state.clone(),
         _ => panic!("mount toolbar commands first"),
     })

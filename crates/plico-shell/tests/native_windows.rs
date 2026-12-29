@@ -107,14 +107,18 @@ fn use_fakeland_input() -> bool {
 
 fn fakeland(args: &[&str]) {
     assert!(
-        std::process::Command::new("fakeland")
-            .arg("ctl")
-            .args(args)
-            .status()
-            .unwrap()
-            .success()
+        fakeland_ctl(args).status().unwrap().success(),
+        "fakeland ctl {args:?}"
     );
 }
+
+fn fakeland_ctl(args: &[&str]) -> std::process::Command {
+    let mut cmd = std::process::Command::new("fakeland");
+    cmd.arg("ctl").args(args);
+    cmd
+}
+#[derive(plico_renderer::Defaults)]
+#[required(probe)]
 struct Driver {
     probe: Probe,
     phase: u8,
@@ -133,9 +137,6 @@ fn accessibility_window_title_probe() {
         reopen: Rc<Cell<bool>>,
     }
     impl FrameSource for Source {
-        fn base_color(&self) -> peniko::Color {
-            peniko::Color::BLACK
-        }
         fn handle_event(&mut self, event: UiEvent) -> EventResponse {
             if let UiEvent::Key(key) = event
                 && key.phase == KeyPhase::Down
@@ -152,10 +153,7 @@ fn accessibility_window_title_probe() {
                         .push(EffectPayload::window(WindowCommand::RestoreTitle)),
                     "F4" => {
                         self.reopen.set(true);
-                        return EventResponse {
-                            request_redraw: true,
-                            ..EventResponse::handled()
-                        };
+                        return EventResponse::handled();
                     }
                     _ => return EventResponse::default(),
                 };
@@ -193,10 +191,7 @@ fn accessibility_window_title_probe() {
                 .title("Initial accessible title")
                 .activate_on_show(false),
         )],
-        EventLoopOptions {
-            extensions: vec![Box::new(Reopen(reopen))],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(Reopen(reopen)),
     );
     outcome.unwrap();
 }
@@ -295,14 +290,7 @@ impl ShellExtension for Driver {
                     fakeland(&["key", "Return"]);
                 } else {
                     for k in ["ArrowDown", "Enter"] {
-                        assert!(c.dispatch_event(
-                            key(3),
-                            UiEvent::Key(plico_renderer::KeyEvent::logical(
-                                KeyPhase::Down,
-                                k,
-                                Default::default()
-                            ))
-                        ));
+                        assert!(c.dispatch_event(key(3), UiEvent::key_down(k, Default::default())));
                     }
                 }
             }
@@ -361,12 +349,7 @@ impl ShellExtension for Driver {
 #[ignore = "requires an interactive desktop"]
 fn shared_loop_manages_window_generations() {
     let probe = Probe::default();
-    let driver = Driver {
-        probe: probe.clone(),
-        phase: 0,
-        retries: 0,
-        wake: None,
-    };
+    let driver = Driver::with_defaults(probe.clone());
     let services = plico_shell::DesktopServices::interactive().context_menus();
     let outcome =
         services.run_windows(
@@ -464,13 +447,10 @@ fn surface_released_windows_accept_self_addressed_controls() {
                 .title("released window controls")
                 .activate_on_show(false),
         )],
-        EventLoopOptions {
-            extensions: vec![Box::new(ReleasedWindowProbe {
-                probe: probe.clone(),
-                wake: None,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(ReleasedWindowProbe {
+            probe: probe.clone(),
+            wake: None,
+        }),
     );
     outcome.unwrap();
     assert_eq!(probe.done.get(), 3);
@@ -493,13 +473,7 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
         }
 
         fn initialize(&mut self, _: WakeCallback) -> Result<(), String> {
-            assert!(
-                std::process::Command::new("fakeland")
-                    .args(["ctl", "set-output", "--mode", "1920x720@120"])
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            fakeland(&["set-output", "--mode", "1920x720@120"]);
             Ok(())
         }
 
@@ -512,20 +486,7 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
                         .window_metrics(key(0))
                         .is_some_and(|m| m.physical_width > 0) =>
                 {
-                    assert!(
-                        std::process::Command::new("fakeland")
-                            .args([
-                                "ctl",
-                                "wait",
-                                "window",
-                                "title:^other window$",
-                                "--timeout",
-                                "3s"
-                            ])
-                            .status()
-                            .unwrap()
-                            .success()
-                    );
+                    fakeland(&["wait", "window", "title:^other window$", "--timeout", "3s"]);
                     focus("title:^menu owner$");
                 }
                 1 if context.window_metrics(key(0)).is_some_and(|m| m.focused) => {
@@ -562,25 +523,18 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
                     for still_visible in [true, false] {
                         assert!(context.dispatch_event(
                             key(2),
-                            plico_renderer::UiEvent::Wheel(plico_renderer::WheelEvent {
-                                position: plico_renderer::Point { x: 20., y: 20. },
-                                delta_x: 0.,
-                                delta_y: plico_renderer::WHEEL_LINE_DELTA / 2.,
-                                delta_mode: plico_renderer::WheelDeltaMode::Line,
-                                phase: plico_renderer::GesturePhase::Changed,
-                                modifiers: Default::default(),
-                            })
+                            UiEvent::scroll(
+                                plico_renderer::Point { x: 20., y: 20. },
+                                [0., plico_renderer::WHEEL_LINE_DELTA / 2.],
+                                plico_renderer::WheelDeltaMode::Line
+                            )
                         ));
                         assert_eq!(first_visible(context), still_visible);
                     }
-                    assert!(context.dispatch_event(
-                        key(2),
-                        plico_renderer::UiEvent::Key(plico_renderer::KeyEvent::logical(
-                            plico_renderer::KeyPhase::Down,
-                            "End",
-                            Default::default()
-                        ))
-                    ));
+                    assert!(
+                        context
+                            .dispatch_event(key(2), UiEvent::key_down("End", Default::default()))
+                    );
                 }
                 3 if let Some(snapshot) = context.semantic_snapshot(key(2))
                     && let Some(last) = snapshot
@@ -622,13 +576,10 @@ fn ungrabbed_menu_closes_after_keyboard_focus_leaves() {
                     .activate_on_show(false),
             ),
         ],
-        EventLoopOptions {
-            extensions: vec![Box::new(FocusSwitch {
-                probe: probe.clone(),
-                phase: 0,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(FocusSwitch {
+            probe: probe.clone(),
+            phase: 0,
+        }),
     );
     outcome.unwrap();
     assert!(probe.dismissed.get());
@@ -665,11 +616,8 @@ fn check_passthrough_window(layer: bool) {
         fn take_effect(&mut self) -> Option<EffectRequest> {
             self.probe.queue.borrow_mut().pop()
         }
-        fn handle_event(
-            &mut self,
-            event: plico_renderer::UiEvent,
-        ) -> plico_renderer::EventResponse {
-            if let plico_renderer::UiEvent::Pointer(event) = event
+        fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+            if let UiEvent::Pointer(event) = event
                 && event.phase == plico_renderer::PointerPhase::Down
             {
                 self.pressed.set(true);
@@ -691,27 +639,15 @@ fn check_passthrough_window(layer: bool) {
             let directory = tempfile::tempdir().unwrap();
             let capture = directory.path().join("overlay.png");
             let region = format!("{x},{y},4,4");
-            let commands = [
-                vec!["ctl", "wait", "settled"],
-                vec![
-                    "ctl",
-                    "shot",
-                    "--output",
-                    "1",
-                    "--region",
-                    &region,
-                    capture.to_str().unwrap(),
-                ],
-            ];
-            for args in commands {
-                assert!(
-                    std::process::Command::new("fakeland")
-                        .args(args)
-                        .status()
-                        .unwrap()
-                        .success()
-                );
-            }
+            fakeland(&["wait", "settled"]);
+            fakeland(&[
+                "shot",
+                "--output",
+                "1",
+                "--region",
+                &region,
+                capture.to_str().unwrap(),
+            ]);
             let image = image::open(capture).unwrap().to_rgba8();
             let [red, green, blue, _] = image.get_pixel(1, 1).0;
             let visible = if above {
@@ -721,20 +657,7 @@ fn check_passthrough_window(layer: bool) {
             };
             assert!(visible, "layer order at ({x}, {y}): {red}, {green}, {blue}");
             if click {
-                assert!(
-                    std::process::Command::new("fakeland")
-                        .args([
-                            "ctl",
-                            "click",
-                            "--output",
-                            "1",
-                            &x.to_string(),
-                            &y.to_string()
-                        ])
-                        .status()
-                        .unwrap()
-                        .success()
-                );
+                fakeland(&["click", "--output", "1", &x.to_string(), &y.to_string()]);
             }
         }
     }
@@ -760,8 +683,7 @@ fn check_passthrough_window(layer: bool) {
                     0 => {
                         // A configured window may still be waiting to submit its first buffer.
                         if ![UNDERLAY, PASSTHROUGH].into_iter().all(|window| {
-                            std::process::Command::new("fakeland")
-                                .args(["ctl", "wait", "window", "--timeout", "50ms", window])
+                            fakeland_ctl(&["wait", "window", "--timeout", "50ms", window])
                                 .stdout(std::process::Stdio::null())
                                 .stderr(std::process::Stdio::null())
                                 .status()
@@ -848,9 +770,7 @@ fn check_passthrough_window(layer: bool) {
             .initial_inner_size(100, 80)
             .initial_position(470, 250)
     } else {
-        WindowOptions::new()
-            .title("passthrough")
-            .initial_inner_size(140, 92)
+        WindowOptions::titled("passthrough", 140, 92)
             .activate_on_show(false)
             .decorations(true)
             .input_mode(plico_renderer::WindowInputMode::Passthrough)
@@ -877,17 +797,14 @@ fn check_passthrough_window(layer: bool) {
                 options,
             ),
         ],
-        EventLoopOptions {
-            extensions: vec![Box::new(OverlayTest {
-                probe,
-                underlay_pressed: underlay_pressed.clone(),
-                overlay_pressed,
-                layer,
-                phase: 0,
-                wake: None,
-            })],
-            ..Default::default()
-        },
+        EventLoopOptions::default().with_extension(OverlayTest {
+            probe,
+            underlay_pressed: underlay_pressed.clone(),
+            overlay_pressed,
+            layer,
+            phase: 0,
+            wake: None,
+        }),
     );
     outcome.unwrap();
     assert!(underlay_pressed.get());

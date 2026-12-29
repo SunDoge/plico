@@ -69,6 +69,21 @@ pub struct Bitmap {
     /// Native missing-glyph count, or None when the backend does not report it.
     pub missing_glyphs: Option<u32>,
 }
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl Bitmap {
+    pub(crate) fn from_premultiplied(size: [u32; 2], mut rgba: Vec<u8>, fits: bool) -> Self {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            *pixel = crate::engine::straight_rgba(*pixel);
+        }
+        Self {
+            size,
+            rgba,
+            fits,
+            missing_glyphs: None,
+        }
+    }
+}
 /// Native API errors are retained as readable diagnostics, never blank output.
 #[derive(Debug, Snafu)]
 pub enum Error {
@@ -106,9 +121,7 @@ impl Engine {
     }
     /// Use native line breaking and mixed-script vertical glyph orientation.
     pub fn rasterize(&mut self, request: &Request<'_>) -> Result<Bitmap, Error> {
-        if !request.valid() {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(request.valid(), InvalidRequestSnafu);
         let bitmap: Bitmap = {
             #[cfg(target_os = "linux")]
             {

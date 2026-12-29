@@ -2,20 +2,19 @@ use super::*;
 use crate::richtext::{ParagraphStyle, Run, Text};
 
 fn paragraph(text: &str, id: &str) -> Paragraph {
-    Paragraph {
-        style: ParagraphStyle {
+    Paragraph::new(
+        ParagraphStyle {
             id: id.into(),
             ..Default::default()
         },
-        runs: vec![Run::new(
+        vec![Run::new(
             text,
             Attributes {
                 italic: true,
                 ..Default::default()
             },
         )],
-        ..Default::default()
-    }
+    )
 }
 
 #[test]

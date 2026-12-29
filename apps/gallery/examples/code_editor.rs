@@ -25,47 +25,21 @@ mod native {
             Theme::dark()
         }
 
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            column()
-                .size_full()
-                .padding(20.)
-                .gap(12.)
-                .background(Color::Literal(0x10151e))
-                .show(ui, |ui| {
-                    row().gap(12.).align(Align::Center).show(ui, |ui| {
-                        svg(&gallery::icons::CODE)
-                            .size(22., 22.)
-                            .color(Color::Literal(0x89b4fa))
-                            .show(ui);
-                        text("Code editor")
-                            .font_size(24.)
-                            .weight(700)
-                            .color(Color::Literal(0xe2e8f0))
-                            .grow(1.)
-                            .show(ui);
-                        if button("Undo").show(ui).clicked() {
-                            self.state.undo();
-                        }
-                        if button("Redo").show(ui).clicked() {
-                            self.state.redo();
-                        }
-                    });
-                    text("Floem editing core · Parley text · Rust highlighting")
-                        .color(Color::Literal(0x94a3b8))
-                        .show(ui);
-                    hosted(&self.editor)
-                        .revision(self.state.revision())
-                        .grow(1.)
-                        .width_full()
-                        .clip(true)
-                        .radius(10.)
-                        .background(Color::Literal(0x181d27))
-                        .show(ui);
-                    text("Click to edit · Ctrl/Cmd+Z undo · Shift+arrows select · Ctrl/Cmd+C/V clipboard")
-                        .font_size(12.)
-                        .color(Color::Literal(0x94a3b8))
-                        .show(ui);
+            column().size_full().padding(20.).gap(12.).background(Color::Literal(0x10151e)).show(ui, |ui| {
+                control_row(12.).show(ui, |ui| {
+                    svg(&gallery::icons::CODE).square(22.).color(Color::Literal(0x89b4fa)).show(ui);
+                    text("Code editor").font_size(24.).weight(700).color(Color::Literal(0xe2e8f0)).grow(1.).show(ui);
+                    button("Undo").on_click(|| { self.state.undo(); }).show(ui);
+                    button("Redo").on_click(|| { self.state.redo(); }).show(ui);
                 });
+                text("Floem editing core · Parley text · Rust highlighting").color(Color::Literal(0x94a3b8)).show(ui);
+                hosted(&self.editor).revision(self.state.revision()).grow(1.).width_full().clip(true).radius(10.)
+                    .background(Color::Literal(0x181d27)).show(ui);
+                text("Click to edit · Ctrl/Cmd+Z undo · Shift+arrows select · Ctrl/Cmd+C/V clipboard").font_size(12.)
+                    .color(Color::Literal(0x94a3b8)).show(ui);
+            });
         }
     }
 
@@ -73,8 +47,7 @@ mod native {
     mod tests {
         use super::Demo;
         use plico_renderer::{ClipboardRequest, FrameSource, Modifiers, UiEvent};
-        use plico_tree::TreeTester;
-        use plico_tree::widgets::hosted::HostedWidget;
+        use plico_tree::{TreeTester, widgets::hosted::HostedWidget};
 
         fn key(key: &str, modifiers: Modifiers) -> UiEvent {
             UiEvent::key_down(key, modifiers)
@@ -88,9 +61,7 @@ mod native {
 
             // Move sequential focus through Undo and Redo to the editor.
             for _ in 0..3 {
-                let response = demo
-                    .source
-                    .dispatch(&mut demo.text, key("Tab", Modifiers::empty()));
+                let response = demo.dispatch_without_frame(key("Tab", Modifiers::empty()));
                 assert!(response.handled);
             }
             demo.frame();
@@ -106,34 +77,30 @@ mod native {
                 .source
                 .ime_state()
                 .expect("focused editor exposes IME state");
-            assert_eq!(ime.surrounding_text, "Hello");
+            assert_eq!(ime.input.surrounding_text, "Hello");
             assert!(ime.cursor_area[0] >= area.x0 && ime.cursor_area[1] >= area.y0);
 
-            demo.source.dispatch(&mut demo.text, key("a", primary));
-            let copy = demo.source.dispatch(&mut demo.text, key("c", primary));
+            demo.dispatch_without_frame(key("a", primary));
+            let copy = demo.dispatch_without_frame(key("c", primary));
             assert_eq!(
                 copy.clipboard,
                 Some(ClipboardRequest::Write("Hello".into()))
             );
-            let paste = demo.source.dispatch(&mut demo.text, key("v", primary));
+            let paste = demo.dispatch_without_frame(key("v", primary));
             assert_eq!(paste.clipboard, Some(ClipboardRequest::Read));
-            demo.source
-                .dispatch(&mut demo.text, UiEvent::Paste("你好".into()));
+            demo.dispatch_without_frame(UiEvent::Paste("你好".into()));
             assert_eq!(demo.view().state.text(), "你好");
 
-            demo.source
-                .dispatch(&mut demo.text, UiEvent::ime_preedit("せ", None));
-            demo.frame();
+            demo.dispatch_event(UiEvent::ime_preedit("せ", None));
             let ime = demo.source.ime_state().unwrap();
-            assert!(ime.marked_range_utf16.is_some());
-            demo.source
-                .dispatch(&mut demo.text, UiEvent::ime_commit("世界"));
+            assert!(ime.input.marked_range_utf16.is_some());
+            demo.dispatch_without_frame(UiEvent::ime_commit("世界"));
             assert_eq!(demo.view().state.text(), "你好世界");
             assert_eq!(demo.source.ime_query_text(2..4).unwrap().value, "世界");
 
-            demo.source.dispatch(&mut demo.text, UiEvent::Focus(false));
+            demo.dispatch_without_frame(UiEvent::Focus(false));
             assert!(demo.source.ime_state().is_none());
-            demo.source.dispatch(&mut demo.text, UiEvent::Focus(true));
+            demo.dispatch_without_frame(UiEvent::Focus(true));
             assert!(demo.source.ime_state().is_some());
             demo.click_button("Undo");
             assert!(demo.source.ime_state().is_none());
@@ -154,9 +121,7 @@ mod native {
         ));
         plico_desktop::run_tree_with_services(
             demo,
-            WindowOptions::new()
-                .title("Plico · Code editor")
-                .initial_inner_size(1000, 700),
+            WindowOptions::titled("Plico · Code editor", 1000, 700),
             plico_desktop::DesktopServices::interactive().clipboard(),
         )
     }

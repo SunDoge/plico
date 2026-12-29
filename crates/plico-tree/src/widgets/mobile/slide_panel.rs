@@ -1,242 +1,337 @@
-use std::time::Duration;
-
-use plico::{Color, Position};
-use plico_renderer::{PointerEvent, SemanticNode, SemanticRole, UiEvent};
-
-use super::spring::{AxisDrag, DragSpring};
-use super::{drawer::DrawerPanel, sheet::SheetPanel};
-use crate::style::FlexDirection;
-use crate::{
-    AccessCx, BoxConstraints, BoxStyle, DirtyFlags, EventCx, EventResult, LayoutCx, Length, NodeId,
-    PaintCx, Presentation, Scene, Size, Ui, Widget, WidgetSpec,
+//! Drawer and sheet share the same modal lifetime. Position increases toward
+//! the closed edge, independent of the physical side on which the panel lives.
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
 };
 
-pub(super) enum SlidePanelKind {
-    Drawer(DrawerPanel),
-    Sheet(SheetPanel),
+use crate::widget::prelude::*;
+use plico::Color;
+use plico_renderer::PointerEvent;
+
+use super::{
+    CloseModalFlag,
+    overlay::{ModalOverlay, Placement},
+    spring::{DragMode, DragSpring, DragStep, nearest_stop},
+};
+use crate::{GestureAxis, Presentation, style::FlexDirection};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Edge {
+    Side { end: bool },
+    Bottom,
 }
 
-pub(super) struct SlidePanel {
-    label: String,
-    size: Size,
-    kind: SlidePanelKind,
+pub(super) struct Slide {
+    edge: Edge,
+    closed: f32,
+    /// The first stop is the initial position. A drawer has only one.
+    stops: Cow<'static, [f32]>,
+    background: Color,
+    locked: bool,
 }
 
-impl SlidePanel {
-    pub(super) fn new(label: &str, size: Size, kind: SlidePanelKind) -> Self {
+impl Slide {
+    pub(super) fn drawer(width: f32, end: bool) -> Self {
         Self {
-            label: label.to_owned(),
-            size,
-            kind,
+            edge: Edge::Side { end },
+            closed: width,
+            stops: Cow::Borrowed(&[0.]),
+            background: Color::Surface,
+            locked: false,
         }
     }
 
-    pub(super) fn show(self, ui: &mut Ui<'_>, x: f32, y: f32) -> NodeId {
-        let (node, ()) = ui.widget(self);
-        let presentation = Presentation::default().translated(x, y);
-        if ui.tree.pod(node).presentation != presentation {
-            ui.tree.pod_mut(node).presentation = presentation;
-            ui.tree.mark_dirty(node, GEOMETRY_DIRTY);
-        }
-        node
-    }
-
-    fn box_style(&self) -> BoxStyle {
-        BoxStyle {
-            width: Length::Px(self.size.width),
-            height: Length::Px(self.size.height),
-            background: Some(match &self.kind {
-                SlidePanelKind::Sheet(sheet) => sheet.background,
-                SlidePanelKind::Drawer(_) => Color::Surface,
-            }),
-            radius: match self.kind {
-                SlidePanelKind::Drawer(_) => 0.,
-                SlidePanelKind::Sheet(_) => 16.,
-            },
-            position: Position::Relative,
-            ..BoxStyle::default()
+    pub(super) fn sheet(height: f32, tops: Vec<f32>, background: Color, locked: bool) -> Self {
+        debug_assert!(!tops.is_empty());
+        Self {
+            edge: Edge::Bottom,
+            closed: height,
+            stops: Cow::Owned(tops),
+            background,
+            locked,
         }
     }
-}
 
-const GEOMETRY_DIRTY: DirtyFlags = DirtyFlags::LAYOUT
-    .union(DirtyFlags::PAINT)
-    .union(DirtyFlags::ACCESS);
-
-pub(super) struct SlidePanelWidget {
-    panel: SlidePanel,
-}
-
-impl SlidePanelWidget {
-    pub(super) fn left(&self) -> f32 {
-        match &self.panel.kind {
-            SlidePanelKind::Drawer(drawer) => drawer.base_left,
-            SlidePanelKind::Sheet(_) => 0.,
+    fn mode(&self) -> DragMode {
+        match self.edge {
+            Edge::Side { .. } => DragMode::Horizontal,
+            Edge::Bottom => DragMode::Sheet,
         }
     }
-}
 
-impl WidgetSpec for SlidePanel {
-    type Widget = SlidePanelWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, ()) {
-        (SlidePanelWidget { panel: self }, ())
-    }
-
-    fn update(mut self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
-        let old = &widget.panel;
-        let mut dirty = DirtyFlags::empty();
-        if self.label != old.label {
-            dirty |= DirtyFlags::ACCESS;
-        }
-        let placement_changed = match (&self.kind, &old.kind) {
-            (SlidePanelKind::Drawer(new), SlidePanelKind::Drawer(old)) => {
-                (new.base_left - old.base_left).abs() > 0.5 || new.end != old.end
-            }
-            (SlidePanelKind::Sheet(new), SlidePanelKind::Sheet(old)) => {
-                if new.background != old.background {
-                    dirty |= DirtyFlags::PAINT;
-                }
-                (new.vh - old.vh).abs() > 0.5
-            }
-            _ => true,
-        };
-        if placement_changed
-            || (self.size.width - old.size.width).abs() > 0.5
-            || (self.size.height - old.size.height).abs() > 0.5
-        {
-            dirty |= GEOMETRY_DIRTY;
+    fn sign(&self) -> f32 {
+        if self.edge == (Edge::Side { end: false }) {
+            -1.
         } else {
-            self.size = old.size;
-            match (&mut self.kind, &old.kind) {
-                (SlidePanelKind::Drawer(new), SlidePanelKind::Drawer(old)) => {
-                    new.base_left = old.base_left;
-                }
-                (SlidePanelKind::Sheet(new), SlidePanelKind::Sheet(old)) => new.vh = old.vh,
-                _ => {}
-            }
-        }
-        widget.panel = self;
-        (dirty, ())
-    }
-}
-
-impl Widget for SlidePanelWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.panel.box_style().to_taffy_flex(FlexDirection::Column)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, _constraints: BoxConstraints) -> Size {
-        let size = self.panel.size;
-        cx.layout_children(self.taffy_style(), BoxConstraints::tight(size));
-        size
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.panel.box_style());
-        cx.paint_children(scene);
-    }
-
-    crate::widget::capabilities!(interactive = true);
-
-    fn gesture_slop(&self, _down: &PointerEvent) -> f64 {
-        match self.panel.kind {
-            SlidePanelKind::Drawer(_) => 6.,
-            SlidePanelKind::Sheet(_) => f64::from(super::sheet::DRAG_THRESHOLD.next_up()),
+            1.
         }
     }
 
-    fn gesture_axis(&self, _down: &plico_renderer::PointerEvent) -> Option<crate::GestureAxis> {
-        Some(match self.panel.kind {
-            SlidePanelKind::Drawer(_) => crate::GestureAxis::Horizontal,
-            SlidePanelKind::Sheet(_) => crate::GestureAxis::Vertical,
-        })
+    fn highest(&self) -> f32 {
+        self.stops.iter().copied().fold(self.closed, f32::min)
     }
 
-    fn observe_pointer_down(&mut self, cx: &mut EventCx<'_>, event: &PointerEvent) {
-        match &mut self.panel.kind {
-            SlidePanelKind::Drawer(drawer) => drawer.observe_pointer_down(cx, event),
-            SlidePanelKind::Sheet(sheet) => sheet.observe_pointer_down(cx, event),
-        }
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        match &mut self.panel.kind {
-            SlidePanelKind::Drawer(drawer) => drawer.on_event(cx, event, self.panel.size.width),
-            SlidePanelKind::Sheet(sheet) => sheet.on_event(cx, event),
-        }
-    }
-
-    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Dialog;
-        node.label = Some(self.panel.label.clone());
-    }
-}
-
-/// Motion along the closing axis of a drawer or sheet.
-pub(super) struct SlideState {
-    pub(super) spring: DragSpring,
-    pub(super) drag: AxisDrag,
-    pub(super) target: f32,
-    pub(super) was_open: bool,
-    pub(super) dismiss_requested: bool,
-}
-
-impl SlideState {
-    pub(super) fn new(closed: f32) -> Self {
-        Self {
-            spring: DragSpring::new(closed),
-            drag: AxisDrag::default(),
-            target: closed,
-            was_open: false,
-            dismiss_requested: false,
-        }
-    }
-
-    pub(super) fn sync(
-        &mut self,
-        now: Duration,
+    pub(super) fn show(
+        self,
+        ui: &mut Ui<'_>,
         open: &mut bool,
-        closed: f32,
-        initial_target: f32,
-        no_dismiss: bool,
+        label: &str,
+        content: impl FnOnce(&mut Ui<'_>),
     ) {
-        if *open && !self.was_open {
-            self.spring.position = closed;
-            self.spring.velocity = 0.;
-            self.retarget(now, initial_target);
-            self.dismiss_requested = false;
-        } else if !*open && self.was_open {
-            self.retarget(now, closed);
-        } else if !*open && self.target != closed {
-            // A hidden panel must follow the viewport edge even before its
-            // first opening. Preserve the visible extent during dismissal.
-            self.spring.position += closed - self.target;
-            self.target = closed;
-        }
-        self.was_open = *open;
+        let [vw, vh] = ui.viewport_size();
+        let closed = self.closed;
+        ui.local(
+            || Rc::new(RefCell::new(Motion::default())),
+            |motion, ui| {
+                let Some(offset) = motion.borrow_mut().advance(ui, open, &self) else {
+                    return;
+                };
+                let (placement, size, shift) = match self.edge {
+                    Edge::Side { end } => (
+                        if end {
+                            Placement::TopRight
+                        } else {
+                            Placement::TopLeft
+                        },
+                        Size::new(closed, vh),
+                        [self.sign() * offset, 0.],
+                    ),
+                    Edge::Bottom => {
+                        let highest = self.highest();
+                        let height = (vh - highest).max(120.).max(vh - offset);
+                        (Placement::TopLeft, Size::new(vw, height), [0., offset])
+                    }
+                };
 
-        if std::mem::take(&mut self.dismiss_requested) && !no_dismiss {
-            *open = false;
-            self.was_open = false;
-            self.retarget(now, closed);
-        }
+                let opacity = (1. - (offset / closed.max(1.)).clamp(0., 1.)) * 0.4;
+                let locked = self.locked;
+                let overlay = ModalOverlay::new([vw, vh], opacity, locked, placement);
+                let (parent, dismissed) = ui.widget(overlay);
+                let close = Rc::new(Cell::new(false));
+                ui.with_parent(parent, |ui| {
+                    let (id, ()) = ui.widget(Panel {
+                        label: label.to_owned(),
+                        size,
+                        slide: self,
+                        motion: Rc::clone(motion),
+                    });
+                    let pose = Presentation::default().translated(shift[0], shift[1]);
+                    if ui.tree.pod(id).presentation != pose {
+                        ui.tree.pod_mut(id).presentation = pose;
+                        ui.tree.mark_dirty(id, DirtyFlags::ALL);
+                    }
+                    ui.with_parent(id, |ui| {
+                        ui.provide(CloseModalFlag(Rc::clone(&close)), content)
+                    });
+                });
+                // A child can explicitly dismiss even a locked sheet.
+                if (dismissed && !locked) || close.get() {
+                    *open = false;
+                    let mut motion = motion.borrow_mut();
+                    motion.was_open = false;
+                    motion.spring.end();
+                    motion.retarget(ui.now(), closed);
+                    ui.request_animation_frame();
+                    ui.request_rebuild();
+                }
+            },
+        );
     }
+}
 
-    pub(super) fn close(&mut self, now: Duration, closed: f32) {
-        self.was_open = false;
-        self.drag.end();
-        self.retarget(now, closed);
-    }
+#[derive(Default)]
+struct Motion {
+    spring: DragSpring,
+    target: f32,
+    was_open: bool,
+    dismiss_requested: bool,
+    detent: usize,
+    insets: [f32; 3],
+    mode: Option<DragMode>,
+}
 
+impl Motion {
     fn retarget(&mut self, now: Duration, target: f32) {
         self.target = target;
         self.spring.last_time = Some(now);
     }
 
-    pub(super) fn step(&mut self, spring: [f32; 2], now: Duration, reduce_motion: bool) -> bool {
-        self.spring
-            .step(spring, now, self.target, self.drag.dragging, reduce_motion)
+    fn advance(&mut self, ui: &mut Ui<'_>, open: &mut bool, slide: &Slide) -> Option<f32> {
+        let now = ui.now();
+        if self.mode != Some(slide.mode()) {
+            *self = Self {
+                mode: Some(slide.mode()),
+                ..Self::default()
+            };
+        }
+        let closed = slide.closed;
+        let safe = ui.safe_area();
+        let insets = [closed, safe.top, safe.bottom];
+        if *open && !self.was_open {
+            self.detent = 0;
+            self.spring.position = closed;
+            self.spring.velocity = 0.;
+            self.dismiss_requested = false;
+            self.retarget(now, slide.stops[0]);
+        } else if !*open && self.was_open {
+            self.retarget(now, closed);
+        } else if !*open && self.target != closed {
+            // Preserve the visible extent when resizing during dismissal.
+            self.spring.position += closed - self.target;
+            self.target = closed;
+        } else if *open
+            && self.insets != insets
+            && !self.spring.dragging
+            && slide.edge == Edge::Bottom
+        {
+            self.retarget(now, self.stop(slide));
+        }
+        self.insets = insets;
+        if std::mem::take(&mut self.dismiss_requested) && !slide.locked {
+            *open = false;
+            self.retarget(now, closed);
+        }
+        self.was_open = *open;
+        let params = match slide.edge {
+            Edge::Side { .. } => DragSpring::DRAWER,
+            Edge::Bottom => DragSpring::STANDARD,
+        };
+        ui.request_animation_frame_if(self.spring.step(
+            params,
+            now,
+            self.target,
+            ui.reduced_motion(),
+        ));
+        (*open || self.spring.position < closed - 0.5).then_some(self.spring.position)
+    }
+
+    fn stop(&self, slide: &Slide) -> f32 {
+        slide.stops[self.detent.min(slide.stops.len() - 1)]
+    }
+
+    fn release(&mut self, slide: &Slide, velocity: f32) {
+        let position = self.spring.position;
+        let stops = &slide.stops;
+        self.dismiss_requested = match slide.edge {
+            Edge::Side { .. } => position + velocity * 0.499 >= slide.closed * 0.5,
+            Edge::Bottom => {
+                let projected = position + velocity * 0.25;
+                let lowest = stops.iter().copied().fold(0., f32::max);
+                if !slide.locked && projected > (lowest + slide.closed) * 0.5 {
+                    true
+                } else {
+                    self.detent = nearest_stop(stops, projected);
+                    false
+                }
+            }
+        };
+        self.target = if self.dismiss_requested {
+            slide.closed
+        } else {
+            stops[self.detent]
+        };
+    }
+}
+
+struct Panel {
+    label: String,
+    size: Size,
+    slide: Slide,
+    motion: Rc<RefCell<Motion>>,
+}
+
+impl Panel {
+    fn box_style(&self) -> BoxStyle {
+        BoxStyle::default()
+            .size(self.size.width, self.size.height)
+            .background(self.slide.background)
+            .radius(if matches!(self.slide.edge, Edge::Side { .. }) {
+                0.
+            } else {
+                16.
+            })
+    }
+}
+
+impl WidgetSpec for Panel {
+    crate::widget::mount_self!();
+
+    fn update(mut self, old: &mut Self) -> (DirtyFlags, ()) {
+        let mut dirty = DirtyFlags::empty();
+        dirty |= DirtyFlags::ACCESS.only_if(self.label != old.label);
+        dirty |= DirtyFlags::PAINT.only_if(self.slide.background != old.slide.background);
+        if self.slide.edge != old.slide.edge
+            || (self.slide.closed - old.slide.closed).abs() > 0.5
+            || (self.size.width - old.size.width).abs() > 0.5
+            || (self.size.height - old.size.height).abs() > 0.5
+        {
+            dirty |= DirtyFlags::ALL;
+        } else {
+            self.size = old.size;
+            self.slide.closed = old.slide.closed;
+        }
+        *old = self;
+        (dirty, ())
+    }
+}
+
+impl Widget for Panel {
+    fn taffy_style(&self) -> taffy::Style {
+        self.box_style().to_taffy_flex(FlexDirection::Column)
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, _: BoxConstraints) -> Size {
+        cx.layout_children(self.taffy_style(), BoxConstraints::tight(self.size));
+        self.size
+    }
+
+    crate::widget::impl_paint_box!(box_style());
+
+    crate::widget::capabilities!(interactive = true);
+
+    fn gesture_slop(&self, _: &PointerEvent) -> f64 {
+        match self.slide.edge {
+            Edge::Side { .. } => 6.,
+            Edge::Bottom => f64::from(super::sheet::DRAG_THRESHOLD.next_up()),
+        }
+    }
+
+    fn gesture_axis(&self, _: &PointerEvent) -> Option<GestureAxis> {
+        Some(self.slide.mode().axis().into())
+    }
+
+    fn observe_pointer_down(&mut self, event: &PointerEvent, at: Duration) {
+        self.motion
+            .borrow_mut()
+            .spring
+            .observe_down(event, at, self.slide.mode());
+    }
+
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        let UiEvent::Pointer(ev) = event else {
+            return EventResult::IGNORED;
+        };
+        let motion = &mut *self.motion.borrow_mut();
+        let slide = &self.slide;
+        let now = cx.now();
+        match motion
+            .spring
+            .pointer_step(ev, now, slide.sign(), slide.mode())
+        {
+            DragStep::Respond(reply) => return reply,
+            DragStep::Tap if slide.mode() == DragMode::Sheet => return EventResult::IGNORED,
+            DragStep::Tap => motion.retarget(now, 0.),
+            DragStep::Move(offset) => {
+                motion.spring.position = offset.clamp(slide.highest(), slide.closed);
+            }
+            DragStep::Release(v) => motion.release(slide, v),
+            DragStep::Cancel => motion.target = motion.stop(slide),
+        }
+        EventResult::REBUILD
+    }
+
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.set_role_and_label(SemanticRole::Dialog, &self.label);
     }
 }

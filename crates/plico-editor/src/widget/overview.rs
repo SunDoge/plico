@@ -82,7 +82,7 @@ impl CodeEditor {
         let end = ((self.scroll[1] + self.size[1] - TOP) / LINE).ceil() as usize;
         let limit = ((self.size[1] / LINE / 3.) as usize).min(5);
         let key = (d.generation, first, limit);
-        if o.sticky && self.preedit.is_empty() && first < total {
+        if o.sticky && self.composition.text.is_empty() && first < total {
             if o.key != Some(key) || o.pinned.iter().any(|l| !l.matches(tcx, 1)) {
                 let rows = d.index.headers(
                     &d.buffer,

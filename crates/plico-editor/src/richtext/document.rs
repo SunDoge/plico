@@ -1,14 +1,12 @@
 // Adapted from MyGO ui/richtext/document.go and commands.go.
 use super::{Attachment, Attributes, ListKind, OBJECT_REPLACEMENT, ParagraphStyle, Text};
-use plico::Align;
+use plico::{Align, EditHistory};
 use std::{
-    collections::VecDeque,
     ops::Range,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-const UNDO_LIMIT: usize = 200;
 type ParagraphId = Box<dyn FnMut() -> String + Send>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,13 +84,14 @@ struct Snapshot {
     typing: Option<Attributes>,
 }
 
+#[derive(plico::Defaults)]
+#[required(current)]
 struct State {
     current: Snapshot,
+    #[initial(1)]
     revision: u64,
-    undo: VecDeque<Snapshot>,
-    redo: Vec<Snapshot>,
+    history: EditHistory<Snapshot>,
     paragraph_id: Option<ParagraphId>,
-    last_typing: Option<Duration>,
 }
 
 impl Default for Document {
@@ -104,26 +103,17 @@ impl Default for Document {
 impl Document {
     pub fn new(text: Text) -> Self {
         let selection = [text.len(); 2];
-        Self(Arc::new(Mutex::new(State {
-            current: Snapshot {
-                text,
-                selection,
-                typing: None,
-            },
-            revision: 1,
-            undo: VecDeque::new(),
-            redo: Vec::new(),
-            paragraph_id: None,
-            last_typing: None,
-        })))
+        Self(Arc::new(Mutex::new(State::with_defaults(Snapshot {
+            text,
+            selection,
+            typing: None,
+        }))))
     }
 
-    pub fn text(&self) -> Text {
-        self.0.lock().unwrap().current.text.clone()
-    }
-
-    pub fn revision(&self) -> u64 {
-        self.0.lock().unwrap().revision
+    plico::field_getters! {
+        (&self);
+        text: Text => self.0.lock().unwrap().current.text.clone(),
+        revision: u64 => self.0.lock().unwrap().revision,
     }
 
     pub(super) fn accessibility_snapshot(&self) -> (Text, u64, [usize; 2]) {
@@ -146,7 +136,7 @@ impl Document {
         }
         state.current.selection = selection;
         state.current.typing = None;
-        state.last_typing = None;
+        state.history.end_typing();
         true
     }
 
@@ -278,9 +268,7 @@ impl Document {
             text,
             typing: None,
         };
-        state.undo.clear();
-        state.redo.clear();
-        state.last_typing = None;
+        state.history = EditHistory::default();
         state.revision += 1;
     }
 
@@ -311,7 +299,7 @@ impl Document {
         let len = state.current.text.len();
         state.current.selection = [anchor.min(len), caret.min(len)];
         state.current.typing = None;
-        state.last_typing = None;
+        state.history.end_typing();
     }
 
     pub fn typing_attributes(&self) -> Attributes {
@@ -322,7 +310,7 @@ impl Document {
         attributes.attachment = None;
         let mut state = self.0.lock().unwrap();
         state.current.typing = Some(attributes);
-        state.last_typing = None;
+        state.history.end_typing();
     }
 
     pub fn formatting(&self) -> Formatting {
@@ -502,7 +490,7 @@ impl Document {
     }
 
     pub fn break_undo_coalescing(&self) {
-        self.0.lock().unwrap().last_typing = None;
+        self.0.lock().unwrap().history.end_typing();
     }
 
     pub fn insert(&self, text: &Text) -> bool {
@@ -516,42 +504,35 @@ impl Document {
         state.insert_string(OBJECT_REPLACEMENT.to_string(), attributes)
     }
 
-    pub fn can_undo(&self) -> bool {
-        !self.0.lock().unwrap().undo.is_empty()
-    }
-
-    pub fn can_redo(&self) -> bool {
-        !self.0.lock().unwrap().redo.is_empty()
+    plico::field_getters! {
+        (&self);
+        can_undo: bool => self.0.lock().unwrap().history.can_undo(),
+        can_redo: bool => self.0.lock().unwrap().history.can_redo(),
     }
 
     pub fn undo(&self) -> bool {
-        let mut state = self.0.lock().unwrap();
-        let Some(mut before) = state.undo.pop_back() else {
-            return false;
-        };
-        before.typing = None;
-        let after = std::mem::replace(&mut state.current, before);
-        state.redo.push(after);
-        state.last_typing = None;
-        state.revision += 1;
-        true
+        self.0.lock().unwrap().restore(false)
     }
 
     pub fn redo(&self) -> bool {
-        let mut state = self.0.lock().unwrap();
-        let Some(mut after) = state.redo.pop() else {
-            return false;
-        };
-        after.typing = None;
-        let before = std::mem::replace(&mut state.current, after);
-        state.undo.push_back(before);
-        state.last_typing = None;
-        state.revision += 1;
-        true
+        self.0.lock().unwrap().restore(true)
     }
 }
 
 impl State {
+    fn restore(&mut self, redo: bool) -> bool {
+        let step = if redo {
+            self.history.redo()
+        } else {
+            self.history.undo()
+        };
+        let Some(snapshot) = step else { return false };
+        std::mem::swap(&mut self.current, snapshot);
+        self.current.typing = None;
+        self.revision += 1;
+        true
+    }
+
     fn insert(&mut self, text: &Text) -> bool {
         let range = self.current.span();
         let start = range.start;
@@ -580,19 +561,7 @@ impl State {
             return false;
         }
         let before = std::mem::replace(&mut self.current, next);
-        let coalesced = !self.undo.is_empty()
-            && typing
-                .zip(self.last_typing)
-                .and_then(|(now, previous)| now.checked_sub(previous))
-                .is_some_and(|elapsed| elapsed < Duration::from_secs(1));
-        if !coalesced {
-            if self.undo.len() == UNDO_LIMIT {
-                self.undo.pop_front();
-            }
-            self.undo.push_back(before);
-        }
-        self.redo.clear();
-        self.last_typing = typing;
+        self.history.record(typing, || before);
         self.revision += 1;
         true
     }
@@ -607,7 +576,7 @@ impl State {
             let changed = attributes != previous;
             self.current.typing = Some(attributes);
             if changed {
-                self.last_typing = None;
+                self.history.end_typing();
             }
             return changed;
         }

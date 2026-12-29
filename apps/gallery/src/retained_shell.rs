@@ -32,10 +32,10 @@ impl Shell {
     pub fn show(&mut self, ui: &mut Ui<'_>, page: impl FnOnce(&mut Ui<'_>, Page, i18n::Language)) {
         let before = (self.dark, self.large);
         row().size_full().align(Align::Stretch).show(ui, |ui| {
-            component_view(|ui| self.navigation.show(ui)).show(ui);
+            self.navigation.show(ui);
             let catalog = i18n::catalog(self.navigation.language);
             let space = f32::from(ui.theme().metrics.spacing);
-            column().width(0.).min_width(0.).grow(1.).padding_left(space * 6.).padding_y(space * 6.)
+            column().flex_width().min_width(0.).padding_left(space * 6.).padding_y(space * 6.)
                 .gap(space * 4.).show(ui, |ui| {
                     row().justify(Justify::SpaceBetween).wrap(true).gap(8.).padding_right(space * 6.).show(ui, |ui| {
                         crate::page::caption(
@@ -45,12 +45,10 @@ impl Shell {
                         checkbox(catalog.text("large-text", "Large text"), &mut self.large).show(ui);
                     });
                     let current = self.navigation.page();
-                    column().key(current as usize).width_full().height(0.).min_height(0.).grow(1.)
+                    column().key(current as usize).width_full().flex_height().min_height(0.)
                         .show(ui, |ui| page(ui, current, self.navigation.language));
                 });
         });
-        if (self.dark, self.large) != before {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if((self.dark, self.large) != before);
     }
 }

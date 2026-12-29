@@ -15,12 +15,7 @@ impl AtlasFrames {
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(16);
         let stride = FrameUniform::SIZE.next_multiple_of(alignment);
         let size = stride * (count as u64 - 1) + FrameUniform::SIZE;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Plico isolated atlas frames"),
-            size,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = bindings::uniform_buffer(device, Some("Plico isolated atlas frames"), size);
         let binds = (0..count)
             .map(|index| {
                 bindings::group(

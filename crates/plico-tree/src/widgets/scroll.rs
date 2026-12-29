@@ -3,23 +3,9 @@
 //! Track paging (90% of viewport) and the cursor during thumb drag follow
 //! MyGO ui/input.go and ui/runtime.go at e577a4d76f94326295a74b8d543c10faebe784f0.
 
-use std::hash::Hash;
+use crate::widget::prelude::*;
+use kurbo::Vec2;
 
-use kurbo::{Affine, Rect, Vec2};
-use plico_renderer::{Scene, UiEvent, style::CornerRadii};
-
-use crate::{
-    impl_box_style_methods,
-    key::Key,
-    style::BoxStyle,
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, InnerResponse, LayoutCx, PaintCx,
-        Response, Size, Widget, WidgetSpec,
-    },
-};
-
-mod axis;
 mod bars;
 mod fragments;
 mod input;
@@ -27,11 +13,21 @@ mod snap;
 mod sticky;
 mod visibility;
 mod wheel_motion;
-pub use axis::ScrollAxis;
+pub use super::axis::Axis as ScrollAxis;
 use input::{ScrollbarDrag, TouchDrag};
 pub use snap::{VirtualListSnap, VirtualSnapTargets};
 
+/// Scroll geometry from the last layout, in logical pixels along the primary axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollViewport {
+    pub offset: f32,
+    pub max: f32,
+    /// The user scrolled toward the start since the last observation.
+    pub moved_back: bool,
+}
+
 /// Retained viewport that can scroll without requesting a declaration pass.
+#[derive(Default)]
 pub struct ScrollWidget {
     pub style: BoxStyle,
     axis: ScrollAxis,
@@ -44,7 +40,7 @@ pub struct ScrollWidget {
     fit_content: bool,
     fit_cross: bool,
     zoomed_content: Option<ZoomedContent>,
-    semantics: Option<(plico_renderer::SemanticRole, String)>,
+    semantics: Option<(SemanticRole, String)>,
     drag: Option<ScrollbarDrag>,
     bars: visibility::BarVisibility,
     touch_drag: Option<TouchDrag>,
@@ -56,7 +52,7 @@ pub struct ScrollWidget {
     track_offset: bool,
     scrolled_toward_start: bool,
     snap: Option<Box<snap::SnapState>>,
-    snap_at: Option<std::time::Duration>,
+    snap_at: Option<Duration>,
     pull_to_refresh: bool,
     pull_start: Option<(plico_renderer::PointerId, f64)>,
     refresh_requested: bool,
@@ -79,7 +75,7 @@ enum DeclaredWindow {
 
 struct VariableRows {
     heights: plico::VariableHeights,
-    nodes: Vec<(usize, crate::NodeId)>,
+    nodes: Vec<(usize, NodeId)>,
     generation: u64,
     estimate: f32,
     width: f32,
@@ -122,6 +118,34 @@ impl AxisPosition {
 }
 
 impl ScrollWidget {
+    /// Look up an offset from a row boundary in the viewport's measured index.
+    pub(super) fn row_at_offset(&mut self, boundary: usize, offset: f64) -> Option<usize> {
+        let heights = &mut self.variable.as_mut()?.heights;
+        let y = heights.top(boundary) + offset;
+        Some(heights.row_at(y.max(0.)))
+    }
+
+    fn horizontal_rtl(&self) -> bool {
+        self.axis == ScrollAxis::Horizontal && self.rtl()
+    }
+
+    fn rtl(&self) -> bool {
+        self.style.direction.is_rtl()
+    }
+
+    fn axis_delta(&self, axis: ScrollAxis, delta: f32) -> f32 {
+        if axis == ScrollAxis::Horizontal && self.rtl() {
+            -delta
+        } else {
+            delta
+        }
+    }
+
+    /// Convert a physical-axis displacement to a logical distance from the leading edge.
+    pub(crate) fn logical_delta(&self, delta: f32) -> f32 {
+        self.axis_delta(self.axis, delta)
+    }
+
     const OFFSET_EPSILON: f32 = 0.01;
 
     #[inline]
@@ -133,13 +157,11 @@ impl ScrollWidget {
     pub fn scrollable(&self) -> bool {
         self.max_scroll() > 0.5 || self.secondary.is_some_and(|axis| axis.range() > 0.5)
     }
-    pub fn axis(&self) -> ScrollAxis {
-        self.axis
-    }
-
-    /// Current displacement in logical pixels along the scroll axis.
-    pub fn offset(&self) -> f32 {
-        self.primary.offset
+    plico::field_getters! {
+        (&self);
+        axis: ScrollAxis,
+        /// Current displacement in logical pixels along the scroll axis.
+        offset: f32 => self.primary.offset,
     }
 
     pub(crate) fn can_scroll_towards(&self, delta: f32) -> bool {
@@ -181,10 +203,7 @@ impl ScrollWidget {
     }
 
     pub(crate) fn take_cross_scroll(&mut self) -> Vec<(f32, f32)> {
-        self.cross_scroll
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
+        self.cross_scroll.as_mut().map_or_default(std::mem::take)
     }
 
     pub(crate) fn position(&self, axis: ScrollAxis) -> Option<AxisPosition> {
@@ -247,10 +266,7 @@ impl ScrollWidget {
         tolerance: f32,
     ) -> EventResult {
         let mut result = self.scroll_axis_with_tolerance(self.axis, along, tolerance);
-        let secondary = self.scroll_axis_with_tolerance(self.axis.other(), cross, tolerance);
-        result.handled |= secondary.handled;
-        result.request_layout |= secondary.request_layout;
-        result.request_paint |= secondary.request_paint;
+        result.merge(self.scroll_axis_with_tolerance(self.axis.other(), cross, tolerance));
         result
     }
 
@@ -305,7 +321,7 @@ impl ScrollWidget {
     }
 
     /// Move the already laid-out content without measuring it again.
-    pub(crate) fn move_content(&mut self, tree: &mut crate::tree::TreeInner, id: crate::NodeId) {
+    pub(crate) fn move_content(&mut self, tree: &mut crate::tree::TreeInner, id: NodeId) {
         if self.primary.placed_offset != self.primary.offset
             || self
                 .secondary
@@ -361,26 +377,26 @@ impl Widget for ScrollWidget {
 
     crate::widget::capabilities!(interactive = true, clips_children = true);
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
         None
     }
 
-    fn pointer_overlay(&self, rect: Rect, point: kurbo::Point) -> Option<crate::CursorStyle> {
+    fn pointer_overlay(&self, rect: Rect, point: kurbo::Point) -> Option<CursorStyle> {
         self.bars_accept_press()
             .then(|| self.scrollbar_at(rect, point))
             .flatten()
-            .map(|_| crate::CursorStyle::Default)
+            .map(|_| CursorStyle::Default)
     }
 
     fn retains_focus_on_pointer(&self, rect: Rect, point: kurbo::Point) -> bool {
         self.pointer_overlay(rect, point).is_some()
     }
 
-    fn captured_cursor(&self) -> Option<crate::CursorStyle> {
-        self.drag.as_ref().map(|_| crate::CursorStyle::Default)
+    fn captured_cursor(&self) -> Option<CursorStyle> {
+        self.drag.as_ref().map(|_| CursorStyle::Default)
     }
 
-    fn pointer_priority_children(&self) -> &[crate::NodeId] {
+    fn pointer_priority_children(&self) -> &[NodeId] {
         self.headers.ids()
     }
 
@@ -515,7 +531,7 @@ impl Widget for ScrollWidget {
         let content_extent = cursor + end + along_inset;
         if self.fit_content || !viewport.height.is_finite() {
             let max_h = match axis.orient(self.style.max_width, self.style.max_height).1 {
-                crate::Length::Px(px) => px.min(viewport.height),
+                Length::Px(px) => px.min(viewport.height),
                 _ => viewport.height,
             };
             viewport.height = content_extent.clamp(axis.size(constraints.min).height, max_h);
@@ -526,6 +542,11 @@ impl Widget for ScrollWidget {
             cx.tree.defer_intrinsic_placement();
             return axis.size(viewport);
         }
+        // A wheel jump can land on the estimated end before the last rows
+        // have been measured. Keep the trailing edge anchored through reflow.
+        let at_end = measured
+            && self.max_scroll() > Self::OFFSET_EPSILON
+            && (self.primary.offset - self.max_scroll()).abs() <= Self::OFFSET_EPSILON;
         self.primary.content = content_extent;
         if let Some(position) = &mut self.secondary {
             let initialize = position.viewport <= 0.;
@@ -550,6 +571,7 @@ impl Widget for ScrollWidget {
             {
                 end - self.primary.viewport
             }
+            None if at_end => self.max_scroll(),
             _ => self.primary.offset,
         };
         self.primary.offset = self.primary.offset.clamp(0., self.max_scroll());
@@ -617,12 +639,7 @@ impl Widget for ScrollWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
-        scene.push_box_clip(
-            Affine::IDENTITY,
-            cx.rect(),
-            CornerRadii::uniform(self.style.radius),
-            self.style.corner_smoothing,
-        );
+        scene.push_box_clip(Affine::IDENTITY, self.style.contour(cx.rect()));
         let (alpha, fading) = if self.scrollable() && !self.style.disabled {
             self.bars.opacity(cx, self.drag.is_some())
         } else {
@@ -641,10 +658,9 @@ impl Widget for ScrollWidget {
         scene.pop_layer();
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some((role, label)) = &self.semantics {
-            node.role = *role;
-            node.label = Some(label.clone());
+            node.set_role_and_label(*role, label);
         }
     }
 
@@ -658,18 +674,11 @@ impl Widget for ScrollWidget {
         Some(if self.secondary.is_some() {
             crate::GestureAxis::Both
         } else {
-            match self.axis {
-                ScrollAxis::Horizontal => crate::GestureAxis::Horizontal,
-                ScrollAxis::Vertical => crate::GestureAxis::Vertical,
-            }
+            self.axis.into()
         })
     }
 
-    fn observe_pointer_down(
-        &mut self,
-        _cx: &mut EventCx<'_>,
-        event: &plico_renderer::PointerEvent,
-    ) {
+    fn observe_pointer_down(&mut self, event: &plico_renderer::PointerEvent, _at: Duration) {
         self.observe_touch_down(event);
     }
 
@@ -680,6 +689,7 @@ impl Widget for ScrollWidget {
 
 /// Owned scroll container builder.
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
+#[derive(Default)]
 pub struct Scroll {
     key: Option<Key>,
     style: BoxStyle,
@@ -695,7 +705,7 @@ pub struct Scroll {
     virtual_snap: Option<snap::VirtualRows>,
     pull_to_refresh: bool,
     zoomed_content: Option<ZoomedContent>,
-    semantics: Option<(plico_renderer::SemanticRole, String)>,
+    semantics: Option<(SemanticRole, String)>,
 }
 
 impl Scroll {
@@ -707,23 +717,18 @@ impl Scroll {
         /// Allow overflow to scroll in both directions. The configured axis
         /// still controls child flow, snapping and the primary offset API.
         both_axes() => both_axes = true;
+        key(key: impl Hash) => key = Some(Key::of(key));
+        /// Set the offset in logical pixels along the scroll axis for this declaration.
+        /// The offset is clamped using the resulting content and viewport sizes.
+        scroll_to(offset: f32) => request = offset.is_finite().then_some(ScrollRequest::Offset(offset));
     }
 
     pub fn aria_label(self, label: impl Into<String>) -> Self {
-        self.named_semantics(plico_renderer::SemanticRole::Group, label)
+        self.named_semantics(SemanticRole::Group, label)
     }
 
-    pub(super) fn named_semantics(
-        mut self,
-        role: plico_renderer::SemanticRole,
-        label: impl Into<String>,
-    ) -> Self {
+    pub(super) fn named_semantics(mut self, role: SemanticRole, label: impl Into<String>) -> Self {
         self.semantics = Some((role, label.into()));
-        self
-    }
-
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
         self
     }
 
@@ -777,13 +782,6 @@ impl Scroll {
         self
     }
 
-    /// Set the offset in logical pixels along the scroll axis for this declaration.
-    /// The offset is clamped using the resulting content and viewport sizes.
-    pub fn scroll_to(mut self, offset: f32) -> Self {
-        self.request = offset.is_finite().then_some(ScrollRequest::Offset(offset));
-        self
-    }
-
     /// Move the viewport by a relative displacement in logical pixels.
     pub fn scroll_by(mut self, delta: f32) -> Self {
         self.request = (delta != 0. && delta.is_finite()).then_some(ScrollRequest::Delta(delta));
@@ -804,14 +802,7 @@ impl Scroll {
         }))
     }
 
-    pub fn show<R>(
-        self,
-        ui: &mut Ui<'_>,
-        children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> InnerResponse<R> {
-        let (_id, response, inner) = ui.container(self, children);
-        InnerResponse { inner, response }
-    }
+    child_component!(container);
 
     /// Mount a single layout inside this viewport. Its padding and spacing
     /// scroll with the content, while the viewport and its scrollbar stay put.
@@ -824,55 +815,32 @@ impl Scroll {
         self.show(ui, |ui| layout.show(ui, children).inner)
     }
 
-    /// Declare content and return the last laid-out primary offset.
-    /// Use `.track_offset()` when the declaration depends on this value.
-    pub fn show_with_offset<R>(
-        self,
-        ui: &mut Ui<'_>,
-        children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> (f32, R) {
-        let track = self.track_offset;
-        let (id, _, (offset, result)) = ui.container(self, |ui| {
-            let offset = ui
-                .current_widget_mut::<ScrollWidget>()
-                .expect("mounted scroll")
-                .offset();
-            (offset, children(ui))
-        });
-        if track {
-            observe_scroll_feedback(ui, id, offset, None);
-        }
-        (offset, result)
-    }
-
-    /// Declare content with its last laid-out offset, maximum offset, and backward scroll intent.
-    /// Use `.track_offset()` to track changes in the offset and range.
+    /// Read the last viewport while declaring children. The returned response
+    /// includes the inner value and interaction state (e.g. pull-to-refresh).
+    /// Opt into `.track_offset()` only when changes should drive a new declaration.
     pub fn show_with_viewport<R>(
         self,
         ui: &mut Ui<'_>,
-        children: impl FnOnce(&mut Ui<'_>, f32, f32, bool) -> R,
-    ) -> R {
-        self.show_with_viewport_response(ui, children).inner
-    }
-
-    /// As `show_with_viewport`, also returning the interaction response (including
-    /// a completed pull-to-refresh gesture) from the same declaration.
-    pub fn show_with_viewport_response<R>(
-        self,
-        ui: &mut Ui<'_>,
-        children: impl FnOnce(&mut Ui<'_>, f32, f32, bool) -> R,
+        children: impl FnOnce(&mut Ui<'_>, ScrollViewport) -> R,
     ) -> InnerResponse<R> {
         let track = self.track_offset;
-        let (id, response, ((offset, max), inner)) = ui.container(self, |ui| {
+        let (id, response, (port, inner)) = ui.container(self, |ui| {
             let scroll = ui
                 .current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll");
-            let (offset, max) = (scroll.offset(), scroll.max_scroll());
-            let moved_back = std::mem::take(&mut scroll.scrolled_toward_start);
-            ((offset, max), children(ui, offset, max, moved_back))
+            let port = ScrollViewport {
+                offset: scroll.offset(),
+                max: scroll.max_scroll(),
+                moved_back: std::mem::take(&mut scroll.scrolled_toward_start),
+            };
+            (port, children(ui, port))
         });
         if track {
-            observe_scroll_feedback(ui, id, offset, Some(max));
+            ui.tree.layout_observers.push(Box::new(move |tree| {
+                tree.get_widget::<ScrollWidget>(id).is_some_and(|scroll| {
+                    scroll.offset() != port.offset || scroll.max_scroll() != port.max
+                })
+            }));
         }
         InnerResponse { inner, response }
     }
@@ -889,9 +857,9 @@ impl Scroll {
             &mut plico::VariableHeights,
             f32,
             f32,
-            &mut Vec<(usize, crate::NodeId)>,
+            &mut Vec<(usize, NodeId)>,
         ),
-    ) -> crate::NodeId {
+    ) -> NodeId {
         self.virtual_fill_fallback = fill_fallback;
         let width = ui.viewport_width();
         ui.container(self.track_offset(), |ui| {
@@ -943,7 +911,7 @@ impl Scroll {
         row_height: f32,
         fill_fallback: Option<f32>,
         children: impl FnOnce(&mut Ui<'_>, usize, f32),
-    ) -> crate::NodeId {
+    ) -> NodeId {
         self.virtual_fill_fallback = fill_fallback;
         ui.container(self, |ui| {
             let scroll = ui
@@ -971,14 +939,6 @@ pub(super) fn reconcile_virtual_snap(ui: &mut Ui<'_>, count: usize, key: &dyn Fn
     }
 }
 
-fn observe_scroll_feedback(ui: &mut Ui<'_>, id: crate::NodeId, offset: f32, max: Option<f32>) {
-    ui.tree.layout_observers.push(Box::new(move |tree| {
-        tree.get_widget::<ScrollWidget>(id).is_some_and(|scroll| {
-            scroll.offset() != offset || max.is_some_and(|max| scroll.max_scroll() != max)
-        })
-    }));
-}
-
 impl WidgetSpec for Scroll {
     crate::widget::keyed_spec!(ScrollWidget => Response);
 
@@ -988,32 +948,18 @@ impl WidgetSpec for Scroll {
             ScrollWidget {
                 style: self.style,
                 axis: self.axis,
-                primary: AxisPosition::default(),
                 secondary: self.both_axes.then(AxisPosition::default),
-                headers: Default::default(),
-                fragments: Default::default(),
-                fading_content: Default::default(),
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
                 fit_cross: self.fit_cross,
                 zoomed_content: self.zoomed_content,
                 semantics: self.semantics,
-                drag: None,
-                bars: visibility::BarVisibility::default(),
-                touch_drag: None,
-                wheel_motion: None,
-                declared_window: None,
                 virtual_fill_fallback: self.virtual_fill_fallback,
-                variable: None,
                 cross_scroll: self.track_cross_scroll.then(Vec::new),
                 track_offset: self.track_offset,
-                scrolled_toward_start: false,
-                snap: (self.snap_mode != plico::Snap::None)
-                    .then(|| Box::new(snap::SnapState::new(self.snap_mode, self.virtual_snap))),
-                snap_at: None,
+                snap: snap::SnapState::for_mode(self.snap_mode, self.virtual_snap),
                 pull_to_refresh: self.pull_to_refresh,
-                pull_start: None,
-                refresh_requested: false,
+                ..Default::default()
             },
             Response::idle(enabled),
         )
@@ -1021,9 +967,8 @@ impl WidgetSpec for Scroll {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let axis_changed = widget.axis != self.axis;
+        let axis_changed = update_fields!(widget, self, axis);
         if axis_changed {
-            widget.axis = self.axis;
             widget.primary.offset = 0.;
             widget.pending_scroll = None;
         }
@@ -1032,25 +977,16 @@ impl WidgetSpec for Scroll {
             widget.drag = None;
             widget.touch_drag = None;
             widget.wheel_motion = None;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
-        if widget.style != self.style
-            || widget.fit_content != self.fit_content
-            || widget.fit_cross != self.fit_cross
-            || widget.zoomed_content != self.zoomed_content
-            || widget.virtual_fill_fallback != self.virtual_fill_fallback
-        {
-            widget.style = self.style;
-            widget.fit_content = self.fit_content;
-            widget.fit_cross = self.fit_cross;
-            widget.virtual_fill_fallback = self.virtual_fill_fallback;
-            if widget.zoomed_content != self.zoomed_content && self.zoomed_content.is_some() {
-                widget.secondary = self.both_axes.then(AxisPosition::default);
-            }
-            widget.zoomed_content = self.zoomed_content;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        dirty |= widget.style.update(self.style);
+        if widget.zoomed_content != self.zoomed_content && self.zoomed_content.is_some() {
+            widget.secondary = self.both_axes.then(AxisPosition::default);
         }
-        dirty.update(&mut widget.semantics, self.semantics, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT =>
+            fit_content, fit_cross, zoomed_content, virtual_fill_fallback
+        );
+        dirty |= update_fields!(widget, self, ACCESS => semantics);
         widget.declared_window = None;
         widget.track_offset = self.track_offset;
         match (self.track_cross_scroll, &mut widget.cross_scroll) {
@@ -1064,16 +1000,15 @@ impl WidgetSpec for Scroll {
             .map_or(plico::Snap::None, |state| state.mode)
             != self.snap_mode
         {
-            widget.snap = (self.snap_mode != plico::Snap::None)
-                .then(|| Box::new(snap::SnapState::new(self.snap_mode, self.virtual_snap)));
+            widget.snap = snap::SnapState::for_mode(self.snap_mode, self.virtual_snap);
             widget.snap_at = None;
             widget.wheel_motion = None;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         } else if let Some(snap) = &mut widget.snap
             && snap.virtual_rows != self.virtual_snap
         {
             snap.virtual_rows = self.virtual_snap;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         widget.pull_to_refresh = self.pull_to_refresh;
         if !widget.pull_to_refresh || self.style.disabled {
@@ -1089,7 +1024,7 @@ impl WidgetSpec for Scroll {
         if let Some(request) = self.request {
             widget.wheel_motion = None;
             widget.pending_scroll = Some(request);
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         (
             dirty,
@@ -1105,21 +1040,5 @@ impl WidgetSpec for Scroll {
 /// Declare a bounded scroll container.
 #[inline]
 pub fn scroll() -> Scroll {
-    Scroll {
-        key: None,
-        style: BoxStyle::default(),
-        axis: ScrollAxis::Vertical,
-        request: None,
-        both_axes: false,
-        virtual_fill_fallback: None,
-        fit_content: false,
-        fit_cross: false,
-        track_offset: false,
-        track_cross_scroll: false,
-        snap_mode: plico::Snap::None,
-        virtual_snap: None,
-        pull_to_refresh: false,
-        zoomed_content: None,
-        semantics: None,
-    }
+    Scroll::default()
 }

@@ -42,18 +42,18 @@ requests!(ZxdgExportedV2, |state, req, _init| {
 #[test]
 fn dialog_parent_uses_v1_when_v2_is_unavailable_and_follows_the_surface() {
     for supports_v2 in [false, true] {
-        let (stop, shutdown) = mpsc::channel::<()>();
-        let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
-            advertise(&handle);
-            advertise_v1(&handle);
-            if supports_v2 {
-                advertise_v2(&handle);
-            }
-            handle.insert_client(server, Arc::new(())).unwrap();
-            let mut state = SeatServer::default();
-            dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
-            state.dialog_exports
-        });
+        let (mut driver, worker) =
+            spawn_compositor(move |mut display, mut handle, server, shutdown| {
+                advertise(&handle);
+                advertise_v1(&handle);
+                if supports_v2 {
+                    advertise_v2(&handle);
+                }
+                handle.insert_client(server, Arc::new(())).unwrap();
+                let mut state = SeatServer::default();
+                dispatch_until_stopped(&mut display, &mut state, &shutdown, |_| {});
+                state.dialog_exports
+            });
         let key = plico_renderer::platform::initial_window_resource_key(0);
         let version = if supports_v2 { "v2" } else { "v1" };
         for generation in [0, 2] {
@@ -70,9 +70,8 @@ fn dialog_parent_uses_v1_when_v2_is_unavailable_and_follows_the_surface() {
             assert_eq!(parent.current_handle(), None);
         }
         driver.sync_outputs().unwrap();
-        drop(stop);
         assert_eq!(
-            worker.join().unwrap(),
+            worker.finish(),
             [
                 (version, true),
                 (version, false),

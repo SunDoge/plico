@@ -1,9 +1,4 @@
-use std::time::Duration;
-
-use plico_renderer::{
-    FrameSource, PaintCommand, SemanticAction, SemanticRole, UiEvent, WindowMetrics,
-};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Menus {
@@ -28,14 +23,10 @@ impl TreeView for Menus {
 }
 
 fn alpha(ui: &TreeTester<Menus>) -> Option<f32> {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            PaintCommand::PushLayer { alpha, .. } if *alpha < 1. => Some(*alpha),
-            _ => None,
-        })
+    ui.scene.find_command_map(|command| match command {
+        PaintCommand::PushLayer { alpha, .. } if *alpha < 1. => Some(*alpha),
+        _ => None,
+    })
 }
 
 #[test]
@@ -85,14 +76,8 @@ fn reopening_reuses_the_panel_and_samples_opacity_without_layout() {
     ui.press_key("Escape");
     assert_eq!(alpha(&ui), Some(entry));
     ui.semantics().expect_absent(SemanticRole::Menu, "Actions");
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target: item })
-    );
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Focus { target: item })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target: item }));
+    assert!(!ui.handle_action(SemanticAction::Focus { target: item }));
     ui.advance(Duration::from_millis(35));
     let exit = alpha(&ui).expect("exit fade");
     assert!(exit > 0. && exit < entry);
@@ -120,10 +105,9 @@ fn reduced_motion_closes_a_fading_menu_immediately() {
     ui.advance(Duration::from_millis(50));
     ui.press_key("Escape");
     assert!(alpha(&ui).is_some());
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert!(alpha(&ui).is_none());
     assert!(ui.source.animation_deadline().is_none());
     ui.click("Actions");
@@ -155,18 +139,13 @@ impl TreeView for GlassMenu {
 }
 
 fn glass_halves(ui: &TreeTester<GlassMenu>) -> Vec<(plico_renderer::ShaderEffectId, [f32; 12])> {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::Shader { effect, .. } => Some((
-                effect.id(),
-                effect.values().get(28..40)?.try_into().unwrap(),
-            )),
-            _ => None,
-        })
-        .collect()
+    ui.scene.collect_commands(|command| match command {
+        PaintCommand::Shader { effect, .. } => Some((
+            effect.id(),
+            effect.values().get(28..40)?.try_into().unwrap(),
+        )),
+        _ => None,
+    })
 }
 
 #[test]
@@ -174,7 +153,7 @@ fn stretched_glass_retargets_at_current_pose_and_animates_only_paint() {
     let mut ui = TreeTester::new(GlassMenu::default());
     ui.click("Glass");
     let declarations = ui.view().declarations;
-    let entry_id = ui.find("Copy").unwrap().id;
+    let entry_id = ui.expect("Copy").id;
     ui.advance(Duration::from_millis(45));
     let first = glass_halves(&ui);
     assert_eq!(first.len(), 2);
@@ -192,24 +171,19 @@ fn stretched_glass_retargets_at_current_pose_and_animates_only_paint() {
 
     ui.click("Glass");
     assert_eq!(glass_halves(&ui), leaving);
-    assert_eq!(ui.find("Copy").unwrap().id, entry_id);
+    assert_eq!(ui.expect("Copy").id, entry_id);
     ui.advance(Duration::from_secs(1));
     assert!(glass_halves(&ui).is_empty());
     assert!(!ui.frame_pending());
 }
 
 fn text_runs(ui: &TreeTester<impl TreeView>) -> usize {
-    ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .filter(|command| {
-            matches!(
-                command,
-                PaintCommand::Paragraph { .. } | PaintCommand::GlyphRun { .. }
-            )
-        })
-        .count()
+    ui.scene.count_commands(|command| {
+        matches!(
+            command,
+            PaintCommand::Paragraph { .. } | PaintCommand::GlyphRun { .. }
+        )
+    })
 }
 
 #[test]
@@ -222,15 +196,9 @@ fn switching_an_open_morph_to_a_plain_popover_restores_its_trigger() {
 
     impl TreeView for Popover {
         fn show(&mut self, ui: &mut Ui<'_>) {
-            let popup = anchored_popover("Details", &mut self.open);
-            let popup = if self.glass {
-                popup.glass_centered()
-            } else {
-                popup
-            };
-            popup.show(ui, |ui| {
-                text("Body").show(ui);
-            });
+            let popup = anchored_popover("Details", &mut self.open)
+                .when(self.glass, |popup| popup.glass_centered());
+            popup.child(text("Body")).show(ui);
         }
     }
 
@@ -238,13 +206,11 @@ fn switching_an_open_morph_to_a_plain_popover_restores_its_trigger() {
     let trigger = ui.node_id(SemanticRole::Button, "Details");
     let initial = text_runs(&ui);
     assert!(initial > 0);
-    ui.source.update(|p| p.glass = true);
-    ui.frame();
+    ui.update(|p| p.glass = true);
     ui.click("Details");
     ui.advance(Duration::from_secs(1));
     assert!(ui.view().open);
-    ui.source.update(|p| p.glass = false);
-    ui.frame();
+    ui.update(|p| p.glass = false);
     assert_eq!(ui.node_id(SemanticRole::Button, "Details"), trigger);
     assert!(ui.find("Body").is_some());
     assert!(text_runs(&ui) > initial);
@@ -261,12 +227,11 @@ fn removing_a_centered_popover_during_exit_restores_the_existing_anchor() {
     }
 
     impl TreeView for Anchored {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             let (anchor, _) = button("Anchor").show_id(ui);
             if self.mounted {
-                popover_at("Details", anchor, &mut self.open)
-                    .glass_centered()
-                    .show(ui, |ui| text("Contents").show(ui));
+                popover_at("Details", anchor, &mut self.open).glass_centered().child(text("Contents")).show(ui);
             }
         }
     }
@@ -278,15 +243,12 @@ fn removing_a_centered_popover_during_exit_restores_the_existing_anchor() {
     let anchor = ui.node_id(SemanticRole::Button, "Anchor");
     let initial = text_runs(&ui);
     assert!(initial > 0);
-    ui.source.update(|v| v.mounted = true);
-    ui.frame();
+    ui.update(|v| v.mounted = true);
     ui.advance(Duration::from_millis(50));
     assert!(ui.find("Contents").is_some());
-    ui.source.update(|v| v.open = false);
-    ui.frame();
+    ui.update(|v| v.open = false);
     assert!(ui.frame_pending());
-    ui.source.update(|v| v.mounted = false);
-    ui.frame();
+    ui.update(|v| v.mounted = false);
     assert_eq!(ui.node_id(SemanticRole::Button, "Anchor"), anchor);
     assert_eq!(text_runs(&ui), initial);
 }
@@ -297,10 +259,9 @@ fn switching_to_reduced_motion_keeps_open_menu_and_draws_only_settled_glass() {
     ui.click("Glass");
     ui.advance(Duration::from_millis(50));
     assert_eq!(glass_halves(&ui).len(), 2);
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert_eq!(glass_halves(&ui).len(), 0);
     assert!(ui.find("Copy").is_some());
     assert!(!ui.frame_pending());
@@ -312,19 +273,14 @@ fn stretched_glass_staggers_rows_without_redeclaring_the_menu() {
     ui.click("Glass");
     let declarations = ui.view().declarations;
     let alpha = |ui: &TreeTester<GlassMenu>| {
-        ui.scene
-            .flattened()
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                PaintCommand::PushLayer {
-                    alpha,
-                    filter: None,
-                    ..
-                } => Some(*alpha),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
+        ui.scene.collect_commands(|command| match command {
+            PaintCommand::PushLayer {
+                alpha,
+                filter: None,
+                ..
+            } => Some(*alpha),
+            _ => None,
+        })
     };
     ui.advance(Duration::from_millis(350));
     let first = alpha(&ui);
@@ -354,6 +310,7 @@ fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
         builds: usize,
     }
     impl TreeView for GlassSelect {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.builds += 1;
             column().align(Align::Start).padding(24.).show(ui, |ui| {
@@ -366,9 +323,7 @@ fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
                         SelectOption::new("express", 1, "Express"),
                         SelectOption::new("overnight", 2, "Overnight"),
                     ],
-                )
-                .glass()
-                .show(ui);
+                ).glass().show(ui);
             });
         }
     }
@@ -383,10 +338,7 @@ fn glass_select_keeps_layout_still_while_the_shader_canvas_changes() {
         ui.advance(Duration::from_millis(dt));
         let canvas = ui
             .scene
-            .flattened()
-            .commands
-            .iter()
-            .find_map(|command| {
+            .find_command_map(|command| {
                 if let PaintCommand::Shader { effect, .. } = command
                     && effect.values().get(39) == Some(&1.)
                 {

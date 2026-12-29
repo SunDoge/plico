@@ -126,6 +126,17 @@ impl ZoomSource {
         placements
     }
 }
+
+// Only operations expressed in window units need a zoom adapter. Forward
+// non-geometric hooks directly, including the inner source's return value.
+macro_rules! forward {
+    ($owner:ident, $(fn $name:ident(&$($receiver:ident)+ $(, $arg:ident: $ty:ty)*) $(-> $out:ty)?;)+) => {
+        $(fn $name(&$($receiver)+ $(, $arg: $ty)*) $(-> $out)? {
+            $owner.inner.$name($($arg),*)
+        })+
+    };
+}
+
 impl FrameSource for ZoomSource {
     fn set_multi_click_settings(&mut self, settings: crate::MultiClickSettings) {
         self.click_settings = settings.normalized();
@@ -136,22 +147,33 @@ impl FrameSource for ZoomSource {
         }
     }
     // Persistence is the inner source's; zoom is presentation only.
-    fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
-        self.inner.persisted_snapshot()
+    forward! { self,
+        fn persisted_snapshot(&mut self) -> Option<Vec<u8>>;
+        fn restore_persisted(&mut self, bytes: &[u8]);
+        fn prepare_for_event(&mut self, text: &mut TextContext) -> Result<(), crate::FrameSourceError>;
+        fn prepare_for_input(&mut self, text: &mut TextContext, event: &UiEvent) -> Result<(), crate::FrameSourceError>;
+        fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]);
+        fn set_embedded_view_image(&mut self, key: plico::EmbeddedViewKey, image: peniko::ImageData);
+        fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]);
+        fn base_color(&self) -> peniko::Color;
+        fn inhibit_display_idle(&self) -> bool;
+        fn animation_deadline(&self) -> Option<web_time::Instant>;
+        fn pointer_cursor(&self) -> crate::style::CursorStyle;
+        fn set_semantics_enabled(&mut self, e: bool);
+        fn take_accessibility_announcements(&mut self) -> Vec<String>;
+        fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey>;
+        fn handle_semantic_action(&mut self, a: crate::SemanticAction) -> bool;
+        fn ime_query_text(&self, range: std::ops::Range<usize>) -> Option<plico::ImeRangeResult<String>>;
+        fn complete_effect(&mut self, e: crate::EffectCompletion);
+        fn close_requested(&mut self) -> bool;
+        fn set_presentation_lead(&mut self, lead: std::time::Duration);
+        fn wants_display_refresh_rate(&self) -> bool;
+        fn push_frame_stats(&mut self, s: &crate::FrameStats);
+        fn augment_frame_stats(&self, s: &mut crate::FrameStats);
+        fn take_screenshot_request(&mut self) -> Option<crate::ScreenshotRequest>;
+        fn complete_screenshot(&mut self, path: &std::path::Path, result: Result<std::path::PathBuf, String>);
     }
-    fn restore_persisted(&mut self, bytes: &[u8]) {
-        self.inner.restore_persisted(bytes);
-    }
-    fn prepare_for_event(&mut self, text: &mut TextContext) -> Result<(), crate::FrameSourceError> {
-        self.inner.prepare_for_event(text)
-    }
-    fn prepare_for_input(
-        &mut self,
-        text: &mut TextContext,
-        event: &UiEvent,
-    ) -> Result<(), crate::FrameSourceError> {
-        self.inner.prepare_for_input(text, event)
-    }
+
     fn prepare_layout(
         &mut self,
         text: &mut TextContext,
@@ -183,17 +205,6 @@ impl FrameSource for ZoomSource {
         self.inner
             .render_frame(scene, text, self.viewport(size), scale * self.zoom)
     }
-    fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]) {
-        self.inner.set_embedded_view_underlays(views);
-    }
-
-    fn set_embedded_view_image(&mut self, key: plico::EmbeddedViewKey, image: peniko::ImageData) {
-        self.inner.set_embedded_view_image(key, image);
-    }
-
-    fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]) {
-        self.inner.set_embedded_view_tab_stops(views);
-    }
 
     fn composited_embedded_views(&self) -> Vec<crate::platform::EmbeddedViewPlacement> {
         self.scale_embedded_views(self.inner.composited_embedded_views())
@@ -202,17 +213,8 @@ impl FrameSource for ZoomSource {
     fn embedded_view_placements(&self, scale: f64) -> Vec<crate::platform::EmbeddedViewPlacement> {
         self.scale_embedded_views(self.inner.embedded_view_placements(scale * self.zoom))
     }
-    fn base_color(&self) -> peniko::Color {
-        self.inner.base_color()
-    }
-    fn inhibit_display_idle(&self) -> bool {
-        self.inner.inhibit_display_idle()
-    }
     fn has_anim(&self) -> bool {
         self.inner.has_anim() || self.zoom != self.controller.factor()
-    }
-    fn animation_deadline(&self) -> Option<web_time::Instant> {
-        self.inner.animation_deadline()
     }
     fn set_wake_callback(&mut self, w: crate::WakeCallback) {
         *self.controller.0.wake.lock().unwrap() = Some(w.clone());
@@ -220,15 +222,6 @@ impl FrameSource for ZoomSource {
     }
     fn poll_async(&mut self) -> bool {
         self.inner.poll_async() || self.zoom != self.controller.factor()
-    }
-    fn pointer_cursor(&self) -> crate::style::CursorStyle {
-        self.inner.pointer_cursor()
-    }
-    fn set_semantics_enabled(&mut self, e: bool) {
-        self.inner.set_semantics_enabled(e)
-    }
-    fn take_accessibility_announcements(&mut self) -> Vec<String> {
-        self.inner.take_accessibility_announcements()
     }
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         let snapshot = self.inner.semantic_snapshot()?;
@@ -252,12 +245,6 @@ impl FrameSource for ZoomSource {
         Some(Arc::new(snapshot))
     }
 
-    fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {
-        self.inner.embedded_view_for_semantic_focus(target)
-    }
-    fn handle_semantic_action(&mut self, a: crate::SemanticAction) -> bool {
-        self.inner.handle_semantic_action(a)
-    }
     fn handle_event(&mut self, mut event: UiEvent) -> EventResponse {
         if let UiEvent::Key(key) = &event
             && key.phase == KeyPhase::Down
@@ -288,9 +275,8 @@ impl FrameSource for ZoomSource {
                 p.position.y /= self.zoom;
             }
             UiEvent::Gesture(gesture) => {
-                gesture.map_position(|point| crate::Point {
-                    x: point.x / self.zoom,
-                    y: point.y / self.zoom,
+                gesture.map_position(|point| {
+                    crate::Point::new(point.x / self.zoom, point.y / self.zoom)
                 });
                 if let GestureEvent::Pan {
                     delta_x, delta_y, ..
@@ -325,18 +311,6 @@ impl FrameSource for ZoomSource {
         }
         Some(state)
     }
-    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.ime_query_text(range).map(|result| result.value)
-    }
-    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
-        self.ime_query_bounds(range).map(|result| result.value)
-    }
-    fn ime_query_text(
-        &self,
-        range: std::ops::Range<usize>,
-    ) -> Option<plico::ImeRangeResult<String>> {
-        self.inner.ime_query_text(range)
-    }
     fn ime_query_bounds(
         &self,
         range: std::ops::Range<usize>,
@@ -346,10 +320,10 @@ impl FrameSource for ZoomSource {
             .map(|result| result.map(|rect| rect.map(|v| v * self.zoom)))
     }
     fn ime_character_index_for_point(&self, point: crate::Point) -> Option<usize> {
-        self.inner.ime_character_index_for_point(crate::Point {
-            x: point.x / self.zoom,
-            y: point.y / self.zoom,
-        })
+        self.inner.ime_character_index_for_point(crate::Point::new(
+            point.x / self.zoom,
+            point.y / self.zoom,
+        ))
     }
     fn take_native_drag(&mut self) -> Option<crate::NativeDragRequest> {
         let mut request = self.inner.take_native_drag()?;
@@ -367,34 +341,6 @@ impl FrameSource for ZoomSource {
         }
         Some(request)
     }
-    fn complete_effect(&mut self, e: crate::EffectCompletion) {
-        self.inner.complete_effect(e)
-    }
-    fn close_requested(&mut self) -> bool {
-        self.inner.close_requested()
-    }
-    fn set_presentation_lead(&mut self, lead: std::time::Duration) {
-        self.inner.set_presentation_lead(lead);
-    }
-    fn wants_display_refresh_rate(&self) -> bool {
-        self.inner.wants_display_refresh_rate()
-    }
-    fn push_frame_stats(&mut self, s: &crate::FrameStats) {
-        self.inner.push_frame_stats(s)
-    }
-    fn augment_frame_stats(&self, s: &mut crate::FrameStats) {
-        self.inner.augment_frame_stats(s)
-    }
-    fn take_screenshot_request(&mut self) -> Option<crate::ScreenshotRequest> {
-        self.inner.take_screenshot_request()
-    }
-    fn complete_screenshot(
-        &mut self,
-        path: &std::path::Path,
-        result: Result<std::path::PathBuf, String>,
-    ) {
-        self.inner.complete_screenshot(path, result)
-    }
 }
 
 #[cfg(test)]
@@ -407,9 +353,6 @@ mod tests {
         use crate::GesturePhase;
         struct Receiver(std::rc::Rc<std::cell::Cell<Option<GestureEvent>>>);
         impl FrameSource for Receiver {
-            fn base_color(&self) -> peniko::Color {
-                peniko::Color::BLACK
-            }
             fn handle_event(&mut self, event: UiEvent) -> EventResponse {
                 if let UiEvent::Gesture(gesture) = event {
                     self.0.set(Some(gesture));
@@ -441,17 +384,17 @@ mod tests {
         };
         for (input, expected) in [
             (
-                pinch(Some(Point { x: 240., y: 90. })),
-                pinch(Some(Point { x: 160., y: 60. })),
+                pinch(Some(Point::new(240., 90.))),
+                pinch(Some(Point::new(160., 60.))),
             ),
             (pinch(None), pinch(None)),
             (
-                pan(Some(Point { x: 240., y: 90. }), -15., 6.),
-                pan(Some(Point { x: 160., y: 60. }), -10., 4.),
+                pan(Some(Point::new(240., 90.)), -15., 6.),
+                pan(Some(Point::new(160., 60.)), -10., 4.),
             ),
             (
-                hold(Some(Point { x: 240., y: 90. })),
-                hold(Some(Point { x: 160., y: 60. })),
+                hold(Some(Point::new(240., 90.))),
+                hold(Some(Point::new(160., 60.))),
             ),
         ] {
             zoom.handle_event(UiEvent::Gesture(input));
@@ -463,9 +406,6 @@ mod tests {
         use crate::MultiClickSettings;
         struct Capture(Arc<std::sync::Mutex<Vec<MultiClickSettings>>>);
         impl FrameSource for Capture {
-            fn base_color(&self) -> peniko::Color {
-                peniko::Color::BLACK
-            }
             fn set_multi_click_settings(&mut self, settings: MultiClickSettings) {
                 self.0.lock().unwrap().push(settings);
             }

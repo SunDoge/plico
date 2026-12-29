@@ -52,25 +52,14 @@ struct Press<const N: usize> {
 
 /// Retained drag and spring state. Use one coordinate for an axis-constrained
 /// layout and two for a layout registered with `pointer_drag_handle`.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(crate::Defaults, Clone, Copy, PartialEq)]
 pub struct DragMotion<const N: usize = 1> {
     animation: Animation,
+    #[initial([0.; N])]
     shown: [f32; N],
     press: Option<Press<N>>,
     initialized: bool,
     moving: bool,
-}
-
-impl<const N: usize> Default for DragMotion<N> {
-    fn default() -> Self {
-        Self {
-            animation: Animation::default(),
-            shown: [0.; N],
-            press: None,
-            initialized: false,
-            moving: false,
-        }
-    }
 }
 
 impl<const N: usize> DragMotion<N> {

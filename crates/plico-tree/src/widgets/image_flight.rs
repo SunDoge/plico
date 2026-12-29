@@ -94,10 +94,7 @@ impl SharedImage {
                     key,
                     from,
                     target,
-                    Animation {
-                        spring,
-                        ..Animation::SMOOTH
-                    },
+                    Animation::spring(spring),
                 )?;
                 if frame.active {
                     cx.repaint_next_frame();
@@ -108,7 +105,7 @@ impl SharedImage {
             }
             _ => {
                 flight.spring = None;
-                flight.motion.place(key, target, now);
+                flight.motion.place(key, target);
                 target
             }
         };

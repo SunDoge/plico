@@ -2,15 +2,8 @@
 
 use std::cell::RefCell;
 
-use plico_renderer::{
-    Scene,
-    image_surface::{ImageSurface, ImageSurfaceState},
-};
-
-use crate::{
-    BoxConstraints, BoxStyle, DirtyFlags, LayoutCx, PaintCx, Size, Ui, Widget, WidgetSpec,
-    impl_box_style_methods,
-};
+use crate::widget::prelude::*;
+use plico_renderer::image_surface::{ImageSurface, ImageSurfaceState};
 
 #[must_use = "call .show(ui) to render the image"]
 pub struct AnimatedImageView<'a> {
@@ -49,17 +42,9 @@ impl Widget for AnimatedImageWidget {
             }
         }
     }
-
-    crate::impl_widget_any!();
 }
 
-impl AnimatedImageView<'_> {
-    impl_box_style_methods!(style);
-
-    pub fn show(self, ui: &mut Ui<'_>) {
-        ui.widget(self);
-    }
-}
+leaf_component!(styled AnimatedImageView<'_>);
 
 impl WidgetSpec for AnimatedImageView<'_> {
     type Widget = AnimatedImageWidget;
@@ -78,18 +63,14 @@ impl WidgetSpec for AnimatedImageView<'_> {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
-        let mut dirty = DirtyFlags::empty();
-        dirty |= widget.style.update(self.style);
+        let mut dirty = widget.style.update(self.style);
         let revision = self.state.revision();
         if !widget.state.same_source(self.state) {
             widget.state = self.state.clone();
             *widget.surface.get_mut() = ImageSurface::new(widget.state.clone());
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.revision != revision {
-            widget.revision = revision;
-            dirty |= DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.revision, revision, DirtyFlags::PAINT);
         (dirty, ())
     }
 }

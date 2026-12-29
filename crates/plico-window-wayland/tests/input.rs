@@ -25,9 +25,6 @@ impl plico_window::Host for Probe {
     }
 }
 impl FrameSource for Probe {
-    fn base_color(&self) -> peniko::Color {
-        peniko::Color::BLACK
-    }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
         match event {
             UiEvent::Pointer(e) if e.properties.pointer_type == PointerType::Touch => {
@@ -82,7 +79,7 @@ fn contact_identity_and_gesture_coordinates() {
     assert_eq!(events[1].properties.id, events[4].properties.id);
     assert_eq!(events[0].position, Point { x: 41.5, y: 76.25 });
     assert_eq!(events[4].position, Point { x: 120.5, y: 82.25 });
-    let focal = Some(Point { x: 89.5, y: 72.25 });
+    let focal = Some(Point::new(89.5, 72.25));
     let pan = |phase, delta_x, delta_y| Pan {
         position: focal,
         phase,
@@ -185,9 +182,6 @@ fn resize_outside_content() {
         }
     }
     impl FrameSource for Window {
-        fn base_color(&self) -> peniko::Color {
-            peniko::Color::BLACK
-        }
         fn handle_event(&mut self, event: UiEvent) -> EventResponse {
             match event {
                 UiEvent::Pointer(p) if p.phase == PointerPhase::Down => {

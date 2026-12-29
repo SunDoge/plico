@@ -5,11 +5,9 @@ pub mod retained;
 mod source;
 
 use std::borrow::Cow;
-use std::{
-    collections::{BTreeMap, HashMap},
-    ops::Range,
-    sync::Arc,
-};
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
+use std::sync::Arc;
 
 use floem_editor_core::{line_ending::LineEnding, xi_rope::Rope};
 use imara_diff::{Algorithm, Diff, InternedInput};
@@ -147,8 +145,7 @@ impl<'a> Annotations<'a> {
             let side = [DiffSide::Old, DiffSide::New][index];
             lines[index]
                 .and_then(|line| self.lines.get(&(side, line)))
-                .map(Vec::as_slice)
-                .unwrap_or_default()
+                .map_or_default(Vec::as_slice)
         })
     }
 }
@@ -203,18 +200,13 @@ impl DiffDocument {
             .unwrap_or_else(|| Self::compare(text, true))
     }
 
-    pub fn hunks(&self) -> &[DiffHunk] {
-        &self.0.hunks
-    }
-
-    /// Export the baseline as contiguous UTF-8, caching the result.
-    pub fn old_text(&self) -> &str {
-        self.0.text[0].as_str()
-    }
-
-    /// Export the current text as contiguous UTF-8, caching the result.
-    pub fn new_text(&self) -> &str {
-        self.0.text[1].as_str()
+    plico::field_getters! {
+        (&self);
+        hunks: &[DiffHunk] => &self.0.hunks,
+        /// Export the baseline as contiguous UTF-8, caching the result.
+        old_text: &str => self.0.text[0].as_str(),
+        /// Export the current text as contiguous UTF-8, caching the result.
+        new_text: &str => self.0.text[1].as_str(),
     }
 
     fn line_count(&self, side: usize) -> usize {
@@ -312,12 +304,10 @@ impl DiffReviewResult {
 }
 
 impl DiffReviewRequest {
-    pub fn hunk_index(&self) -> usize {
-        self.hunk_index
-    }
-
-    pub fn hunk(&self) -> &DiffHunk {
-        &self.document.hunks()[self.hunk_index]
+    plico::field_getters! {
+        (&self);
+        hunk_index: usize,
+        hunk: &DiffHunk => &self.document.hunks()[self.hunk_index],
     }
 
     /// Resolve this request into a fresh document, preserving line endings.
@@ -484,14 +474,21 @@ impl LiveDocument {
 }
 
 /// User options and retained context expansion for a diff viewer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, plico::Defaults)]
+#[required(document, active_hunk)]
 pub struct DiffState {
+    #[initial(DiffLayout::Split)]
     pub layout: DiffLayout,
+    #[initial(DiffInline::WordAlt)]
     pub inline: DiffInline,
+    #[initial(DiffIndicators::Bars)]
     pub indicators: DiffIndicators,
+    #[initial(3)]
     pub context_lines: usize,
+    #[initial(100)]
     pub expansion_lines: usize,
     pub expand_unchanged: bool,
+    #[initial(true)]
     pub line_numbers: bool,
     pub wrap: bool,
     pub hunk_actions: bool,
@@ -515,32 +512,7 @@ pub struct DiffState {
 impl DiffState {
     pub fn new(document: DiffDocument) -> Self {
         let active_hunk = (!document.hunks().is_empty()).then_some(0);
-        Self {
-            layout: DiffLayout::Split,
-            inline: DiffInline::WordAlt,
-            indicators: DiffIndicators::Bars,
-            context_lines: 3,
-            expansion_lines: 100,
-            expand_unchanged: false,
-            line_numbers: true,
-            wrap: false,
-            hunk_actions: false,
-            line_selection: false,
-            document,
-            live: None,
-            expanded: BTreeMap::new(),
-            rows: Vec::new(),
-            hunk_rows: Vec::new(),
-            active_hunk,
-            reveal_hunk: false,
-            selected_lines: None,
-            selection_anchor: 0,
-            line_drag: None,
-            last_drag_scroll: None,
-            prepared: None,
-            row_generation: 0,
-            horizontal: [Sideways::default(); 2],
-        }
+        Self::with_defaults(document, active_hunk)
     }
 
     /// Compare a baseline with a live code editor's shared document.
@@ -672,12 +644,10 @@ impl DiffState {
         }
     }
 
-    pub fn document(&self) -> &DiffDocument {
-        &self.document
-    }
-
-    pub fn active_hunk(&self) -> Option<usize> {
-        self.active_hunk
+    plico::field_getters! {
+        (&self);
+        document: &DiffDocument => &self.document,
+        active_hunk: Option<usize>,
     }
 
     /// The current horizontal offset of the pane containing this side.
@@ -1269,14 +1239,7 @@ fn inline_spans(line: &str, other: &str, inline: DiffInline, color: Color) -> Ve
     }
     ranges
         .into_iter()
-        .map(|range| TextSpan {
-            range,
-            weight: 700,
-            italic: false,
-            font_size_percent: None,
-            strikethrough: false,
-            color: Some(color),
-        })
+        .map(|range| TextSpan::new(range, 700, Some(color)))
         .collect()
 }
 
@@ -1326,10 +1289,10 @@ mod tests {
         for layout in [DiffLayout::Split, DiffLayout::Unified] {
             state.layout = layout;
             state.prepare();
-            assert!(matches!(
+            std::assert_matches!(
                 state.rows[state.hunk_rows[1].start],
                 Row::Change { old: Some(3), .. }
-            ));
+            );
         }
         let request = state.review_request(1, DiffReviewAction::Revert).unwrap();
         assert!(state.finish_review(request.resolve()));
@@ -1345,40 +1308,40 @@ mod tests {
             "start\n// a new comment\nlet timeout = config.timeout_ms();\nend\n",
         ));
         state.prepare();
-        assert!(matches!(
+        std::assert_matches!(
             state.rows[1],
             Row::Change {
                 old: None,
                 new: Some(1),
                 ..
             }
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             state.rows[2],
             Row::Change {
                 old: Some(1),
                 new: Some(2),
                 ..
             }
-        ));
+        );
         state.layout = DiffLayout::Unified;
         state.prepare();
-        assert!(matches!(
+        std::assert_matches!(
             state.rows[1],
             Row::Change {
                 old: Some(1),
                 new: None,
                 counterpart: Some(2)
             }
-        ));
-        assert!(matches!(
+        );
+        std::assert_matches!(
             state.rows[3],
             Row::Change {
                 old: None,
                 new: Some(2),
                 counterpart: Some(1)
             }
-        ));
+        );
     }
 
     #[test]
@@ -1397,14 +1360,14 @@ mod tests {
         state.set_document(DiffDocument::new("", "first"));
         state.prepare();
         assert_eq!(state.rows.len(), 2);
-        assert!(matches!(
+        std::assert_matches!(
             state.rows[0],
             Row::Change {
                 old: None,
                 new: Some(0),
                 ..
             }
-        ));
+        );
         assert_eq!(
             state.rows[1],
             Row::MissingNewline {

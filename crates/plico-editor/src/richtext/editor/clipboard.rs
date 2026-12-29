@@ -194,16 +194,15 @@ impl RichTextEditor {
                 url,
                 image: Some(source.into()),
             };
-            Some(Text::from_paragraphs([Paragraph {
-                runs: vec![Run::new(
+            Some(Text::from_paragraphs([Paragraph::from_runs(vec![
+                Run::new(
                     OBJECT_REPLACEMENT.to_string(),
                     Attributes {
                         attachment: Some(attachment),
                         ..Attributes::default()
                     },
-                )],
-                ..Paragraph::default()
-            }]))
+                ),
+            ])]))
         });
         if self
             .document

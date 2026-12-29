@@ -38,6 +38,8 @@ pub(super) fn parent_group<'a>(ui: &'a Ui<'_>) -> Option<&'a GroupFocus> {
 
 /// Theme track for independent toggle buttons and actions, with one Tab stop.
 #[must_use = "call .show(ui, |ui| ...) to render"]
+#[derive(plico::Defaults)]
+#[required(label)]
 pub struct ToggleGroup {
     label: String,
     width: Option<crate::Length>,
@@ -46,12 +48,7 @@ pub struct ToggleGroup {
 }
 
 pub fn toggle_group(label: impl Into<String>) -> ToggleGroup {
-    ToggleGroup {
-        label: label.into(),
-        width: None,
-        equal: false,
-        disabled: false,
-    }
+    ToggleGroup::with_defaults(label.into())
 }
 
 impl ToggleGroup {
@@ -62,22 +59,16 @@ impl ToggleGroup {
         fill_equally() => equal = true;
     }
 
+    child_component!(C::Response);
+
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let metrics = ui.theme().metrics;
         let inset = f32::from(metrics.spacing) * 0.5;
-        let direction = ui.env::<Direction>().copied().unwrap_or_default();
-        let mut track = row()
-            .group(self.label)
-            .direction(direction)
-            .with_toggle_group(self.equal)
-            .align(crate::Align::Stretch)
-            .shrink(0.)
-            .disabled(self.disabled)
-            .padding(inset)
-            .gap(inset)
-            .radius(f32::from(metrics.radius))
-            .background(Color::Surface)
-            .border(1., Color::Border);
+        let direction = ui.direction();
+        let mut track = row().group(self.label).direction(direction).with_toggle_group(self.equal)
+            .align(crate::Align::Stretch).shrink(0.).disabled(self.disabled).padding(inset).gap(inset)
+            .radius(f32::from(metrics.radius)).background(Color::Surface).border(1., Color::Border);
         if let Some(width) = self.width {
             track = track.width(width);
         } else if self.equal {

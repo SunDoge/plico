@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 use plico_tyle::{NativeComponents, ScriptView};
 
 #[derive(Clone, tyle::Tyle)]
@@ -58,27 +58,20 @@ fn native_script_native_round_trip_and_reload_keep_host_resources_and_focus() {
     let mut tester = TreeTester::new(Panel(view));
     assert!(tester.has_text("Host"));
     tester.click("Add");
-    assert!(tester.has_text("Rust 1 / 1"));
-    assert!(tester.has_text("Total 1"));
+    tester.assert_texts(&["Rust 1 / 1", "Total 1"]);
     tester.press_key("Tab");
-    let id = tester.find("Add").unwrap().id;
-    assert_eq!(tester.semantics().focus, Some(id));
+    let id = tester.expect("Add").id;
+    tester.assert_focused(id);
     let changed = SCRIPT
         .replace("Total", "Updated")
         .replace("badge(Badge", "text(\"New\").show(); badge(Badge");
-    tester
-        .source
-        .update(|panel| panel.0.reload(&changed).unwrap());
-    tester.frame();
+    tester.update(|panel| panel.0.reload(&changed).unwrap());
     assert!(tester.has_text("Updated 1"));
-    assert_eq!(tester.find("Add").unwrap().id, id);
-    assert_eq!(tester.semantics().focus, Some(id));
+    assert_eq!(tester.expect("Add").id, id);
+    tester.assert_focused(id);
     tester.press_key("Enter");
     assert!(tester.has_text("Rust 2 / 2"));
-    tester
-        .source
-        .update(|panel| panel.0.set_state(Model { count: 17 }).unwrap());
-    tester.frame();
+    tester.update(|panel| panel.0.set_state(Model { count: 17 }).unwrap());
     assert!(tester.has_text("Rust 17 / 2"));
 }
 
@@ -94,7 +87,7 @@ fn invalid_scripts_never_replace_the_working_component() {
     ] {
         assert!(view.reload(&source).is_err());
     }
-    let mut tester = TreeTester::with_viewport(Panel(view), Size::new(400., 300.));
+    let mut tester = TreeTester::with_viewport(Panel(view), (400., 300.));
     tester.click("Add");
     assert!(tester.has_text("Rust 5 / 1"));
 }
@@ -119,8 +112,7 @@ fn independent_script_sites_and_automatic_native_keys() {
         .unwrap();
     let mut tester = TreeTester::new(Pair(first, second));
     tester.click("Other");
-    assert!(tester.has_text("Total 0"));
-    assert!(tester.has_text("Total 11"));
+    tester.assert_texts(&["Total 0", "Total 11"]);
 }
 
 #[test]
@@ -159,20 +151,16 @@ fn host_controls_snapshots_and_receives_script_and_native_actions_without_update
     tester.click("Local");
     tester.click("Add");
     assert_eq!(tester.view().actions, ["select", "add"]);
-    tester
-        .source
-        .update(|host| host.panel.set_snapshot(snapshot("Remote")).unwrap());
-    tester.frame();
+    tester.update(|host| host.panel.set_snapshot(snapshot("Remote")).unwrap());
     assert!(tester.find("Local").is_none());
     tester.click("Remote");
     assert_eq!(tester.view().actions, ["select", "add", "select"]);
-    tester.source.update(|host| {
+    tester.update(|host| {
         assert!(host.panel.reload("broken", snapshot("Invalid")).is_err());
         host.panel
             .reload(&source.replace("select", "switch"), snapshot("Reloaded"))
             .unwrap();
     });
-    tester.frame();
     tester.click("Reloaded");
     assert_eq!(tester.view().actions.last().unwrap(), "switch");
 }
@@ -231,18 +219,13 @@ fn native_props_refresh_between_cached_siblings() {
     let view = components().compile(source, Model { count: 0 }).unwrap();
     let mut tester = TreeTester::new(Panel(view));
     tester.click("Add");
-    assert!(tester.has_text("Before 0"));
-    assert!(tester.has_text("Rust 1 / 1"));
-    assert!(tester.has_text("After 0"));
+    tester.assert_texts(&["Before 0", "Rust 1 / 1", "After 0"]);
 }
 
 #[plico_tyle::tyle_widget(name = "taskButton")]
+#[rustfmt::skip]
 fn task_button(ui: &mut Ui, label: &str, enabled: bool) -> Option<String> {
-    button(label)
-        .disabled(!enabled)
-        .show(ui)
-        .clicked()
-        .then(|| "clicked".into())
+    button(label).disabled(!enabled).show(ui).clicked().then(|| "clicked".into())
 }
 
 #[plico_tyle::tyle_widget]
@@ -309,7 +292,7 @@ fn progress_bindings_are_independent_and_reject_duplicate_registration() {
 #[cfg(feature = "bytecode")]
 #[test]
 fn progress_bindings_round_trip_through_bytecode() {
-    use plico_renderer::SemanticRole::ProgressBar;
+    use SemanticRole::ProgressBar;
     let source = r#"
         pub fn view(state: Model) -> void {
             column().show() {

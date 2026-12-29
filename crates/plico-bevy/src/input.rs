@@ -12,7 +12,7 @@ use bevy::{
 };
 use plico::{KeyEvent, KeyLocation, KeyPhase, Modifiers};
 use plico_renderer::{
-    FrameSource, GesturePhase, ImeEvent, Point, PointerButton, PointerEvent, PointerPhase, UiEvent,
+    FrameSource, GesturePhase, ImeEvent, Point, PointerButton, PointerPhase, UiEvent,
     WheelDeltaMode, WheelEvent,
 };
 use std::collections::HashSet;
@@ -42,39 +42,32 @@ pub(crate) struct InputState {
 }
 impl InputState {
     fn modifiers(&self) -> Modifiers {
-        let mut result = Modifiers::empty();
-        for (keys, modifier) in [
-            ([KeyCode::ShiftLeft, KeyCode::ShiftRight], Modifiers::SHIFT),
-            (
-                [KeyCode::ControlLeft, KeyCode::ControlRight],
-                Modifiers::CONTROL,
-            ),
-            ([KeyCode::AltLeft, KeyCode::AltRight], Modifiers::ALT),
-            ([KeyCode::SuperLeft, KeyCode::SuperRight], Modifiers::META),
-        ] {
-            result.set(modifier, keys.iter().any(|key| self.keys.contains(key)));
-        }
-        result
+        let held = |left, right| self.keys.contains(&left) || self.keys.contains(&right);
+        Modifiers::from_pressed(
+            held(KeyCode::ShiftLeft, KeyCode::ShiftRight),
+            held(KeyCode::ControlLeft, KeyCode::ControlRight),
+            held(KeyCode::AltLeft, KeyCode::AltRight),
+            held(KeyCode::SuperLeft, KeyCode::SuperRight),
+        )
     }
     fn pointer_event(&self, phase: PointerPhase, button: Option<PointerButton>) -> UiEvent {
-        UiEvent::Pointer(PointerEvent {
+        UiEvent::mouse(
             phase,
-            position: self.pointer.unwrap_or(Point { x: -1., y: -1. }),
+            self.pointer.unwrap_or(Point::new(-1., -1.)),
             button,
-            buttons: self.buttons,
-            modifiers: self.modifiers(),
-            properties: Default::default(),
-        })
+            self.buttons,
+            self.modifiers(),
+        )
     }
 }
-fn mouse_button(button: MouseButton) -> (PointerButton, u32) {
+fn mouse_button(button: MouseButton) -> PointerButton {
     match button {
-        MouseButton::Left => (PointerButton::Primary, 1),
-        MouseButton::Right => (PointerButton::Secondary, 2),
-        MouseButton::Middle => (PointerButton::Auxiliary, 4),
-        MouseButton::Back => (PointerButton::Other(3), 8),
-        MouseButton::Forward => (PointerButton::Other(4), 16),
-        MouseButton::Other(value) => (PointerButton::Other(value), 0),
+        MouseButton::Left => PointerButton::Primary,
+        MouseButton::Right => PointerButton::Secondary,
+        MouseButton::Middle => PointerButton::Auxiliary,
+        MouseButton::Back => PointerButton::Other(3),
+        MouseButton::Forward => PointerButton::Other(4),
+        MouseButton::Other(value) => PointerButton::Other(value),
     }
 }
 fn key_event(event: &bevy::input::keyboard::KeyboardInput, modifiers: Modifiers) -> KeyEvent {
@@ -101,11 +94,7 @@ fn key_event(event: &bevy::input::keyboard::KeyboardInput, modifiers: Modifiers)
         _ => KeyLocation::Standard,
     };
     KeyEvent {
-        phase: if event.state == ButtonState::Pressed {
-            KeyPhase::Down
-        } else {
-            KeyPhase::Up
-        },
+        phase: KeyPhase::from_pressed(event.state == ButtonState::Pressed),
         key,
         key_without_modifiers: unmodified,
         code,
@@ -146,10 +135,8 @@ pub(crate) fn handle_input<V: plico_tree::TreeView + 'static>(
         let mut wheel = false;
         match event {
             WindowEvent::CursorMoved(event) if event.window == window => {
-                ui.input.pointer = Some(Point {
-                    x: event.position.x as f64,
-                    y: event.position.y as f64,
-                });
+                ui.input.pointer =
+                    Some(Point::new(event.position.x as f64, event.position.y as f64));
                 pending.push(ui.input.pointer_event(PointerPhase::Move, None));
                 pointer = true;
             }
@@ -163,13 +150,9 @@ pub(crate) fn handle_input<V: plico_tree::TreeView + 'static>(
                 release = true;
             }
             WindowEvent::MouseButtonInput(event) if event.window == window => {
-                let (button, bit) = mouse_button(event.button);
+                let button = mouse_button(event.button);
                 let down = event.state == ButtonState::Pressed;
-                if down {
-                    ui.input.buttons |= bit;
-                } else {
-                    ui.input.buttons &= !bit;
-                }
+                let phase = button.transition(&mut ui.input.buttons, down);
                 if down
                     && ui
                         .input
@@ -178,14 +161,7 @@ pub(crate) fn handle_input<V: plico_tree::TreeView + 'static>(
                 {
                     ui.input.captured = true;
                 }
-                pending.push(ui.input.pointer_event(
-                    if down {
-                        PointerPhase::Down
-                    } else {
-                        PointerPhase::Up
-                    },
-                    Some(button),
-                ));
+                pending.push(ui.input.pointer_event(phase, Some(button)));
                 pointer = true;
                 release = !down && ui.input.buttons == 0;
             }
@@ -197,23 +173,24 @@ pub(crate) fn handle_input<V: plico_tree::TreeView + 'static>(
                 } else {
                     1. / f64::from(metrics.scale_factor())
                 };
-                pending.push(UiEvent::Wheel(WheelEvent {
-                    position: ui.input.pointer.unwrap_or(Point { x: -1., y: -1. }),
-                    delta_x: -(event.x as f64) * factor,
-                    delta_y: -(event.y as f64) * factor,
-                    delta_mode: if line {
-                        WheelDeltaMode::Line
-                    } else {
-                        WheelDeltaMode::Pixel
-                    },
-                    phase: match event.phase {
+                pending.push(UiEvent::Wheel(
+                    WheelEvent::new(
+                        ui.input.pointer.unwrap_or(Point::new(-1., -1.)),
+                        [-(event.x as f64) * factor, -(event.y as f64) * factor],
+                        if line {
+                            WheelDeltaMode::Line
+                        } else {
+                            WheelDeltaMode::Pixel
+                        },
+                    )
+                    .phase(match event.phase {
                         TouchPhase::Started => GesturePhase::Started,
                         TouchPhase::Moved => GesturePhase::Changed,
                         TouchPhase::Ended => GesturePhase::Ended,
                         TouchPhase::Canceled => GesturePhase::Cancelled,
-                    },
-                    modifiers: ui.input.modifiers(),
-                }));
+                    })
+                    .modifiers(ui.input.modifiers()),
+                ));
                 pointer = true;
             }
             WindowEvent::KeyboardInput(event) if event.window == window => {

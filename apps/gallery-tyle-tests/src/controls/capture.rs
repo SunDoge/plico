@@ -27,8 +27,8 @@ pub struct Screenshot {
 #[tyle::export]
 pub fn screenshot(scale: f64) -> Screenshot {
     assert!(scale.is_finite() && scale > 0.);
-    let frame = UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().unwrap();
+    let frame = super::with_ui_mut(|ui| {
+        let t = ui;
         let (width, height) = t.viewport_size();
         let frame = SESSION
             .with_borrow_mut(|session| {

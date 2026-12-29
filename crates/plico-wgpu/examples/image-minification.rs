@@ -1,7 +1,7 @@
 //! GPU minification diagnostic. Run with --example image-minification.
 //! Area-average error measures lost high-frequency detail, not overall image quality.
 use kurbo::Affine;
-use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality};
+use peniko::{Blob, ImageAlphaType, ImageBrush, ImageQuality};
 use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 use std::sync::Arc;
@@ -16,13 +16,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         })
         .collect();
-    let source = ImageData {
-        data: Blob::new(Arc::new(pixels.clone())),
-        width: width as u32,
-        height: height as u32,
-        format: ImageFormat::Rgba8,
-        alpha_type: ImageAlphaType::AlphaPremultiplied,
-    };
+    let source = plico_renderer::image::rgba8_image(
+        [width as u32, height as u32],
+        ImageAlphaType::AlphaPremultiplied,
+        Blob::new(Arc::new(pixels.clone())),
+    );
     let mut renderer = pollster::block_on(Renderer::new())?;
     println!("adapter: {:?}", renderer.adapter_info());
     println!("quality,size,rmse,max_error,source_textures,texture_bytes,uploads");

@@ -1,8 +1,8 @@
 //! Exercise durable values through the same FrameSource hooks as the desktop host.
 #![cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 
-use plico_renderer::{FrameSource, TextContext};
-use plico_tree::{Size, Tree, TreeTester, prelude::*};
+use plico_tree::Tree;
+use plico_tree::testing::prelude::*;
 
 #[test]
 fn rejected_restore_keeps_live_values() {
@@ -23,6 +23,7 @@ fn rejected_restore_keeps_live_values() {
     });
 }
 
+#[derive(Default)]
 struct Args {
     write: bool,
     reversed: bool,
@@ -76,30 +77,24 @@ fn source_restores_a_checkpoint_into_a_fresh_or_already_mounted_tree() {
                 reversed: mount_first,
                 show: mount_first,
             },
-            Size::new(400., 300.),
+            (400., 300.),
         );
         if mount_first {
-            assert!(reader.has_text("first 0"));
-            assert!(reader.has_text("second 0"));
+            reader.assert_texts(&["first 0", "second 0"]);
         } else {
             assert!(reader.source.persisted_snapshot().is_none());
         }
         reader.source.restore_persisted(&bytes);
-        reader.source.update(|view| {
+        reader.update(|view| {
             view.show = true;
             view.reversed = !view.reversed;
         });
-        reader.frame();
-        assert!(reader.has_text("first 1234"));
-        assert!(reader.has_text("second 5678"));
+        reader.assert_texts(&["first 1234", "second 5678"]);
 
-        reader.source.update(|view| view.show = false);
-        reader.frame();
+        reader.update(|view| view.show = false);
         assert!(!reader.has_text("first 1234"));
-        reader.source.update(|view| view.show = true);
-        reader.frame();
-        assert!(reader.has_text("first 1234"));
-        assert!(reader.has_text("second 5678"));
+        reader.update(|view| view.show = true);
+        reader.assert_texts(&["first 1234", "second 5678"]);
     }
 }
 
@@ -167,14 +162,7 @@ fn scope_cleanup_and_type_reset_leave_other_values_intact() {
 
 #[test]
 fn extension_free_hosts_keep_named_values_in_memory_without_checkpoint_hooks() {
-    let mut source = TreeSource::transient_with_clock(
-        Args {
-            write: false,
-            reversed: false,
-            show: false,
-        },
-        plico::VirtualClock::default(),
-    );
+    let mut source = TreeSource::transient_with_clock(Args::default(), VirtualClock::default());
     source
         .tree
         .declare(|ui| ui.persisted_state("value", || 0u64).set(42));

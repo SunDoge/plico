@@ -129,6 +129,10 @@ fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> 
 }
 
 impl Renderer {
+    #[cfg(feature = "surface")]
+    pub(crate) fn default_material_active(&self) -> bool {
+        self.source == DEFAULT_MATERIAL
+    }
     pub(super) fn specialized_quad_pipeline(
         &self,
         class: PipelineClass,
@@ -162,9 +166,9 @@ impl Renderer {
                 .iter()
                 .all(|v| v.is_finite() && (0. ..=1.).contains(v))
         {
-            return Err(Error::InvalidInput {
-                reason: "frame exceeds GPU limits or contains invalid size/time/color".into(),
-            });
+            return Err(Error::invalid(
+                "frame exceeds GPU limits or contains invalid size/time/color",
+            ));
         }
         Ok(())
     }
@@ -226,7 +230,7 @@ impl Renderer {
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        drawable: Option<crate::renderer::Drawable<'_>>,
+        drawable: Option<Drawable<'_>>,
     ) -> Result<wgpu::CommandEncoder> {
         self.batch_stats = FrameBatchStats::default();
         self.frame_budget = plico_renderer::FrameBudgetSample::default();
@@ -248,38 +252,12 @@ impl Renderer {
         let counters = (self.layer_allocations, self.layer_reuses);
         if !unchanged {
             let sources_unchanged = self.begin_image_frame(items);
-            let texture_limit = self.layer_texture_limit();
-            if let Some(height) = self
-                .positioned_glyph_atlas
-                .as_mut()
-                .and_then(|atlas| atlas.begin_frame(texture_limit))
-            {
-                self.positioned_glyph_atlas = None;
-                self.positioned_glyph_atlas_height = height;
-            }
-            if let Some(masks) = &mut self.path_masks {
-                if masks.full || masks.unsubmitted {
-                    self.path_masks = None;
-                } else {
-                    masks.begin_frame(sources_unchanged, |id| self.images.retains_source(id));
-                }
-            }
+            self.begin_atlas_frame(sources_unchanged);
             self.prepare_effect_frame(items)?;
         }
         let result = self.encode_frame_at(items, size, background, time, regions, drawable);
-        if result.is_ok()
-            && let Some(masks) = &mut self.path_masks
-        {
-            let (copies, bytes) = masks.upload(&self.queue);
-            self.images.uploads += copies;
-            self.images.upload_bytes += bytes;
-        }
-        if result.is_ok()
-            && let Some(glyphs) = &mut self.positioned_glyph_atlas
-        {
-            let (copies, bytes) = glyphs.upload(&self.queue);
-            self.images.uploads += copies;
-            self.images.upload_bytes += bytes;
+        if result.is_ok() {
+            self.upload_atlas_pages();
         }
         if result.is_ok()
             && let Some(mips) = self.images.pending_mip_commands(&self.device)
@@ -338,31 +316,28 @@ impl Renderer {
             let rasters = self.raster_cache_stats();
             tracing::trace!(target:"plico::perf",target_color_bytes=target.0,readback_buffer_bytes=target.1,path_raster_bytes=rasters[0].1,svg_raster_bytes=rasters[1].1,clip_raster_bytes=rasters[2].1,layer_allocations=self.layer_allocations-counters.0,
                 layer_reuses=self.layer_reuses-counters.1,layer_frame_bytes=self.frame_layer_bytes,
-                layer_pool_entries=stats.entries,layer_pool_bytes=stats.retained_bytes,filter_allocations=stats.filter_allocations,filter_reuses=stats.filter_reuses,backdrop_pool_entries=stats.backdrop_entries,backdrop_pool_bytes=stats.backdrop_bytes,backdrop_allocations_total=stats.backdrop_allocations,backdrop_reuses_total=stats.backdrop_reuses,backdrop_uniform_entries=stats.backdrop_uniform_entries,backdrop_uniform_allocations_total=stats.backdrop_uniform_allocations,backdrop_uniform_reuses_total=stats.backdrop_uniform_reuses,backdrop_effect_uniform_entries=stats.backdrop_effect_uniform_entries,backdrop_effect_uniform_allocations_total=stats.backdrop_effect_uniform_allocations,backdrop_effect_uniform_reuses_total=stats.backdrop_effect_uniform_reuses,effect_targets=effect_stats.0,effect_bytes=effect_stats.1,effect_pipelines=effect_stats.2,positioned_fonts=positioned.0,positioned_source_bytes=positioned.1,positioned_rasters=positioned.2,positioned_raster_bytes=positioned.3,image_sources=image_sources.0,image_texture_bytes=image_sources.1,image_uploads_total=image_sources.2,image_source_hits_total=image_sources.3,image_bindings=image_bindings.0,image_binding_creations_total=image_bindings.1,scene_instances=self.batch_stats.instances,scene_draw_calls=self.batch_stats.draw_calls,occlusion_culled_draws=self.batch_stats.occlusion_culled_draws,ring_split_quads=self.batch_stats.ring_split_quads,analytic_clip_draws=self.batch_stats.analytic_clip_draws,plain_draw_calls=self.batch_stats.plain_draw_calls,fill_draw_calls=self.batch_stats.fill_draw_calls,shadow_draw_calls=self.batch_stats.shadow_draw_calls,glyph_draw_calls=self.batch_stats.glyph_draw_calls,color_glyph_draw_calls=self.batch_stats.color_glyph_draw_calls,image_draw_calls=self.batch_stats.image_draw_calls,scene_passes=self.batch_stats.passes,backdrop_textures=self.batch_stats.backdrop_textures,backdrop_shared_reads=self.batch_stats.backdrop_shared_reads,backdrop_effect_pixels=self.batch_stats.backdrop_effect_pixels,damage_clears=self.batch_stats.clears,"wgpu frame resources");
+                layer_pool_entries=stats.entries,layer_pool_bytes=stats.retained_bytes,filter_allocations=stats.filter_allocations,filter_reuses=stats.filter_reuses,backdrop_pool_entries=stats.backdrop_entries,backdrop_pool_bytes=stats.backdrop_bytes,backdrop_allocations_total=stats.backdrop_allocations,backdrop_reuses_total=stats.backdrop_reuses,backdrop_uniform_entries=stats.backdrop_uniform_entries,backdrop_uniform_allocations_total=stats.backdrop_uniform_allocations,backdrop_uniform_reuses_total=stats.backdrop_uniform_reuses,backdrop_effect_uniform_entries=stats.backdrop_effect_uniform_entries,backdrop_effect_uniform_allocations_total=stats.backdrop_effect_uniform_allocations,backdrop_effect_uniform_reuses_total=stats.backdrop_effect_uniform_reuses,effect_targets=effect_stats.0,effect_bytes=effect_stats.1,effect_pipelines=effect_stats.2,positioned_fonts=positioned.0,positioned_source_bytes=positioned.1,positioned_rasters=positioned.2,positioned_raster_bytes=positioned.3,image_sources=image_sources.0,image_texture_bytes=image_sources.1,image_uploads_total=image_sources.2,image_source_hits_total=image_sources.3,image_bindings=image_bindings.0,image_binding_creations_total=image_bindings.1,scene_instances=self.batch_stats.instances,scene_draw_calls=self.batch_stats.draw_calls,occlusion_culled_draws=self.batch_stats.occlusion_culled_draws,occlusion_clipped_draws=self.batch_stats.occlusion_clipped_draws,occlusion_clipped_pixels=self.batch_stats.occlusion_clipped_pixels,ring_split_quads=self.batch_stats.ring_split_quads,analytic_clip_draws=self.batch_stats.analytic_clip_draws,plain_draw_calls=self.batch_stats.plain_draw_calls,fill_draw_calls=self.batch_stats.fill_draw_calls,shadow_draw_calls=self.batch_stats.shadow_draw_calls,glyph_draw_calls=self.batch_stats.glyph_draw_calls,color_glyph_draw_calls=self.batch_stats.color_glyph_draw_calls,image_draw_calls=self.batch_stats.image_draw_calls,scene_passes=self.batch_stats.passes,backdrop_textures=self.batch_stats.backdrop_textures,backdrop_shared_reads=self.batch_stats.backdrop_shared_reads,backdrop_effect_pixels=self.batch_stats.backdrop_effect_pixels,damage_clears=self.batch_stats.clears,"wgpu frame resources");
         }
-        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        #[cfg(native_text)]
         if tracing::enabled!(target: "plico::perf", tracing::Level::TRACE) {
             let stats = self.paragraph_cache_stats();
-            let atlas = self.text_stats();
-            tracing::trace!(target: "plico::perf", paragraphs=stats.layouts,
-                paragraph_rust_bytes=stats.rust_payload_bytes, paragraph_hits_total=stats.hits,
+            #[cfg(linux_text)]
+            {
+                let atlas = self.text_stats();
+                tracing::trace!(target: "plico::perf", paragraphs=stats.layouts,
+                paragraph_rust_bytes=stats.layout_bytes, paragraph_hits_total=stats.hits,
                 paragraph_misses_total=stats.misses, paragraph_evictions_total=stats.evictions,
                 application_fonts=stats.fonts, application_font_bytes=stats.font_bytes,
                 atlas_cpu_bytes=atlas.atlas_cpu_bytes, atlas_gpu_bytes=atlas.atlas_gpu_bytes,
                 glyph_upload_bytes_total=atlas.uploaded_bytes, "wgpu native text resources");
-        }
-        #[cfg(all(target_os = "windows", feature = "system-text"))]
-        if tracing::enabled!(target: "plico::perf", tracing::Level::TRACE) {
-            let stats = self.windows_text_cache_stats();
+            }
+            #[cfg(target_os = "windows")]
             tracing::trace!(target: "plico::perf", paragraphs=stats.layouts,
                 paragraph_rust_bytes=stats.layout_bytes, rasters=stats.rasters,
                 raster_payload_bytes=stats.raster_bytes, rasterizations_total=stats.rasterizations,
-                colorizations_total=stats.colorizations, application_fonts=stats.font_files,
-                native_font_copy_bytes=stats.font_copy_bytes, "wgpu DirectWrite resources");
-        }
-        #[cfg(all(target_os = "macos", feature = "system-text"))]
-        if tracing::enabled!(target: "plico::perf", tracing::Level::TRACE) {
-            let stats = self.macos_text_cache_stats();
+                colorizations_total=stats.colorizations, application_fonts=stats.fonts,
+                native_font_copy_bytes=stats.font_bytes, "wgpu DirectWrite resources");
+            #[cfg(target_os = "macos")]
             tracing::trace!(target: "plico::perf", paragraphs=stats.layouts, paragraph_rust_bytes=stats.layout_bytes,
                 rasters=stats.rasters, raster_payload_bytes=stats.raster_bytes, rasterizations_total=stats.rasterizations,
                 intrinsic_entries=stats.intrinsic_entries, intrinsic_bytes=stats.intrinsic_bytes,
@@ -378,7 +353,7 @@ impl Renderer {
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        drawable: Option<crate::renderer::Drawable<'_>>,
+        drawable: Option<Drawable<'_>>,
     ) -> Result<wgpu::CommandEncoder> {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.begin_gpu_budget(&mut encoder);
@@ -409,7 +384,7 @@ impl Renderer {
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        drawable: Option<crate::renderer::Drawable<'_>>,
+        drawable: Option<Drawable<'_>>,
         origin: [f32; 2],
         target_usage: wgpu::TextureUsages,
         encoder: &mut wgpu::CommandEncoder,
@@ -449,8 +424,8 @@ impl Renderer {
         }
         let (background_count, background) = if self.layer_depth == 0
             && self.inherited_backdrop.is_none()
-            && self.source == crate::DEFAULT_MATERIAL
-            && !self.force_general
+            && self.source == DEFAULT_MATERIAL
+            && !self.overrides.general_pipelines
         {
             fold_backgrounds(
                 items,
@@ -481,14 +456,7 @@ impl Renderer {
                 scissors,
             }
         } else {
-            self.prepare_instances(
-                items,
-                size,
-                origin,
-                encoder,
-                background_count,
-                regions.is_some(),
-            )?
+            self.prepare_instances(items, size, origin, encoder, background_count, regions)?
         };
         if let Some((ranges, mut data, mut scissors)) = saved {
             let mut start = 0;
@@ -509,7 +477,7 @@ impl Renderer {
             let mut span = None;
             let sweep = self.layer_depth == 0
                 && origin == [0.; 2]
-                && !self.force_no_occlusion_culling
+                && !self.overrides.no_occlusion_culling
                 && regions.len() == 1;
             let combine = (2..=u8::BITS as usize).contains(&regions.len());
             for read in 0..prepared.instances.len() {
@@ -553,7 +521,7 @@ impl Renderer {
             }
             prepared.instances.truncate(write);
             prepared.scissors.truncate(write);
-        } else if background_count > 0 && !self.force_no_occlusion_culling {
+        } else if background_count > 0 && !self.overrides.no_occlusion_culling {
             solid_span::skip_clear_fills(&mut prepared, background);
         }
         let PreparedInstances {
@@ -566,7 +534,7 @@ impl Renderer {
             instances,
             origin,
             size,
-            !self.force_separate_backdrops
+            !self.overrides.separate_backdrops
                 && crate::mipmap::MipGenerator::supported(&self.device)
                 && self.device.limits().max_texture_array_layers >= 16
                 && self.device.limits().max_compute_workgroups_per_dimension
@@ -579,12 +547,6 @@ impl Renderer {
         );
         let mut backdrop_snapshots: Vec<Vec<BackdropSnapshot>> =
             vec![Vec::new(); backdrop_plan.groups.len()];
-        if instances
-            .iter()
-            .any(|instance| instance.config[2] == 4. && instance.config[1] == 1.)
-        {
-            self.ensure_plus_pipeline();
-        }
         tracing::trace!(instances = instances.len(), "prepared ordered instances");
         let draw_count = instances.len();
         let restore = match (drawable, regions) {
@@ -599,12 +561,10 @@ impl Renderer {
         let clear_regions = regions.filter(|_| restore.is_none()).unwrap_or_default();
         let upload_count = draw_count + clear_regions.len();
         if draw_count > 1_000_000
-            || (upload_count.max(1).next_power_of_two() * std::mem::size_of::<Instance>()) as u64
+            || (upload_count.max(1).next_power_of_two() * size_of::<Instance>()) as u64
                 > self.device.limits().max_buffer_size
         {
-            return Err(Error::InvalidInput {
-                reason: "instance stream exceeds GPU limits".into(),
-            });
+            return Err(Error::invalid("instance stream exceeds GPU limits"));
         }
         let upload_started = Instant::now();
         // The retained target is RGBA8. Quantize both the load-op and
@@ -668,8 +628,8 @@ impl Renderer {
                 if let Some(ranges) = patch {
                     uploaded = 0;
                     for range in ranges {
-                        uploaded += range.len() * std::mem::size_of::<Instance>();
-                        let offset = range.start * std::mem::size_of::<Instance>();
+                        uploaded += range.len() * size_of::<Instance>();
+                        let offset = range.start * size_of::<Instance>();
                         self.queue.write_buffer(
                             &self.instances,
                             offset as u64,
@@ -701,7 +661,7 @@ impl Renderer {
         let view = if let Some(Drawable { view, .. }) = drawable {
             debug_assert!(self.layer_depth == 0);
             if restore.is_some() {
-                self.prepare_present(wgpu::TextureFormat::Rgba8Unorm)?;
+                self.prepare_present(view.texture().format())?;
             }
             view.clone()
         } else {
@@ -802,7 +762,10 @@ impl Renderer {
                 );
                 if !clear_regions.is_empty() && segment_start == 0 {
                     // One replacement draw clears all disjoint rectangles.
-                    pass.set_pipeline(&self.pipelines.clear_pipeline);
+                    pass.set_pipeline(
+                        self.pipelines
+                            .clear_for(&self.device, view.texture().format()),
+                    );
                     pass.draw(0..6, draw_count as u32..upload_count as u32);
                     self.batch_stats.clears += clear_regions.len() as u64;
                     self.batch_stats.clear_draw_calls += 1;
@@ -810,16 +773,17 @@ impl Renderer {
                 // Like MyGO drawBuilt: bind each ordered batch once, then draw only
                 // the disjoint damage rectangles it can actually reach. No sorting.
                 let mut pass_state = DrawPassState::default();
-                for planned in super::runs::OrderedRun::batches(
+                for planned in runs::OrderedRun::batches(
                     instances,
                     &scissors,
                     segment_start..segment_end,
-                    self.force_general,
+                    self.overrides.general_pipelines,
                 ) {
                     let run = planned.draw;
                     let Some(effect_index) = planned.backdrop else {
                         self.flush_run(
                             &mut pass,
+                            view.texture().format() == wgpu::TextureFormat::Bgra8Unorm,
                             run,
                             instances,
                             &scissors,
@@ -847,7 +811,7 @@ impl Renderer {
                     let (sampling, region, cache) =
                         self.backdrop_sampling(&effect, marker.rect, origin, size);
                     let plan =
-                        sampling.fixed_plan(&self.device, region, self.force_generic_backdrop);
+                        sampling.fixed_plan(&self.device, region, self.overrides.generic_backdrop);
                     let levels = sampling.levels(region);
                     let member = backdrop_plan.member(run.start);
                     let cached = if let (Some(plan), Some(read), Some(gaussian)) =
@@ -1001,7 +965,7 @@ impl Renderer {
             self.frame_budget.foreground_filter_pixels = self.batch_stats.foreground_filter_pixels;
             self.frame_budget.foreground_filter_samples =
                 self.batch_stats.foreground_filter_samples;
-            self.frame_budget.effect_bytes = self.frame_effect_bytes;
+            self.frame_budget.effect_bytes = self.effect_budget.bytes;
             self.frame_budget.backdrop_copies = self.batch_stats.backdrop_copies;
             self.frame_budget.backdrop_filter_pixels = self.batch_stats.backdrop_filter_pixels;
             self.frame_budget.backdrop_mip_passes = self.batch_stats.backdrop_mip_passes;
@@ -1020,6 +984,7 @@ impl Renderer {
     pub(super) fn flush_run(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
+        bgra: bool,
         run: RunFlush,
         instances: &[Instance],
         scissors: &[InstanceScissor],
@@ -1057,21 +1022,12 @@ impl Renderer {
                 },
             )
         });
-        let (pipeline, specialized) = if matches!(run.texture, RunTexture::Video(_)) {
+        let (pipeline, specialized) = if bgra {
+            (self.pipelines.bgra_pipeline(&self.device, run.class), false)
+        } else if matches!(run.texture, RunTexture::Video(_)) {
             (&self.pipelines.video(&self.device).pipeline, false)
-        } else if run.erase {
-            (
-                self.erase_pipeline
-                    .as_ref()
-                    .expect("erase pipeline prepared"),
-                false,
-            )
-        } else if run.plus {
-            (
-                self.plus_pipeline.as_ref().expect("plus pipeline prepared")
-                    as &wgpu::RenderPipeline,
-                false,
-            )
+        } else if let Some(blend) = run.blend {
+            (self.blend_pipeline(blend), false)
         } else {
             let specialized = self.specialized_quad_pipeline(run.class);
             (specialized.unwrap_or(&self.pipeline), specialized.is_some())
@@ -1093,9 +1049,13 @@ impl Renderer {
         // The middle and ends are disjoint, so replace the middle first
         // and leave the analytic shader in charge of the original edges.
         let strips;
-        let areas = if specialized
+        let areas = if let InstanceScissor::Visible(span) = run.scissor {
+            // The planner already intersected the pieces with every dirty region.
+            debug_assert_eq!(viewport_origin, [0, 0]);
+            self.occlusion_scratch[self.layer_depth as usize].scissors(span)
+        } else if specialized
             && matches!(run.class, PipelineClass::Contour)
-            && !self.force_no_ring_splitting
+            && !self.overrides.no_ring_splitting
             && self.layer_depth == 0
             && regions.is_some()
             && viewport_origin == [0, 0]
@@ -1120,6 +1080,7 @@ impl Renderer {
         for &area in areas {
             let Some([x, y, w, h]) = run
                 .scissor
+                .bounds()
                 .map_or(Some(area), |split| intersect_scissor(split, area))
             else {
                 continue;

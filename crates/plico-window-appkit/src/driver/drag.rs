@@ -54,12 +54,11 @@ impl View {
                 }
             }
         }
-        NativeDragOffer {
-            id: info.draggingSequenceNumber() as i64,
-            position: Some([point.x, point.y]),
+        NativeDragOffer::copy(
+            info.draggingSequenceNumber() as i64,
+            [point.x, point.y],
             formats,
-            proposed_action: Some(DropAction::Copy),
-        }
+        )
     }
     pub fn hover_drag(&self, info: &Info) -> Op {
         if !info.draggingSourceOperationMask().contains(Op::Copy) {
@@ -109,10 +108,7 @@ impl View {
         self.send(UiEvent::NativeDrag(Drag::RequestDrop(offer)));
         self.send(UiEvent::NativeDrag(Drag::Drop {
             id,
-            drop: Some(NativeDrop {
-                data,
-                action: Some(DropAction::Copy),
-            }),
+            drop: Some(NativeDrop::copy(data)),
         }));
         true
     }

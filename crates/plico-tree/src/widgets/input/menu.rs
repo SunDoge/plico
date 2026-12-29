@@ -14,7 +14,7 @@ impl crate::widget::TextEditClient for TextInputWidget {
     }
 
     fn navigate_find(&mut self, previous: bool) -> EventResult {
-        self.pending_nav = Some(if previous {
+        self.pending.navigation = Some(if previous {
             InputNavigation::Previous
         } else {
             InputNavigation::Next

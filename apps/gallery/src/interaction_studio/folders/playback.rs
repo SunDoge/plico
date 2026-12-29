@@ -80,10 +80,9 @@ pub(super) fn overlay(ui: &mut Ui<'_>, frame: PathFrame) {
     let old_path = 1. - frame.motion(CLIENTS_AT, 0.115);
     let keep_path = 1. - squeeze;
 
-    row().absolute(0., 6.).height(28.).gap(7.).align(Align::Center).show(ui, |ui| {
-        column().size(20., 20.).radius(6.).background(Color::Foreground).center().show(ui, |ui| {
-            text("F").font_size(11.).weight(700).color(Color::Panel).show(ui);
-        });
+    control_row(7.).absolute(0., 6.).height(28.).show(ui, |ui| {
+        column().square(20.).radius(6.).background(Color::Foreground).center()
+            .child(text("F").font_size(11.).weight(700).color(Color::Panel)).show(ui);
         caption("Fieldwork").font_size(15.).show(ui);
         caption("›").opacity(old_path.max(frame.motion(CLIENTS_AT + 0.24, 0.12))).show(ui);
     });
@@ -92,16 +91,15 @@ pub(super) fn overlay(ui: &mut Ui<'_>, frame: PathFrame) {
     label(ui, "›  Holiday 2026", [300., 11.], [186., 11.], squeeze, old_path, true);
 
     if menu_opacity > 0.005 {
-        column().absolute(x(123.), 35. - 5. * (1. - menu)).width(188.).height(130.).radius(10.).background(Color::Panel)
-            .border(1., Color::Border).opacity(menu_opacity).show(ui, |_| {});
+        box_().absolute(x(123.), 35. - 5. * (1. - menu)).size(188., 130.).radius(10.).background(Color::Panel)
+            .border(1., Color::Border).opacity(menu_opacity).show(ui);
         // The menu keeps its backing while the two labels depart for their new placements.
         label(ui, "Campaigns", [199., 132.], [199., 132.], 0., menu_opacity * (1. - frame.motion(CLIENTS_AT, 0.09)),
             true);
         for (index, left) in [133., 149., 165.].into_iter().enumerate() {
             let glyph = frame.motion(MENU_AT + index as f32 * 0.032, 0.13) * old_path;
-            column().key(index).absolute(x(left), 48. + 39. * index as f32).opacity(glyph).show(ui, |ui| {
-                icon(&crate::icons::FOLDER).size(16., 16.).color(Color::Muted).show(ui);
-            });
+            column().key(index).absolute(x(left), 48. + 39. * index as f32).opacity(glyph)
+                .child(icon(&crate::icons::FOLDER).square(16.).color(Color::Muted)).show(ui);
         }
     }
     label(ui, "Final selects", [55., 73.], [333., 11.], selects, old_path, false);
@@ -111,6 +109,7 @@ pub(super) fn overlay(ui: &mut Ui<'_>, frame: PathFrame) {
 }
 
 #[component]
+#[rustfmt::skip]
 fn label(
     ui: &mut Ui<'_>,
     value: &str,
@@ -127,16 +126,8 @@ fn label(
         from[0] + (to[0] - from[0]) * t,
         from[1] + (to[1] - from[1]) * t,
     ];
-    column().absolute(x(left), top).show(ui, |ui| {
-        text(value)
-            .font_size(16.)
-            .weight(if muted { 480 } else { 630 })
-            .color(if muted {
-                Color::Muted
-            } else {
-                Color::Foreground
-            })
-            .opacity(ink)
-            .show(ui);
-    });
+    column().absolute(x(left), top).child(
+        text(value).font_size(16.).weight(if muted { 480 } else { 630 })
+            .color(if muted { Color::Muted } else { Color::Foreground }).opacity(ink),
+    ).show(ui);
 }

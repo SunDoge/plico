@@ -10,7 +10,6 @@ use std::{
         Arc,
         atomic::{AtomicU32, Ordering},
     },
-    time::Duration,
 };
 #[cfg(all(feature = "wasm-host", not(feature = "tree")))]
 use ui::ArchivedReaderUi;
@@ -210,12 +209,9 @@ impl TreeView for Reader {
 
 #[cfg(not(feature = "tree"))]
 impl Reader {
+    #[rustfmt::skip]
     fn show_model(&mut self, ui: &mut Ui<'_>, state: ReaderState) {
-        let job_id = self
-            .job
-            .as_ref()
-            .map(|job| job.thread().id())
-            .unwrap_or_else(|| std::thread::current().id());
+        let job_id = self.job.as_ref().map(|job| job.thread().id()).unwrap_or_else(|| std::thread::current().id());
         let progress = state.progress;
         #[cfg(feature = "wasm-host")]
         let model = self.guest.update(state).0;
@@ -237,45 +233,32 @@ impl Reader {
             self.last = Some((revision, progress));
         }
         assert_eq!(model.state.image, 17);
-        let marker_color = if revision % 2 == 0 {
-            0xcc2233
-        } else {
-            0x22cc55
-        };
+        let marker_color = if revision % 2 == 0 { 0xcc2233 } else { 0x22cc55 };
         column().padding(12.).gap(12.).show(ui, |ui| {
-            row().gap(12.).align(Align::Center).show(ui, |ui| {
-                box_()
-                    .size(32., 32.)
-                    .background(Color::Literal(marker_color))
-                    .show(ui);
+            control_row(12.).show(ui, |ui| {
+                box_().square(32.).background(Color::Literal(marker_color)).show(ui);
                 text(model.title.as_str()).show(ui);
             });
-            column()
-                .position(Position::Relative)
-                .size(376., 480.)
-                .show(ui, |ui| {
-                    ui.memo(state.image, |ui| {
-                        image(&self.image).size(376., 480.).show(ui);
-                    });
-                    for (index, overlay) in model.overlays.iter().enumerate() {
-                        #[cfg(feature = "wasm-host")]
-                        let (x, y) = (overlay.x.to_native(), overlay.y.to_native());
-                        #[cfg(not(feature = "wasm-host"))]
-                        let (x, y) = (overlay.x, overlay.y);
-                        box_()
-                            .key(index)
-                            .absolute(f32::from(x), f32::from(y))
-                            .size(24., 14.)
-                            .border(1., Color::Literal(0x2c83e4))
-                            .show(ui);
-                    }
+            column().position(Position::Relative).size(376., 480.).show(ui, |ui| {
+                ui.memo(state.image, |ui| {
+                    image(&self.image).size(376., 480.).show(ui);
                 });
+                for (index, overlay) in model.overlays.iter().enumerate() {
+                    #[cfg(feature = "wasm-host")]
+                    let (x, y) = (overlay.x.to_native(), overlay.y.to_native());
+                    #[cfg(not(feature = "wasm-host"))]
+                    let (x, y) = (overlay.x, overlay.y);
+                    box_().key(index).absolute(f32::from(x), f32::from(y)).size(24., 14.)
+                        .border(1., Color::Literal(0x2c83e4)).show(ui);
+                }
+            });
         });
     }
 }
 
 #[cfg(feature = "tree")]
 impl Reader {
+    #[rustfmt::skip]
     fn show_tree(&mut self, ui: &mut Ui<'_>, state: ReaderState) {
         let previous_selected = self.selected;
         #[cfg(feature = "wasm-host")]
@@ -300,46 +283,32 @@ impl Reader {
         if self.services.snapshot() != self.worker.status() {
             self.services.replace_snapshot(self.worker.snapshot());
         }
-        column()
-            .padding(12.)
-            .gap(12.)
-            .position(Position::Relative)
-            .show(ui, |ui| {
-                ui.memo(state.image, |ui| {
-                    let image_top = if cfg!(feature = "reader-service") {
-                        100.
-                    } else {
-                        56.
-                    };
-                    column().absolute(12., image_top).show(ui, |ui| {
-                        image(&self.image).size(376., 480.).show(ui);
-                    });
-                });
-                #[cfg(feature = "wasm-host")]
-                {
-                    tree::replay(ui, &frame.nodes, &mut self.clicks);
-                    if !self.clicks.is_empty() {
-                        ui.request_rebuild();
-                    }
-                }
-                #[cfg(not(feature = "wasm-host"))]
-                tree::show(
-                    ui,
-                    state,
-                    &mut self.selected,
-                    #[cfg(feature = "reader-service")]
-                    &mut self.services,
-                );
+        column().padding(12.).gap(12.).position(Position::Relative).show(ui, |ui| {
+            ui.memo(state.image, |ui| {
+                let image_top = if cfg!(feature = "reader-service") { 100. } else { 56. };
+                column().absolute(12., image_top).child(image(&self.image).size(376., 480.)).show(ui);
             });
+            #[cfg(feature = "wasm-host")]
+            {
+                tree::replay(ui, &frame.nodes, &mut self.clicks);
+                ui.request_rebuild_if(!self.clicks.is_empty());
+            }
+            #[cfg(not(feature = "wasm-host"))]
+            tree::show(
+                ui,
+                state,
+                &mut self.selected,
+                #[cfg(feature = "reader-service")]
+                &mut self.services,
+            );
+        });
         #[cfg(feature = "reader-service")]
         {
             #[cfg(feature = "wasm-host")]
             let commands = std::mem::take(&mut frame.commands);
             #[cfg(not(feature = "wasm-host"))]
             let commands = self.services.take_commands();
-            if self.worker.dispatch(commands) {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(self.worker.dispatch(commands));
         }
         #[cfg(feature = "frame-rate")]
         if self.paced.is_some() {
@@ -690,9 +659,7 @@ fn main() {
     }
     plico_desktop::run_source(
         TreeSource::with_clock(reader, plico::SystemClock::default()),
-        plico_desktop::WindowOptions::new()
-            .title("Plico WASM UI experiment")
-            .initial_inner_size(420, 570),
+        plico_desktop::WindowOptions::titled("Plico WASM UI experiment", 420, 570),
     )
     .unwrap();
 }
@@ -704,14 +671,7 @@ fn frame_rate(reader: Reader) {
     let gpu = renderer.external_gpu_context();
     let size = [420, 570];
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let surface = plico_wgpu::texture::create_2d(
-        &gpu.device,
-        Some("120 FPS probe"),
-        plico_wgpu::texture::extent_2d(size),
-        1,
-        format,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    );
+    let surface = plico_wgpu::texture::color_target(&gpu.device, "120 FPS probe", size, format);
     let destination = surface.create_view(&Default::default());
     let mut source = TreeSource::with_clock(reader, plico::SystemClock::default());
     let mut text = TextContext::new();

@@ -4,6 +4,23 @@
 //! implements [`Widget`] directly and participates in the same layout,
 //! painting, hit-testing, focus, and accessibility pipeline.
 
+/// Imports for implementing a native widget. For composing views, use [`crate::prelude`].
+pub mod prelude {
+    pub use crate::{
+        AccessCx, Align, BoxConstraints, BoxStyle, BuilderExt, Color, Component, CursorStyle,
+        DirtyFlags, Edges, EventCx, EventResult, FULL, InnerResponse, Justify, Key, LayoutCx,
+        Length, NodeId, PaintCx, Position, Response, Size, Theme, Ui, Widget, WidgetSpec,
+        impl_box_style_methods, percent, style::resolve_color,
+    };
+    pub use kurbo::{Affine, Rect};
+    pub use plico_renderer::style::CornerRadii;
+    pub use plico_renderer::{
+        KeyPhase, Modifiers, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole,
+        SemanticToggleState, UiEvent,
+    };
+    pub use std::{borrow::Cow, hash::Hash, time::Duration};
+}
+
 use std::{any::Any, ops::Range};
 
 use bitflags::bitflags;
@@ -32,29 +49,50 @@ bitflags! {
 }
 
 impl DirtyFlags {
+    pub(crate) const LAYOUT_PAINT: Self = Self::LAYOUT.union(Self::PAINT);
+    pub(crate) const PAINT_ACCESS: Self = Self::PAINT.union(Self::ACCESS);
+
+    /// Invalidate dependent caches only when the actual text changes. Reuse
+    /// retained capacity for borrowed strings and move owned strings as-is.
+    pub(crate) fn update_text(
+        &mut self,
+        current: &mut String,
+        next: std::borrow::Cow<'_, str>,
+        flags: Self,
+    ) -> bool {
+        use std::borrow::Cow;
+        if current.as_str() == next.as_ref() {
+            return false;
+        }
+        match next {
+            Cow::Borrowed(text) => text.clone_into(current),
+            Cow::Owned(text) => *current = text,
+        }
+        *self |= flags;
+        true
+    }
+
+    pub(crate) fn only_if(self, changed: bool) -> Self {
+        if changed { self } else { Self::empty() }
+    }
+
     /// Retain the old value on equality, including any allocation it owns.
     #[inline]
-    pub(crate) fn update<T: PartialEq>(&mut self, current: &mut T, next: T, flags: Self) {
-        if *current != next {
-            *current = next;
-            *self |= flags;
-        }
+    pub(crate) fn update<T: PartialEq>(&mut self, current: &mut T, next: T, flags: Self) -> bool {
+        let changed = replace_if_changed(current, next);
+        *self |= flags.only_if(changed);
+        changed
     }
 }
 
-// Compare a group in declaration order. On the first difference replace
-// the whole group, preserving the allocation of every field on a clean frame.
-macro_rules! update_fields {
-    ($current:ident, $next:ident, $($field:ident),+ $(,)?) => {
-        if $($current.$field != $next.$field)||+ {
-            $($current.$field = $next.$field;)+
-            true
-        } else {
-            false
-        }
-    };
+#[inline]
+pub(crate) fn replace_if_changed<T: PartialEq>(current: &mut T, next: T) -> bool {
+    if *current == next {
+        return false;
+    }
+    *current = next;
+    true
 }
-pub(crate) use update_fields;
 
 /// Logical 2D size in DIPs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -63,7 +101,19 @@ pub struct Size {
     pub height: f32,
 }
 
+impl From<(f32, f32)> for Size {
+    fn from((width, height): (f32, f32)) -> Self {
+        Self::new(width, height)
+    }
+}
+
 impl Size {
+    /// Local bounds at the origin, ready for painting or hit testing.
+    #[inline]
+    pub fn to_rect(self) -> Rect {
+        Rect::new(0., 0., f64::from(self.width), f64::from(self.height))
+    }
+
     pub const ZERO: Self = Self {
         width: 0.,
         height: 0.,
@@ -115,10 +165,10 @@ impl BoxConstraints {
 
     #[inline]
     pub fn constrain(&self, size: Size) -> Size {
-        Size {
-            width: size.width.clamp(self.min.width, self.max.width),
-            height: size.height.clamp(self.min.height, self.max.height),
-        }
+        Size::new(
+            size.width.clamp(self.min.width, self.max.width),
+            size.height.clamp(self.min.height, self.max.height),
+        )
     }
 }
 
@@ -154,9 +204,15 @@ impl EventResult {
         ..Self::IGNORED
     };
 
-    pub(crate) const REPAINT: Self = Self {
+    /// Repaint while allowing ancestors to handle the same event.
+    pub(crate) const BUBBLE_PAINT: Self = Self {
         request_paint: true,
-        ..Self::HANDLED
+        ..Self::IGNORED
+    };
+
+    pub(crate) const REPAINT: Self = Self {
+        handled: true,
+        ..Self::BUBBLE_PAINT
     };
 
     pub const REBUILD: Self = Self {
@@ -164,9 +220,36 @@ impl EventResult {
         ..Self::REPAINT
     };
 
+    pub(crate) fn handled(rebuild: bool) -> Self {
+        if rebuild {
+            Self::REBUILD
+        } else {
+            Self::HANDLED
+        }
+    }
+
+    pub(crate) fn only_if(self, handled: bool) -> Self {
+        if handled { self } else { Self::IGNORED }
+    }
+
+    pub(crate) fn with_rebuild(mut self, rebuild: bool) -> Self {
+        self.request_rebuild |= rebuild;
+        self
+    }
+
+    pub(crate) fn consumed(mut self) -> Self {
+        self.handled = true;
+        self
+    }
+
     pub(crate) fn consuming_key_text(mut self) -> Self {
         self.consume_key_text = true;
         self
+    }
+
+    pub(crate) fn dirty_flags(&self) -> DirtyFlags {
+        DirtyFlags::PAINT.only_if(self.request_paint)
+            | DirtyFlags::LAYOUT.only_if(self.request_layout)
     }
 
     pub(crate) fn merge(&mut self, next: Self) {
@@ -196,6 +279,11 @@ pub struct Response {
 }
 
 impl Response {
+    pub(crate) fn sync_interaction(&mut self, ui: &crate::Ui<'_>, id: NodeId) {
+        self.hovered = ui.is_hovered(id);
+        self.focused = ui.is_focused(id);
+    }
+
     pub(crate) fn idle(enabled: bool) -> Self {
         Self {
             enabled,
@@ -223,59 +311,44 @@ impl Response {
         self.on_click(ui, || *value = !*value)
     }
 
-    /// Whether the secondary pointer button activated this widget.
-    #[inline]
-    pub const fn secondary_clicked(self) -> bool {
-        self.secondary_clicked
-    }
-
-    #[inline]
-    pub const fn changed(self) -> bool {
-        self.changed
-    }
-
-    #[inline]
-    pub const fn hovered(self) -> bool {
-        self.hovered
-    }
-
-    #[inline]
-    pub const fn pressed(self) -> bool {
-        self.pressed
-    }
-
-    #[inline]
-    pub const fn focused(self) -> bool {
-        self.focused
-    }
-
-    #[inline]
-    pub const fn enabled(self) -> bool {
-        self.enabled
+    plico::field_getters! {
+        const (self);
+        /// Whether the secondary pointer button activated this widget.
+        secondary_clicked: bool,
+        changed: bool,
+        hovered: bool,
+        pressed: bool,
+        focused: bool,
+        enabled: bool,
     }
 }
 
-/// Response wrapper for container widgets that also return a closure value.
+/// Container interaction and the result of mounting its content.
+/// Interaction methods such as `.clicked()` refer to the container.
+/// Use `.inner` for the child's own result.
 #[derive(Clone, Copy, Debug)]
 pub struct InnerResponse<R> {
     pub inner: R,
     pub response: Response,
 }
 
-impl<R> InnerResponse<R> {
-    #[inline]
-    pub const fn clicked(&self) -> bool {
-        self.response.clicked
+impl AsRef<Response> for Response {
+    fn as_ref(&self) -> &Response {
+        self
     }
+}
 
-    #[inline]
-    pub const fn hovered(&self) -> bool {
-        self.response.hovered
+impl<R> AsRef<Response> for InnerResponse<R> {
+    fn as_ref(&self) -> &Response {
+        &self.response
     }
+}
 
-    #[inline]
-    pub const fn focused(&self) -> bool {
-        self.response.focused
+impl<R> std::ops::Deref for InnerResponse<R> {
+    type Target = Response;
+
+    fn deref(&self) -> &Self::Target {
+        self.as_ref()
     }
 }
 
@@ -409,14 +482,22 @@ impl InteractionProgress {
 }
 
 impl<'a> PaintCx<'a> {
-    #[inline]
-    pub fn theme(&self) -> &Theme {
-        self.theme
+    /// Resolve a color token for painting with the current theme, preserving alpha.
+    pub fn color(&self, token: crate::Color) -> peniko::Color {
+        resolve_color(self.theme, token)
     }
 
-    #[inline]
-    pub fn rect(&self) -> Rect {
-        self.rect
+    /// Stroke an arbitrary control contour only when keyboard focus is visible.
+    pub fn paint_focus_outline(&self, scene: &mut Scene, shape: &impl kurbo::Shape, width: f64) {
+        if self.focus_visible() {
+            scene.stroke_shape(&Stroke::new(width), self.color(crate::Color::Focus), shape);
+        }
+    }
+
+    plico::field_getters! {
+        (&self);
+        theme: &Theme,
+        rect: Rect,
     }
 
     #[inline]
@@ -424,25 +505,13 @@ impl<'a> PaintCx<'a> {
         Size::new(self.rect.width() as f32, self.rect.height() as f32)
     }
 
-    #[inline]
-    pub fn hovered(&self) -> bool {
-        self.hovered
-    }
-
-    #[inline]
-    pub fn pressed(&self) -> bool {
-        self.pressed
-    }
-
-    #[inline]
-    pub fn focused(&self) -> bool {
-        self.focused
-    }
-
-    /// Whether keyboard focus should draw an indicator in the active window.
-    #[inline]
-    pub fn focus_visible(&self) -> bool {
-        self.focus_visible
+    plico::field_getters! {
+        (&self);
+        hovered: bool,
+        pressed: bool,
+        focused: bool,
+        /// Whether keyboard focus should draw an indicator in the active window.
+        focus_visible: bool,
     }
 
     #[inline]
@@ -450,14 +519,12 @@ impl<'a> PaintCx<'a> {
         self.text
     }
 
-    /// Physical pixels per logical pixel on this frame's target.
-    pub fn device_scale(&self) -> f64 {
-        self.tree.device_scale
-    }
-
-    /// Monotonic time of the current frame.
-    pub fn now(&self) -> std::time::Duration {
-        self.tree.event_time
+    plico::field_getters! {
+        (&self);
+        /// Physical pixels per logical pixel on this frame's target.
+        device_scale: f64 => self.tree.device_scale,
+        /// Monotonic time of the current frame.
+        now: std::time::Duration => self.tree.event_time,
     }
 
     /// Estimated display time for sampling an existing visual transition.
@@ -476,6 +543,27 @@ impl<'a> PaintCx<'a> {
     /// Request the next deadline from each paint for repeated animation.
     pub fn repaint_at(&mut self, at: std::time::Duration) {
         self.schedule_paint(at, false);
+    }
+
+    /// Sample a visual channel and schedule only this node until it settles.
+    /// The second result indicates whether the animation is still running.
+    /// Use declaration-time animation instead when the value changes layout.
+    pub fn sample_animation(
+        &mut self,
+        channel: &mut plico::ValueChannel,
+        target: f32,
+        timing: plico::Animation,
+    ) -> (f32, bool) {
+        let sample = channel.sample(
+            self.now(),
+            target,
+            timing,
+            self.display_preferences().reduce_motion,
+        );
+        if sample.1 {
+            self.repaint_next_frame();
+        }
+        sample
     }
 
     /// Request a display frame without rebuilding the view. Use for running
@@ -546,7 +634,7 @@ impl<'a> PaintCx<'a> {
 
     // Painting cannot change the mounted child order. Copy only the current
     // id so the mutable paint call doesn't require a snapshot of the list.
-    pub(crate) fn paint_child_range(&mut self, scene: &mut Scene, range: std::ops::Range<usize>) {
+    pub(crate) fn paint_child_range(&mut self, scene: &mut Scene, range: Range<usize>) {
         // Each visible child usually appends one retained fragment. Bound the
         // hint for sparse containers whose children may emit no commands.
         if range.len() > 4 {
@@ -588,12 +676,7 @@ impl<'a> PaintCx<'a> {
             if self.rect.is_zero_area() {
                 return;
             }
-            scene.push_box_clip(
-                Affine::IDENTITY,
-                self.rect,
-                CornerRadii::uniform(style.radius),
-                style.corner_smoothing,
-            );
+            scene.push_box_clip(Affine::IDENTITY, style.contour(self.rect));
         }
         if !style.clip || !self.paint_clipped_flow(scene) {
             self.paint_children(scene);
@@ -633,19 +716,27 @@ impl<'a> PaintCx<'a> {
             CornerRadii::uniform((style.radius + gap).max(0.)),
             style.corner_smoothing,
         );
-        let brush = resolve_color(self.theme(), color).multiply_alpha(opacity);
+        let brush = self.color(color).multiply_alpha(opacity);
         scene.stroke_shape(&Stroke::new(2.), brush, &ring);
     }
 
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
     /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {
-        let radii = CornerRadii::uniform(style.radius);
+        let contour = style.contour(self.rect);
+        let surface_color = |color| {
+            let brush = self.color(color);
+            if style.opacity < 1. {
+                brush.multiply_alpha(style.opacity)
+            } else {
+                brush
+            }
+        };
 
         // 1. Layered elevation shadows (ambient + contact)
         if let Some(elevation) = style.elevation {
             for shadow in [elevation.ambient, elevation.contact].into_iter().flatten() {
-                let mut brush = resolve_color(self.theme, shadow.color);
+                let mut brush = self.color(shadow.color);
                 brush = brush.multiply_alpha(shadow.opacity);
                 let scale = self.device_scale();
                 let rect = plico_renderer::scene::snap_box(self.rect, scale);
@@ -654,11 +745,11 @@ impl<'a> PaintCx<'a> {
                     kurbo::Vec2::new(f64::from(shadow.offset_x), f64::from(shadow.offset_y));
                 let srect =
                     plico_renderer::scene::snap_box(rect.inflate(spread, spread) + offset, scale);
-                let profile = plico_renderer::ShadowProfile {
-                    radius: f64::from((style.radius + shadow.spread).max(0.)),
-                    std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
-                    corner_smoothing: style.corner_smoothing,
-                };
+                let profile = plico_renderer::ShadowProfile::new(
+                    f64::from((style.radius + shadow.spread).max(0.)),
+                    f64::from(shadow.blur.max(0.)) * 0.5,
+                )
+                .smoothing(style.corner_smoothing);
                 scene.draw_outer_rounded_box_shadow(
                     Affine::IDENTITY,
                     rect,
@@ -672,9 +763,9 @@ impl<'a> PaintCx<'a> {
 
         // 2. Material surface (LiquidGlass or opaque fallback) or regular background fill
         if let Some(glass) = style.material {
-            let shape = corner_shape(self.rect, radii, style.corner_smoothing);
+            let shape = contour.shape();
             if glass.enabled && !self.tree.display_preferences.reduce_transparency {
-                let tint = resolve_color(self.theme, crate::Color::Panel).multiply_alpha(0.68);
+                let tint = self.color(crate::Color::Panel).multiply_alpha(0.68);
                 scene.fill_shape(tint, &shape);
                 let rim = peniko::Color::from_rgba8(255, 255, 255, 90);
                 let rim_shape = corner_shape(
@@ -684,43 +775,21 @@ impl<'a> PaintCx<'a> {
                 );
                 scene.stroke_shape(&Stroke::new(1.), rim, &rim_shape);
             } else {
-                let fallback = resolve_color(self.theme, glass.fallback);
+                let fallback = self.color(glass.fallback);
                 scene.fill_shape(fallback, &shape);
             }
-        } else {
-            if let Some(color) = self.box_background(style) {
-                let mut brush = resolve_color(self.theme, color);
-                if style.opacity < 1. {
-                    brush = brush.multiply_alpha(style.opacity);
-                }
-                scene.draw_box_fill(
-                    Affine::IDENTITY,
-                    self.rect,
-                    radii,
-                    style.corner_smoothing,
-                    brush,
-                );
-            }
+        } else if let Some(color) = self.box_background(style) {
+            scene.draw_box_fill(Affine::IDENTITY, contour, surface_color(color));
         }
 
         // 3. Optional inside border
         if style.border_width > 0.
             && let Some(border_color) = style.border_color
         {
-            let mut brush = resolve_color(self.theme, border_color);
-            if style.opacity < 1. {
-                brush = brush.multiply_alpha(style.opacity);
-            }
+            let brush = surface_color(border_color);
             let width =
                 plico_renderer::scene::snap_border_width(style.border_width, self.device_scale());
-            scene.draw_inside_border(
-                Affine::IDENTITY,
-                self.rect,
-                radii,
-                style.corner_smoothing,
-                width,
-                brush,
-            );
+            scene.draw_inside_border(Affine::IDENTITY, contour, width, brush);
         }
     }
 }
@@ -744,24 +813,13 @@ pub struct EventCx<'a> {
 }
 
 impl<'a> EventCx<'a> {
-    #[inline]
-    pub fn node_id(&self) -> NodeId {
-        self.node_id
-    }
-
-    #[inline]
-    pub fn rect(&self) -> Rect {
-        self.rect
-    }
-
-    #[inline]
-    pub fn focused(&self) -> bool {
-        self.focused
-    }
-
-    /// Timestamp sampled from the host clock for the current input.
-    pub fn now(&self) -> std::time::Duration {
-        self.now
+    plico::field_getters! {
+        (&self);
+        node_id: NodeId,
+        rect: Rect,
+        focused: bool,
+        /// Timestamp sampled from the host clock for the current input.
+        now: std::time::Duration,
     }
 
     /// Request keyboard focus for this widget.
@@ -833,7 +891,7 @@ pub trait Widget: Any {
 
     /// Style sampled by the retained host for opt-in style animation.
     #[doc(hidden)]
-    fn animated_box_style(&mut self) -> Option<&mut crate::BoxStyle> {
+    fn animated_box_style(&mut self) -> Option<&mut BoxStyle> {
         None
     }
 
@@ -1073,7 +1131,12 @@ pub trait Widget: Any {
 
     /// Replay the original press just before the first qualifying move.
     /// Handle that move to capture, or decline and receive Cancel.
-    fn observe_pointer_down(&mut self, _cx: &mut EventCx<'_>, _ev: &plico_renderer::PointerEvent) {}
+    fn observe_pointer_down(
+        &mut self,
+        _ev: &plico_renderer::PointerEvent,
+        _at: std::time::Duration,
+    ) {
+    }
 
     /// Synchronize any text or layout caches needed by the next event.
     fn prepare_for_event(&mut self, _text: &mut TextContext) -> DirtyFlags {
@@ -1081,10 +1144,17 @@ pub trait Widget: Any {
     }
 
     /// Measure and lay out this widget (and any children) within `constraints`.
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size;
+    /// Containers default to the same shared layout as built-in rows and
+    /// columns. Override [`Self::taffy_style`] to choose the layout.
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        cx.layout_children(self.taffy_style(), constraints)
+    }
 
     /// Emit 2D paint commands into Plico's backend-neutral [`Scene`].
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene);
+    /// The default paints children in declaration order without extra chrome.
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_children(scene);
+    }
 
     /// Invoke this widget from its native projection or accessibility action.
     fn activate(&mut self) -> EventResult {
@@ -1224,36 +1294,86 @@ pub trait Widget: Any {
     fn on_anim_frame(&mut self, _time: FrameTime) -> bool {
         false
     }
-
-    fn as_any(&self) -> &dyn Any;
-    fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-/// Implement `Widget::as_any` and `Widget::as_any_mut` boilerplate in one line.
+impl dyn Widget {
+    /// Upcast directly instead of adding two virtual methods per widget type.
+    pub fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    pub fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Existing external widgets can drop this invocation. Upcasting is automatic.
+#[deprecated(note = "remove impl_widget_any!() from the Widget implementation")]
 #[macro_export]
 macro_rules! impl_widget_any {
-    () => {
-        fn as_any(&self) -> &dyn ::std::any::Any {
-            self
-        }
-
-        fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any {
-            self
-        }
-    };
+    () => {};
 }
 
-/// Standard downcasts and fixed capabilities for built-in widgets.
+/// Fixed capabilities for built-in widgets.
 /// State-dependent methods stay explicit in the impl.
 macro_rules! capabilities {
     ($($name:ident = $value:literal),+ $(,)?) => {
-        $crate::impl_widget_any!();
+
         $(fn $name(&self) -> bool { $value })+
     };
 }
 pub(crate) use capabilities;
 
-/// Delegate a BoxStyle-backed widget's Taffy style and optional children layout.
+/// Reuse a retained child's widget operations in a composite widget. List
+/// the forwarded operations explicitly so e.g. delegation of painting never
+/// implicitly opts a wrapper into focus or pointer interaction.
+macro_rules! delegate_widget {
+    ($field:ident: $($method:ident),+ $(,)?) => {
+        $($crate::widget::delegate_widget!(@method $field $method);)+
+    };
+    (@method $field:ident taffy_style) => {
+        fn taffy_style(&self) -> taffy::Style {
+            self.$field.taffy_style()
+        }
+    };
+    (@method $field:ident layout) => {
+        fn layout(
+            &mut self,
+            cx: &mut $crate::LayoutCx<'_>,
+            constraints: $crate::BoxConstraints,
+        ) -> $crate::Size {
+            self.$field.layout(cx, constraints)
+        }
+    };
+    (@method $field:ident paint) => {
+        fn paint(&self, cx: &mut $crate::PaintCx<'_>, scene: &mut $crate::Scene) {
+            self.$field.paint(cx, scene)
+        }
+    };
+    (@method $field:ident interactive) => {
+        fn interactive(&self) -> bool {
+            self.$field.interactive()
+        }
+    };
+    (@method $field:ident focusable) => {
+        fn focusable(&self) -> bool {
+            self.$field.focusable()
+        }
+    };
+    (@method $field:ident clips_children) => {
+        fn clips_children(&self) -> bool {
+            self.$field.clips_children()
+        }
+    };
+    (@method $field:ident pointer_cursor) => {
+        fn pointer_cursor(&self) -> Option<$crate::CursorStyle> {
+            self.$field.pointer_cursor()
+        }
+    };
+}
+pub(crate) use delegate_widget;
+
+/// Delegate a BoxStyle-backed widget's Taffy style and optional box painting.
 macro_rules! impl_taffy_box_style {
     ($direction:ident) => {
         fn taffy_style(&self) -> ::taffy::Style {
@@ -1261,35 +1381,22 @@ macro_rules! impl_taffy_box_style {
                 .to_taffy_flex($crate::style::FlexDirection::$direction)
         }
     };
-    ($direction:ident, layout) => {
+    ($direction:ident, paint) => {
         $crate::widget::impl_taffy_box_style!($direction);
-
-        fn layout(
-            &mut self,
-            cx: &mut $crate::LayoutCx<'_>,
-            constraints: $crate::BoxConstraints,
-        ) -> $crate::Size {
-            cx.layout_children(self.taffy_style(), constraints)
-        }
+        $crate::widget::impl_paint_box!(style);
     };
 }
 
-/// Paint children in declaration order, optionally after drawing the widget's box.
-macro_rules! impl_paint_children {
-    () => {
+macro_rules! impl_paint_box {
+    ($($style:tt)+) => {
         fn paint(&self, cx: &mut $crate::PaintCx<'_>, scene: &mut $crate::Scene) {
-            cx.paint_children(scene);
-        }
-    };
-    ($style:ident) => {
-        fn paint(&self, cx: &mut $crate::PaintCx<'_>, scene: &mut $crate::Scene) {
-            cx.paint_box(scene, &self.$style);
+            cx.paint_box(scene, &self.$($style)+);
             cx.paint_children(scene);
         }
     };
 }
 
-pub(crate) use {impl_paint_children, impl_taffy_box_style};
+pub(crate) use {impl_paint_box, impl_taffy_box_style};
 
 /// Common WidgetSpec contract for builders with a stored optional key.
 /// Computed keys and keys delegated to child specs stay explicit.

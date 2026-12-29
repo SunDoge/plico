@@ -264,11 +264,10 @@ fn prepare<V: TreeView + 'static>(
             {
                 slot.clone()
             } else {
-                let texture = plico_wgpu_bevy::texture::create_2d(
+                let texture = plico_wgpu_bevy::texture::single_level(
                     device.wgpu_device(),
-                    Some("Plico Bevy UI"),
-                    plico_wgpu_bevy::texture::extent_2d(size),
-                    1,
+                    "Plico Bevy UI",
+                    size,
                     wgpu::TextureFormat::Rgba8Unorm,
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 );

@@ -3,69 +3,60 @@ use plico_renderer::TouchGeometry;
 
 #[test]
 fn touch_geometry_tracks_the_contact_across_frames_and_id_reuse() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
-        advertise(&handle);
-        handle.create_global::<SeatServer, WlSeat, _>(6, ());
-        handle.insert_client(server, Arc::new(())).unwrap();
-        let mut state = SeatServer::default();
-        let mut sent = false;
-        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
-            if !sent
-                && let (Some(surface), Some(touch)) =
-                    (state.toplevels.first(), state.touches.first())
-            {
-                touch.down(10, 10, surface, 4, 40., 20.);
-                touch.orientation(4, -15.);
-                touch.shape(4, 11.5, 6.);
-                touch.down(11, 11, surface, 5, 70., 20.);
-                touch.frame();
+    let (mut driver, worker) =
+        spawn_compositor(move |mut display, mut handle, server, shutdown| {
+            advertise(&handle);
+            handle.create_global::<SeatServer, WlSeat, _>(6, ());
+            handle.insert_client(server, Arc::new(())).unwrap();
+            let mut state = SeatServer::default();
+            let mut sent = false;
+            dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
+                if !sent
+                    && let (Some(surface), Some(touch)) =
+                        (state.toplevels.first(), state.touches.first())
+                {
+                    touch.down(10, 10, surface, 4, 40., 20.);
+                    touch.orientation(4, -15.);
+                    touch.shape(4, 11.5, 6.);
+                    touch.down(11, 11, surface, 5, 70., 20.);
+                    touch.frame();
 
-                touch.motion(12, 4, 41., 20.);
-                touch.shape(4, 12., 7.);
-                touch.frame();
+                    touch.motion(12, 4, 41., 20.);
+                    touch.shape(4, 12., 7.);
+                    touch.frame();
 
-                // No motion: the contact still gets a single geometry update.
-                touch.orientation(4, 25.);
-                touch.shape(4, 14., 8.);
-                touch.frame();
+                    // No motion: the contact still gets a single geometry update.
+                    touch.orientation(4, 25.);
+                    touch.shape(4, 14., 8.);
+                    touch.frame();
 
-                // Another finger is still down, so up and reuse stay in one frame.
-                touch.up(13, 13, 4);
-                touch.down(14, 14, surface, 4, 43., 20.);
-                touch.orientation(4, 0.);
-                touch.frame();
-                touch.cancel();
-                sent = true;
-            }
+                    // Another finger is still down, so up and reuse stay in one frame.
+                    touch.up(13, 13, 4);
+                    touch.down(14, 14, surface, 4, 43., 20.);
+                    touch.orientation(4, 0.);
+                    touch.frame();
+                    touch.cancel();
+                    sent = true;
+                }
+            });
         });
-    });
     let key = open_test_window(&mut driver);
-    let deadline = Instant::now() + Duration::from_secs(2);
     let mut seen = Vec::new();
-    while seen.len() < 8 {
-        driver.dispatch(Some(Duration::from_millis(10))).unwrap();
-        seen.extend(
-            driver
-                .events(key)
-                .unwrap()
-                .0
-                .drain(..)
-                .filter_map(|packet| {
-                    if let UiEvent::Pointer(event) = packet.event {
-                        Some((
-                            event.phase,
-                            event.properties.id.lo,
-                            event.position.x,
-                            event.properties.touch_geometry,
-                        ))
-                    } else {
-                        None
-                    }
-                }),
-        );
-        assert!(Instant::now() < deadline, "missing touch events: {seen:?}");
-    }
+    driver.wait_until("touch events", |driver| {
+        seen.extend(driver.drain_events(key).filter_map(|packet| {
+            if let UiEvent::Pointer(event) = packet.event {
+                Some((
+                    event.phase,
+                    event.properties.id.lo,
+                    event.position.x,
+                    event.properties.touch_geometry,
+                ))
+            } else {
+                None
+            }
+        }));
+        seen.len() >= 8
+    });
     let geometry = |diameters, orientation| TouchGeometry {
         diameters,
         orientation,
@@ -87,6 +78,5 @@ fn touch_geometry_tracks_the_contact_across_frames_and_id_reuse() {
     );
     assert!(seen[6..].contains(&(Cancel, 4, 43., reused)));
     assert!(seen[6..].contains(&(Cancel, 5, 70., empty)));
-    drop(stop);
-    worker.join().unwrap();
+    worker.finish();
 }

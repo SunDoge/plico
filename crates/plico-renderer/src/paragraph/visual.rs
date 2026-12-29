@@ -14,6 +14,23 @@ pub struct VisualCaret {
     pub upstream: bool,
 }
 
+impl VisualCaret {
+    /// Pair a byte index with a measured bidi or wrapping affinity.
+    pub const fn new(byte: usize, upstream: bool) -> Self {
+        Self { byte, upstream }
+    }
+
+    /// Trailing edge of the preceding grapheme.
+    pub const fn upstream(byte: usize) -> Self {
+        Self::new(byte, true)
+    }
+
+    /// Leading edge of the following grapheme.
+    pub const fn downstream(byte: usize) -> Self {
+        Self::new(byte, false)
+    }
+}
+
 #[derive(Clone)]
 struct Cell {
     bytes: Range<usize>,
@@ -24,14 +41,14 @@ struct Cell {
 impl Cell {
     fn edge(&self, right: bool) -> VisualCaret {
         let upstream = right != self.rtl;
-        VisualCaret {
-            byte: if upstream {
+        VisualCaret::new(
+            if upstream {
                 self.bytes.end
             } else {
                 self.bytes.start
             },
             upstream,
-        }
+        )
     }
 }
 
@@ -225,10 +242,7 @@ impl VisualCarets {
         let next_start = last.iter().map(|c| c.bytes.start).min()?;
         if previous_end < next_start {
             let forward = adjacent > line;
-            let edge = VisualCaret {
-                byte: if forward { next_start } else { previous_end },
-                upstream: !forward,
-            };
+            let edge = VisualCaret::new(if forward { next_start } else { previous_end }, !forward);
             return Some((edge, previous_end..next_start));
         }
         Some((edge, next_start..next_start))
@@ -254,14 +268,8 @@ pub fn move_visual_selection(
         };
         (ranges, [false; 2])
     });
-    let head = VisualCaret {
-        byte: head,
-        upstream: affinity[0],
-    };
-    let anchor = VisualCaret {
-        byte: anchor,
-        upstream: affinity[1],
-    };
+    let head = VisualCaret::new(head, affinity[0]);
+    let anchor = VisualCaret::new(anchor, affinity[1]);
     let next = if !extend && !ranges.is_empty() {
         let head_rect = rect(head);
         let anchor_rect = rect(anchor);
@@ -358,14 +366,8 @@ mod tests {
     fn native_carets_retain_distinct_edges_at_one_bidi_offset() {
         let p = ParagraphLayout::Native(Rc::new(Native));
         let map = VisualCarets::new(&p, "aאב");
-        let left = VisualCaret {
-            byte: 1,
-            upstream: true,
-        };
-        let right = VisualCaret {
-            byte: 1,
-            upstream: false,
-        };
+        let left = VisualCaret::upstream(1);
+        let right = VisualCaret::downstream(1);
         assert_eq!(map.caret_rect(left).unwrap()[0], 10.);
         assert_eq!(map.caret_rect(right).unwrap()[0], 30.);
         let (next, r) = map.step(left, true).unwrap();

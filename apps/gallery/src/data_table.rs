@@ -20,11 +20,12 @@ impl Status {
         }
     }
     fn label(self, l: &dyn plico::Localizer) -> std::borrow::Cow<'_, str> {
-        match self {
-            Self::Active => l.text("table-active", "Active"),
-            Self::Review => l.text("table-review", "Review"),
-            Self::Paused => l.text("table-paused", "Paused"),
-        }
+        let key = match self {
+            Self::Active => "table-active",
+            Self::Review => "table-review",
+            Self::Paused => "table-paused",
+        };
+        l.text(key, self.name())
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -35,49 +36,29 @@ pub struct Project {
     pub status: Status,
     pub score: u16,
 }
+const fn project(
+    id: &'static str,
+    name: &'static str,
+    owner: &'static str,
+    status: Status,
+    score: u16,
+) -> Project {
+    Project {
+        id,
+        name,
+        owner,
+        status,
+        score,
+    }
+}
+
 pub const PROJECTS: [Project; 6] = [
-    Project {
-        id: "router",
-        name: "Router",
-        owner: "Mina",
-        status: Status::Active,
-        score: 98,
-    },
-    Project {
-        id: "cache",
-        name: "Resource cache",
-        owner: "Arun",
-        status: Status::Review,
-        score: 94,
-    },
-    Project {
-        id: "table",
-        name: "Data table",
-        owner: "Iris",
-        status: Status::Active,
-        score: 91,
-    },
-    Project {
-        id: "virtual",
-        name: "Virtual lists",
-        owner: "Noah",
-        status: Status::Active,
-        score: 88,
-    },
-    Project {
-        id: "a11y",
-        name: "Accessibility",
-        owner: "Mina",
-        status: Status::Review,
-        score: 84,
-    },
-    Project {
-        id: "editor",
-        name: "Editor widget",
-        owner: "Arun",
-        status: Status::Paused,
-        score: 76,
-    },
+    project("router", "Router", "Mina", Status::Active, 98),
+    project("cache", "Resource cache", "Arun", Status::Review, 94),
+    project("table", "Data table", "Iris", Status::Active, 91),
+    project("virtual", "Virtual lists", "Noah", Status::Active, 88),
+    project("a11y", "Accessibility", "Mina", Status::Review, 84),
+    project("editor", "Editor widget", "Arun", Status::Paused, 76),
 ];
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sort {
@@ -87,24 +68,17 @@ pub enum Sort {
     Status,
     Score,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct TableState {
     pub query: String,
+    #[initial(Sort::Score)]
     pub sort: Sort,
+    #[initial(true)]
     pub descending: bool,
     pub selected: BTreeSet<String>,
 }
-impl Default for TableState {
-    fn default() -> Self {
-        Self {
-            query: String::new(),
-            sort: Sort::Score,
-            descending: true,
-            selected: BTreeSet::new(),
-        }
-    }
-}
+
 impl TableState {
     pub fn sort_by(&mut self, column: Sort) {
         if self.sort == column {

@@ -158,35 +158,31 @@ impl PreparedCache {
 
 #[cfg(test)]
 mod tests {
-    use crate::Renderer;
-    use crate::render_fixture::render_against;
+    use crate::{
+        Renderer,
+        render_fixture::{RenderFixture, SceneFixture},
+    };
     use kurbo::{Affine, Rect};
     use plico_renderer::Scene;
 
     #[plico_test::gpu]
     fn retained_filtered_layer_does_not_expand_unrelated_damage() {
-        use plico_renderer::filter::{BlurEdge, GaussianBlur};
+        use plico_renderer::filter::GaussianBlur;
 
         let (mut renderer, mut oracle) = Renderer::test_pair();
         let size = [140, 96];
         let bg = [0.14, 0.12, 0.1, 1.];
         let clip = Rect::new(8., 8., 32., 32.);
         let mut body = Scene::new();
-        body.push_layer(
-            peniko::Compose::SrcOver,
-            1.,
-            Affine::IDENTITY,
+        body.push_clipped_layer(
+            plico_renderer::Layer::new(1.).blur(GaussianBlur::new(2.)),
             &clip,
-            Some(GaussianBlur {
-                sigma: 2.,
-                edge: BlurEdge::Transparent,
-            }),
         );
         body.fill_shape(peniko::Color::WHITE, &clip.inset(-4.));
         body.pop_layer();
         let frame = |x| {
             let mut scene = Scene::new();
-            scene.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
+            scene.push_clipped_layer(0.7, &clip);
             scene.append_cached_scene(body.clone(), Affine::IDENTITY);
             scene.pop_layer();
             scene.fill_transformed(
@@ -198,8 +194,8 @@ mod tests {
         };
         for x in [84., 98., 112.] {
             let scene = frame(x);
-            let actual = renderer.render_scene(&scene, size, bg, true).unwrap();
-            let expected = render_against(&mut oracle, &scene.flattened(), size, bg);
+            let actual = renderer.read_scene(&scene, size, bg, true);
+            let expected = oracle.render_against(&scene.flattened(), size, bg);
             assert_eq!(actual, expected);
             if x > 84. {
                 let coverage = renderer.scene_damage.damage_rects();
@@ -218,20 +214,14 @@ mod tests {
         let body = |color, x| {
             let mut scene = Scene::new();
             for offset in [0., 4.] {
-                scene.fill_shape(color, &Rect::new(x + offset, 6., x + offset + 34., 40.));
+                scene.fill_rect(color, [x + offset, 6., x + offset + 34., 40.]);
             }
             scene
         };
         let frame = |children: [&Scene; 2], alpha| {
             let mut root = Scene::new();
             for child in children {
-                root.push_layer(
-                    peniko::Compose::SrcOver,
-                    alpha,
-                    Affine::IDENTITY,
-                    &clip,
-                    None,
-                );
+                root.push_clipped_layer(alpha, &clip);
                 root.append_cached_scene(child.clone(), Affine::IDENTITY);
                 root.pop_layer();
             }
@@ -258,9 +248,9 @@ mod tests {
         assert_eq!(renderer.prepared_cache.seen.len(), 3);
 
         let render = |renderer: &mut Renderer, oracle: &mut Renderer, scene: &Scene, damage| {
-            let actual = renderer.render_scene(scene, size, bg, damage).unwrap();
+            let actual = renderer.read_scene(scene, size, bg, damage);
             oracle.trim_raster_cache();
-            let expected = render_against(oracle, &scene.flattened(), size, bg);
+            let expected = oracle.render_against(&scene.flattened(), size, bg);
             assert_eq!(actual, expected);
             actual
         };
@@ -282,7 +272,7 @@ mod tests {
 
         let mut edited = red.clone();
         edited.commands.clear();
-        edited.append_scene(body(peniko::Color::WHITE, 4.), Affine::IDENTITY);
+        edited.append(body(peniko::Color::WHITE, 4.));
         let mut rejected = frame([&blue, &edited], 0.5);
         rejected.push_clip(&clip);
         assert!(renderer.prepare_scene(&rejected, size).is_err());

@@ -1,5 +1,4 @@
-use crate::render_fixture::render_full;
-use crate::{Draw, Renderer, image::CoverageTint};
+use crate::{Draw, Renderer, image::CoverageTint, render_fixture::RenderFixture};
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Brush, Color, Gradient};
 use plico_renderer::Scene;
@@ -36,8 +35,8 @@ fn verify_path_tiles(gradient: bool) {
     {
         let mut cards = Scene::new();
         cards.append_cached_scene(sources[version].clone(), Affine::translate((24., y + 24.)));
-        let actual = render_full(&mut renderer, &cards, size);
-        let expected = render_full(&mut separate, &cards, size);
+        let actual = renderer.render_full(&cards, size);
+        let expected = separate.render_full(&cards, size);
         assert!(actual == expected, "frame {step}");
         assert_eq!(
             renderer.batch_stats().layer_color_passes,
@@ -83,11 +82,10 @@ fn path_cards(red: u8, gradient: bool) -> Scene {
         let clip = Rect::new(x, 0., x + 32., 32.);
         scene.push_clipped_layer(0.75, &clip);
         scene.fill_shape(Color::WHITE, &clip.to_rounded_rect(3.));
-        scene.stroke(
+        scene.stroke_transformed(
             &Stroke::new(2.).with_dashes(0.5, [4., 3.]),
             Affine::translate((x + 5., 5.)),
             &brush,
-            None,
             &curve,
         );
         scene.pop_layer();

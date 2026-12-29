@@ -1,23 +1,15 @@
-#![cfg(all(feature = "system-text", target_os = "linux"))]
+#![cfg(native_text)]
 
-use crate::image_fixture::pixel_at;
-use crate::render_fixture::{
-    assert_pixels_within, assert_replay, backdrop_comparison, render_against, render_full,
-    render_incremental, render_on_white, renderer_pair,
-};
+use crate::prelude::*;
+use crate::render_fixture::{backdrop_comparison, white_if};
 
-use crate::target_fixture::color_target;
+use plico_wgpu::texture::color_target;
 
-use crate::scene_fixture::{
-    backdrop_copy, clip_rect, fill_rect, fill_rgb, fill_rgba, fixed_liquid_glass, shader_scene,
-};
-use kurbo::{Affine, Rect};
+use crate::scene_fixture::{backdrop_copy, fixed_liquid_glass, shader_scene};
 use peniko::{Color, Gradient};
 use plico::{ShaderAsset, VirtualClock};
-use plico_renderer::testing::draw_frame;
-use plico_renderer::{FrameSource, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+use plico_renderer::{FrameSource, ShaderEffectId, ShaderEffectSource, testing::draw_frame};
 use plico_tree::prelude::*;
-use plico_wgpu::Renderer;
 use std::time::Duration;
 fn fixed_glass_values() -> [f32; 20] {
     let mut values = [0.; 20];
@@ -41,28 +33,22 @@ fn plico_effect(_uv:vec2f)->vec4f {
 }
 "#,
 );
+#[derive(plico::Defaults)]
 struct Demo {
     paused: bool,
+    #[initial(0.25)]
     green: f32,
     invalid: bool,
+    #[initial(true)]
     present: bool,
     shows: usize,
 }
-impl Default for Demo {
-    fn default() -> Self {
-        Self {
-            paused: false,
-            green: 0.25,
-            invalid: false,
-            present: true,
-            shows: 0,
-        }
-    }
-}
+
 impl TreeView for Demo {
     fn theme(&self) -> Theme {
         Theme::light()
     }
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.shows += 1;
         if self.present {
@@ -77,18 +63,12 @@ struct Uniforms { header: vec4f, enabled: u32 };
 }
 @fragment fn fs_main() -> @location(0) vec4f { return vec4f(f32(u.enabled), 0., 1., 1.); }
 "#,
-                )
-                .with_source_path("effects/invalid-uniform.wgsl")
+                ).with_source_path("effects/invalid-uniform.wgsl")
             } else {
                 &EFFECT
             };
             column().show(ui, |ui| {
-                let _ = shader(asset)
-                    .size(32., 32.)
-                    .values(&[self.green])
-                    .animated(true)
-                    .paused(self.paused)
-                    .show(ui);
+                let _ = shader(asset).square(32.).values(&[self.green]).animated(true).paused(self.paused).show(ui);
             });
         }
     }
@@ -110,9 +90,7 @@ fn render(
         );
     }
     let size = (64. * scale) as u32;
-    let pixels = renderer
-        .render_scene(&scene, [size, size], source.base_color().components, true)
-        .unwrap();
+    let pixels = renderer.read_scene(&scene, [size, size], source.base_color().components, true);
     let point = (8. * scale) as u32;
     pixel_at(&pixels, size, point, point)
 }
@@ -171,41 +149,24 @@ fn public_effect_api_uses_virtual_time_pause_values_and_last_valid_source(mut re
     );
 }
 
-fn effect_scene(
-    text: &mut TextContext,
-    source: ShaderEffectSource,
-    id: ShaderEffectId,
-    values: &[f32],
-) -> Scene {
-    shader_scene(text, id, source, [16., 16.], 1., 0., values)
+fn effect_scene(source: ShaderEffectSource, id: ShaderEffectId, values: &[f32]) -> Scene {
+    shader_scene(id, source, [16., 16.], 1., 0., values)
 }
 #[plico_test::gpu]
 fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outputs() {
-    let source = ShaderEffectSource::new(
-        "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,0.5);}",
-    )
-    .unwrap();
+    let source = crate::render_fixture::effect_shader("return vec4f(plico.values[0].x,0.,0.,0.5);");
     let id = ShaderEffectId::new();
-    let mut text = TextContext::new();
+
     let mut scene = Scene::new();
+    scene.append(effect_scene(source.clone(), id, &[0.5]));
     scene.append_scene(
-        effect_scene(&mut text, source.clone(), id, &[0.5]),
-        kurbo::Affine::IDENTITY,
+        effect_scene(source, id, &[0.25]),
+        Affine::translate((16., 0.)),
     );
-    scene.append_scene(
-        effect_scene(&mut text, source, id, &[0.25]),
-        kurbo::Affine::translate((16., 0.)),
-    );
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_incremental(&mut renderer, &scene, [32, 16]);
-    assert_eq!(
-        &pixels[(8 * 32 + 8) * 4..(8 * 32 + 8) * 4 + 4],
-        [128, 0, 0, 128]
-    );
-    assert_eq!(
-        &pixels[(8 * 32 + 24) * 4..(8 * 32 + 24) * 4 + 4],
-        [64, 0, 0, 128]
-    );
+    let mut renderer = crate::render_fixture::fresh_renderer();
+    let pixels = renderer.render_incremental(&scene, [32, 16]);
+    assert_eq!(pixel_at(&pixels, 32, 8, 8), [128, 0, 0, 128]);
+    assert_eq!(pixel_at(&pixels, 32, 24, 8), [64, 0, 0, 128]);
     assert_eq!(renderer.effect_cache_stats(), (2, 2 * 16 * 16 * 4, 1));
 }
 #[plico_test::gpu]
@@ -222,22 +183,16 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
     "#,
     )
     .unwrap();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let mut text = TextContext::new();
+    let mut renderer = crate::render_fixture::fresh_renderer();
+
     let id = ShaderEffectId::new();
-    let scene = effect_scene(&mut text, invalid, id, &[]);
+    let scene = effect_scene(invalid, id, &[]);
     assert!(matches!(
         renderer.render_scene(&scene, [16, 16], [0.; 4], true),
         Err(plico_wgpu::Error::Shader { .. })
     ));
-    let source =
-        ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
-            .unwrap();
-    let pixels = render_incremental(
-        &mut renderer,
-        &effect_scene(&mut text, source, id, &[]),
-        [16, 16],
-    );
+    let source = crate::render_fixture::effect_shader("return vec4f(0.,1.,0.,1.);");
+    let pixels = renderer.render_incremental(&effect_scene(source, id, &[]), [16, 16]);
     assert_eq!(&pixels[..4], [0, 255, 0, 255]);
     assert!(matches!(
         renderer.render_scene(&scene, [16, 16], [0.; 4], true),
@@ -248,34 +203,25 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
 #[plico_test::gpu]
 fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     use kurbo::Circle;
-    let source =
-        ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}")
-            .unwrap();
-    let mut text = TextContext::new();
-    let child = effect_scene(&mut text, source, ShaderEffectId::new(), &[]);
+    let source = crate::render_fixture::effect_shader("return vec4f(0.,0.,1.,1.);");
+
+    let child = effect_scene(source, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.5, &Circle::new((12., 12.), 8.));
     scene.append_scene(child, Affine::translate((4., 4.)));
     scene.pop_layer();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_on_white(&mut renderer, &scene, [32, 32], true);
+    let mut renderer = crate::render_fixture::fresh_renderer();
+    let pixels = renderer.render_on_white(&scene, [32, 32], true);
     let pixel = |x, y| pixel_at(&pixels, 32, x, y);
-    assert!(
-        pixel(12, 12)
-            .iter()
-            .zip([128_u8, 128, 255, 255])
-            .all(|(a, b)| a.abs_diff(b) <= 1)
-    );
+    assert_pixels!(pixel(12, 12), [128_u8, 128, 255, 255], 1);
     assert_eq!(pixel(4, 4), [255, 255, 255, 255]);
 }
 
 #[plico_test::gpu]
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
-    let source =
-        ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
-            .unwrap();
-    let mut text = TextContext::new();
-    let effect = effect_scene(&mut text, source, ShaderEffectId::new(), &[]);
+    let source = crate::render_fixture::effect_shader("return vec4f(0.,1.,0.,1.);");
+
+    let effect = effect_scene(source, ShaderEffectId::new(), &[]);
     let (mut partial, mut full) = renderer_pair();
     for step in 0..6 {
         let mut scene = Scene::new();
@@ -285,8 +231,8 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
                 Affine::translate((if step == 4 { 4. } else { 0. }, 0.)),
             );
         }
-        fill_rgb(&mut scene, [step * 30, 0, 0], [48., 0., 64., 16.]);
-        assert_replay(&mut partial, &mut full, &scene, [64, 16], step);
+        scene.fill_rgb([step * 30, 0, 0], [48., 0., 64., 16.]);
+        partial.assert_replay(&mut full, &scene, [64, 16], [0.; 4], step);
         assert_eq!(
             partial.effect_cache_stats().0,
             usize::from(step != 3 && step != 5)
@@ -303,11 +249,8 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
 fn frame_preflight_skips_resources_and_shader_failure_recovers(mut renderer: Renderer) {
     use plico_wgpu::Error;
     let mut good = Scene::new();
-    good.fill_shape(
-        Color::from_rgba8(255, 0, 0, 255),
-        &kurbo::Rect::new(0., 0., 16., 16.),
-    );
-    let baseline = render_incremental(&mut renderer, &good, [16, 16]);
+    good.fill_rgba([255, 0, 0, 255], [0., 0., 16., 16.]);
+    let baseline = renderer.render_incremental(&good, [16, 16]);
     let invalid = ShaderEffectSource::new_module(
         r#"
         struct VertexOutput { @builtin(position) position: vec4f, @location(0) uv: vec2f };
@@ -319,9 +262,9 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers(mut renderer: Ren
     "#,
     )
     .unwrap();
-    let mut text = TextContext::new();
+
     let id = ShaderEffectId::new();
-    let bad = effect_scene(&mut text, invalid, id, &[]);
+    let bad = effect_scene(invalid, id, &[]);
     let prepared = renderer.scene_prepare_stats();
     assert!(matches!(
         renderer.prepare_scene(&bad, [0, 16]),
@@ -350,22 +293,16 @@ fn frame_preflight_skips_resources_and_shader_failure_recovers(mut renderer: Ren
             (0, 0, 0),
             "invalid frame allocated effects"
         );
-        let restored = render_incremental(&mut renderer, &good, [16, 16]);
+        let restored = renderer.render_incremental(&good, [16, 16]);
         assert_eq!(restored, baseline);
     }
     assert!(matches!(
         renderer.render_scene(&bad, [16, 16], [0.; 4], true),
         Err(Error::Shader { .. })
     ));
-    assert_eq!(render_incremental(&mut renderer, &good, [16, 16]), baseline);
-    let fixed =
-        ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
-            .unwrap();
-    let result = render_incremental(
-        &mut renderer,
-        &effect_scene(&mut text, fixed, id, &[]),
-        [16, 16],
-    );
+    assert_eq!(renderer.render_incremental(&good, [16, 16]), baseline);
+    let fixed = crate::render_fixture::effect_shader("return vec4f(0.,1.,0.,1.);");
+    let result = renderer.render_incremental(&effect_scene(fixed, id, &[]), [16, 16]);
     assert!(
         result
             .as_chunks::<4>()
@@ -398,18 +335,12 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
         fn theme(&self) -> Theme {
             Theme::light()
         }
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().show(ui, |ui| {
-                let builder = shader(&MODULE)
-                    .size(32., 32.)
-                    .param("progress", 0.1)
-                    .param("progress", self.progress)
+                let builder = shader(&MODULE).square(32.).param("progress", 0.1).param("progress", self.progress)
                     .param("alpha", 1.0);
-                let builder = if self.raw {
-                    builder.values(&[1.])
-                } else {
-                    builder
-                };
+                let builder = if self.raw { builder.values(&[1.]) } else { builder };
                 let builder = if self.bad {
                     builder.param("color", [0.25, 0.5])
                 } else {
@@ -424,14 +355,14 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
         progress: 0.5,
         raw: false,
     });
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut renderer = crate::render_fixture::fresh_renderer();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
     let mut draw = |source: &mut TreeSource<Named>| {
         let mut scene = Scene::new();
         draw_frame(source, &mut scene, &mut text, (64, 64), 1.);
-        let rgba = render_incremental(&mut renderer, &scene, [64, 64]);
-        <[u8; 4]>::try_from(&rgba[(8 * 64 + 8) * 4..(8 * 64 + 8) * 4 + 4]).unwrap()
+        let rgba = renderer.render_incremental(&scene, [64, 64]);
+        pixel_at(&rgba, 64, 8, 8)
     };
     assert_eq!(draw(&mut source), [32, 64, 96, 255]);
     source.update(|s| {
@@ -470,64 +401,57 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws(
     mut renderer: Renderer,
 ) {
-    let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (0., 16.)).with_stops([
         Color::from_rgba8(255, 0, 0, 255),
         Color::from_rgba8(0, 0, 255, 255),
     ]);
-    fill_rect(&mut base, &gradient, [0., 0., 16., 16.]);
+    base.fill_rect(&gradient, [0., 0., 16., 16.]);
     let mut expected = base.clone();
     let source = backdrop_copy();
     let mut actual = base;
-    actual.append_scene(
-        effect_scene(&mut text, source, ShaderEffectId::new(), &[]),
-        Affine::IDENTITY,
-    );
+    actual.append(effect_scene(source, ShaderEffectId::new(), &[]));
     for scene in [&mut actual, &mut expected] {
-        fill_rgba(scene, [0, 255, 0, 255], [0., 0., 4., 4.]);
+        scene.fill_rgba([0, 255, 0, 255], [0., 0., 4., 4.]);
     }
-    let actual = render_full(&mut renderer, &actual, [16, 16]);
-    let expected = render_full(&mut renderer, &expected, [16, 16]);
-    assert_pixels_within(&actual, &expected, 1, format_args!("full backdrop copy"));
+    let actual = renderer.render_full(&actual, [16, 16]);
+    let expected = renderer.render_full(&expected, [16, 16]);
+    assert_pixels!(actual, expected, 1, "full backdrop copy");
 }
 
 #[plico_test::gpu]
 fn backdrop_subregion_uses_local_coordinates(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let mut base = Scene::new();
     let gradient = Gradient::new_linear((0., 0.), (64., 48.)).with_stops([
         Color::from_rgba8(240, 30, 40, 255),
         Color::from_rgba8(20, 60, 230, 255),
     ]);
-    fill_rect(&mut base, &gradient, [0., 0., 64., 48.]);
-    let expected = render_full(&mut renderer, &base, [64, 48]);
+    base.fill_rect(&gradient, [0., 0., 64., 48.]);
+    let expected = renderer.render_full(&base, [64, 48]);
     let source = backdrop_copy();
     base.append_scene(
-        effect_scene(&mut text, source, ShaderEffectId::new(), &[]),
+        effect_scene(source, ShaderEffectId::new(), &[]),
         Affine::translate((23., 11.)),
     );
-    let actual = render_full(&mut renderer, &base, [64, 48]);
-    assert_pixels_within(&actual, &expected, 1, format_args!("translated backdrop"));
+    let actual = renderer.render_full(&base, [64, 48]);
+    assert_pixels!(actual, expected, 1, "translated backdrop");
 }
 
 #[plico_test::gpu]
 fn builtin_liquid_glass_renders_a_local_pane(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let mut scene = Scene::new();
-    fill_rgba(&mut scene, [30, 90, 140, 255], [0., 0., 64., 48.]);
+    scene.fill_rgba([30, 90, 140, 255], [0., 0., 64., 48.]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     scene.append_scene(
         effect_scene(
-            &mut text,
             source,
             ShaderEffectId::new(),
             &[6., 0.78, 0.48, 0., 2., 1.24, 1., 0., 0.975, 0.988, 1., 0.],
         ),
         Affine::translate((23., 11.)),
     );
-    let pixels = render_full(&mut renderer, &scene, [64, 48]);
+    let pixels = renderer.render_full(&scene, [64, 48]);
     assert_eq!(&pixels[..4], &[30, 90, 140, 255]);
     let center = (19 * 64 + 31) * 4;
     assert!(pixels[center] > 30 && pixels[center + 1] > 90 && pixels[center + 2] > 140);
@@ -535,9 +459,9 @@ fn builtin_liquid_glass_renders_a_local_pane(mut renderer: Renderer) {
 }
 
 #[plico_test::gpu]
-fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
+fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale(mut renderer: Renderer) {
     struct Pane {
-        material: Option<plico::LiquidGlass>,
+        material: Option<LiquidGlass>,
         radius: f32,
         smoothing: f32,
     }
@@ -550,25 +474,15 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
             }
         }
 
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().show(ui, |ui| {
                 column().absolute(16., 12.2).size(120., 37.).show(ui, |ui| {
                     if let Some(material) = self.material {
-                        plico_tree::widgets::glass_surface(
-                            ui,
-                            material,
-                            self.radius,
-                            self.smoothing,
-                        )
-                        .unwrap();
+                        glass_surface(ui, material, self.radius, self.smoothing).unwrap();
                     } else {
-                        box_()
-                            .absolute(0., 0.)
-                            .size_full()
-                            .radius(self.radius)
-                            .corner_smoothing(self.smoothing)
-                            .background(plico_tree::prelude::Color::Literal(0xffffff))
-                            .show(ui);
+                        box_().absolute_fill().radius(self.radius).corner_smoothing(self.smoothing)
+                            .background(plico_tree::prelude::Color::Literal(0xffffff)).show(ui);
                     }
                 });
             });
@@ -578,7 +492,6 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     let scale = 1.25;
     let viewport = (160, 64);
     let output = [200, 80];
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut draw = |material, radius, smoothing, with_backdrop| {
         let mut source = TreeSource::new(Pane {
@@ -595,18 +508,18 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
                 Color::from_rgb8(13, 40, 215),
                 Color::from_rgb8(245, 190, 30),
             ]);
-            fill_rect(&mut scene, &gradient, [0., 0., 200., 80.]);
+            scene.fill_rect(&gradient, [0., 0., 200., 80.]);
         }
-        scene.append_scene(pane, Affine::IDENTITY);
-        render_against(&mut renderer, &scene, output, [0., 0., 0., 1.])
+        scene.append(pane);
+        renderer.render_against(&scene, output, [0., 0., 0., 1.])
     };
-    let opaque = plico::LiquidGlass {
+    let opaque = LiquidGlass {
         style: plico::GlassStyle::Regular,
         tint: plico_tree::prelude::Color::Literal(0xffffff),
         tint_opacity: 1.,
         refraction: 0.,
         rim: 0.,
-        ..plico::LiquidGlass::default()
+        ..LiquidGlass::default()
     };
     let glass = draw(Some(opaque), 18.5, 1., false);
     let solid = draw(None, 18.5, 1., false);
@@ -634,7 +547,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
 
     // A 0.01 logical pixel radius step must not flash when the corners meet,
     // including on refracted pixels and the rim over a colored backdrop.
-    for (material, with_backdrop) in [(opaque, false), (plico::LiquidGlass::default(), true)] {
+    for (material, with_backdrop) in [(opaque, false), (LiquidGlass::default(), true)] {
         let capsule = draw(Some(material), 18.5, 1., with_backdrop);
         for smoothing in [0., 1.] {
             let before = draw(Some(material), 18.49, smoothing, with_backdrop);
@@ -662,13 +575,12 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
         }
     "#;
     let source = ShaderEffectSource::with_backdrop(&format!("{helpers}{probe}"), true).unwrap();
-    let mut text = TextContext::new();
-    let mut paint = plico_renderer::widget::PaintContext::new(200., 80., 1., &mut text);
-    paint.draw_shader_effect(ShaderEffectId::new(), source, 0., [].into());
+
+    let effect = crate::render_fixture::static_effect(source, [200., 80.]);
     let mut scene = Scene::new();
-    scene.append_scene(paint.finish(), Affine::IDENTITY);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [200, 80]);
+    scene.append(Scene::from(effect));
+    let mut renderer = crate::render_fixture::fresh_renderer();
+    let pixels = renderer.render_full(&scene, [200, 80]);
 
     // The same signed distance and coverage from engine.ts (48d2260), run
     // in WebGL2 at 125%. Compare linear coverage via the WGPU alpha channel.
@@ -686,34 +598,26 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
 #[plico_test::gpu]
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     let source = fixed_liquid_glass();
-    let mut text = TextContext::new();
+
     let mut scene = Scene::new();
     for x in 0..320 {
-        scene.fill_shape(
+        scene.fill_rect(
             if x % 8 < 4 {
                 Color::from_rgb8(255, 80, 20)
             } else {
                 Color::from_rgb8(20, 120, 255)
             },
-            &Rect::new(f64::from(x), 0., f64::from(x + 1), 220.),
+            [f64::from(x), 0., f64::from(x + 1), 220.],
         );
     }
     let values = fixed_glass_values();
-    let pane = shader_scene(
-        &mut text,
-        ShaderEffectId::new(),
-        source,
-        [300., 200.],
-        1.,
-        0.,
-        &values,
-    );
+    let pane = shader_scene(ShaderEffectId::new(), source, [300., 200.], 1., 0., &values);
     scene.append_scene(pane, Affine::translate((10., 10.)));
 
     let (mut fast, mut generic) = renderer_pair();
-    generic.force_generic_backdrop(true);
-    let fast_pixels = render_full(&mut fast, &scene, [320, 220]);
-    let generic_pixels = render_full(&mut generic, &scene, [320, 220]);
+    generic.override_paths(|o| o.generic_backdrop = true);
+    let fast_pixels = fast.render_full(&scene, [320, 220]);
+    let generic_pixels = generic.render_full(&scene, [320, 220]);
     assert!(
         fast_pixels
             .as_chunks::<4>()
@@ -733,15 +637,15 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     assert_eq!(generic.batch_stats().backdrop_mip_passes, 4);
     let first = fast.layer_pool_stats();
     assert_eq!(first.backdrop_entries, 4);
-    render_full(&mut fast, &scene, [320, 220]);
+    fast.render_full(&scene, [320, 220]);
     let reused = fast.layer_pool_stats();
     assert_eq!(reused.backdrop_allocations, first.backdrop_allocations);
     assert!(reused.backdrop_reuses > first.backdrop_reuses);
 
     let mut plain = Scene::new();
-    fill_rgb(&mut plain, [12, 18, 24], [0., 0., 320., 220.]);
-    render_full(&mut fast, &plain, [320, 220]);
-    render_full(&mut fast, &scene, [320, 220]);
+    plain.fill_rgb([12, 18, 24], [0., 0., 320., 220.]);
+    fast.render_full(&plain, [320, 220]);
+    fast.render_full(&scene, [320, 220]);
     let after_gap = fast.layer_pool_stats();
     assert_eq!(after_gap.backdrop_allocations, first.backdrop_allocations);
     assert!(after_gap.backdrop_reuses > reused.backdrop_reuses);
@@ -760,22 +664,8 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
             scene.fill_shape(color, &rect);
         };
         fill(Rect::new(0., 0., 192., 160.), Color::from_rgb8(20, 90, 110));
-        fill(
-            Rect::new(24., 25., 43., 45.),
-            if frame >= 3 {
-                Color::WHITE
-            } else {
-                Color::BLACK
-            },
-        );
-        fill(
-            Rect::new(170., 121., 182., 131.),
-            if frame >= 1 {
-                Color::BLACK
-            } else {
-                Color::WHITE
-            },
-        );
+        fill(Rect::new(24., 25., 43., 45.), white_if(frame >= 3));
+        fill(Rect::new(170., 121., 182., 131.), white_if(frame < 1));
         let mut paint = plico_renderer::widget::PaintContext::new(48., 40., 1., &mut text);
         // The first update only paints the distant fill. The shader must
         // still find its snapshot when its own animation resumes.
@@ -785,13 +675,13 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         scene.append_scene(paint.finish(), Affine::translate((x, 20.)));
         if frame >= 6 {
             let y = 32. + (frame - 6) as f64 * 2.;
-            fill_rgba(&mut scene, [255, 80, 20, 112], [44., y, 52., y + 8.]);
+            scene.fill_rgba([255, 80, 20, 112], [44., y, 52., y + 8.]);
         }
         if frame == 8 {
             incremental.trim_layer_pool();
         }
 
-        assert_replay(&mut incremental, &mut reference, &scene, size, frame);
+        incremental.assert_replay(&mut reference, &scene, size, [0.; 4], frame);
         if frame == 1 {
             let gpu = incremental.external_gpu_context();
             let target = color_target(
@@ -835,7 +725,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
 #[plico_test::gpu]
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
     let source = fixed_liquid_glass();
-    let mut text = TextContext::new();
+
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
     let (mut incremental, mut full) = renderer_pair();
     let size = [352, 144];
@@ -849,11 +739,17 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
             scene.fill_shape(color, &rect);
         }
         for ((x, width), id) in [(20., left_width), (224., 56.)].into_iter().zip(ids) {
-            let mut paint = plico_renderer::widget::PaintContext::new(width, 56., 1., &mut text);
-            paint.draw_shader_effect(id, source.clone(), frame as f32 * 0.1, Vec::new().into());
-            scene.append_scene(paint.finish(), Affine::translate((x, 28.)));
+            let effect = ShaderEffect::new(
+                id,
+                source.clone(),
+                [width, 56.],
+                1.,
+                frame as f32 * 0.1,
+                Vec::new().into(),
+            );
+            scene.draw_shader_effect(effect, Affine::translate((x, 28.)));
         }
-        assert_replay(&mut incremental, &mut full, &scene, size, frame);
+        incremental.assert_replay(&mut full, &scene, size, [0.; 4], frame);
         let captures = if frame == 0 { 2 } else { 1 };
         assert_eq!(
             incremental.batch_stats().backdrop_copies,
@@ -875,29 +771,30 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
 
 #[plico_test::gpu]
 fn liquid_glass_bends_straight_edges_along_their_surface_normal(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let mut base = Scene::new();
     let ramp = Gradient::new_linear((0., 0.), (160., 0.)).with_stops([
         Color::from_rgba8(0, 80, 120, 255),
         Color::from_rgba8(255, 80, 120, 255),
     ]);
-    fill_rect(&mut base, &ramp, [0., 0., 160., 120.]);
+    base.fill_rect(&ramp, [0., 0., 160., 120.]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     let mut render = |refraction| {
         let mut scene = base.clone();
-        let mut paint = plico_renderer::widget::PaintContext::new(160., 120., 1., &mut text);
-        paint.draw_shader_effect(
+
+        let effect = ShaderEffect::new(
             ShaderEffectId::new(),
             source.clone(),
+            [160., 120.],
+            1.,
             0.,
             vec![
                 18., 0., 0., 0., refraction, 1., 0., 36., 1., 1., 1., 0., 0., 0., 0., 0.,
             ]
             .into(),
         );
-        scene.append_scene(paint.finish(), Affine::IDENTITY);
-        render_full(&mut renderer, &scene, [160, 120])
+        scene.append(Scene::from(effect));
+        renderer.render_full(&scene, [160, 120])
     };
     let expected = render(0.);
     let actual = render(8.);
@@ -918,7 +815,6 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal(mut renderer: Re
 
 #[plico_test::gpu]
 fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge(mut renderer: Renderer) {
-    let mut text = TextContext::new();
     let mut base = Scene::new();
     for x in 0..16 {
         let color = if x % 2 == 0 {
@@ -926,23 +822,19 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge(mut renderer: 
         } else {
             Color::from_rgba8(0, 80, 255, 255)
         };
-        fill_rect(&mut base, color, [x as f64, 0., x as f64 + 1., 16.]);
+        base.fill_rect(color, [x as f64, 0., x as f64 + 1., 16.]);
     }
-    let expected = render_full(&mut renderer, &base, [16, 16]);
+    let expected = renderer.render_full(&base, [16, 16]);
     let source =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::BACKDROP_BLUR_WGSL, true)
             .unwrap();
     let mut actual = base.clone();
-    actual.append_scene(
-        effect_scene(
-            &mut text,
-            source.clone(),
-            ShaderEffectId::new(),
-            &[2.5, 1., 0., 0., 1., 1., 1., 0.],
-        ),
-        Affine::IDENTITY,
-    );
-    let pixels = render_full(&mut renderer, &actual, [16, 16]);
+    actual.append(effect_scene(
+        source.clone(),
+        ShaderEffectId::new(),
+        &[2.5, 1., 0., 0., 1., 1., 1., 0.],
+    ));
+    let pixels = renderer.render_full(&actual, [16, 16]);
     let top = (16 + 8) * 4;
     assert!(
         pixels[top] < expected[top] - 10 && pixels[top + 2] > expected[top + 2] + 10,
@@ -962,55 +854,39 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge(mut renderer: 
         "overlay punched transparent holes"
     );
     let mut zero = base;
-    zero.append_scene(
-        effect_scene(&mut text, source, ShaderEffectId::new(), &[0.; 8]),
-        Affine::IDENTITY,
-    );
-    let unchanged = render_full(&mut renderer, &zero, [16, 16]);
-    assert_pixels_within(&unchanged, &expected, 1, format_args!("zero blur"));
+    zero.append(effect_scene(source, ShaderEffectId::new(), &[0.; 8]));
+    let unchanged = renderer.render_full(&zero, [16, 16]);
+    assert_pixels!(unchanged, expected, 1, "zero blur");
 }
 
 #[plico_test::gpu]
 fn backdrop_markers_survive_recursive_opacity_layers() {
     let copy = backdrop_copy();
-    let blue = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}",
-        true,
-    )
-    .unwrap();
-    let mut text = TextContext::new();
-    let mut make = |effects: bool| {
+    let blue = crate::render_fixture::backdrop_shader("return vec4f(0.,0.,1.,1.);");
+
+    let make = |effects: bool| {
         let mut scene = Scene::new();
-        fill_rgba(&mut scene, [255, 0, 0, 255], [0., 0., 16., 16.]);
+        scene.fill_rgba([255, 0, 0, 255], [0., 0., 16., 16.]);
         if effects {
-            scene.append_scene(
-                effect_scene(&mut text, copy.clone(), ShaderEffectId::new(), &[]),
-                Affine::IDENTITY,
-            );
+            scene.append(effect_scene(copy.clone(), ShaderEffectId::new(), &[]));
         }
         scene.push_clipped_layer(0.5, &Rect::new(0., 0., 16., 16.));
         if effects {
-            scene.append_scene(
-                effect_scene(&mut text, blue.clone(), ShaderEffectId::new(), &[]),
-                Affine::IDENTITY,
-            );
+            scene.append(effect_scene(blue.clone(), ShaderEffectId::new(), &[]));
         } else {
-            fill_rgba(&mut scene, [0, 0, 255, 255], [0., 0., 16., 16.]);
+            scene.fill_rgba([0, 0, 255, 255], [0., 0., 16., 16.]);
         }
         scene.pop_layer();
         if effects {
-            scene.append_scene(
-                effect_scene(&mut text, copy.clone(), ShaderEffectId::new(), &[]),
-                Affine::IDENTITY,
-            );
+            scene.append(effect_scene(copy.clone(), ShaderEffectId::new(), &[]));
         }
         scene
     };
     let actual = make(true);
     let expected = make(false);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = render_full(&mut renderer, &actual, [16, 16]);
-    let expected = render_full(&mut renderer, &expected, [16, 16]);
+    let mut renderer = crate::render_fixture::fresh_renderer();
+    let actual = renderer.render_full(&actual, [16, 16]);
+    let expected = renderer.render_full(&expected, [16, 16]);
     for (a, b) in actual.iter().zip(expected) {
         assert!(a.abs_diff(b) <= 1, "{a} != {b}");
     }
@@ -1019,23 +895,17 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 #[plico_test::gpu]
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets(mut renderer: Renderer) {
     let copy = backdrop_copy();
-    let mut text = TextContext::new();
-    let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
+
+    let effect = effect_scene(copy, ShaderEffectId::new(), &[]);
     for frame in 0..96 {
         let mut scene = Scene::new();
-        fill_rgb(&mut scene, [frame, 0, 0], [0., 0., 16., 16.]);
-        scene.append_scene(effect.clone(), Affine::IDENTITY);
-        fill_rgb(&mut scene, [0, 0, frame], [16., 0., 32., 16.]);
+        scene.fill_rgb([frame, 0, 0], [0., 0., 16., 16.]);
+        scene.append(effect.clone());
+        scene.fill_rgb([0, 0, frame], [16., 0., 32., 16.]);
         scene.append_scene(effect.clone(), Affine::translate((16., 0.)));
-        let pixels = render_full(&mut renderer, &scene, [32, 16]);
-        assert_eq!(
-            &pixels[(8 * 32 + 8) * 4..(8 * 32 + 8) * 4 + 4],
-            &[frame, 0, 0, 255]
-        );
-        assert_eq!(
-            &pixels[(8 * 32 + 24) * 4..(8 * 32 + 24) * 4 + 4],
-            &[0, 0, frame, 255]
-        );
+        let pixels = renderer.render_full(&scene, [32, 16]);
+        assert_eq!(pixel_at(&pixels, 32, 8, 8), [frame, 0, 0, 255]);
+        assert_eq!(pixel_at(&pixels, 32, 24, 8), [0, 0, frame, 255]);
         let stats = renderer.effect_cache_stats();
         assert_eq!(
             (stats.0, stats.1),
@@ -1047,7 +917,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets(mut renderer: Ren
         assert_eq!(uniforms.backdrop_effect_uniform_allocations, 2);
         assert_eq!(uniforms.backdrop_effect_uniform_reuses, frame as u64 * 2);
     }
-    render_full(&mut renderer, &Scene::new(), [32, 16]);
+    renderer.render_full(&Scene::new(), [32, 16]);
     assert_eq!(
         (
             renderer.effect_cache_stats().0,
@@ -1062,17 +932,16 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets(mut renderer: Ren
 }
 
 #[plico_test::gpu]
-fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
+fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates(mut renderer: Renderer) {
     let copy = backdrop_copy();
-    let mut text = TextContext::new();
-    let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
+
+    let effect = effect_scene(copy, ShaderEffectId::new(), &[]);
     let mut scene = Scene::new();
     scene.push_clipped_layer(0.5, &Rect::new(0., 0., 512., 256.));
-    fill_rgb(&mut scene, [255, 0, 0], [320., 128., 336., 144.]);
+    scene.fill_rgb([255, 0, 0], [320., 128., 336., 144.]);
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [512, 256]);
+    let pixels = renderer.render_full(&scene, [512, 256]);
     let pixel = pixel_at(&pixels, 512, 328, 136);
     // Half opacity is between two RGBA8 values. Keep the source color and
     // premultiplication checks exact across drivers that round either way.
@@ -1082,12 +951,11 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
 }
 
 #[plico_test::gpu]
-fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
+fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers(mut renderer: Renderer) {
     let glass =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
-    let mut text = TextContext::new();
+
     let effect = effect_scene(
-        &mut text,
         glass,
         ShaderEffectId::new(),
         &[8., 0.42, 0.26, 0., 1.6, 1.12, 0.5, 8., 0.97, 0.98, 1.],
@@ -1096,8 +964,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
     scene.push_clipped_layer(0.45, &Rect::new(0., 0., 512., 256.));
     scene.append_scene(effect, Affine::translate((320., 128.)));
     scene.pop_layer();
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let pixels = render_full(&mut renderer, &scene, [512, 256]);
+    let pixels = renderer.render_full(&scene, [512, 256]);
     assert_eq!(
         pixels[(128 * 512 + 320) * 4 + 3],
         0,
@@ -1109,20 +976,16 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 #[plico_test::gpu]
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::RoundedRect;
-    let source = ShaderEffectSource::with_backdrop(
-        "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
-        true,
-    )
-    .unwrap();
-    let mut text = TextContext::new();
-    let effect = effect_scene(&mut text, source, ShaderEffectId::new(), &[]);
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let source = crate::render_fixture::backdrop_shader("return vec4f(0.,0.,1.,1.);");
+
+    let effect = effect_scene(source, ShaderEffectId::new(), &[]);
+    let mut renderer = crate::render_fixture::fresh_renderer();
     for rounded in [false, true] {
         for isolated in [false, true] {
             for shift in [-40., -7., 0., 7., 40.] {
                 let make = |shader: bool| {
                     let mut scene = Scene::new();
-                    fill_rgb(&mut scene, [255, 0, 0], [0., 0., 48., 48.]);
+                    scene.fill_rgb([255, 0, 0], [0., 0., 48., 48.]);
                     if isolated {
                         scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
                     }
@@ -1149,7 +1012,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                     }
                     scene
                 };
-                let actual = render_full(&mut renderer, &make(true), [48, 48]);
+                let actual = renderer.render_full(&make(true), [48, 48]);
                 if !isolated {
                     let stats = renderer.batch_stats();
                     let expected_pixels = match shift as i32 {
@@ -1164,12 +1027,12 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                         "effect fragments were not scissored to the inherited clip: rounded={rounded}, isolated={isolated}, shift={shift}, stats={stats:?}"
                     );
                 }
-                let expected = render_full(&mut renderer, &make(false), [48, 48]);
-                assert_pixels_within(
-                    &actual,
-                    &expected,
+                let expected = renderer.render_full(&make(false), [48, 48]);
+                assert_pixels!(
+                    actual,
+                    expected,
                     1,
-                    format_args!("rounded={rounded}, isolated={isolated}, shift={shift}"),
+                    "rounded={rounded}, isolated={isolated}, shift={shift}"
                 );
             }
         }
@@ -1177,23 +1040,25 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 }
 
 #[plico_test::gpu]
-fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
+fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target(
+    mut renderer: Renderer,
+) {
     let copy = backdrop_copy();
-    let mut text = TextContext::new();
-    let effect = effect_scene(&mut text, copy, ShaderEffectId::new(), &[]);
+
+    let effect = effect_scene(copy, ShaderEffectId::new(), &[]);
     let make = |with_effect: bool| {
         let mut scene = Scene::new();
-        fill_rgb(&mut scene, [255, 0, 0], [0., 0., 48., 48.]);
+        scene.fill_rgb([255, 0, 0], [0., 0., 48., 48.]);
         scene.push_clipped_layer(0.75, &Rect::new(0., 0., 48., 48.));
-        clip_rect(&mut scene, [12., 12., 28., 28.]);
+        scene.clip_rect([12., 12., 28., 28.]);
         for x in 8..24 {
-            scene.fill_shape(
+            scene.fill_rect(
                 if x % 2 == 0 {
                     Color::from_rgb8(0, 0, 255)
                 } else {
                     Color::from_rgb8(0, 255, 0)
                 },
-                &Rect::new(x as f64, 8., x as f64 + 1., 24.),
+                [x as f64, 8., x as f64 + 1., 24.],
             );
         }
         if with_effect {
@@ -1203,22 +1068,21 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
         scene.pop_layer();
         scene
     };
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = render_full(&mut renderer, &make(true), [48, 48]);
-    let expected = render_full(&mut renderer, &make(false), [48, 48]);
-    assert_pixels_within(&actual, &expected, 1, format_args!("cropped backdrop"));
+    let actual = renderer.render_full(&make(true), [48, 48]);
+    let expected = renderer.render_full(&make(false), [48, 48]);
+    assert_pixels!(actual, expected, 1, "cropped backdrop");
 }
 
 #[plico_test::gpu]
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     let source = fixed_liquid_glass();
     let values = fixed_glass_values();
-    let mut text = TextContext::new();
+
     let (mut batched, mut separate) = backdrop_comparison();
     let size = [400, 180];
     let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
 
-    let mut make_scene = |write_x, time| {
+    let make_scene = |write_x, time| {
         let mut scene = Scene::new();
         let paint = |scene: &mut Scene, rect, color| {
             scene.fill_shape(color, &rect);
@@ -1241,15 +1105,7 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
                     Color::WHITE,
                 );
             }
-            let pane = shader_scene(
-                &mut text,
-                id,
-                source.clone(),
-                [width, 120.],
-                1.,
-                time,
-                &values,
-            );
+            let pane = shader_scene(id, source.clone(), [width, 120.], 1., time, &values);
             scene.append_scene(pane, Affine::translate((x, 30.)));
         }
         scene
@@ -1257,9 +1113,9 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
 
     for write_x in [142., 212., 142.] {
         let scene = make_scene(write_x, 0.);
-        let expected = render_full(&mut separate, &scene, size);
-        let actual = render_full(&mut batched, &scene, size);
-        assert_eq!(actual, expected);
+        let expected = separate.render_full(&scene, size);
+        let actual = batched.render_full(&scene, size);
+        assert_pixels!(actual, expected, 0);
         let intervening_write = write_x == 212.;
         assert_eq!(
             batched.batch_stats().backdrop_shared_reads,
@@ -1278,9 +1134,9 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
             batched.trim_layer_pool();
         }
         let scene = make_scene(142., time);
-        let expected = render_full(&mut separate, &scene, size);
-        let actual = render_incremental(&mut batched, &scene, size);
-        assert_eq!(actual, expected, "time {time}");
+        let expected = separate.render_full(&scene, size);
+        let actual = batched.render_incremental(&scene, size);
+        assert_pixels!(actual, expected, 0, "time {time}");
         let stats = batched.batch_stats();
         assert_eq!(
             stats.backdrop_copies,
@@ -1299,7 +1155,6 @@ fn fixed_gaussians_batch_only_independent_painter_prefixes() {
 #[plico_test::gpu]
 fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
     let pane = shader_scene(
-        &mut TextContext::new(),
         ShaderEffectId::new(),
         fixed_liquid_glass(),
         [301., 201.],
@@ -1309,16 +1164,16 @@ fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
     );
     let mut draw = |opacity: f32| {
         let mut scene = Scene::new();
-        fill_rect(&mut scene, Color::BLACK, [0., 0., 800., 600.]);
-        fill_rect(&mut scene, Color::WHITE, [0., 0., 200., 600.]);
+        scene.fill_rect(Color::BLACK, [0., 0., 800., 600.]);
+        scene.fill_rect(Color::WHITE, [0., 0., 200., 600.]);
         if opacity < 1. {
-            scene.push_opacity_layer(opacity);
+            scene.push_layer(opacity);
         }
         scene.append_scene(pane.clone(), Affine::translate((200., 120.)));
         if opacity < 1. {
             scene.pop_layer();
         }
-        let pixels = render_full(&mut renderer, &scene, [800, 600]);
+        let pixels = renderer.render_full(&scene, [800, 600]);
         (pixels, renderer.batch_stats().backdrop_filter_pixels)
     };
     let (full, work) = draw(1.);
@@ -1335,18 +1190,13 @@ fn cropped_opacity_keeps_the_glass_sampling_halo(mut renderer: Renderer) {
 
 #[plico_test::gpu]
 fn custom_capsule_mask_matches_solid_coverage(mut renderer: Renderer) {
-    let source = ShaderEffectSource::new(
-        "fn plico_effect(uv: vec2f) -> vec4f {
-            let size = plico.resolution_time_scale.xy;
-            return vec4f(plico_capsule_coverage(uv * size, size));
-        }",
-    )
-    .unwrap();
-    let mut text = TextContext::new();
+    let source = crate::render_fixture::effect_shader(
+        "let size = plico.resolution_time_scale.xy; return vec4f(plico_capsule_coverage(uv * size, size));",
+    );
+
     for size in [[64, 32], [24, 51], [35, 35]] {
         let dimensions = size.map(|n| n as f32);
         let scene = shader_scene(
-            &mut text,
             ShaderEffectId::new(),
             source.clone(),
             dimensions,
@@ -1361,13 +1211,8 @@ fn custom_capsule_mask_matches_solid_coverage(mut renderer: Renderer) {
             Rect::new(0., 0., w, h).to_rounded_rect(w.min(h) / 2.),
             Color::WHITE,
         );
-        let actual = render_full(&mut renderer, &scene, size);
-        let expected = render_full(&mut renderer, &solid, size);
-        assert_pixels_within(
-            &actual,
-            &expected,
-            1,
-            format_args!("custom capsule {size:?}"),
-        );
+        let actual = renderer.render_full(&scene, size);
+        let expected = renderer.render_full(&solid, size);
+        assert_pixels!(actual, expected, 1, "custom capsule {size:?}");
     }
 }

@@ -10,15 +10,11 @@ impl Line {
     /// produce multiple disjoint intervals. Empty ranges produce no intervals;
     /// invalid scalar boundaries/ranges and invalid native geometry are errors.
     pub fn selection_spans(&self, range: Range<usize>) -> Result<Vec<[f64; 2]>> {
-        if range.start > range.end {
-            return Err(Error::InvalidRequest);
-        }
-        let start = self
+        let [start, end] = self
             .indices
-            .utf16(range.start)
+            .utf16_range(range)
             .ok_or(Error::InvalidRequest)?
-            + self.utf16_start;
-        let end = self.indices.utf16(range.end).ok_or(Error::InvalidRequest)? + self.utf16_start;
+            .map(|unit| unit + self.utf16_start);
         if start == end {
             return Ok(Vec::new());
         }
@@ -28,9 +24,7 @@ impl Line {
         // objects. Each object is additionally checked as CTRun before use.
         let runs =
             unsafe { CFRetained::cast_unchecked::<CFArray<CFType>>(self.native.glyph_runs()) };
-        if runs.len() > 100_000 {
-            return Err(Error::Metrics);
-        }
+        snafu::ensure!(runs.len() <= 100_000, super::MetricsSnafu);
         let mut spans = Vec::new();
         let mut visited = 0usize;
         for value in runs.iter() {
@@ -43,9 +37,7 @@ impl Line {
                 .checked_add(u32::try_from(native_range.length).map_err(|_| Error::Metrics)?)
                 .filter(|end| *end <= line_end)
                 .ok_or(Error::Metrics)?;
-            if run_start < self.utf16_start {
-                return Err(Error::Metrics);
-            }
+            snafu::ensure!(run_start >= self.utf16_start, super::MetricsSnafu);
             let a = start.max(run_start);
             let b = end.min(run_end);
             if a >= b {
@@ -59,9 +51,10 @@ impl Line {
             if count == 0 {
                 continue;
             }
-            if status.contains(CTRunStatus::HasNonIdentityMatrix) {
-                return Err(Error::Metrics);
-            }
+            snafu::ensure!(
+                !status.contains(CTRunStatus::HasNonIdentityMatrix),
+                super::MetricsSnafu
+            );
             let mut positions = vec![CGPoint::new(0., 0.); count];
             let mut advances = vec![CGSize::new(0., 0.); count];
             // SAFETY: Both nonempty output buffers hold exactly the checked run
@@ -81,9 +74,7 @@ impl Line {
             for (position, advance) in positions.iter().zip(advances) {
                 let x = position.x;
                 let end = x + advance.width;
-                if [x, end].iter().any(|x| !x.is_finite() || x.abs() > 1e9) {
-                    return Err(Error::Metrics);
-                }
+                snafu::ensure!([x, end].iter().all(|x| x.abs() <= 1e9), super::MetricsSnafu);
                 bounds[0] = bounds[0].min(x.min(end));
                 bounds[1] = bounds[1].max(x.max(end));
             }

@@ -7,6 +7,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 #[derive(Debug, snafu::Snafu)]
 #[snafu(display("surface acquisition worker panicked"))]
 pub(crate) struct AcquireError;
+#[derive(plico_renderer::Defaults)]
 struct State<T> {
     fetching: bool,
     ready: Option<T>,
@@ -26,14 +27,7 @@ pub(crate) struct Acquire<T: Send + 'static> {
 impl<T: Send + 'static> Acquire<T> {
     pub fn new(mut fetch: impl FnMut() -> T + Send + 'static, wake: Wake) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                fetching: false,
-                ready: None,
-                failed: false,
-                waiter: false,
-                stopping: false,
-                signal: false,
-            }),
+            state: Mutex::new(State::default()),
             changed: Condvar::new(),
         });
         let worker = shared.clone();
@@ -195,10 +189,8 @@ impl<T: Send + 'static> Drop for Acquire<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
     use std::time::Duration;
     #[cfg(target_os = "macos")]
     #[test]

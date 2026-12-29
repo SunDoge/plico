@@ -68,13 +68,11 @@ impl Frames {
             }
             peniko::Blob::new(Arc::new(packed))
         };
-        let image = peniko::ImageData {
+        let image = plico_renderer::image::rgba8_image(
+            [width, height],
+            peniko::ImageAlphaType::Alpha,
             data,
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::Alpha,
-            width,
-            height,
-        };
+        );
         self.images.lock().unwrap().insert(key, image);
     }
 }
@@ -145,6 +143,12 @@ impl Page {
             pinch_start: None,
         }
     }
+    fn cancel_input(&mut self) {
+        self.contacts.cancel(&self.browser);
+        self.ime.blur();
+        self.pinch(plico_renderer::GesturePhase::Cancelled, 0.);
+    }
+
     fn pinch(&mut self, phase: plico_renderer::GesturePhase, delta: f64) {
         use plico_renderer::GesturePhase::*;
         match phase {
@@ -217,16 +221,12 @@ impl Host {
                     }
                     if let Some(p) = placements.iter().find(|p| p.key == *k) {
                         if !p.interactive {
-                            page.contacts.cancel(&page.browser);
-                            page.ime.blur();
-                            page.pinch(plico_renderer::GesturePhase::Cancelled, 0.);
+                            page.cancel_input();
                         }
                         page.place(p, scale);
                         true
                     } else {
-                        page.contacts.cancel(&page.browser);
-                        page.ime.blur();
-                        page.pinch(plico_renderer::GesturePhase::Cancelled, 0.);
+                        page.cancel_input();
                         page.window.hide();
                         page.dialogs.cancel();
                         live.contains(k)
@@ -235,12 +235,7 @@ impl Host {
             }
             Command::Navigate(key, navigation) => {
                 if let Some(page) = self.pages.get(&key) {
-                    match navigation {
-                        Navigation::Uri(uri) => page.browser.load_uri(&uri),
-                        Navigation::Html(html, base) => {
-                            page.browser.load_html(&html, base.as_deref())
-                        }
-                    }
+                    navigation.load(&page.browser);
                 }
             }
             Command::Input(key, event) => {

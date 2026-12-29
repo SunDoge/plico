@@ -47,7 +47,7 @@ impl Tree {
             "ArrowUp" => |r| Rect::new(-r.y1, r.x0, -r.y0, r.x1),
             _ => return None,
         };
-        let root = self.inner.active_modal().unwrap_or(self.inner.root);
+        let root = self.inner.active_modal().unwrap_or(self.inner.root());
         let mut items = Vec::new();
         self.inner.collect_focusable(root, &mut items);
         let from = self
@@ -120,7 +120,6 @@ impl Tree {
             {
                 let reply = self.inner.dispatch_to(id, event);
                 if reply.handled {
-                    self.record_event_requests(&reply);
                     return Some(reply);
                 }
             }

@@ -360,7 +360,4 @@ pub(super) fn byte_at(text: &str, rune: usize) -> usize {
         .map_or(text.len(), |(byte, _)| byte)
 }
 
-pub(super) fn rgba(color: u32) -> [u8; 4] {
-    let [_, r, g, b] = color.to_be_bytes();
-    [r, g, b, 255]
-}
+pub(super) use crate::projection::rgba;

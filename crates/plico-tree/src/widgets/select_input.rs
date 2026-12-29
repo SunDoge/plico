@@ -1,14 +1,7 @@
-use plico_renderer::{KeyPhase, SemanticNode, SemanticPopup, SemanticRole, UiEvent};
-use std::time::Duration;
+use crate::widget::prelude::*;
+use plico_renderer::SemanticPopup;
 
-use crate::{
-    NodeId,
-    widget::{
-        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response,
-        Size, Widget, WidgetSpec,
-    },
-    widgets::{Button, ButtonWidget},
-};
+use crate::widgets::{Button, ButtonWidget};
 
 pub(super) enum SelectInput {
     Toggle,
@@ -25,6 +18,8 @@ pub(super) enum Direction {
     Last,
 }
 
+#[derive(plico::Defaults)]
+#[required(button, open, value)]
 pub(super) struct Trigger {
     button: ButtonWidget,
     open: bool,
@@ -46,30 +41,10 @@ impl Trigger {
 }
 
 impl Widget for Trigger {
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.button.layout(cx, constraints)
-    }
+    crate::widget::delegate_widget!(button: layout, paint, taffy_style, interactive, focusable, pointer_cursor, clips_children);
 
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut crate::Scene) {
-        self.button.paint(cx, scene);
-    }
-    fn taffy_style(&self) -> taffy::Style {
-        self.button.taffy_style()
-    }
-    fn interactive(&self) -> bool {
-        self.button.interactive()
-    }
-    fn focusable(&self) -> bool {
-        self.button.focusable()
-    }
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        self.button.pointer_cursor()
-    }
     fn focus_ring_outset(&self) -> f64 {
         self.button.focus_ring_outset()
-    }
-    fn clips_children(&self) -> bool {
-        self.button.clips_children()
     }
 
     fn activate(&mut self) -> EventResult {
@@ -97,7 +72,7 @@ impl Widget for Trigger {
         if !cx.focused() || key.phase != KeyPhase::Down {
             return EventResult::IGNORED;
         }
-        let only_shift = key.modifiers.is_empty() || key.modifiers == plico::Modifiers::SHIFT;
+        let only_shift = key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT;
         if !only_shift {
             return EventResult::IGNORED;
         }
@@ -109,16 +84,10 @@ impl Widget for Trigger {
             " " | "Space" | "Enter" if key.modifiers.is_empty() && !key.repeat => {
                 SelectInput::Commit
             }
-            raw => {
-                let mut chars = raw.chars();
-                let Some(ch) = chars.next().filter(|ch| !ch.is_control()) else {
-                    return EventResult::IGNORED;
-                };
-                if chars.next().is_some() || raw == " " {
-                    return EventResult::IGNORED;
-                }
-                SelectInput::Type(ch, cx.now())
-            }
+            _ => match key.character() {
+                Some(ch) if ch != ' ' => SelectInput::Type(ch, cx.now()),
+                _ => return EventResult::IGNORED,
+            },
         };
         self.pending = Some(input);
         EventResult::REBUILD.consuming_key_text()
@@ -136,8 +105,6 @@ impl Widget for Trigger {
         node.states.popup = Some(SemanticPopup::ListBox);
         node.active_descendant = self.active.filter(|_| self.open).map(NodeId::raw);
     }
-
-    crate::impl_widget_any!();
 }
 
 pub(super) struct TriggerSpec<'a> {
@@ -153,14 +120,7 @@ impl WidgetSpec for TriggerSpec<'_> {
     fn mount(self) -> (Trigger, Self::Response) {
         let (button, _) = self.button.mount();
         (
-            Trigger {
-                button,
-                open: self.open,
-                value: self.value.into(),
-                active: None,
-                search_editor: None,
-                pending: None,
-            },
+            Trigger::with_defaults(button, self.open, self.value.into()),
             None,
         )
     }

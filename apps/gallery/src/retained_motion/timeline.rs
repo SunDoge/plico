@@ -1,8 +1,6 @@
 //! Timeline composition follows MyGO examples/timeline at 2b2ff53d (MIT).
 
-use std::time::Duration;
-
-use plico::{TimelineOptions, TimelinePass, Tween, at_label, at_time, with_previous};
+use plico::TimelinePass;
 use plico_tree::prelude::*;
 
 #[derive(Default)]
@@ -45,25 +43,20 @@ impl Intro {
         column().width_full().align(Align::Center).gap(18.).clip(true).show(ui, |ui| {
             column().width_full().max_width(300.).padding(22.).gap(10.).radius(16.).background(Color::Surface)
                 .translate(slide, bounce).scale(grow).show(ui, |ui| {
-                    row().opacity(fade).translate(0., (1. - fade) * 12.).show(ui, |ui| {
-                        text("A timeline").font_size(20.).weight(700).show(ui);
-                    });
+                    row().opacity(fade).translate(0., (1. - fade) * 12.)
+                        .child(text("A timeline").font_size(20.).weight(700)).show(ui);
                     for (name, amount) in names.into_iter().zip(rows) {
-                        row().key(name).gap(8.).opacity(amount).translate(0., (1. - amount) * 14.).show(ui, |ui| {
-                            text(name).color(Color::Muted).show(ui);
-                        });
+                        row().key(name).gap(8.).opacity(amount).translate(0., (1. - amount) * 14.)
+                            .child(text(name).color(Color::Muted)).show(ui);
                     }
                 });
             self.controls(ui);
-            row().width_full().max_width(400.).gap(10.).align(Align::Center).show(ui, |ui| {
+            control_row(10.).width_full().max_width(400.).show(ui, |ui| {
                 let mut value = f64::from(timeline.progress());
                 let scrubber = slider("Playback position", &mut value, 0. ..=1.).width(1.).grow(1.).show(ui);
                 let seek =
                     (scrubber.pressed() || scrubber.changed()).then_some(value as f32);
-                if self.seek != seek {
-                    self.seek = seek;
-                    ui.request_rebuild();
-                }
+                ui.set_if_changed(&mut self.seek, seek);
                 fmt!(
                     "{} / {} ms",
                     timeline.time().as_millis(),
@@ -77,21 +70,11 @@ impl Intro {
     fn controls(&mut self, ui: &mut Ui<'_>) {
         row().gap(8.).wrap(true).show(ui, |ui| {
             let before = (self.run, self.paused, self.reverse);
-            if button("Restart").primary().show(ui).clicked() {
-                self.run = self.run.wrapping_add(1);
-            }
-            if button("Pause").disabled(self.paused).show(ui).clicked() {
-                self.paused = true;
-            }
-            if button("Play").disabled(!self.paused).show(ui).clicked() {
-                self.paused = false;
-            }
-            if button("Reverse").show(ui).clicked() {
-                self.reverse = !self.reverse;
-            }
-            if (self.run, self.paused, self.reverse) != before {
-                ui.request_rebuild();
-            }
+            button("Restart").primary().on_click(|| self.run = self.run.wrapping_add(1)).show(ui);
+            button("Pause").disabled(self.paused).on_click(|| self.paused = true).show(ui);
+            button("Play").disabled(!self.paused).on_click(|| self.paused = false).show(ui);
+            button("Reverse").toggle_on_click(&mut self.reverse).show(ui);
+            ui.request_rebuild_if((self.run, self.paused, self.reverse) != before);
         });
     }
 }

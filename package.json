@@ -10,6 +10,8 @@
     "test:gallery:quick": "bun run test:gallery",
     "test:recipes": "bun run --cwd tools/recipes test",
     "test:rust": "bun tests/bun/process.ts",
+    "test:ui-cpu": "cargo test --locked --release -p plico-tree --features plico-text/system --example bench_each -- --ignored --nocapture",
+    "test:ui-contracts": "bun test --check ./tests/bun/ui-contracts.test.ts",
     "test:core": "bun test --check ./tests/bun/core.test.ts",
     "test:workspace": "bun test --check ./tests/bun/workspace.test.ts",
     "test:desktop": "bun test --check ./tests/bun/desktop.test.ts",

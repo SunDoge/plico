@@ -1,5 +1,4 @@
-use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Search {
@@ -9,6 +8,7 @@ struct Search {
 }
 
 impl TreeView for Search {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         let options = [
             SelectOption::new(0, 0, "Other"),
@@ -18,28 +18,21 @@ impl TreeView for Search {
             SelectOption::new(4, 4, "Contains Alpha"),
             SelectOption::new(5, 5, "Alpha prefix"),
         ];
-        column()
-            .size_full()
-            .padding(8.)
-            .align(Align::Start)
-            .show(ui, |ui| {
-                let changed = select("Language", &mut self.value, &options)
-                    .searchable(&mut self.query)
-                    .width(200.)
-                    .motion(plico::Motion::None)
-                    .show(ui);
-                self.changes += usize::from(changed);
-                button("Next control").absolute(275., 0.).show(ui);
-            });
+        column().size_full().padding(8.).align(Align::Start).show(ui, |ui| {
+            let changed = select("Language", &mut self.value, &options).searchable(&mut self.query).width(200.)
+                .motion(plico::Motion::None).show(ui);
+            self.changes += usize::from(changed);
+            button("Next control").absolute(275., 0.).show(ui);
+        });
     }
 }
 
 fn open() -> (TreeTester<Search>, u64, u64) {
-    let mut ui = TreeTester::with_viewport(Search::default(), Size::new(440., 360.));
-    let trigger = ui.find("Language").unwrap().id;
+    let mut ui = TreeTester::with_viewport(Search::default(), (440., 360.));
+    let trigger = ui.expect("Language").id;
     ui.click("Language");
     let editor = ui.node_id(SemanticRole::TextInput, "Search options");
-    assert_eq!(ui.semantics().focus, Some(editor));
+    ui.assert_focused(editor);
     (ui, trigger, editor)
 }
 
@@ -50,14 +43,14 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
         ui.dispatch_event(UiEvent::ime_preedit("zhong", None));
         for composing_key in ["ArrowDown", "Enter"] {
             ui.press_key(composing_key);
-            assert_eq!(ui.semantics().focus, Some(editor));
-            assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_some());
+            ui.assert_focused(editor);
+            assert!(ui.ime_input().marked_range_utf16.is_some());
             assert_eq!(ui.view().query, "");
             assert_eq!(ui.view().value, 0);
         }
         ui.dispatch_event(UiEvent::ime_commit("中"));
         assert_eq!(ui.view().query, "中");
-        assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
+        assert!(ui.ime_input().marked_range_utf16.is_none());
         let snapshot = ui.semantics();
         snapshot.expect_absent(SemanticRole::Option, "Other");
         let disabled = snapshot.expect_node(SemanticRole::Option, "中 Disabled");
@@ -70,7 +63,7 @@ fn searchable_list_accepts_filtered_choices_from_the_keyboard_after_ime_commit()
         ui.press_key("Enter");
         assert_eq!(ui.view().value, chosen);
         assert_eq!(ui.view().changes, 1);
-        assert_eq!(ui.semantics().focus, Some(trigger));
+        ui.assert_focused(trigger);
         ui.semantics()
             .expect_absent(SemanticRole::ListBox, "Language");
     }
@@ -84,18 +77,15 @@ fn prefix_matches_win_and_accessible_option_focus_keeps_the_editor_active() {
     let prefix = snapshot.expect_node(SemanticRole::Option, "Alpha prefix");
     let contains = snapshot.expect_node(SemanticRole::Option, "Contains Alpha");
     assert!(prefix.bounds[1] < contains.bounds[1]);
-    ui.perform_action(SemanticAction::Focus {
-        target: contains.id,
-    });
-    assert_eq!(ui.semantics().focus, Some(editor));
+    ui.focus(contains.id);
+    ui.assert_focused(editor);
     assert_eq!(
-        ui.semantics()
-            .expect_node(SemanticRole::ComboBox, "Language")
+        ui.node(SemanticRole::ComboBox, "Language")
             .active_descendant,
         Some(contains.id)
     );
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(trigger));
+    ui.assert_focused(trigger);
     assert_eq!(ui.view().value, 0);
     assert_eq!(ui.view().query, "alpha");
 }
@@ -109,10 +99,10 @@ fn empty_match_does_not_commit_and_clicking_outside_does_not_steal_focus() {
     assert_eq!(ui.view().value, 0);
     assert_eq!(ui.view().changes, 0);
     assert!(ui.find("Search options").is_some());
-    let next = ui.find("Next control").unwrap();
+    let next = ui.expect("Next control");
     let [x0, y0, x1, y1] = next.bounds;
     ui.click_point((x0 + x1) * 0.5, (y0 + y1) * 0.5);
-    assert_eq!(ui.semantics().focus, Some(next.id));
+    ui.assert_focused(next.id);
     assert!(ui.find("Search options").is_none());
 }
 
@@ -130,10 +120,10 @@ fn escape_cancels_preedit_before_closing_the_popup() {
     let (mut ui, trigger, editor) = open();
     ui.dispatch_event(UiEvent::ime_preedit("zhong", None));
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(editor));
-    assert!(ui.source.ime_state().unwrap().marked_range_utf16.is_none());
+    ui.assert_focused(editor);
+    assert!(ui.ime_input().marked_range_utf16.is_none());
     assert_eq!(ui.view().query, "");
     ui.press_key("Escape");
-    assert_eq!(ui.semantics().focus, Some(trigger));
+    ui.assert_focused(trigger);
     assert!(ui.find("Search options").is_none());
 }

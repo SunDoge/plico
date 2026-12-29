@@ -27,11 +27,12 @@ impl SvgCache {
         };
         variants
             .get_or_insert(color, || {
-                match color {
-                    Some(color) => SvgImage::parse_with_current_color(source, color),
-                    None => SvgImage::parse(source),
-                }
-                .map_err(|error| Arc::from(error.to_string()))
+                color
+                    .map_or_else(
+                        || SvgImage::parse(source),
+                        |color| SvgImage::parse_with_current_color(source, color),
+                    )
+                    .map_err(|error| Arc::from(error.to_string()))
             })
             .clone()
     }

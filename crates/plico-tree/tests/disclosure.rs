@@ -1,76 +1,55 @@
-use std::time::Duration;
+use plico_tree::testing::prelude::*;
+use plico_tree::widgets::DisclosurePose;
 
-use plico_renderer::{SemanticRole, UiEvent, WindowMetrics};
-use plico_tree::{Size, TreeTester, prelude::*, widgets::DisclosurePose};
-
-#[derive(Default)]
-struct DisclosureDemo {
-    open: bool,
+#[rustfmt::skip]
+fn draw_details(open: &mut bool, ui: &mut Ui<'_>) {
+    column().align(Align::Start).padding(12.).show(ui, |ui| {
+        collapsible("Details", open).child(button("Inside").height(80.)).show(ui);
+        button("After").show(ui);
+    });
 }
 
-impl TreeView for DisclosureDemo {
-    fn show(&mut self, ui: &mut Ui<'_>) {
-        column().align(Align::Start).padding(12.).show(ui, |ui| {
-            collapsible("Details", &mut self.open).show(ui, |ui| {
-                button("Inside").height(80.).show(ui);
-            });
-            button("After").show(ui);
-        });
-    }
-}
-
-fn after_y(ui: &TreeTester<DisclosureDemo>) -> f32 {
+fn after_y(ui: &TreeTester<TestState<bool>>) -> f32 {
     ui.node_bounds(SemanticRole::Button, "After")[1]
 }
 
 #[test]
 fn sampled_accordion_transfers_height_without_playback_history() {
-    struct Demo(f32);
-    impl TreeView for Demo {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                accordion().plain_rows(42.).show(ui, |ui| {
-                    accordion_item("First", &mut false)
-                        .at_pose(DisclosurePose {
-                            extent: 1. - self.0,
-                            opacity: 1. - self.0,
-                        })
-                        .show(ui, |ui| {
-                            button("Closed content").height(80.).show(ui);
-                        });
-                    accordion_item("Second", &mut true)
-                        .at_pose(DisclosurePose {
-                            extent: self.0,
-                            opacity: self.0,
-                        })
-                        .show(ui, |ui| {
-                            button("Open content").height(80.).show(ui);
-                        });
-                });
-                button("After").show(ui);
+    #[rustfmt::skip]
+    fn draw_accordion(progress: &mut f32, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            accordion().plain_rows(42.).show(ui, |ui| {
+                accordion_item("First", &mut false).at_pose(DisclosurePose {
+                    extent: 1. - *progress,
+                    opacity: 1. - *progress,
+                }).child(button("Closed content").height(80.)).show(ui);
+                accordion_item("Second", &mut true).at_pose(DisclosurePose {
+                    extent: *progress,
+                    opacity: *progress,
+                }).child(button("Open content").height(80.)).show(ui);
             });
-        }
+            button("After").show(ui);
+        });
     }
-    let mut test = TreeTester::new(Demo(0.5));
-    let y = |test: &TreeTester<Demo>, label| test.node_bounds(SemanticRole::Button, label)[1];
+    let mut test = TreeTester::render_with((800., 600.), 0.5, draw_accordion);
+    let y =
+        |test: &TreeTester<TestState<f32>>, label| test.node_bounds(SemanticRole::Button, label)[1];
     let middle = y(&test, "Second");
     let after = y(&test, "After");
     test.semantics()
         .expect_absent(SemanticRole::Button, "Closed content");
     assert!(!test.frame_pending());
-    test.source.update(|view| view.0 = 1.);
-    test.frame();
+    test.set_model(1.);
     assert!(y(&test, "Second") < middle);
     assert_eq!(y(&test, "After"), after);
-    test.source.update(|view| view.0 = 0.5);
-    test.frame();
+    test.set_model(0.5);
     assert_eq!(y(&test, "Second"), middle);
     assert!(!test.frame_pending());
 }
 
 #[test]
 fn disclosure_reverses_from_the_current_height_and_reduced_motion_settles_immediately() {
-    let mut ui = TreeTester::with_viewport(DisclosureDemo::default(), Size::new(400., 360.));
+    let mut ui = TreeTester::render_with((400., 360.), false, draw_details);
     let closed = after_y(&ui);
     ui.click("Details");
     assert_eq!(after_y(&ui), closed);
@@ -87,10 +66,9 @@ fn disclosure_reverses_from_the_current_height_and_reduced_motion_settles_immedi
     ui.click("Details");
     assert_eq!(after_y(&ui), reversing);
 
-    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..Default::default()
-    }));
+    ui.send_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     assert!(!ui.frame_pending());
     assert_eq!(after_y(&ui), closed + 80.);
     ui.click("Details");
@@ -100,57 +78,41 @@ fn disclosure_reverses_from_the_current_height_and_reduced_motion_settles_immedi
 
 #[test]
 fn accordion_arrows_skip_disabled_headers_and_leave_panel_tab_order_intact() {
-    #[derive(Default)]
-    struct Demo(bool);
-    impl TreeView for Demo {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            accordion().show(ui, |ui| {
-                accordion_item("First", &mut true).show(ui, |ui| {
-                    button("Inside first").show(ui);
-                });
-                accordion_item("Disabled", &mut true)
-                    .disabled(true)
-                    .show(ui, |ui| {
-                        button("Inside disabled").show(ui);
-                    });
-                accordion_item("Last", &mut self.0).show(ui, |ui| {
-                    button("Inside last").show(ui);
-                });
-            });
-        }
+    #[rustfmt::skip]
+    fn draw_headers(last_open: &mut bool, ui: &mut Ui<'_>) {
+        accordion().show(ui, |ui| {
+            accordion_item("First", &mut true).child(button("Inside first")).show(ui);
+            accordion_item("Disabled", &mut true).disabled(true).child(button("Inside disabled")).show(ui);
+            accordion_item("Last", last_open).child(button("Inside last")).show(ui);
+        });
     }
-    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(400., 360.));
-    let focused = |ui: &TreeTester<Demo>, name| {
+    let mut ui = TreeTester::render_with((400., 360.), false, draw_headers);
+    let focused = |ui: &TreeTester<TestState<bool>>, name| {
         let semantics = ui.semantics();
         let node = semantics.expect_node(SemanticRole::Button, name);
         assert_eq!(semantics.focus, Some(node.id), "expected focus on {name}");
     };
     ui.semantics()
         .expect_absent(SemanticRole::Button, "Inside disabled");
-    ui.press_key("Tab");
-    focused(&ui, "First");
-    ui.press_key("ArrowUp");
-    focused(&ui, "First");
-    ui.press_key("ArrowDown");
-    focused(&ui, "Last");
-    ui.press_key("ArrowDown");
-    focused(&ui, "Last");
-    ui.press_key("Home");
-    focused(&ui, "First");
-    ui.press_key("End");
-    focused(&ui, "Last");
-    ui.press_key("Home");
-    focused(&ui, "First");
-    ui.press_key("Tab");
-    focused(&ui, "Inside first");
-    ui.press_key("Tab");
-    focused(&ui, "Last");
+    for (key, target) in [
+        ("Tab", "First"),
+        ("ArrowUp", "First"),
+        ("ArrowDown", "Last"),
+        ("ArrowDown", "Last"),
+        ("Home", "First"),
+        ("End", "Last"),
+        ("Home", "First"),
+        ("Tab", "Inside first"),
+        ("Tab", "Last"),
+    ] {
+        ui.press_key(key);
+        focused(&ui, target);
+    }
     ui.press_key("Space");
     ui.advance(Duration::from_millis(200));
     ui.press_key("Tab");
     focused(&ui, "Inside last");
 
-    ui.source.update(|demo| demo.0 = false);
-    ui.frame();
+    ui.set_model(false);
     focused(&ui, "Last");
 }

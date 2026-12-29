@@ -1,25 +1,14 @@
 //! Owned `switch(...)` and `checkbox(...)` controlled toggle builders.
 
-use std::{borrow::Cow, cell::Cell, hash::Hash, time::Duration};
+use plico_renderer::BoxContour;
+use std::cell::Cell;
 
-use kurbo::{Affine, Rect, Vec2};
+use crate::widget::prelude::*;
+use kurbo::Vec2;
 use plico::CheckState;
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent, style::CornerRadii,
-    text::brush_for_color,
-};
+use plico_renderer::TextContext;
 
 use super::control_label::{ControlLabel, Fit};
-use crate::{
-    Length,
-    key::Key,
-    style::{Color, resolve_color},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response, Size,
-        Widget, WidgetSpec,
-    },
-};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToggleKind {
@@ -116,7 +105,7 @@ impl ToggleWidget {
         self.state == CheckState::On
     }
 
-    fn indicator_dimensions(&self, theme: &crate::Theme) -> (f32, f32) {
+    fn indicator_dimensions(&self, theme: &Theme) -> (f32, f32) {
         let unit = f32::from(theme.metrics.space(1));
         match self.kind {
             ToggleKind::Switch if theme.metrics.desktop_chrome => (unit * 9.5, unit * 5.5),
@@ -154,8 +143,8 @@ impl Widget for ToggleWidget {
         !self.disabled && !self.read_only
     }
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        (!self.disabled && !self.read_only).then_some(crate::CursorStyle::Pointer)
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        (!self.disabled && !self.read_only).then_some(CursorStyle::Pointer)
     }
 
     fn interactive(&self) -> bool {
@@ -169,10 +158,7 @@ impl Widget for ToggleWidget {
             Length::Percent(percent) => taffy::Dimension::percent(percent / 100.),
         };
         taffy::Style {
-            size: taffy::Size {
-                width: dimension(self.size[0]),
-                height: dimension(self.size[1]),
-            },
+            size: crate::style::taffy_size(dimension(self.size[0]), dimension(self.size[1])),
             ..taffy::Style::DEFAULT
         }
     }
@@ -183,25 +169,25 @@ impl Widget for ToggleWidget {
         let mut natural = Size::new(ind_w, ind_h.max(24.));
         if !self.indicator_only && !self.label.is_empty() {
             let available =
-                crate::BoxStyle::resolve_axis(width, constraints.max.width, constraints.max.width)
+                BoxStyle::resolve_axis(width, constraints.max.width, constraints.max.width)
                     .clamp(constraints.min.width, constraints.max.width);
             self.label_width = available
                 .is_finite()
                 .then_some((available - ind_w - self.gap).max(0.));
-            let rgba = brush_for_color(resolve_color(cx.theme(), Color::Foreground));
+            let rgba = cx.theme().resolve_rgba(Color::Foreground).to_be_bytes();
             let layout = self.label_layout(cx.text(), rgba);
             natural.width += self.gap + layout.width().ceil();
             natural.height = natural.height.max(layout.height().ceil());
         }
         constraints.constrain(Size::new(
-            crate::BoxStyle::resolve_axis(width, constraints.max.width, natural.width),
-            crate::BoxStyle::resolve_axis(height, constraints.max.height, natural.height),
+            BoxStyle::resolve_axis(width, constraints.max.width, natural.width),
+            BoxStyle::resolve_axis(height, constraints.max.height, natural.height),
         ))
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        let rtl = self.direction == plico::Direction::Rtl;
+        let rtl = self.direction.is_rtl();
         let (ind_w, ind_h) = self.indicator_dimensions(cx.theme());
         let indicator_x = if rtl {
             rect.x1 - f64::from(ind_w)
@@ -209,7 +195,7 @@ impl Widget for ToggleWidget {
             rect.x0
         };
         let label_layout = (!self.indicator_only && !self.label.is_empty()).then(|| {
-            let rgba = brush_for_color(resolve_color(cx.theme(), Color::Foreground));
+            let rgba = cx.theme().resolve_rgba(Color::Foreground).to_be_bytes();
             self.label_layout(cx.text(), rgba)
         });
         let label_top = rect.y0
@@ -230,9 +216,9 @@ impl Widget for ToggleWidget {
             ToggleKind::Switch => {
                 // MyGO ui/widgets.go coreSwitch at e577a4d (third_party/mygo-LICENSE).
                 let position = self.feedback.sample(self.state, cx)[0];
-                let border = resolve_color(cx.theme(), Color::Border).components;
-                let text = resolve_color(cx.theme(), Color::Foreground).components;
-                let accent = resolve_color(cx.theme(), Color::Accent).components;
+                let border = cx.color(Color::Border).components;
+                let text = cx.color(Color::Foreground).components;
+                let accent = cx.color(Color::Accent).components;
                 let track_color = peniko::Color::new(std::array::from_fn(|i| {
                     let off = border[i] * 0.85 + text[i] * 0.15;
                     off + (accent[i] - off) * position
@@ -241,9 +227,7 @@ impl Widget for ToggleWidget {
                 let radius = (height * 0.5) as f32;
                 scene.draw_box_fill(
                     Affine::IDENTITY,
-                    indicator,
-                    CornerRadii::uniform(radius),
-                    0.,
+                    BoxContour::new(indicator, radius).smoothing(0.),
                     track_color,
                 );
                 let position = f64::from(if rtl { 1. - position } else { position });
@@ -261,8 +245,7 @@ impl Widget for ToggleWidget {
                     Affine::IDENTITY,
                     knob + Vec2::new(0., 1.),
                     peniko::Color::BLACK.multiply_alpha(0.25),
-                    knob_radius,
-                    1.5,
+                    plico_renderer::ShadowProfile::new(knob_radius, 1.5),
                 );
                 scene.fill_fractional_rounded_rect(
                     Affine::IDENTITY,
@@ -345,10 +328,10 @@ impl Widget for ToggleWidget {
         }
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = match self.kind {
-            ToggleKind::Switch => plico_renderer::SemanticRole::Switch,
-            ToggleKind::Checkbox => plico_renderer::SemanticRole::CheckBox,
+            ToggleKind::Switch => SemanticRole::Switch,
+            ToggleKind::Checkbox => SemanticRole::CheckBox,
         };
         node.label = Some(self.label.clone());
         node.disabled = self.disabled;
@@ -360,8 +343,6 @@ impl Widget for ToggleWidget {
             CheckState::Mixed => SemanticToggleState::Mixed,
         });
     }
-
-    crate::impl_widget_any!();
 }
 
 /// Controlled checkbox value. Switches use the Boolean variant.
@@ -412,6 +393,8 @@ impl<'a> From<&'a mut CheckState> for CheckboxValue<'a> {
 
 /// Owned builder for controlled `switch` / `checkbox` controls.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(kind, label, value)]
 pub struct Toggle<'t> {
     kind: ToggleKind,
     key: Option<Key>,
@@ -424,6 +407,7 @@ pub struct Toggle<'t> {
     direction: Option<plico::Direction>,
     indicator_only: bool,
     now: Duration,
+    #[initial([Length::Auto; 2])]
     size: [Length; 2],
 }
 
@@ -455,35 +439,32 @@ impl<'t> Toggle<'t> {
         self.show_id(ui).1
     }
 
-    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, Response) {
-        if self.font_size.is_none() {
-            self.font_size = Some(f32::from(ui.theme().metrics.font_size));
-        }
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (NodeId, Response) {
+        self.font_size
+            .get_or_insert_with(|| f32::from(ui.theme().metrics.font_size));
         self.gap
             .get_or_insert_with(|| f32::from(ui.theme().metrics.space(2)));
-        if self.direction.is_none() {
-            self.direction = ui.env::<plico::Direction>().copied();
-        }
+        self.direction.get_or_insert_with(|| ui.direction());
         self.now = ui.now();
         let (id, mut resp) = ui.widget(self);
         if !resp.enabled && ui.is_focused(id) {
             ui.tree.set_focus(None);
         }
-        resp.hovered = ui.is_hovered(id);
-        resp.focused = ui.is_focused(id);
+        resp.sync_interaction(ui, id);
         (id, resp)
     }
 }
+
+leaf_component!(Toggle<'_> => Response);
 
 impl WidgetSpec for Toggle<'_> {
     crate::widget::keyed_spec!(ToggleWidget => Response);
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let s = self.label.into_owned();
         (
             ToggleWidget {
                 kind: self.kind,
-                label: s,
+                label: self.label.into_owned(),
                 state: self.value.state(),
                 disabled: self.disabled,
                 read_only: self.read_only,
@@ -498,72 +479,50 @@ impl WidgetSpec for Toggle<'_> {
                 size: self.size,
                 label_width: None,
             },
-            Response {
-                enabled: !self.disabled && !self.read_only,
-                ..Response::default()
-            },
+            Response::idle(!self.disabled && !self.read_only),
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let direction = self.direction.unwrap_or(plico::Direction::Ltr);
-        if widget.direction != direction {
-            widget.direction = direction;
-            dirty |= DirtyFlags::PAINT;
-        }
-        let toggled =
-            std::mem::take(&mut widget.pending_toggle) && !self.disabled && !self.read_only;
+        dirty.update(&mut widget.direction, direction, DirtyFlags::PAINT);
+        let enabled = !self.disabled && !self.read_only;
+        let toggled = std::mem::take(&mut widget.pending_toggle) && enabled;
         let state = if toggled {
             self.value.flip()
         } else {
             self.value.state()
         };
-        if self.disabled || self.read_only {
+        if !enabled {
             widget.checkbox_press = false;
         }
-        dirty.update(
-            &mut widget.read_only,
-            self.read_only,
-            DirtyFlags::PAINT | DirtyFlags::ACCESS,
-        );
-        if widget.kind != self.kind {
-            widget.kind = self.kind;
+        dirty |= update_fields!(widget, self, PAINT_ACCESS => read_only);
+        if dirty.update(&mut widget.kind, self.kind, DirtyFlags::ALL) {
             widget.feedback = Feedback::default();
-            dirty |= DirtyFlags::ALL;
         } else if widget.state != state {
             widget.feedback.retarget(widget.state, self.now);
         }
         let font_size = self.font_size.unwrap_or(14.);
         let gap = self.gap.unwrap_or(8.);
-        if widget.font_size != font_size || widget.gap != gap || widget.size != self.size {
-            widget.size = self.size;
-            widget.font_size = font_size;
-            widget.gap = gap;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        if widget.state != state || widget.disabled != self.disabled {
-            widget.state = state;
-            widget.disabled = self.disabled;
-            dirty |= DirtyFlags::PAINT;
-        }
-        if widget.indicator_only != self.indicator_only {
-            widget.indicator_only = self.indicator_only;
+        dirty.update(&mut widget.font_size, font_size, DirtyFlags::LAYOUT_PAINT);
+        dirty.update(&mut widget.gap, gap, DirtyFlags::LAYOUT_PAINT);
+        dirty.update(&mut widget.state, state, DirtyFlags::PAINT);
+        dirty |= update_fields!(widget, self, PAINT => disabled);
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => size);
+        if update_fields!(widget, self, indicator_only) {
             widget.paragraph = ControlLabel::default();
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
-        if widget.label.as_str() != self.label.as_ref() {
-            widget.label.clear();
-            widget.label.push_str(&self.label);
+        if dirty.update_text(&mut widget.label, self.label, DirtyFlags::LAYOUT_PAINT) {
             widget.paragraph = ControlLabel::default();
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
             dirty,
             Response {
                 changed: toggled,
                 clicked: toggled,
-                enabled: !self.disabled && !self.read_only,
+                enabled,
                 ..Response::default()
             },
         )
@@ -587,18 +546,5 @@ pub fn checkbox<'t>(
 
 #[inline]
 fn new_toggle<'t>(kind: ToggleKind, label: Cow<'t, str>, value: CheckboxValue<'t>) -> Toggle<'t> {
-    Toggle {
-        kind,
-        key: None,
-        label,
-        value,
-        disabled: false,
-        read_only: false,
-        font_size: None,
-        gap: None,
-        direction: None,
-        indicator_only: false,
-        now: Duration::ZERO,
-        size: [Length::Auto; 2],
-    }
+    Toggle::with_defaults(kind, label, value)
 }

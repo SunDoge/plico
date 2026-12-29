@@ -1,25 +1,21 @@
 //! Append new glyph rasters to a page without moving existing placements.
 
-use crate::atlas_shelves::AtlasShelves;
-use crate::atlas_uploads::AtlasUploads;
-use crate::image::GpuImage;
+use crate::{atlas_shelves::AtlasShelves, atlas_uploads::AtlasPage};
 use peniko::ImageData;
 use rustc_hash::FxHashMap;
-use std::rc::Rc;
 
 const WIDTH: u32 = 512;
 pub(crate) const INITIAL_HEIGHT: u32 = 64;
 const MAX_HEIGHT: u32 = 2048;
 const PITCH: usize = WIDTH as usize * 4;
 
+#[derive(plico_renderer::Defaults)]
+#[required(page, height)]
 pub(crate) struct PositionedGlyphAtlas {
-    texture: wgpu::Texture,
+    pub(crate) page: AtlasPage,
     height: u32,
-    pub(crate) binding: Rc<GpuImage>,
     slots: FxHashMap<(u64, u32, u32), Placement>,
     shelves: AtlasShelves,
-    pixels: Vec<u8>,
-    uploads: AtlasUploads,
     full: bool,
     frame: u64,
     used: usize,
@@ -31,36 +27,22 @@ struct Placement {
 }
 
 impl PositionedGlyphAtlas {
-    pub(crate) fn bytes(&self) -> usize {
-        PITCH * self.height as usize
-    }
-
     pub(crate) fn supported(texture_limit: u32) -> bool {
         texture_limit >= WIDTH
     }
 
     pub(crate) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, height: u32) -> Self {
-        let texture = crate::texture::create_2d(
-            device,
-            Some("Plico positioned glyph atlas"),
-            crate::texture::extent_2d([WIDTH, height]),
-            1,
-            wgpu::TextureFormat::Rgba8Unorm,
-            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
-        let binding = GpuImage::from_layer(device, layout, &texture);
-        Self {
-            texture,
+        Self::with_defaults(
+            AtlasPage::new(
+                device,
+                layout,
+                "Plico positioned glyph atlas",
+                [WIDTH, height],
+                wgpu::TextureFormat::Rgba8Unorm,
+                Vec::new(),
+            ),
             height,
-            binding,
-            slots: FxHashMap::default(),
-            shelves: AtlasShelves::default(),
-            pixels: Vec::new(),
-            uploads: AtlasUploads::default(),
-            full: false,
-            frame: 0,
-            used: 0,
-        }
+        )
     }
 
     /// Keep the page when most of its glyphs are still in use. Continually
@@ -103,15 +85,16 @@ impl PositionedGlyphAtlas {
             return None;
         };
         let needed = (y + height) as usize * PITCH;
-        if needed > self.pixels.len() {
-            self.pixels.resize(needed.next_power_of_two(), 0);
+        if needed > self.page.pixels.len() {
+            self.page.pixels.resize(needed.next_power_of_two(), 0);
         }
         let offset = y as usize * PITCH + x as usize * 4;
         let stride = width as usize * 4;
         let source = image.data.data();
         for row in 0..height as usize {
             let target = offset + row * PITCH;
-            self.pixels[target..target + stride].copy_from_slice(&source[row * stride..][..stride]);
+            self.page.pixels[target..target + stride]
+                .copy_from_slice(&source[row * stride..][..stride]);
         }
         let tile = [
             x as f32 / WIDTH as f32,
@@ -119,7 +102,7 @@ impl PositionedGlyphAtlas {
             width as f32 / WIDTH as f32,
             height as f32 / self.height as f32,
         ];
-        self.uploads.push([x, y, x + width, y + height]);
+        self.page.push([x, y, x + width, y + height]);
         self.slots.insert(
             key,
             Placement {
@@ -130,17 +113,12 @@ impl PositionedGlyphAtlas {
         self.used += 1;
         Some(tile)
     }
-
-    pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> (u64, u64) {
-        self.uploads
-            .upload(queue, &self.texture, &self.pixels, PITCH as u32, 4)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::image::{ImageQuad, PositionedGlyph};
-    use crate::render_fixture::render_draws;
+    use crate::render_fixture::RenderFixture;
     use crate::{Draw, Quad, Renderer};
     use peniko::ImageQuality;
 
@@ -175,25 +153,25 @@ mod tests {
         // different colors reveal any cross-tile sampling.
         let size = [super::WIDTH, super::MAX_HEIGHT + SIDE];
         let bg = [0.; 4];
-        let full = render_draws(&mut expected, &reference, size, bg);
-        let last = render_draws(&mut expected, &reference[LAST..], size, bg);
+        let full = expected.render_draws(&reference, size, bg);
+        let last = expected.render_draws(&reference[LAST..], size, bg);
         for _ in super::INITIAL_HEIGHT.trailing_zeros()..=super::MAX_HEIGHT.trailing_zeros() {
             assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
         }
-        let (_, _, uploads, _) = actual.image_cache_stats();
+        let uploads = actual.image_uploads();
         assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
-        assert_eq!(actual.image_cache_stats().2, uploads);
+        assert_eq!(actual.image_uploads(), uploads);
 
         assert_eq!(
             actual.render_items(&atlas[LAST..], size, bg, 0.).unwrap(),
             last
         );
-        assert_eq!(actual.image_cache_stats().2, uploads);
+        assert_eq!(actual.image_uploads(), uploads);
         assert_eq!(
             actual.render_items(&atlas[LAST..], size, bg, 0.).unwrap(),
             last
         );
-        assert_eq!(actual.image_cache_stats().2, uploads + 1);
+        assert_eq!(actual.image_uploads(), uploads + 1);
         assert_eq!(actual.render_items(&atlas, size, bg, 0.).unwrap(), full);
     }
 }

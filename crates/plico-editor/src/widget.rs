@@ -2,6 +2,7 @@ mod overview;
 pub use overview::{EditorViewport, ViewportSnapshot};
 mod ime;
 mod visible_lines;
+use crate::composition::Composition;
 use crate::{
     CodeEditorState,
     diff::background::ComparisonService,
@@ -12,12 +13,11 @@ use floem_editor_core::{buffer::rope_text::RopeText, editor::EditType};
 use kurbo::{Affine, Rect};
 use parley::{Affinity, Cursor, Layout, Selection};
 use peniko::Color;
-use plico_renderer::preedit::{PreeditSpan, PreeditStyle};
 use plico_renderer::{
     ImeEvent, KeyPhase, PaintContext, Point, PointerButton, PointerPhase, TextContext, UiEvent,
     WakeCallback, Widget, WidgetChanges, WidgetEventResult, WidgetGeometry,
-    style::TextAlign,
-    text::{TextRun, layout_text_styled},
+    preedit::PreeditStyle,
+    text::{ParagraphRequest, TextRun},
 };
 use std::{
     collections::BTreeMap,
@@ -37,10 +37,14 @@ static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 use visible_lines::VisibleLines;
 /// Native code surface. Mount with `plico_tree::widgets::hosted`.
 /// Single cursor, no soft wrapping; Parley owns all visual hit testing.
+#[derive(plico::Defaults)]
+#[required(state)]
 pub struct CodeEditor {
     overview: overview::Overview,
     state: CodeEditorState,
+    #[initial("rs".into())]
     extension: String,
+    #[initial(Arc::from("monospace"))]
     family: Arc<str>,
     size: [f32; 2],
     scroll: [f32; 2],
@@ -48,12 +52,10 @@ pub struct CodeEditor {
     styles: Vec<Arc<[TextRun]>>,
     highlighted_revision: Option<u64>,
     cache: Option<(u64, usize, String, usize, usize)>,
-    preedit: String,
-    preedit_spans: Vec<PreeditSpan>,
-    preedit_cursor: usize,
-    preedit_anchor: usize,
+    composition: Composition,
     focused: bool,
     dragging: bool,
+    #[initial(true)]
     reveal: bool,
     preferred_x: Option<f32>,
     pending_vertical: Option<(usize, f32, bool)>,
@@ -83,36 +85,7 @@ struct ProjectedLine {
 }
 impl CodeEditor {
     pub fn new(state: CodeEditorState) -> Self {
-        Self {
-            overview: Default::default(),
-            state,
-            extension: "rs".into(),
-            family: Arc::from("monospace"),
-            size: [0.; 2],
-            scroll: [0.; 2],
-            lines: VisibleLines::default(),
-            styles: Vec::new(),
-            highlighted_revision: None,
-            cache: None,
-            preedit: String::new(),
-            preedit_spans: Vec::new(),
-            preedit_cursor: 0,
-            preedit_anchor: 0,
-            focused: false,
-            dragging: false,
-            reveal: true,
-            preferred_x: None,
-            pending_vertical: None,
-            caret: [0.; 4],
-            projection: None,
-            comparisons: None,
-            projected: Vec::new(),
-            window_origin: [0.; 2],
-            projected_caret: false,
-            affinity: None,
-            navigation: None,
-            projected_viewport: None,
-        }
+        Self::with_defaults(state)
     }
     pub(crate) fn projected(
         state: CodeEditorState,
@@ -128,11 +101,10 @@ impl CodeEditor {
         self.extension = extension.into();
         self
     }
-    pub fn state(&self) -> CodeEditorState {
-        self.state.clone()
-    }
-    pub fn scroll_offset(&self) -> [f32; 2] {
-        self.scroll
+    plico::field_getters! {
+        (&self);
+        state: CodeEditorState => self.state.clone(),
+        scroll_offset: [f32; 2] => self.scroll,
     }
     fn shape(
         tcx: &mut TextContext,
@@ -141,19 +113,12 @@ impl CodeEditor {
         family: &Arc<str>,
         color: [u8; 4],
     ) -> Arc<Layout<[u8; 4]>> {
-        layout_text_styled(
-            tcx,
-            text,
-            FONT,
-            400.,
-            false,
-            Some((LINE, false)),
-            TextAlign::Start,
+        tcx.layout_portable(ParagraphRequest {
+            line_height: Some((LINE, false)),
             color,
             runs,
-            Some(family),
-            None,
-        )
+            ..ParagraphRequest::with_family(text, FONT, family.clone())
+        })
     }
     fn highlight(&mut self, d: &Document) {
         if self.highlighted_revision == Some(d.revision) {
@@ -178,18 +143,17 @@ impl CodeEditor {
                         let range = start.min(limit)..end.min(limit);
                         start = end;
                         TextRun {
-                            range,
-                            font_size: FONT,
-                            font_weight: 400.,
-                            font_italic: false,
                             line_height: Some((LINE, false)),
-                            strikethrough: false,
-                            color: [
-                                style.foreground.r,
-                                style.foreground.g,
-                                style.foreground.b,
-                                255,
-                            ],
+                            ..TextRun::new(
+                                range,
+                                FONT,
+                                [
+                                    style.foreground.r,
+                                    style.foreground.g,
+                                    style.foreground.b,
+                                    255,
+                                ],
+                            )
                         }
                     })
                     .collect::<Vec<_>>();
@@ -212,16 +176,16 @@ impl CodeEditor {
         self.highlight(&d);
         self.take_scroll();
         // Composition is a temporary projection; committed text and undo stay untouched.
-        let preview = if self.preedit.is_empty() {
+        let preview = if self.composition.text.is_empty() {
             None
         } else {
             let mut rope = d.buffer.text().clone();
-            rope.edit(d.range(), self.preedit.as_str());
+            rope.edit(d.range(), self.composition.text.as_str());
             Some(floem_editor_core::buffer::Buffer::new(rope))
         };
         let buffer = preview.as_ref().unwrap_or(&d.buffer);
         let mut head = if preview.is_some() {
-            d.range().start + self.preedit_cursor
+            d.range().start + self.composition.cursor
         } else {
             d.head
         };
@@ -240,7 +204,7 @@ impl CodeEditor {
             ((buffer.last_line() + 1) as f32 * LINE + TOP * 2. - self.size[1]).max(0.),
         );
         let first = (self.scroll[1] / LINE).floor() as usize;
-        let (anchor_key, head_key) = if self.preedit.is_empty() {
+        let (anchor_key, head_key) = if self.composition.text.is_empty() {
             (0, 0)
         } else {
             (d.anchor, d.head)
@@ -248,13 +212,13 @@ impl CodeEditor {
         let key = (
             d.generation,
             first,
-            self.preedit.clone(),
+            self.composition.text.clone(),
             anchor_key,
             head_key,
         );
         let count = (rows + 2).min(buffer.last_line().saturating_sub(first) + 1);
         if self.cache.as_ref() != Some(&key) || !self.lines.matches(tcx, count) {
-            let styles = if self.preedit.is_empty() {
+            let styles = if self.composition.text.is_empty() {
                 &self.styles[..]
             } else {
                 &[]
@@ -312,12 +276,12 @@ impl CodeEditor {
         self.projected_caret = false;
         let d = self.state.0.lock().unwrap();
         let range = d.range();
-        let (anchor, head) = if self.preedit.is_empty() {
+        let (anchor, head) = if self.composition.text.is_empty() {
             (0, 0)
         } else {
             (d.anchor, d.head)
         };
-        self.cache = Some((d.revision, 0, self.preedit.clone(), anchor, head));
+        self.cache = Some((d.revision, 0, self.composition.text.clone(), anchor, head));
         for cell in visible {
             if cell.number > d.buffer.last_line() {
                 continue;
@@ -327,34 +291,30 @@ impl CodeEditor {
             let content = content.trim_end_matches(['\r', '\n']);
             let end = start + content.len();
             let mut value = content.to_owned();
-            let preedit = if !self.preedit.is_empty() && (start..=end).contains(&range.start) {
+            let preedit = (!self.composition.text.is_empty()
+                && (start..=end).contains(&range.start))
+            .then(|| {
                 let local = range.start - start..range.end.min(end) - start;
-                value.replace_range(local.clone(), &self.preedit);
-                Some(local.start..local.start + self.preedit.len())
-            } else {
-                None
-            };
-            let layout = layout_text_styled(
-                tcx,
-                Arc::from(value),
-                f32::from(projection::FONT),
-                400.,
-                false,
-                None,
-                TextAlign::Start,
-                projection::rgba(cell.foreground),
-                Arc::from([]),
-                Some(&self.family),
-                cell.wrap.then_some(cell.size[0]),
-            );
+                value.replace_range(local.clone(), &self.composition.text);
+                local.start..local.start + self.composition.text.len()
+            });
+            let layout = tcx.layout_portable(ParagraphRequest {
+                color: projection::rgba(cell.foreground),
+                width: cell.wrap.then_some(cell.size[0]),
+                ..ParagraphRequest::with_family(
+                    Arc::from(value),
+                    f32::from(projection::FONT),
+                    self.family.clone(),
+                )
+            });
             let position = [
                 cell.origin[0] - self.window_origin[0] - cell.horizontal,
                 cell.origin[1] - self.window_origin[1]
                     + (cell.size[1] - layout.height()).max(0.) * 0.5,
             ];
             let caret = if let Some(preedit) = &preedit {
-                Some(preedit.start + self.preedit_cursor)
-            } else if self.preedit.is_empty() && (start..=end).contains(&d.head) {
+                Some(preedit.start + self.composition.cursor)
+            } else if self.composition.text.is_empty() && (start..=end).contains(&d.head) {
                 Some(d.head - start)
             } else {
                 None
@@ -393,11 +353,13 @@ impl CodeEditor {
             return false;
         }
         let d = self.state.0.lock().unwrap();
-        let number = d.buffer.line_of_offset(if self.preedit.is_empty() {
-            d.head
-        } else {
-            d.range().start
-        });
+        let number = d
+            .buffer
+            .line_of_offset(if self.composition.text.is_empty() {
+                d.head
+            } else {
+                d.range().start
+            });
         let Some(line) = self
             .projected
             .iter()
@@ -412,18 +374,19 @@ impl CodeEditor {
         let width = line.cell.size[0];
         let margin = (f32::from(projection::FONT) * 1.2).min(width * 0.25);
         let caret_x = self.caret[0] - line.position[0];
-        let anchor_x =
-            if self.preedit.is_empty() && (line.bytes.start..=line.bytes.end).contains(&d.anchor) {
-                Cursor::from_byte_index(
-                    &line.layout,
-                    d.anchor - line.bytes.start,
-                    Affinity::Downstream,
-                )
-                .geometry(&line.layout, 0.)
-                .x0 as f32
-            } else {
-                caret_x
-            };
+        let anchor_x = if self.composition.text.is_empty()
+            && (line.bytes.start..=line.bytes.end).contains(&d.anchor)
+        {
+            Cursor::from_byte_index(
+                &line.layout,
+                d.anchor - line.bytes.start,
+                Affinity::Downstream,
+            )
+            .geometry(&line.layout, 0.)
+            .x0 as f32
+        } else {
+            caret_x
+        };
         let (start, end) = if (anchor_x - caret_x).abs() + margin * 2. <= width {
             (anchor_x.min(caret_x), anchor_x.max(caret_x))
         } else {
@@ -502,7 +465,7 @@ impl CodeEditor {
     }
 
     fn prepare_navigation(&mut self, tcx: &mut TextContext) {
-        if !self.focused || self.projection.is_none() || !self.preedit.is_empty() {
+        if !self.focused || self.projection.is_none() || !self.composition.text.is_empty() {
             return;
         }
         let Some(cell) = self.projected.first().map(|line| line.cell) else {
@@ -543,19 +506,15 @@ impl CodeEditor {
                     return line.layout.clone();
                 }
                 let content = d.buffer.line_content(number);
-                layout_text_styled(
-                    tcx,
-                    Arc::from(content.trim_end_matches(['\r', '\n'])),
-                    f32::from(projection::FONT),
-                    400.,
-                    false,
-                    None,
-                    TextAlign::Start,
-                    projection::rgba(cell.foreground),
-                    Arc::from([]),
-                    Some(&self.family),
+                tcx.layout_portable(ParagraphRequest {
+                    color: projection::rgba(cell.foreground),
                     width,
-                )
+                    ..ParagraphRequest::with_family(
+                        Arc::from(content.trim_end_matches(['\r', '\n'])),
+                        f32::from(projection::FONT),
+                        self.family.clone(),
+                    )
+                })
             });
         }
         self.navigation = Some(Navigation {
@@ -634,10 +593,7 @@ impl CodeEditor {
         } else {
             let column = from - d.buffer.offset_of_line(number);
             let content = d.buffer.line_content(target);
-            let mut column = column.min(end - start);
-            while !content.is_char_boundary(column) {
-                column -= 1;
-            }
+            let column = content.floor_char_boundary(column.min(end - start));
             (start + column, Affinity::Downstream)
         };
         drop(d);
@@ -691,7 +647,7 @@ impl CodeEditor {
             let caret_here = self.projected_caret && bounds.y0 <= y0 && y0 < bounds.y1;
             let start = range.start.max(line.bytes.start);
             let end = range.end.min(line.bytes.end);
-            let selected = self.preedit.is_empty() && start < end;
+            let selected = self.composition.text.is_empty() && start < end;
             if !caret_here && !selected && line.preedit.is_none() {
                 continue;
             }
@@ -702,26 +658,22 @@ impl CodeEditor {
                 let [r, g, b, _] = projection::rgba(line.cell.background);
                 cx.scene_mut()
                     .fill_shape(Color::from_rgb8(r, g, b), &bounds);
-                let mut decorate = |range: std::ops::Range<usize>, style: PreeditStyle| {
-                    let start =
-                        Cursor::from_byte_index(&line.layout, range.start, Affinity::Downstream);
-                    let end =
-                        Cursor::from_byte_index(&line.layout, range.end, Affinity::Downstream);
-                    for (bounds, _) in Selection::new(start, end).geometry(&line.layout) {
-                        let rect = Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1 - 1.);
-                        style.paint(cx.scene_mut(), rect, Affine::translate((x, y)), accent);
-                    }
-                };
-                if self.preedit_spans.is_empty() {
-                    decorate(preedit.clone(), PreeditStyle::Default);
-                } else {
-                    for span in &self.preedit_spans {
-                        decorate(
-                            preedit.start + span.range.start..preedit.start + span.range.end,
-                            span.style,
+                self.composition.decorate(
+                    preedit,
+                    |range: std::ops::Range<usize>, style: PreeditStyle| {
+                        let start = Cursor::from_byte_index(
+                            &line.layout,
+                            range.start,
+                            Affinity::Downstream,
                         );
-                    }
-                }
+                        let end =
+                            Cursor::from_byte_index(&line.layout, range.end, Affinity::Downstream);
+                        for (bounds, _) in Selection::new(start, end).geometry(&line.layout) {
+                            let rect = Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1 - 1.);
+                            style.paint(cx.scene_mut(), rect, Affine::translate((x, y)), accent);
+                        }
+                    },
+                );
                 cx.draw_text_layout(&line.layout, [x, y]);
             } else if selected {
                 let a = Cursor::from_byte_index(
@@ -762,7 +714,7 @@ impl CodeEditor {
         );
         let offset = cursor.index().min(line.text.len());
         let projected = (line.start + offset).min(line.end);
-        if self.preedit.is_empty() {
+        if self.composition.text.is_empty() {
             Some((projected, cursor.affinity()))
         } else {
             let d = self.state.0.lock().unwrap();
@@ -770,10 +722,10 @@ impl CodeEditor {
             Some((
                 if projected <= range.start {
                     projected
-                } else if projected < range.start + self.preedit.len() {
+                } else if projected < range.start + self.composition.text.len() {
                     range.start
                 } else {
-                    projected - self.preedit.len() + range.len()
+                    projected - self.composition.text.len() + range.len()
                 },
                 cursor.affinity(),
             ))
@@ -793,7 +745,7 @@ impl CodeEditor {
         self.affinity = None;
     }
     fn key(&mut self, key: &str, shift: bool, primary: bool) -> WidgetEventResult {
-        if !self.preedit.is_empty() {
+        if !self.composition.text.is_empty() {
             return WidgetEventResult::IGNORED;
         }
         if primary {
@@ -1020,8 +972,7 @@ impl Widget for CodeEditor {
             projection.0.lock().unwrap().focused = focused;
         }
         if !focused {
-            self.preedit.clear();
-            self.preedit_cursor = 0;
+            self.composition = Composition::default();
             self.dragging = false;
         }
         WidgetChanges::REDRAW
@@ -1047,7 +998,7 @@ impl Widget for CodeEditor {
             let origin = [(GUTTER - self.scroll[0]) as f64, y as f64];
             let start = range.start.max(line.start);
             let end = range.end.min(line.end);
-            if start < end && self.preedit.is_empty() {
+            if start < end && self.composition.text.is_empty() {
                 let a =
                     Cursor::from_byte_index(&line.layout, start - line.start, Affinity::Downstream);
                 let b =
@@ -1061,7 +1012,7 @@ impl Widget for CodeEditor {
                 }
             }
             cx.draw_text_layout(&line.layout, origin);
-            if !self.preedit.is_empty()
+            if !self.composition.text.is_empty()
                 && d.range().start >= line.start
                 && d.range().start <= line.end
             {
@@ -1073,7 +1024,7 @@ impl Widget for CodeEditor {
                 .geometry(&line.layout, 1.);
                 let b = Cursor::from_byte_index(
                     &line.layout,
-                    d.range().start - line.start + self.preedit.len(),
+                    d.range().start - line.start + self.composition.text.len(),
                     Affinity::Downstream,
                 )
                 .geometry(&line.layout, 1.);
@@ -1117,33 +1068,24 @@ impl Widget for CodeEditor {
             UiEvent::Key(k) if k.phase == KeyPhase::Down => {
                 self.key(&k.key, k.modifiers.shift(), k.modifiers.primary_shortcut())
             }
-            UiEvent::TextInput(text) if self.preedit.is_empty() => {
+            UiEvent::TextInput(text) if self.composition.text.is_empty() => {
                 self.state.insert(text);
                 self.changed();
                 WidgetEventResult::VALUE_CHANGED
             }
             UiEvent::Paste(text) => {
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 self.state.0.lock().unwrap().insert(text, EditType::Paste);
                 self.changed();
                 WidgetEventResult::VALUE_CHANGED
             }
             UiEvent::Ime(
-                ImeEvent::Preedit { text, cursor } | ImeEvent::StyledPreedit { text, cursor, .. },
+                ime @ (ImeEvent::Preedit { text, .. } | ImeEvent::StyledPreedit { text, .. }),
             ) => {
                 if text.contains(['\r', '\n']) {
                     return WidgetEventResult::IGNORED;
                 }
-                self.preedit = text.clone();
-                self.preedit_spans.clear();
-                if let UiEvent::Ime(ImeEvent::StyledPreedit { spans, .. }) = event {
-                    self.preedit_spans
-                        .extend(spans.iter().filter(|span| span.valid_for(text)).cloned());
-                }
-                let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
-                self.preedit_anchor = text.floor_char_boundary(anchor.min(text.len()));
-                self.preedit_cursor = text.floor_char_boundary(head.min(text.len()));
+                self.composition.update(ime, str::len);
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
@@ -1155,13 +1097,12 @@ impl Widget for CodeEditor {
                     ime::boundary(rope, range.end).0,
                 );
                 d.select(a, b);
-                self.preedit.clear();
+                self.composition = Composition::default();
                 self.reveal = true;
                 WidgetEventResult::selection_changed_result()
             }
             UiEvent::Ime(ImeEvent::Commit(text) | ImeEvent::CommitWithSelection { text, .. }) => {
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 let selection = match event {
                     UiEvent::Ime(ImeEvent::CommitWithSelection { selection, .. }) => {
                         Some(*selection)
@@ -1180,8 +1121,7 @@ impl Widget for CodeEditor {
                 before_bytes,
                 after_bytes,
             }) => {
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 let mut d = self.state.0.lock().unwrap();
                 let mut start = d.head.saturating_sub(*before_bytes);
                 let mut end = d.head.saturating_add(*after_bytes).min(d.buffer.len());
@@ -1207,22 +1147,19 @@ impl Widget for CodeEditor {
                 {
                     return WidgetEventResult::IGNORED;
                 }
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 self.changed();
                 WidgetEventResult::VALUE_CHANGED
             }
             UiEvent::Ime(ImeEvent::Disabled) => {
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 WidgetEventResult::HANDLED
             }
             UiEvent::Pointer(p)
                 if p.phase == PointerPhase::Down && p.button == Some(PointerButton::Primary) =>
             {
                 let hit = self.hit(p.position);
-                self.preedit.clear();
-                self.preedit_cursor = 0;
+                self.composition = Composition::default();
                 self.cache = None;
                 if let Some((pos, affinity)) = hit {
                     self.move_to(pos, p.modifiers.shift());
@@ -1275,10 +1212,10 @@ impl Widget for CodeEditor {
 
     fn pointer_hit_test(&self, point: Point) -> bool {
         self.projection.as_ref().is_none_or(|projection| {
-            let point = Point {
-                x: point.x + f64::from(self.window_origin[0]),
-                y: point.y + f64::from(self.window_origin[1]),
-            };
+            let point = Point::new(
+                point.x + f64::from(self.window_origin[0]),
+                point.y + f64::from(self.window_origin[1]),
+            );
             projection
                 .0
                 .lock()
@@ -1319,9 +1256,6 @@ impl Widget for CodeEditor {
     ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
         self.query_bounds(range)
     }
-    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f32; 4]> {
-        self.query_bounds(range).map(|result| result.value)
-    }
     fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
         self.query_point(point)
     }
@@ -1330,8 +1264,5 @@ impl Widget for CodeEditor {
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<String>> {
         self.query_document(range)
-    }
-    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.query_document(range).map(|result| result.value)
     }
 }

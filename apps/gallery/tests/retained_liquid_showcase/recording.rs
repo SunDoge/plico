@@ -11,7 +11,7 @@ fn recorded_overview_scenario_runs_through_tree_input_at_1080p() {
     .unwrap();
     let mut ui = TreeTester::with_viewport(
         scenario.state.gallery(),
-        Size::new(
+        (
             scenario.viewport.width as f32,
             scenario.viewport.height as f32,
         ),

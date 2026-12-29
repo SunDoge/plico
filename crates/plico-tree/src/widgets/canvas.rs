@@ -1,14 +1,7 @@
 //! Retained vector canvas with paint-only animation.
 
-use std::time::Duration;
-
+use crate::widget::prelude::*;
 use plico::drawing::Drawing;
-use plico_renderer::{SemanticNode, SemanticRole, corner_shape::corner_shape, style::CornerRadii};
-
-use crate::{
-    BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Scene, Size, Ui, Widget, WidgetSpec,
-    impl_box_style_methods, style::BoxStyle,
-};
 
 /// The bounds and clock sampled for the current canvas paint.
 #[derive(Clone, Copy, Debug)]
@@ -32,17 +25,13 @@ pub struct Canvas<T> {
 }
 
 impl<T: PartialEq + 'static> Canvas<T> {
-    impl_box_style_methods!(style);
-
     pub(super) fn named_semantics(mut self, role: SemanticRole, label: &str) -> Self {
         self.semantics = Some((role, label.into()));
         self
     }
-
-    pub fn show(self, ui: &mut Ui<'_>) {
-        ui.widget(self);
-    }
 }
+
+leaf_component!(styled Canvas<T> where T: PartialEq + 'static);
 
 impl<T: 'static> Widget for Canvas<T> {
     crate::widget::impl_taffy_box_style!(Column);
@@ -65,11 +54,7 @@ impl<T: 'static> Widget for Canvas<T> {
             cx.repaint_next_frame();
         }
         if self.style.clip {
-            let shape = corner_shape(
-                cx.rect(),
-                CornerRadii::uniform(self.style.radius),
-                self.style.corner_smoothing,
-            );
+            let shape = self.style.contour(cx.rect()).shape();
             scene.push_clip(&shape);
         }
         plico_renderer::drawing::paint(scene, &drawing, cx.theme());
@@ -80,30 +65,22 @@ impl<T: 'static> Widget for Canvas<T> {
         cx.tree.canvas_drawing = drawing;
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         if let Some((role, label)) = &self.semantics {
-            node.role = *role;
-            node.label = Some(label.clone());
+            node.set_role_and_label(*role, label);
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 impl<T: PartialEq + 'static> WidgetSpec for Canvas<T> {
     crate::widget::mount_self!();
 
     fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let mut dirty = if self.style != widget.style {
-            DirtyFlags::LAYOUT | DirtyFlags::PAINT
-        } else if self.state != widget.state || !std::ptr::fn_addr_eq(self.paint, widget.paint) {
-            DirtyFlags::PAINT
-        } else {
-            DirtyFlags::empty()
-        };
-        if self.semantics != widget.semantics {
-            dirty |= DirtyFlags::ACCESS;
+        let mut dirty = widget.style.update(self.style);
+        if self.state != widget.state || !std::ptr::fn_addr_eq(self.paint, widget.paint) {
+            dirty |= DirtyFlags::PAINT;
         }
+        dirty |= DirtyFlags::ACCESS.only_if(self.semantics != widget.semantics);
         *widget = self;
         (dirty, ())
     }

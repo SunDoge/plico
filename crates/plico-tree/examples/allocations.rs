@@ -6,12 +6,12 @@ use std::cell::Cell;
 mod counted_allocator;
 
 #[global_allocator]
-static ALLOCATOR: counted_allocator::Counted<true> = counted_allocator::Counted;
+static ALLOCATOR: counted_allocator::Counted<true, true> = counted_allocator::Counted;
 
 const COUNT: usize = 10_000;
 
 fn declare(tree: &mut Tree, view: impl FnOnce(&mut Ui<'_>)) -> (TreeFrameStats, usize, usize) {
-    counted_allocator::measure(|| tree.declare(view))
+    counted_allocator::measure_thread(|| tree.declare(view))
 }
 
 fn rows(ui: &mut Ui<'_>, color: Color, edit: bool) {
@@ -50,11 +50,10 @@ fn matching_texts(tree: &Tree, matches: impl Fn(&str) -> bool) -> usize {
     count.get()
 }
 
+#[rustfmt::skip]
 fn buffered(ui: &mut Ui<'_>, revision: usize) {
     for index in 0..COUNT {
-        text_fmt(format_args!("Value: {:05}", index + revision))
-            .key(index)
-            .show(ui);
+        text_fmt(format_args!("Value: {:05}", index + revision)).key(index).show(ui);
     }
 }
 
@@ -138,4 +137,11 @@ unchanged borrowed labels: {borrowed:?}"
         "unchanged buffer: {buffered_unchanged:?}
 changed buffer (same capacity): {buffered_changed:?}"
     );
+}
+
+// Use the same workload as the standalone probe. The thread-local counter
+// excludes libtest's own allocations while the sample is active.
+#[test]
+fn retained_declarations_reuse_allocations() {
+    main();
 }

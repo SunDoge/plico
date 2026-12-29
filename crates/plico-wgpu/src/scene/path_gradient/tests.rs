@@ -1,6 +1,9 @@
 use super::*;
-use crate::render_fixture::render_full;
-use crate::{Draw, Renderer, image::CoverageTint};
+use crate::{
+    Draw, Renderer,
+    image::CoverageTint,
+    render_fixture::{RenderFixture, assert_pixels_within},
+};
 use kurbo::{BezPath, Circle, Stroke};
 use peniko::{Color, Fill, Gradient};
 use plico_renderer::Scene;
@@ -20,12 +23,52 @@ fn translation_alone_does_not_start_gpu_paint() {
     assert!(AnimatedGradient::tracks_recolor(after, before, true));
 }
 
-#[plico_test::gpu]
-fn radial_recolor_matches_cpu_under_similarity_transforms() {
+/// Compare recoloring with the independent raster path and report every
+/// coverage mask used by the candidate path, in draw order.
+#[track_caller]
+fn compare_gradient(
+    gpu: &mut Renderer,
+    cpu: &mut Renderer,
+    scene: &Scene,
+    context: std::fmt::Arguments<'_>,
+) -> Vec<u64> {
     let size = [144, 104];
-    let mut gpu = pollster::block_on(Renderer::new()).unwrap();
+    let prepared = gpu.prepare_scene(scene, size).unwrap();
+    let ids = prepared
+        .draw_iter()
+        .filter_map(|draw| match draw {
+            Draw::CoveragePath(path) if matches!(path.tint, CoverageTint::Gradient(_)) => {
+                Some(path.image.data.id())
+            }
+            _ => None,
+        })
+        .collect();
+    let actual = gpu.render_full(scene, size);
+    let expected = cpu.render_full(scene, size);
+    assert!(!actual.is_empty());
+    assert_pixels_within(&actual, &expected, 1, context);
+    ids
+}
+
+#[track_caller]
+fn check_recolor(previous: &mut Option<(u64, u64)>, ids: &[u64], uploads: u64, accelerated: bool) {
+    if accelerated {
+        let id = *ids.first().expect("recolored gradient mask");
+        if let Some(prior) = previous.replace((id, uploads)) {
+            assert_eq!(
+                prior,
+                (id, uploads),
+                "the mask and upload count should be stable"
+            );
+        }
+    } else {
+        assert!(ids.is_empty());
+    }
+}
+
+#[plico_test::gpu]
+fn radial_recolor_matches_cpu_under_similarity_transforms(mut gpu: Renderer, mut cpu: Renderer) {
     gpu.wait_for_path_gradient_pipeline();
-    let mut cpu = pollster::block_on(Renderer::new()).unwrap();
     cpu.force_cpu_path_gradients = true;
     let (center, radius) = ((34., 32.), 27.);
     let shape = kurbo::Ellipse::new(center, (29., 25.), 0.11);
@@ -47,7 +90,6 @@ fn radial_recolor_matches_cpu_under_similarity_transforms() {
         ),
         (Affine::scale_non_uniform(0.9, 1.1), false, Extend::Reflect),
     ] {
-        let mut last_upload_bytes = None;
         let mut mask_id = None;
         for palette in 0..3 {
             let first = Color::from_rgba8(7, 20 + palette * 45, 189, 137);
@@ -73,43 +115,22 @@ fn radial_recolor_matches_cpu_under_similarity_transforms() {
                 Some(brush_transform),
                 &shape,
             );
-            let prepared = gpu.prepare_scene(&scene, size).unwrap();
-            let id = prepared.draw_iter().find_map(|draw| match draw {
-                Draw::CoveragePath(path) if matches!(path.tint, CoverageTint::Gradient(_)) => {
-                    Some(path.image.data.id())
-                }
-                _ => None,
-            });
-            let actual = render_full(&mut gpu, &scene, size);
-            let expected = render_full(&mut cpu, &scene, size);
-            let max = actual
-                .iter()
-                .zip(&expected)
-                .map(|(&a, &b)| a.abs_diff(b))
-                .max()
-                .unwrap();
-            assert!(max <= 1, "max channel difference {max}");
-            if palette > 0 && accelerated {
-                assert!(id.is_some());
-                if let Some(mask) = mask_id {
-                    assert_eq!(Some(mask), id);
-                    assert_eq!(Some(gpu.image_upload_bytes()), last_upload_bytes);
-                }
-                mask_id = id;
-                last_upload_bytes = Some(gpu.image_upload_bytes());
-            } else if !accelerated {
-                assert!(id.is_none());
+            let ids = compare_gradient(
+                &mut gpu,
+                &mut cpu,
+                &scene,
+                format_args!("radial {palette}, {extend:?}"),
+            );
+            if palette > 0 || !accelerated {
+                check_recolor(&mut mask_id, &ids, gpu.image_upload_bytes(), accelerated);
             }
         }
     }
 }
 
 #[plico_test::gpu]
-fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams() {
-    let size = [144, 104];
-    let mut gpu = pollster::block_on(Renderer::new()).unwrap();
+fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams(mut gpu: Renderer, mut cpu: Renderer) {
     gpu.wait_for_path_gradient_pipeline();
-    let mut cpu = pollster::block_on(Renderer::new()).unwrap();
     cpu.force_cpu_path_gradients = true;
     let shape = kurbo::Ellipse::new((34., 32.), (29., 25.), 0.11);
     for brush_transform in [
@@ -117,10 +138,9 @@ fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams() {
         Affine::translate((80.5, 4.)) * Affine::scale_non_uniform(-1.1, 1.1),
     ] {
         for general in [false, true] {
-            gpu.force_general_pipelines(general);
+            gpu.override_paths(|o| o.general_pipelines = general);
             gpu.trim_raster_cache();
             let mut mask = None;
-            let mut uploads = None;
             for palette in 0..4 {
                 let seam = Color::from_rgba8(
                     7,
@@ -148,33 +168,18 @@ fn sweep_recolor_matches_cpu_at_rotated_and_mirrored_seams() {
                     Some(brush_transform),
                     &shape,
                 );
-                let prepared = gpu.prepare_scene(&scene, size).unwrap();
-                let id = prepared.draw_iter().find_map(|draw| match draw {
-                    Draw::CoveragePath(path) if matches!(path.tint, CoverageTint::Gradient(_)) => {
-                        Some(path.image.data.id())
-                    }
-                    _ => None,
-                });
-                let actual = render_full(&mut gpu, &scene, size);
-                let expected = render_full(&mut cpu, &scene, size);
-                let max = actual
-                    .iter()
-                    .zip(&expected)
-                    .map(|(&a, &b)| a.abs_diff(b))
-                    .max()
-                    .unwrap();
-                assert!(max <= 1, "max channel difference {max}");
-                if (1..3).contains(&palette) {
-                    assert!(id.is_some());
-                    if let Some(previous) = mask {
-                        assert_eq!(Some(previous), id);
-                        assert_eq!(uploads, Some(gpu.image_upload_bytes()));
-                    }
-                    mask = id;
-                    uploads = Some(gpu.image_upload_bytes());
-                } else {
-                    assert!(id.is_none());
-                }
+                let ids = compare_gradient(
+                    &mut gpu,
+                    &mut cpu,
+                    &scene,
+                    format_args!("sweep {palette}, general={general}"),
+                );
+                check_recolor(
+                    &mut mask,
+                    &ids,
+                    gpu.image_upload_bytes(),
+                    (1..3).contains(&palette),
+                );
             }
         }
     }
@@ -199,11 +204,11 @@ fn sweep_center_on_a_pixel_stays_on_the_cpu() {
 }
 
 #[plico_test::gpu]
-fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
-    let size = [144, 104];
-    let mut gpu = pollster::block_on(Renderer::new()).unwrap();
+fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor(
+    mut gpu: Renderer,
+    mut cpu: Renderer,
+) {
     gpu.wait_for_path_gradient_pipeline();
-    let mut cpu = pollster::block_on(Renderer::new()).unwrap();
     cpu.force_cpu_path_gradients = true;
     let mut shape = BezPath::new();
     shape.move_to((15., 16.));
@@ -211,7 +216,7 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
     shape.line_to((67., 89.));
     shape.close_path();
     for general in [false, true] {
-        gpu.force_general_pipelines(general);
+        gpu.override_paths(|o| o.general_pipelines = general);
         gpu.trim_raster_cache();
         gpu.trim_image_cache();
         let mut mask_id = None;
@@ -276,16 +281,12 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
             );
             scene.pop_layer();
             let upload_bytes = gpu.image_upload_bytes();
-            let prepared = gpu.prepare_scene(&scene, size).unwrap();
-            let ids: Vec<_> = prepared
-                .draw_iter()
-                .filter_map(|draw| match draw {
-                    Draw::CoveragePath(path) if matches!(path.tint, CoverageTint::Gradient(_)) => {
-                        Some(path.image.data.id())
-                    }
-                    _ => None,
-                })
-                .collect();
+            let ids = compare_gradient(
+                &mut gpu,
+                &mut cpu,
+                &scene,
+                format_args!("linear {count} {extend:?}"),
+            );
             let uses_gpu = i > 0 && count <= 4 && (extend != Extend::Repeat || continuous);
             if !uses_gpu {
                 assert!(ids.is_empty());
@@ -300,18 +301,9 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                 }
                 mask_id = Some(ids);
             }
-            let actual = render_full(&mut gpu, &scene, size);
             if uses_gpu && i != 1 && i != 3 {
                 assert_eq!(gpu.image_upload_bytes(), upload_bytes);
             }
-            let expected = render_full(&mut cpu, &scene, size);
-            let max = actual
-                .iter()
-                .zip(&expected)
-                .map(|(&a, &b)| a.abs_diff(b))
-                .max()
-                .unwrap();
-            assert!(max <= 1, "{count} {extend:?}: max channel difference {max}");
             if !general && uses_gpu {
                 assert!(gpu.batch_stats().image_draw_calls > 0);
             }

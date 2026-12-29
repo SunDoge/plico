@@ -1,10 +1,9 @@
-use std::{cell::Cell, time::Duration};
+use std::cell::Cell;
 
-use kurbo::Rect;
+use crate::widget::prelude::*;
+
 use plico::{Animated, Easing};
-use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
-
-use crate::{Color, NodeId, PaintCx, style::resolve_color};
+use plico_renderer::corner_shape::corner_shape;
 
 #[derive(Default)]
 pub(in crate::widgets) struct Underline {
@@ -68,7 +67,7 @@ impl Underline {
         let height = spacing * 0.5;
         let line = Rect::new(left, bottom - height, right, bottom);
         scene.fill_shape(
-            resolve_color(cx.theme(), Color::Accent),
+            cx.color(Color::Accent),
             &corner_shape(line, CornerRadii::uniform((height * 0.5) as f32), 0.),
         );
     }

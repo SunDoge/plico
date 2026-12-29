@@ -9,10 +9,8 @@ use notify::{
     event::{DataChange, Flag, ModifyKind},
 };
 use std::collections::{BTreeMap, HashSet};
-use std::sync::{
-    Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn make_scanner(spec: Root) -> Scanner {
     let target = Grant::new(spec)

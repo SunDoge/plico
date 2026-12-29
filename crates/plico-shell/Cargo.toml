@@ -17,7 +17,6 @@ plico-platform = { path = "../plico-platform" }
 plico-renderer.workspace = true
 futures-util = "0.3"
 image = { workspace = true, features = ["ico", "jpeg", "png", "webp"] }
-raw-window-handle = "0.6"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 slotmap = { workspace = true }
@@ -26,6 +25,13 @@ tracing = { workspace = true }
 tracing-chrome = { version = "0.7.2", optional = true }
 tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter", "registry"] }
 url = { workspace = true }
+
+[build-dependencies]
+cfg_aliases = "0.2"
+
+# cargo-machete skips build.rs, where the platform aliases are defined.
+[package.metadata.cargo-machete]
+ignored = ["cfg_aliases"]
 
 [features]
 file-watch = ["dep:notify", "dep:cap-primitives"]
@@ -50,6 +56,7 @@ global-hotkeys = ["dep:plico-native", "plico-native/global-hotkeys"]
 profiling = ["plico-wgpu?/profiling", "plico-renderer/profiling", "dep:tracing-chrome", "dep:tracing-subscriber"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+raw-window-handle = "0.6"
 pollster = {version="1.0",optional=true}
 interprocess = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }

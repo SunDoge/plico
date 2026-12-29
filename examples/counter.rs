@@ -29,26 +29,19 @@ fn counter<'a>(title: &'a str, count: &'a mut i32) -> impl Component<Response = 
                 text(title).font_size(16.).weight(600).show(ui);
                 fmt!("{count}").font_size(36.).show(ui);
                 row().gap(8.).wrap(true).show(ui, |ui| {
-                    if button("−").ghost().show(ui).clicked() {
-                        *count -= 1;
-                    }
-                    if button("+").primary().show(ui).clicked() {
-                        *count += 1;
-                    }
-                    if button("Reset").show(ui).clicked() {
-                        *count = 0;
-                    }
+                    button("−").ghost().on_click(|| *count -= 1).show(ui);
+                    button("+").primary().on_click(|| *count += 1).show(ui);
+                    button("Reset").on_click(|| *count = 0).show(ui);
                 });
             });
     })
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::DesktopServices::interactive().run_source(
-        TreeSource::new(Application::default()),
-        plico_desktop::WindowOptions::new()
-            .title("Local and global counters")
-            .initial_inner_size(640, 480)
+    plico_desktop::run_tree_with_services(
+        Application::default(),
+        plico_desktop::WindowOptions::titled("Local and global counters", 640, 480)
             .min_inner_size(560, 440),
+        plico_desktop::DesktopServices::interactive(),
     )
 }

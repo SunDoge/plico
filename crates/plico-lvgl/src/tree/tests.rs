@@ -1,6 +1,8 @@
 use super::*;
 use crate::text_field;
-use plico_tree::widgets::{button, button_base, column, scroll, svg_source, text, text_input};
+use plico_tree::prelude::{
+    Component, box_, button, button_base, column, scroll, svg_source, text, text_input,
+};
 
 const SQUARE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="currentColor"/></svg>"#;
 
@@ -18,8 +20,7 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
             column().show(ui, |ui| {
                 submitted = text_input("Network", &mut name)
                     .placeholder("SSID")
-                    .width(350.)
-                    .height(54.)
+                    .size(350., 54.)
                     .font_size(24.)
                     .show(ui)
                     .submitted;
@@ -29,7 +30,7 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
                     .width(350.)
                     .height(54.)
                     .show(ui);
-                svg_source(SQUARE).size(20., 20.).color(foreground).show(ui);
+                svg_source(SQUARE).square(20.).color(foreground).show(ui);
             });
         });
     };
@@ -95,7 +96,7 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
         activated = button_base("Action")
             .key("action")
             .show_children(ui, |ui| {
-                svg_source(SQUARE).size(16., 16.).show(ui);
+                svg_source(SQUARE).square(16.).show(ui);
                 text("Action").show(ui);
             })
             .clicked();
@@ -121,9 +122,8 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
                 .key("scroll")
                 .axis(axis)
                 .size(200., 100.)
-                .show(ui, |ui| {
-                    text("Item").show(ui);
-                });
+                .child(text("Item"))
+                .show(ui);
         });
     };
     declare_scroll(&mut tree, ScrollAxis::Horizontal);
@@ -144,7 +144,7 @@ fn native_text_svg_and_remount_follow_the_retained_tree() {
 
     let declare_bar = |tree: &mut Tree, width| {
         tree.declare(|ui| {
-            column().width(width).height(40.).show(ui, |_| {});
+            box_().size(width, 40.).show(ui);
         });
     };
     declare_bar(&mut tree, 100.);

@@ -22,20 +22,12 @@ const TEMPS: &[(f32, f32)] = &[
 ];
 const GRAPH_HEIGHT: f32 = 88.;
 
+#[derive(plico::Defaults)]
 pub(super) struct Weather {
+    #[initial(8.)]
     hour: f64,
     roll_down: bool,
     last_temperature: Option<i32>,
-}
-
-impl Default for Weather {
-    fn default() -> Self {
-        Self {
-            hour: 8.,
-            roll_down: false,
-            last_temperature: None,
-        }
-    }
 }
 
 impl Weather {
@@ -63,18 +55,18 @@ impl Weather {
                 #[cfg(not(target_arch = "wasm32"))]
                 let _ = shader(&plico::shader_asset!(
                 "../../assets/shaders/interaction/weather.wgsl"
-            )).absolute(0., 0.).size_full().values(&[time]).show(ui);
+            )).absolute_fill().values(&[time]).show(ui);
                 #[cfg(target_arch = "wasm32")]
-                column().absolute(0., 0.).size_full()
+                box_().absolute_fill()
                     .background(if daylight > 0.35 { Color::Literal(0x6184b1) } else { Color::Literal(0x23314c) })
-                    .show(ui, |_| {});
+                    .show(ui);
 
                 column().size_full().padding_x(27.).padding_top(0.).padding_bottom(2.).gap(5.).show(ui, |ui| {
                     column().gap(1.).translate(0., -4.).show(ui, |ui| {
                         text("Seoul").font_size(23.).weight(620).color(WHITE).show(ui);
                         text("Thursday, Nov 12").font_size(15.).color(WHITE).opacity(0.79).show(ui);
                     });
-                    column().width_full().height(135.).clip(true).justify(Justify::Center).show(ui, |ui| {
+                    column().size(FULL, 135.).clip(true).justify(Justify::Center).show(ui, |ui| {
                         column().width_full().translate(0., -13.).show(ui, |ui| {
                             let value = format!("{temperature}°");
                             if let Some(pose) = &recorded {
@@ -97,17 +89,14 @@ impl Weather {
                         },
                         |pose| pose.condition,
                     );
-                    component_view(|ui| forecast_condition(ui, condition)).show(ui);
+                    forecast_condition(ui, condition);
                     spacer().grow(1.).show(ui);
-                    component_view(|ui| {
-                        graph(ui, time, minutes, &mut hour, presentation && phase.is_some())
-                    }).show(ui);
-                    component_view(|ui| week(ui, daylight)).show(ui);
+                    graph(ui, time, minutes, &mut hour, presentation && phase.is_some());
+                    week(ui, daylight);
                 });
             });
-        if phase.is_none() && self.hour != hour {
-            self.hour = hour;
-            ui.request_rebuild();
+        if phase.is_none() {
+            ui.set_if_changed(&mut self.hour, hour);
         }
     }
 }
@@ -124,19 +113,17 @@ fn forecast_condition(ui: &mut Ui<'_>, (previous, current, progress): (&str, &st
     let progress = if previous == current { 1. } else { progress };
     let from = label_advance(previous);
     let high_low_x = from + (label_advance(current) - from) * progress + 10.;
-    column().width_full().height(22.).position(Position::Relative).show(ui, |ui| {
+    column().size(FULL, 22.).position(Position::Relative).show(ui, |ui| {
         if progress < 1. {
-            row().absolute(0., 0.).height_full().align(Align::Center).show(ui, |ui| {
+            row().absolute(0., 0.).height_full().align(Align::Center).child(
                 text(previous).font_size(17.).weight(570).color(WHITE).opacity((1. - 2. * progress).max(0.))
-                    .semantic_hidden().show(ui);
-            });
+                    .semantic_hidden(),
+            ).show(ui);
         }
-        row().height_full().align(Align::Center).show(ui, |ui| {
-            text(current).font_size(17.).weight(570).color(WHITE).opacity((2. * progress - 1.).max(0.)).show(ui);
-        });
-        row().absolute(high_low_x, 0.).height_full().align(Align::Center).show(ui, |ui| {
-            text("H: 11°  L: 3°").font_size(15.).color(WHITE).opacity(0.76).show(ui);
-        });
+        row().height_full().align(Align::Center).child(
+            text(current).font_size(17.).weight(570).color(WHITE).opacity((2. * progress - 1.).max(0.))).show(ui);
+        row().absolute(high_low_x, 0.).height_full().align(Align::Center).child(
+            text("H: 11°  L: 3°").font_size(15.).color(WHITE).opacity(0.76)).show(ui);
     });
 }
 
@@ -145,20 +132,19 @@ fn forecast_condition(ui: &mut Ui<'_>, (previous, current, progress): (&str, &st
 fn graph(ui: &mut Ui<'_>, time: f32, minutes: u32, hour: &mut f64, pointer: bool) {
     let center = time / 24.;
     let marker = curve_y(time) * GRAPH_HEIGHT;
-    column().width_full().height(107.).position(Position::Relative).show(ui, |ui| {
-        canvas(time, forecast_line).width_full().height(GRAPH_HEIGHT).show(ui);
+    column().size(FULL, 107.).position(Position::Relative).show(ui, |ui| {
+        canvas(time, forecast_line).size(FULL, GRAPH_HEIGHT).show(ui);
         column().absolute(
             Length::Percent((center * 100. - 9.3).clamp(0., 81.4)),
             (marker - 37.).max(0.),
-        ).width(62.).height(24.).radius(12.).background(Color::Rgba(0x10162391)).center().show(ui, |ui| {
-            fmt!("{:02}:{:02}", minutes / 60, minutes % 60).font_size(13.).weight(640).color(WHITE).show(ui);
-        });
+        ).size(62., 24.).radius(12.).background(Color::Rgba(0x10162391)).center().child(
+                fmt!("{:02}:{:02}", minutes / 60, minutes % 60).font_size(13.).weight(640).color(WHITE)).show(ui);
         row().absolute(0., GRAPH_HEIGHT - 6.).width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
             for label in ["00", "06", "12", "18", "24"] {
                 text(label).key(label).font_size(12.).color(WHITE).opacity(0.62).show(ui);
             }
         });
-        if pointer && !ui.display_preferences().reduce_motion {
+        if pointer && !ui.reduced_motion() {
             super::cursor::at(ui, Length::Percent((center * 100. + 0.8).min(96.)), marker + 2.);
         }
         slider("Forecast hour", hour, 0. ..=24.).step(1. / 6.).channel_inset(0.).unstyled().absolute(0., 0.)
@@ -169,12 +155,12 @@ fn graph(ui: &mut Ui<'_>, time: f32, minutes: u32, hour: &mut f64, pointer: bool
 #[component]
 #[rustfmt::skip]
 fn week(ui: &mut Ui<'_>, daylight: f32) {
-    column().width_full().height(122.).radius(22.).clip(true).position(Position::Relative).show(ui, |ui| {
+    column().size(FULL, 122.).radius(22.).clip(true).position(Position::Relative).show(ui, |ui| {
         let _ = backdrop_blur(BackdropBlur {
             radius: 6.,
             tint: WHITE,
             tint_opacity: 0.12 + 0.06 * daylight,
-        }).absolute(0., 0.).size_full().show(ui);
+        }).absolute_fill().show(ui);
         row().size_full().gap(3.).padding(3.).show(ui, |ui| {
             for (i, (day, symbol, high, low)) in [
                 ("Mon", "☀", "15°", "6°"),
@@ -184,8 +170,7 @@ fn week(ui: &mut Ui<'_>, daylight: f32) {
                 ("Fri", "☀", "14°", "5°"),
             ].into_iter().enumerate()
             {
-                column().key(day).width(0.).grow(1.).height_full().align(Align::Center).justify(Justify::Center)
-                    .gap(4.).radius(16.)
+                column().key(day).flex_width().height_full().center().gap(4.).radius(16.)
                     .background(if i == 3 { Color::Rgba(0xffffff34) } else { Color::Rgba(0xffffff02) })
                     .show(ui, |ui| {
                         text(day).font_size(12.).color(WHITE).opacity(0.86).show(ui);

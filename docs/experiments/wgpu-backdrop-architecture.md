@@ -145,6 +145,6 @@ cargo test -p plico-desktop --test materials --test interactive_glass --test scr
 
 当时的分组架构计时探针保存在 `4b632f06`，当前版本保留了逐像素回归和前景局部重绘基准。
 
-`Renderer::force_separate_backdrops(true)` 可关闭分组做像素/性能对照；默认启用。
+`renderer.override_paths(|o| o.separate_backdrops = true)` 可关闭分组做像素/性能对照；默认启用。
 batch stats `backdrop_textures`、`backdrop_shared_reads` 区分本帧纹理资源与读者数，
 `backdrop_copies` 仍按实际 copy 计数。原始日志/截图只放忽略的 reports，不提交。

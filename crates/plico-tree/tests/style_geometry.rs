@@ -1,12 +1,8 @@
-use std::time::Duration;
-
-use kurbo::{Rect, Shape};
+use kurbo::Shape;
 use peniko::Brush;
-use plico::{Animation, Easing};
-use plico_renderer::{
-    FrameSource, Modifiers, PaintCommand, Point, PointerButton, PointerPhase, SemanticAction,
-};
-use plico_tree::{Size, TreeTester, prelude::*, style::resolve_color};
+
+use plico_tree::style::resolve_color;
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Demo {
@@ -16,43 +12,24 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         column().align(Align::Start).show(ui, |ui| {
-            column()
-                .width(200.)
-                .padding_x(if self.roomy { 30. } else { 10. })
-                .padding_y(6.)
-                .border(2., Color::Border)
+            column().width(200.).padding([6., if self.roomy { 30. } else { 10. }]).border(2., Color::Border)
                 .animate_style(Animation::tween(Duration::from_millis(240), Easing::Linear))
-                .show(ui, |ui| {
-                    button("Action").height(32.).disabled(self.locked).show(ui);
-                });
-            column()
-                .width(80.)
-                .height(24.)
-                .clip(true)
-                .radius(6.)
-                .group("Clip")
-                .show(ui, |ui| {
-                    column().height(100.).shrink(0.).show(ui, |ui| {
-                        text("Clipped content").wrap(true).show(ui);
-                    });
-                });
+                .child(button("Action").height(32.).disabled(self.locked)).show(ui);
+            column().size(80., 24.).clip(true).radius(6.).group("Clip").child(
+                column().height(100.).shrink(0.).child(text("Clipped content").wrap(true))).show(ui);
         });
     }
 }
 
-fn bounds(ui: &TreeTester<Demo>, label: &str) -> Rect {
-    let [left, top, right, bottom] = ui.find(label).unwrap().bounds.map(f64::from);
-    Rect::new(left, top, right, bottom)
-}
-
 #[test]
 fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
-    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(400., 300.));
+    let mut ui = TreeTester::with_viewport(Demo::default(), (400., 300.));
     ui.set_reduced_motion(true);
-    let action = bounds(&ui, "Action");
+    let action = ui.expect("Action").rect();
     assert_eq!(action.origin(), kurbo::Point::new(12., 8.));
     let border = resolve_color(ui.source.tree.theme(), Color::Border);
     let scene = ui.scene.flattened();
@@ -72,63 +49,54 @@ fn borders_padding_clips_and_keyboard_only_focus_are_real_backend_properties() {
             false
         }
     }));
-    let clip = bounds(&ui, "Clip");
-    assert!(scene.commands.iter().any(|command| {
-        matches!(command, PaintCommand::PushClip { clip: shape, transform }
-            if (transform.transform_rect_bbox(shape.bounding_box()).width() - clip.width()).abs() < 0.01
-                && transform.transform_rect_bbox(shape.bounding_box()).contains(clip.center()))
-    }));
+    let clip = ui.expect("Clip").rect();
+    plico_renderer::assert_draws!(
+        scene.commands,
+        PaintCommand::PushClip { clip: shape, transform }
+        if (transform.transform_rect_bbox(shape.bounding_box()).width() - clip.width()).abs() < 0.01
+            && transform.transform_rect_bbox(shape.bounding_box()).contains(clip.center())
+    );
 
     let send = |ui: &mut TreeTester<Demo>, phase| {
-        let event = plico_renderer::UiEvent::mouse(
-            phase,
-            Point { x: 24., y: 18. },
-            Some(PointerButton::Primary),
-            u32::from(phase == PointerPhase::Down),
-            Modifiers::empty(),
-        );
+        let event = PointerButton::Primary.at(phase, Point::new(24., 18.));
         ui.dispatch_event(event);
     };
     let focus_ring = |ui: &TreeTester<Demo>| {
         let focus = resolve_color(ui.source.tree.theme(), Color::Focus);
-        ui.scene.flattened().commands.iter().any(|cmd| {
+        ui.scene.any_command(|cmd| {
             matches!(cmd, PaintCommand::Stroke { style, brush: Brush::Solid(color), .. }
                 if style.width == 2. && *color == focus)
         })
     };
     send(&mut ui, PointerPhase::Down);
     let pressed_color = resolve_color(ui.source.tree.theme(), Color::ControlPressed);
-    assert!(ui.scene.flattened().commands.iter().any(|cmd| {
-        matches!(cmd, PaintCommand::Fill { brush: Brush::Solid(color), shape, transform, .. }
-            if *color == pressed_color
-            && shape.contains(transform.inverse() * action.center()))
-    }));
+    plico_renderer::assert_draws!(
+        ui.scene,
+        PaintCommand::Fill { brush: Brush::Solid(color), shape, transform, .. }
+        if *color == pressed_color
+        && shape.contains(transform.inverse() * action.center())
+    );
     assert!(!focus_ring(&ui));
     send(&mut ui, PointerPhase::Up);
-    let target = ui.find("Action").unwrap().id;
-    ui.perform_action(SemanticAction::Focus { target });
+    let target = ui.expect("Action").id;
+    ui.focus(target);
     assert!(focus_ring(&ui));
 
-    ui.source.update(|view| view.locked = true);
-    ui.frame();
+    ui.update(|view| view.locked = true);
     assert_eq!(ui.semantics().focus, None);
-    assert!(
-        !ui.source
-            .handle_semantic_action(SemanticAction::Click { target })
-    );
+    assert!(!ui.handle_action(SemanticAction::Click { target }));
 }
 
 #[test]
 fn axis_padding_animates_with_virtual_clock_without_redeclaring_view() {
-    let mut ui = TreeTester::with_viewport(Demo::default(), Size::new(400., 300.));
-    ui.source.update(|view| view.roomy = true);
-    ui.frame();
+    let mut ui = TreeTester::with_viewport(Demo::default(), (400., 300.));
+    ui.update(|view| view.roomy = true);
     let calls = ui.view().calls;
-    assert_eq!(bounds(&ui, "Action").x0, 12.);
+    assert_eq!(ui.expect("Action").rect().x0, 12.);
     ui.advance(Duration::from_millis(120));
-    assert_eq!(bounds(&ui, "Action").x0, 22.);
+    assert_eq!(ui.expect("Action").rect().x0, 22.);
     ui.advance(Duration::from_millis(120));
-    assert_eq!(bounds(&ui, "Action").x0, 32.);
+    assert_eq!(ui.expect("Action").rect().x0, 32.);
     assert_eq!(ui.view().calls, calls);
 }
 
@@ -140,42 +108,32 @@ struct FocusDemo {
 }
 
 impl TreeView for FocusDemo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().align(Align::Start).gap(8.).show(ui, |ui| {
-            button_base("Custom")
-                .size(100., 28.)
-                .show_children(ui, |ui| {
-                    text("Custom").show(ui);
-                });
+            button_base("Custom").size(100., 28.).child(text("Custom")).show(ui);
             checkbox("Check", &mut self.checked).show(ui);
-            slider("Level", &mut self.value, 0.0..=1.0)
-                .width(150.)
-                .show(ui);
+            slider("Level", &mut self.value, 0.0..=1.0).width(150.).show(ui);
             text_input("Editor", &mut self.input).width(170.).show(ui);
             button("Keep editor").keep_pointer_focus().show(ui);
-            scroll()
-                .size(190., 90.)
-                .aria_label("Scroll area")
-                .show(ui, |ui| {
-                    box_().size(165., 270.).show(ui);
-                });
+            scroll().size(190., 90.).aria_label("Scroll area").child(box_().size(165., 270.)).show(ui);
         });
     }
 }
 
 fn painted_color(ui: &TreeTester<FocusDemo>, color: Color) -> bool {
     let color = resolve_color(ui.source.tree.theme(), color);
-    ui.scene.flattened().commands.iter().any(
+    ui.scene.any_command(
         |cmd| matches!(cmd, PaintCommand::Stroke { brush: Brush::Solid(ink), .. } if *ink == color),
     )
 }
 
 #[test]
 fn pointer_keeps_control_focused_without_painting_the_keyboard_ring() {
-    let mut ui = TreeTester::with_viewport(FocusDemo::default(), Size::new(400., 360.));
+    let mut ui = TreeTester::with_viewport(FocusDemo::default(), (400., 360.));
     for label in ["Custom", "Check", "Level"] {
         ui.press_key("Tab");
-        let node = ui.find(label).unwrap();
+        let node = ui.expect(label);
         assert_eq!(ui.semantics().focus, Some(node.id), "{label}");
         ui.advance(Duration::from_millis(250));
         assert!(
@@ -196,42 +154,39 @@ fn pointer_keeps_control_focused_without_painting_the_keyboard_ring() {
 
 #[test]
 fn window_focus_hides_and_restores_the_retained_keyboard_ring() {
-    let mut ui = TreeTester::with_viewport(FocusDemo::default(), Size::new(400., 360.));
+    let mut ui = TreeTester::with_viewport(FocusDemo::default(), (400., 360.));
     ui.press_key("Tab");
     let focused = ui.semantics().focus.unwrap();
     ui.advance(Duration::from_millis(250));
     assert!(painted_color(&ui, Color::Focus));
 
-    ui.dispatch_event(plico_renderer::UiEvent::Focus(false));
+    ui.dispatch_event(UiEvent::Focus(false));
     assert!(!painted_color(&ui, Color::Focus));
 
-    ui.dispatch_event(plico_renderer::UiEvent::Focus(true));
+    ui.dispatch_event(UiEvent::Focus(true));
     ui.advance(Duration::from_millis(250));
-    assert_eq!(ui.semantics().focus, Some(focused));
+    ui.assert_focused(focused);
     assert!(painted_color(&ui, Color::Focus));
 }
 
 #[test]
 fn scroll_body_blurs_an_editor_but_its_scrollbar_and_keep_focus_button_do_not() {
-    let mut ui = TreeTester::with_viewport(FocusDemo::default(), Size::new(400., 360.));
+    let mut ui = TreeTester::with_viewport(FocusDemo::default(), (400., 360.));
     ui.focus_input("Editor");
-    let editor = ui.find("Editor").unwrap().id;
-    assert_eq!(ui.semantics().focus, Some(editor));
+    let editor = ui.expect("Editor").id;
+    ui.assert_focused(editor);
     assert!(
         painted_color(&ui, Color::Accent),
         "pointer-focused editor caret"
     );
 
     ui.click_button("Keep editor");
-    assert_eq!(ui.semantics().focus, Some(editor));
+    ui.assert_focused(editor);
     assert!(painted_color(&ui, Color::Accent));
 
-    let [x0, y0, x1, y1] = ui.find("Scroll area").unwrap().bounds;
-    let track = Point {
-        x: f64::from(x1) - 5.,
-        y: f64::from(y1) - 10.,
-    };
-    ui.dispatch_event(plico_renderer::UiEvent::mouse_move(track));
+    let [x0, y0, x1, y1] = ui.expect("Scroll area").bounds;
+    let track = Point::new(f64::from(x1) - 5., f64::from(y1) - 10.);
+    ui.dispatch_event(UiEvent::mouse_move(track));
     ui.click_point(track.x as f32, track.y as f32);
     assert_eq!(ui.semantics().focus, Some(editor), "scrollbar keeps focus");
     assert!(ui.scroll_offsets(ScrollAxis::Vertical)[0] > 0.);

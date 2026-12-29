@@ -74,16 +74,15 @@ impl Patterns {
 #[rustfmt::skip]
 #[plico_tree::component]
 fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
-    use plico::widgets::ToastKind;
-    use plico::{ContextMenuCommand, ContextMenuItem};
+    use plico::{ContextMenuCommand, ContextMenuItem, widgets::ToastKind};
     toolbar().wrap(true).show(ui, |ui| {
         if button("Toast").primary().show(ui).clicked() {
             state.toast_count += 1;
             state.toasts.add(Toast::message(format!("Saved {} times", state.toast_count)));
         }
-        if button("Action toast").ghost().show(ui).clicked() {
-            state.toasts.add(Toast::message("Background task completed").with_action("Dismiss", || {}));
-        }
+        button("Action toast").ghost().on_click(|| {
+            state.toasts.add(Toast::message("Background task completed").with_action("Dismiss", || {}))
+        }).show(ui);
         if button("Failure").ghost().show(ui).clicked() {
             state.toasts.add(Toast {
                 kind: ToastKind::Error,
@@ -91,13 +90,13 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
                 ..Toast::message("Save failed")
             });
         }
-        if button("Sticky").ghost().show(ui).clicked() {
-            state.toasts.add(Toast::message("Still here until closed").sticky());
-        }
+        button("Sticky").ghost().on_click(|| {
+            state.toasts.add(Toast::message("Still here until closed").sticky())
+        }).show(ui);
         spacer().show(ui);
         fmt!("{} in flight", state.toasts.len()).color(Color::Muted).show(ui);
     });
-    row().gap(8.).align(Align::Center).show(ui, |ui| {
+    control_row(8.).show(ui, |ui| {
         row().width(124.).show(ui, |ui| {
             match split_button("Save", &mut view.save_menu).primary().show(ui, &["Save a copy"])
             {
@@ -110,9 +109,7 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
                 _ => {}
             }
         });
-        if button("Export").show(ui).clicked() {
-            state.toasts.add(Toast::message("Exported"));
-        }
+        button("Export").on_click(|| state.toasts.add(Toast::message("Exported"))).show(ui);
         let metadata = state.export_metadata;
         if let Some(selection) = native_menu_button("Export formats").show(ui, || {
             vec![
@@ -153,7 +150,7 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             }
         }
     });
-    panel(Some("Formatting toolbar"), None, |ui| {
+    panel().title("Formatting toolbar").show(ui, |ui| {
         toolbar().aria_label("Formatting").show(ui, |ui| {
             toggle_button("Bold", &mut state.formatting.0).show(ui);
             toggle_button("Accent", &mut state.formatting.1).show(ui);
@@ -163,7 +160,7 @@ fn actions(ui: &mut Ui<'_>, state: &mut Patterns, view: &mut ViewState) {
             text("The quick brown fox jumps over the lazy dog.").weight(if state.formatting.0 { 700 } else { 400 })
                 .color(if state.formatting.1 { Color::Accent } else { Color::Foreground }).show(ui);
         }
-    }).show(ui);
+    });
 }
 
 #[plico_tree::component]
@@ -182,111 +179,94 @@ fn overview(ui: &mut Ui<'_>, state: &Patterns) {
             "Click a tab above to switch between the desktop patterns.",
         ],
     };
-    panel(Some(title), Some(body), |_| {}).show(ui);
+    panel().title(title).description(body).show(ui, |_| {});
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn indicators(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(Some("Navigation and indicators"), None, |ui| {
+    panel().title("Navigation and indicators").show(ui, |ui| {
         if let Some(chosen) = breadcrumbs(&["Macintosh HD", "Users", "ada", "Documents"]).show(ui) {
             state.crumb = chosen;
             ui.request_rebuild();
         }
         fmt!("Chosen: {}", state.crumb).color(Color::Muted).show(ui);
         divider().show(ui);
-        meter(
-            ui,
-            "Disk",
-            state.disk,
-            0.0..=100.,
-            MeterLevels {
-                warning: Some(80.),
-                critical: Some(95.),
-            },
-        );
+        gauge("Disk", state.disk, 0.0..=100.).levels(MeterLevels {
+            warning: Some(80.),
+            critical: Some(95.),
+        }).show(ui);
         if slider("Disk used", &mut state.disk, 0.0..=100.).step(1.).show(ui).changed() {
             ui.request_rebuild();
         }
         range_slider("Price", &mut state.price_low, &mut state.price_high, 0.0..=1000.).show(ui);
         fmt!("${:.0} – ${:.0}", state.price_low, state.price_high).color(Color::Muted).show(ui);
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            spinner(ui, 16.);
+        control_row(8.).show(ui, |ui| {
+            spinner(16.).show(ui);
             text("Loading messages…").color(Color::Muted).show(ui);
         });
         let mut stars = usize::from(state.stars);
         rating(ui, "Rating", &mut stars, 5);
         state.stars = stars as u8;
         fmt!("{stars} of 5 stars").color(Color::Muted).show(ui);
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
+        control_row(8.).show(ui, |ui| {
             stepper(ui, "Copies", &mut state.copies, 1.0..=99., 1.);
             fmt!("{:.0} copies", state.copies).show(ui);
         });
-    }).show(ui);
+    });
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(Some("Sticky header"), None, |ui| {
+    panel().title("Sticky header").show(ui, |ui| {
         column().width_full().gap(2.).show(ui, |ui| {
-            row().width_full().height(28.).padding_x(8.).align(Align::Center).background(Color::Control).show(ui, |ui| {
-                text("Pinned section").weight(650).show(ui);
-            });
-            scroll().width_full().height(122.).show(ui, |ui| {
+            row().size(FULL, 28.).padding_x(8.).align(Align::Center).background(Color::Control)
+                .child(text("Pinned section").weight(650)).show(ui);
+            scroll().size(FULL, 122.).show(ui, |ui| {
                 for index in 0..12 {
-                    row().key(index).width_full().height(26.).padding_x(8.).align(Align::Center).show(ui, |ui| {
-                        fmt!("Scrollable row {}", index + 1).show(ui);
-                    });
+                    row().key(index).size(FULL, 26.).padding_x(8.).align(Align::Center)
+                        .child(fmt!("Scrollable row {}", index + 1)).show(ui);
                 }
             });
         });
-    }).show(ui);
-    panel(Some("Scroll snapping"), None, |ui| {
-        scroll().axis(ScrollAxis::Horizontal).width_full().height(96.).gap(12.).snap(Snap::Mandatory)
+    });
+    panel().title("Scroll snapping").show(ui, |ui| {
+        scroll().axis(ScrollAxis::Horizontal).size(FULL, 96.).gap(12.).snap(Snap::Mandatory)
             .aria_label("Snap pages").show(ui, |ui| {
-            for page in 0..6 {
-                column().key(page).size(200., 80.).padding(12.).radius(8.).background(Color::Control)
-                    .snap_align(Align::Start).show(ui, |ui| {
-                    fmt!("Page {}", page + 1).weight(650).show(ui);
-                });
-            }
-        });
-    }).show(ui);
-    panel(
-        Some("Pull to refresh"),
-        Some("Pull down from the top of the list, then release."),
-        |ui| {
-            let now = ui.now();
-            state.refresh_until = state.refresh_until.filter(|end| *end > now);
-            let response = scroll().width_full().height(200.).track_pull_to_refresh().show(ui, |ui| {
-                for index in 0..8 {
-                    row().key(index).height(28.).padding_x(8.).align(Align::Center).show(ui, |ui| {
-                        fmt!("Item {}", index + 1).show(ui);
-                    });
+                for page in 0..6 {
+                    column().key(page).size(200., 80.).padding(12.).radius(8.).background(Color::Control)
+                        .snap_align(Align::Start).child(fmt!("Page {}", page + 1).weight(650)).show(ui);
                 }
             });
-            if response.response.clicked() {
-                state.refresh_until = Some(now + std::time::Duration::from_secs(1));
+    });
+    panel().title("Pull to refresh").description("Pull down from the top of the list, then release.").show(ui, |ui| {
+        let now = ui.now();
+        state.refresh_until = state.refresh_until.filter(|end| *end > now);
+        let response = scroll().size(FULL, 200.).track_pull_to_refresh().show(ui, |ui| {
+            for index in 0..8 {
+                row().key(index).height(28.).padding_x(8.).align(Align::Center)
+                    .child(fmt!("Item {}", index + 1)).show(ui);
             }
-            if let Some(until) = state.refresh_until {
-                ui.request_rebuild_at(until);
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    spinner(ui, 16.);
-                    text("Refreshing…").show(ui);
-                });
-            }
-        },
-    ).show(ui);
-    panel(
-        Some("Resizable split"),
-        Some("Drag or use the arrow keys. Double-click the divider to reset."),
-        |ui| {
+        });
+        if response.clicked() {
+            state.refresh_until = Some(now + Duration::from_secs(1));
+        }
+        if let Some(until) = state.refresh_until {
+            ui.request_rebuild_at(until);
+            control_row(8.).show(ui, |ui| {
+                spinner(16.).show(ui);
+                text("Refreshing…").show(ui);
+            });
+        }
+    });
+    panel().title("Resizable split")
+        .description("Drag or use the arrow keys. Double-click the divider to reset.").show(ui, |ui| {
             split_pane(&mut state.pane).height(150.).reset(200.).show(
                 ui,
                 |ui| {
-                    column().size_full().padding(12.).background(Color::Panel)
-                        .show(ui, |ui| text("Sidebar").weight(650).show(ui));
+                    column().size_full().padding(12.).background(Color::Panel).child(text("Sidebar").weight(650))
+                        .show(ui);
                 },
                 |ui| {
                     column().size_full().padding(12.).show(ui, |ui| {
@@ -295,29 +275,25 @@ fn scrolling(ui: &mut Ui<'_>, state: &mut Patterns) {
                     });
                 },
             );
-        },
-    ).show(ui);
+        });
 }
 
 #[rustfmt::skip]
 #[plico_tree::component]
 fn drag_surface(ui: &mut Ui<'_>, state: &mut Patterns) {
-    panel(
-        Some("Drag surface"),
-        Some("Hold the pointer down and move it: the dot follows the drag."),
-        |ui| {
-            let drag = drag_area("Move marker").width_full().height(120.).radius(8.).background(Color::Surface)
+    panel().title("Drag surface")
+        .description("Hold the pointer down and move it: the dot follows the drag.").show(ui, |ui| {
+            let drag = drag_area("Move marker").size(FULL, 120.).radius(8.).background(Color::Surface)
                 .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                row().size(14., 14.).radius(7.).background(Color::Accent)
-                    .translate(state.dot.0 as f32, state.dot.1 as f32).show(ui, |_| {});
-            });
+                    row().square(14.).radius(7.).background(Color::Accent)
+                        .translate(state.dot.0 as f32, state.dot.1 as f32).show_empty(ui);
+                });
             if drag.delta != (0., 0.) {
                 state.dot.0 += drag.delta.0;
                 state.dot.1 += drag.delta.1;
                 ui.request_rebuild();
             }
-        },
-    ).show(ui);
+        });
 }
 
 #[rustfmt::skip]
@@ -335,20 +311,20 @@ fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
         transfer::Data::new([transfer::Item::new([text, html]).unwrap()])
     });
 
-    panel(Some("Drag between applications"), None, |ui| {
+    panel().title("Drag between applications").show(ui, |ui| {
         row().width_full().gap(8.).show(ui, |ui| {
             drag_area("Drag to another app").padding(12.).radius(8.).background(Color::Control)
                 .native_drag(notes.clone(), NativeDragOptions::default()).show(ui, |ui, response| {
-                if let Some(outcome) = response.outcome {
-                    state.native_drag_result = Some(match outcome {
-                        NativeDragOutcome::Dropped(_) => "Release notes sent".into(),
-                        NativeDragOutcome::Canceled => "Drag canceled".into(),
-                        NativeDragOutcome::Failed(error) => error,
-                    });
-                }
-                text("Drag to another app").color(if response.dragging { Color::Muted } else { Color::Foreground })
-                    .show(ui);
-            });
+                    if let Some(outcome) = response.outcome {
+                        state.native_drag_result = Some(match outcome {
+                            NativeDragOutcome::Dropped(_) => "Release notes sent".into(),
+                            NativeDragOutcome::Canceled => "Drag canceled".into(),
+                            NativeDragOutcome::Failed(error) => error,
+                        });
+                    }
+                    text("Drag to another app").color(if response.dragging { Color::Muted } else { Color::Foreground })
+                        .show(ui);
+                });
             native_drop_target(
                 &[
                     DropFormat::Text,
@@ -379,5 +355,5 @@ fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
         if let Some(status) = &state.native_drag_result {
             text(status.as_str()).ellipsis(true).color(Color::Muted).show(ui);
         }
-    }).show(ui);
+    });
 }

@@ -31,6 +31,16 @@ pub enum Error {
     #[snafu(display("Cargo did not produce a {kind} artifact for {package}"))]
     Artifact { package: String, kind: String },
 }
+
+impl Error {
+    #[cold]
+    pub(crate) fn workspace(message: impl Into<String>) -> Self {
+        Self::Workspace {
+            message: message.into(),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(usage_rs::Cli)]
 #[usage(

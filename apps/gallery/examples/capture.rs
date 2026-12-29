@@ -1,6 +1,6 @@
 //! Capture common Gallery states through the same tree as the desktop window.
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_desktop::testing::Command;
+use plico_desktop::testing::{Command, Target};
 use plico_desktop::{CaptureError, PreviewError, PreviewScenario, PreviewStep, PreviewViewport};
 use snafu::{ResultExt, Snafu};
 use std::path::PathBuf;
@@ -166,11 +166,7 @@ fn run() -> Result<(), Error> {
     let mut click = |role: &str, label: &str| {
         scenario.steps.push(PreviewStep {
             after_ms: 0,
-            command: Command::Click {
-                role: role.into(),
-                label: label.into(),
-                occurrence: None,
-            },
+            command: Command::Click(Target::new(role, label)),
         });
     };
     if options.expanded {
@@ -205,11 +201,7 @@ fn run() -> Result<(), Error> {
     if options.tooltip {
         scenario.steps.push(PreviewStep {
             after_ms: 0,
-            command: Command::Focus {
-                role: "button".into(),
-                label: "Increment".into(),
-                occurrence: None,
-            },
+            command: Command::Focus(Target::new("button", "Increment")),
         });
     }
     if options.glass_off {

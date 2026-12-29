@@ -2,8 +2,7 @@
 pub mod icons;
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::cell::RefCell;
-    use std::rc::Rc;
+    use std::{cell::RefCell, rc::Rc};
 
     use plico_desktop::{WakeCallback, WindowOptions};
     use plico_terminal::{TerminalEvent, TerminalWidget};
@@ -68,18 +67,15 @@ mod native {
         #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().gap(8.).padding(12.).background(Color::Literal(0x10141c)).show(ui, |ui| {
-                row().width_full().height(if self.compact { 26. } else { 36. }).gap(12.)
-                    .align(Align::Center).show(ui, |ui| {
-                        svg(&crate::icons::TERMINAL).size(20., 20.).color(Color::Literal(0x8aaaff)).show(ui);
-                        text("Plico Terminal").font_size(16.).weight(650).color(Color::Literal(0xe6eaf2)).show(ui);
-                        text(&self.title).grow(1.).color(Color::Literal(0x98a2b3)).show(ui);
-                        if button("Compact chrome").show(ui).clicked() {
-                            self.compact = !self.compact;
-                        }
-                        if self.exited {
-                            text("Process exited").color(Color::Literal(0xf6c177)).show(ui);
-                        }
-                    });
+                control_row(12.).size(FULL, if self.compact { 26. } else { 36. }).show(ui, |ui| {
+                    svg(&crate::icons::TERMINAL).square(20.).color(Color::Literal(0x8aaaff)).show(ui);
+                    text("Plico Terminal").font_size(16.).weight(650).color(Color::Literal(0xe6eaf2)).show(ui);
+                    text(&self.title).grow(1.).color(Color::Literal(0x98a2b3)).show(ui);
+                    button("Compact chrome").toggle_on_click(&mut self.compact).show(ui);
+                    if self.exited {
+                        text("Process exited").color(Color::Literal(0xf6c177)).show(ui);
+                    }
+                });
                 hosted(&self.terminal).key("terminal").revision(self.terminal_rev).width_full().grow(1.).clip(true)
                     .radius(8.).background(Color::Literal(0x171b24)).show(ui);
             });
@@ -114,10 +110,7 @@ mod native {
                 exited: false,
                 compact: false,
             },
-            WindowOptions::new()
-                .title("Plico Terminal")
-                .initial_inner_size(1000, 680)
-                .min_inner_size(640, 400),
+            WindowOptions::titled("Plico Terminal", 1000, 680).min_inner_size(640, 400),
             plico_desktop::DesktopServices::interactive()
                 .clipboard()
                 .open_url(),

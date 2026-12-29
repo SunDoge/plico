@@ -1,5 +1,4 @@
-use plico_renderer::{PaintCommand, SemanticRole};
-use plico_tree::{TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Presented {
@@ -8,26 +7,13 @@ struct Presented {
 }
 
 impl TreeView for Presented {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().show(ui, |ui| {
             let (x, scale) = if self.moved { (40., 1.5) } else { (0., 1.) };
-            row()
-                .absolute(50., 60.)
-                .width(120.)
-                .height(60.)
-                .translate(x, 0.)
-                .scale(scale)
-                .group("Card")
-                .show(ui, |ui| {
-                    if button("Target")
-                        .width_full()
-                        .height_full()
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.clicks += 1;
-                    }
-                });
+            row().absolute(50., 60.).size(120., 60.).translate(x, 0.).scale(scale).group("Card").show(ui, |ui| {
+                button("Target").size_full().on_click(|| self.clicks += 1).show(ui);
+            });
         });
     }
 }
@@ -40,15 +26,14 @@ fn presentation_reuses_local_scene_and_moves_semantics_and_pointer_hits() {
     let id = card.id;
     assert_eq!(card.bounds, [50., 60., 170., 120.]);
 
-    ui.source.update(|view| view.moved = true);
-    ui.frame();
+    ui.update(|view| view.moved = true);
     let snapshot = ui.semantics();
     let card = snapshot.expect_node(SemanticRole::Group, "Card");
     assert_eq!(card.id, id);
     assert_eq!(card.bounds, [60., 45., 240., 135.]);
     assert_eq!(ui.source.tree.last_layout_runs(), 0);
     assert_eq!(ui.source.tree.last_paint_runs(), 2);
-    let scaled = ui.scene.flattened().commands.into_iter().any(|command| {
+    let scaled = ui.scene.any_command(|command| {
         matches!(command, PaintCommand::Fill { transform, .. }
             if transform.as_coeffs()[0] == 1.5 && transform.as_coeffs()[4] == 60.)
     });
@@ -81,6 +66,7 @@ impl Default for MotionCard {
 }
 
 impl TreeView for MotionCard {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         use std::time::Duration;
         self.declarations += 1;
@@ -88,21 +74,12 @@ impl TreeView for MotionCard {
             return;
         }
         column().size_full().show(ui, |ui| {
-            let card = column()
-                .key("card")
-                .absolute(60., 30.)
-                .size(100., 60.)
-                .scale(self.target)
-                .group("Motion card");
+            let card = column().key("card").absolute(60., 30.).size(100., 60.).scale(self.target).group("Motion card");
             let content = |ui: &mut Ui<'_>| {
                 button("Inside").size_full().show(ui);
             };
             if self.animate {
-                card.show_animated(
-                    ui,
-                    Animation::tween(Duration::from_millis(200), Easing::Linear),
-                    content,
-                );
+                card.show_animated(ui, Animation::tween(Duration::from_millis(200), Easing::Linear), content);
             } else {
                 card.show(ui, content);
             }
@@ -115,16 +92,15 @@ fn placement_samples_retarget_and_update_hit_geometry_without_rebuilding() {
     use plico_renderer::Point;
     use std::time::Duration;
     let mut ui = TreeTester::new(MotionCard::default());
-    let initial = ui.find("Motion card").unwrap();
+    let initial = ui.expect("Motion card");
     assert_eq!(initial.bounds, [60., 30., 160., 90.]);
 
-    ui.source.update(|view| view.target = 1.5);
-    ui.frame();
-    assert_eq!(ui.find("Motion card").unwrap().bounds, initial.bounds);
+    ui.update(|view| view.target = 1.5);
+    assert_eq!(ui.expect("Motion card").bounds, initial.bounds);
     let declarations = ui.view().declarations;
     assert!(ui.source.tree.target_motion_pending(initial.id));
     ui.advance(Duration::from_millis(100));
-    let halfway = ui.find("Motion card").unwrap();
+    let halfway = ui.expect("Motion card");
     assert_eq!(halfway.id, initial.id);
     assert_eq!(halfway.bounds, [47.5, 22.5, 172.5, 97.5]);
     assert_eq!(ui.view().declarations, declarations);
@@ -132,36 +108,28 @@ fn placement_samples_retarget_and_update_hit_geometry_without_rebuilding() {
     assert_eq!(
         ui.source
             .hit_test(Point { x: 51., y: 60. })
-            .map(plico_tree::NodeId::raw),
-        Some(ui.find("Inside").unwrap().id),
+            .map(NodeId::raw),
+        Some(ui.expect("Inside").id),
     );
 
-    ui.source.update(|view| view.target = 1.);
-    ui.frame();
-    assert_eq!(ui.find("Motion card").unwrap().bounds, halfway.bounds);
+    ui.update(|view| view.target = 1.);
+    assert_eq!(ui.expect("Motion card").bounds, halfway.bounds);
     ui.advance(Duration::from_millis(200));
-    assert_eq!(ui.find("Motion card").unwrap().bounds, initial.bounds);
+    assert_eq!(ui.expect("Motion card").bounds, initial.bounds);
     assert!(!ui.frame_pending());
 
-    ui.source.update(|view| view.target = 1.5);
-    ui.frame();
-    ui.source.update(|view| view.animate = false);
-    ui.frame();
-    assert_eq!(ui.find("Motion card").unwrap().id, initial.id);
-    assert_eq!(
-        ui.find("Motion card").unwrap().bounds,
-        [35., 15., 185., 105.]
-    );
+    ui.update(|view| view.target = 1.5);
+    ui.update(|view| view.animate = false);
+    assert_eq!(ui.expect("Motion card").id, initial.id);
+    assert_eq!(ui.expect("Motion card").bounds, [35., 15., 185., 105.]);
     assert!(!ui.frame_pending());
 
-    ui.source.update(|view| {
+    ui.update(|view| {
         view.animate = true;
         view.target = 1.;
     });
-    ui.frame();
     assert!(ui.frame_pending());
-    ui.source.update(|view| view.shown = false);
-    ui.frame();
+    ui.update(|view| view.shown = false);
     assert!(!ui.frame_pending());
 }
 
@@ -169,63 +137,49 @@ fn placement_samples_retarget_and_update_hit_geometry_without_rebuilding() {
 fn reduced_motion_snaps_and_releases_the_placement_channel() {
     use plico_renderer::{UiEvent, WindowMetrics};
     let mut ui = TreeTester::new(MotionCard::default());
-    ui.source.update(|view| view.target = 1.5);
-    ui.frame();
+    ui.update(|view| view.target = 1.5);
     assert!(ui.frame_pending());
-    ui.dispatch_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..Default::default()
-    }));
-    assert_eq!(
-        ui.find("Motion card").unwrap().bounds,
-        [35., 15., 185., 105.]
-    );
+    ui.dispatch_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
+    assert_eq!(ui.expect("Motion card").bounds, [35., 15., 185., 105.]);
     assert!(!ui.frame_pending());
 }
 
 #[test]
 fn long_flows_preserve_edges_gaps_and_topmost_hits_after_motion() {
+    #[derive(Default)]
     struct Flow {
         horizontal: bool,
         overlap: bool,
-        ids: Vec<plico_tree::NodeId>,
+        ids: Vec<NodeId>,
     }
     impl TreeView for Flow {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             self.ids.clear();
             column().size_full().show(ui, |ui| {
                 for i in 0..40 {
                     let along = i as f32 * 50.;
-                    let (x, y) = if self.horizontal {
-                        (along, 0.)
-                    } else {
-                        (0., along)
-                    };
+                    let (x, y) = if self.horizontal { (along, 0.) } else { (0., along) };
                     let shift = if self.overlap && i == 39 { -1. } else { 0. };
-                    row()
-                        .key(i)
-                        .absolute(x, y)
-                        .size(40., 40.)
-                        .translate(x * shift, y * shift)
-                        .show(ui, |ui| {
-                            self.ids
-                                .push(button("Hit").width_full().height_full().show_id(ui).0);
-                        });
+                    row().key(i).absolute(x, y).square(40.).translate(x * shift, y * shift).show(ui, |ui| {
+                        self.ids.push(button("Hit").size_full().show_id(ui).0);
+                    });
                 }
             });
         }
     }
     for horizontal in [false, true] {
         let size = if horizontal {
-            plico_tree::Size::new(2000., 100.)
+            Size::new(2000., 100.)
         } else {
-            plico_tree::Size::new(100., 2000.)
+            Size::new(100., 2000.)
         };
         let mut ui = TreeTester::with_viewport(
             Flow {
                 horizontal,
-                overlap: false,
-                ids: Vec::new(),
+                ..Default::default()
             },
             size,
         );
@@ -235,15 +189,14 @@ fn long_flows_preserve_edges_gaps_and_topmost_hits_after_motion() {
             } else {
                 (20., along)
             };
-            ui.source.hit_test(plico_renderer::Point { x, y })
+            ui.source.hit_test(Point { x, y })
         };
         for i in [0, 1, 19, 39] {
             let start = i as f64 * 50.;
             assert_eq!(hit(&ui, start + 10.), Some(ui.view().ids[i]));
             assert_eq!(hit(&ui, start + 40.), None);
         }
-        ui.source.update(|v| v.overlap = true);
-        ui.frame();
+        ui.update(|v| v.overlap = true);
         assert_eq!(ui.source.tree.last_layout_runs(), 0);
         assert_eq!(hit(&ui, 10.), Some(ui.view().ids[39]));
         assert_eq!(hit(&ui, 1960.), None);
@@ -258,23 +211,17 @@ fn liquid_action_success_keeps_a_single_line_during_the_spring() {
     use plico_tree::widgets::TextWidget;
     use std::time::Duration;
 
-    struct Action(bool);
-    impl TreeView for Action {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            let (label, state) = if self.0 {
-                ("Deployed", liquid::ActionState::Success)
-            } else {
-                ("Deploying", liquid::ActionState::Pending)
-            };
-            column().width(120.).align(Align::Center).show(ui, |ui| {
-                liquid::action_button_with_label(ui, label, state);
-            });
-        }
-    }
-
-    let mut app = TreeTester::new(Action(false));
-    app.source.update(|view| view.0 = true);
-    app.frame();
+    let mut app = TreeTester::new(TestState::new(false, |model: &mut bool, ui| {
+        let (label, state) = if *model {
+            ("Deployed", liquid::ActionState::Success)
+        } else {
+            ("Deploying", liquid::ActionState::Pending)
+        };
+        column().width(120.).align(Align::Center).show(ui, |ui| {
+            liquid::action_button_with_label(ui, label, state);
+        });
+    }));
+    app.set_model(true);
     let tree = &app.source.tree;
     let id = tree
         .find_widget::<TextWidget>(|w| w.content == "Deployed")

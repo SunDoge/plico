@@ -25,14 +25,19 @@ fn paragraph_geometry_and_cache_work_without_a_renderer() {
     let mut painter = system.clone();
     request.color = [200, 0, 0, 255];
     assert!(Rc::ptr_eq(&p, &painter.layout(request.clone()).unwrap()));
-    assert_eq!(system.cache_stats().layouts, 1);
+    let stats = system.cache_stats();
+    assert_eq!(stats.layouts, 1);
+    assert_eq!((stats.hits, stats.misses), (1, 1));
+    assert!(stats.layout_bytes > 0);
     assert!(!system.set_device_scale(f64::NAN));
     assert!(system.set_device_scale(1.5));
     assert!(!system.set_device_scale(1.5));
     assert!(system.layout(request.clone()).unwrap().geometry().size[0] > 0.);
     assert!(Rc::ptr_eq(&p, &painter.layout(request.clone()).unwrap()));
     system.clear();
-    assert_eq!(painter.cache_stats().layouts, 0);
+    let cleared = painter.cache_stats();
+    assert_eq!((cleared.layouts, cleared.layout_bytes), (0, 0));
+    assert!(cleared.hits > stats.hits);
     assert_eq!(p.caret_rect(1).unwrap(), caret);
     assert!(!Rc::ptr_eq(&p, &painter.layout(request).unwrap()));
 }
@@ -75,6 +80,7 @@ fn failed_registration_does_not_poison_layout_or_the_font_collection() {
             .register_font(&FontAsset::new(vec![1, 2, 3]))
             .is_err()
     );
+    assert_eq!(system.cache_stats().font_bytes, 0);
     let after = system.layout(request).unwrap();
     assert!(Rc::ptr_eq(&before, &after));
     let asset = FontAsset::from_static(include_bytes!(
@@ -89,6 +95,8 @@ fn failed_registration_does_not_poison_layout_or_the_font_collection() {
     assert!(Rc::ptr_eq(&first, &system.layout(request.clone()).unwrap()));
     let same_bytes = FontAsset::new(asset.bytes().to_vec()).with_family("Plico private test");
     system.clone().register_font(&same_bytes).unwrap();
+    let stats = system.cache_stats();
+    assert_eq!((stats.fonts, stats.font_bytes), (1, asset.bytes().len()));
     assert!(Rc::ptr_eq(&first, &system.layout(request).unwrap()));
 }
 

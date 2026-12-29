@@ -1,7 +1,6 @@
 //! Top and bottom navigation bars from MyGO ui/mobile/bars.go (MIT).
 use super::Look;
-use crate::Color;
-use crate::SvgAsset;
+use crate::{Color, SvgAsset};
 
 #[derive(Clone, Copy, Default)]
 pub struct TopBarOptions {

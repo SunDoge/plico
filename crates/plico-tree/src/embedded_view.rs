@@ -42,7 +42,7 @@ impl TreeInner {
             );
             let modal = self.active_modal();
             let mut regions = Vec::new();
-            self.embedded_regions(self.root, viewport, modal, modal.is_none(), &mut regions);
+            self.embedded_regions(self.root(), viewport, modal, modal.is_none(), &mut regions);
             for &id in &self.overlays {
                 self.embedded_regions(id, viewport, modal, modal.is_none(), &mut regions);
             }

@@ -1,10 +1,8 @@
 #![cfg(feature = "embedded-data")]
 use plico::{CalendarDate, CalendarState, DecimalValidation, Localizer, WeekStart};
 use plico_i18n::{Catalog, Error, FluentArgs, widgets};
-use plico_renderer::SemanticRole;
-use plico_tree::{TreeTester, prelude::*};
-use std::rc::Rc;
-use std::sync::Arc;
+use plico_tree::testing::prelude::*;
+use std::{rc::Rc, sync::Arc};
 
 fn date() -> CalendarDate {
     CalendarDate::new(2026, 11, 3).unwrap()
@@ -44,14 +42,11 @@ fn fluent_variables_plural_rules_fallback_and_diagnostics() {
             .contains("项")
     );
     assert_eq!(translated.format("only-english", None).unwrap(), "Fallback");
-    assert!(matches!(
+    std::assert_matches!(
         translated.format("unknown", None),
         Err(Error::Missing { .. })
-    ));
-    assert!(matches!(
-        translated.format("broken", None),
-        Err(Error::Format { .. })
-    ));
+    );
+    std::assert_matches!(translated.format("broken", None), Err(Error::Format { .. }));
     assert_eq!(translated.text("broken", "Safe label"), "Safe label");
     assert_eq!(translated.take_errors().len(), 1);
     assert!(translated.take_errors().is_empty());
@@ -103,11 +98,10 @@ fn changing_catalog_relocalizes_an_existing_decimal_validation() {
         value: String,
     }
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             ui.provide(self.locale.clone(), |ui| {
-                decimal_input("Amount", &mut self.value, "0.01")
-                    .min("0")
-                    .show(ui);
+                decimal_input("Amount", &mut self.value, "0.01").min("0").show(ui);
             });
         }
     }
@@ -116,13 +110,12 @@ fn changing_catalog_relocalizes_an_existing_decimal_validation() {
         value: "1.234".into(),
     });
     let read = |test: &TreeTester<View>| {
-        let editor = test.find("Amount").unwrap();
+        let editor = test.expect("Amount");
         (editor.id, editor.relations.unwrap().description.unwrap())
     };
     let (id, message) = read(&test);
     assert!(message.starts_with("Use at most "));
-    test.source.update(|view| view.locale = Rc::new(zh()));
-    test.frame();
+    test.update(|view| view.locale = Rc::new(zh()));
     let (updated, message) = read(&test);
     assert_eq!(updated, id);
     assert!(message.starts_with("最多保留 "));
@@ -134,10 +127,10 @@ fn trimmed_icu_data_formats_dates_weekdays_and_exact_integers() {
     let en = en();
     let zh = zh();
     assert_eq!(en.number(1_234_567), "1,234,567");
-    assert!(matches!(
+    std::assert_matches!(
         zh.text("dialog-close", "Close dialog"),
         std::borrow::Cow::Borrowed(_)
-    ));
+    );
     assert_eq!(
         Catalog::new("en-US-u-nu-latn", [widgets::EN])
             .unwrap()
@@ -164,13 +157,12 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
         calendar: CalendarState,
     }
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             ui.provide(self.locale.clone(), |ui| {
                 let label = ui.tr("dialog-close", "Close dialog").into_owned();
                 button(label).key("action").show(ui);
-                calendar(&mut self.calendar)
-                    .week_start(WeekStart::Monday)
-                    .show(ui);
+                calendar(&mut self.calendar).week_start(WeekStart::Monday).show(ui);
             });
         }
     }
@@ -178,7 +170,7 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
         locale: Rc::new(en()),
         calendar: CalendarState::new(date()),
     });
-    let id = test.find("Close dialog").unwrap().id;
+    let id = test.expect("Close dialog").id;
     let chinese = zh();
     let menu = plico::TextEditMenuLabels::localized(&chinese);
     assert_eq!(
@@ -192,35 +184,30 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
         ],
         ["撤销", "剪切", "复制", "粘贴", "删除", "全选"],
     );
-    test.source.update(|view| view.locale = Rc::new(chinese));
-    test.frame();
-    assert_eq!(test.find("关闭对话框").unwrap().id, id);
+    test.update(|view| view.locale = Rc::new(chinese));
+    assert_eq!(test.expect("关闭对话框").id, id);
     assert_eq!(test.view().calendar.month(), date().first_of_month());
 }
 
 #[test]
 fn nested_scopes_and_portals_do_not_leak_locale() {
-    struct View;
-    impl TreeView for View {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            assert_eq!(ui.localizer().locale(), "en");
-            let chinese: Rc<dyn Localizer> = Rc::new(zh());
-            let english: Rc<dyn Localizer> = Rc::new(en());
-            ui.provide(chinese, |ui| {
-                column().show(ui, |ui| {
+    let _ = TreeTester::new(TestView(|ui| {
+        assert_eq!(ui.localizer().locale(), "en");
+        let chinese: Rc<dyn Localizer> = Rc::new(zh());
+        let english: Rc<dyn Localizer> = Rc::new(en());
+        ui.provide(chinese, |ui| {
+            column().show(ui, |ui| {
+                assert_eq!(ui.localizer().locale(), "zh-CN");
+                ui.keyed("scope", |ui| assert_eq!(ui.localizer().locale(), "zh-CN"));
+                modal("Dialog", true).show(ui, |ui| {
                     assert_eq!(ui.localizer().locale(), "zh-CN");
-                    ui.keyed("scope", |ui| assert_eq!(ui.localizer().locale(), "zh-CN"));
-                    modal("Dialog", true).show(ui, |ui| {
-                        assert_eq!(ui.localizer().locale(), "zh-CN");
-                        ui.provide(english, |ui| assert_eq!(ui.localizer().locale(), "en-US"));
-                        assert_eq!(ui.localizer().locale(), "zh-CN");
-                    });
+                    ui.provide(english, |ui| assert_eq!(ui.localizer().locale(), "en-US"));
+                    assert_eq!(ui.localizer().locale(), "zh-CN");
                 });
             });
-            assert_eq!(ui.localizer().locale(), "en");
-        }
-    }
-    let _ = TreeTester::new(View);
+        });
+        assert_eq!(ui.localizer().locale(), "en");
+    }));
 }
 
 #[test]

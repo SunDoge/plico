@@ -8,7 +8,7 @@ impl DiffViewer {
     pub fn show_retained(&mut self, ui: &mut Ui<'_>) {
         text("Diff viewer").font_size(28.).weight(750).show(ui);
         text("Compare two versions of a source file.").color(Color::Muted).show(ui);
-        row().align(Align::Center).gap(10.).wrap(true).show(ui, |ui| {
+        control_row(10.).wrap(true).show(ui, |ui| {
             segmented(&mut self.mode, &["Split", "Unified"]).show(ui);
             checkbox("Wrap lines", &mut self.diff.wrap).show(ui);
             text("refresh.rs").color(Color::Muted).show(ui);
@@ -42,11 +42,11 @@ impl DiffViewer {
                 420.,
                 notes,
                 |ui, note| {
-                    row().width_full().padding(8.).gap(8.).wrap(true).align(Align::Center).background(Color::Panel)
+                    control_row(8.).width_full().padding(8.).wrap(true).background(Color::Panel)
                         .radius(6.).show(ui, |ui| {
                             if note.side == DiffSide::New {
                                 text("Review the route checks before changing the timeout.").show(ui);
-                                button("Resolve note").ghost().show(ui).on_click(ui, || self.note_resolved = true);
+                                button("Resolve note").ghost().on_click(|| self.note_resolved = true).show(ui);
                             } else {
                                 text("This route remains unchanged.").color(Color::Muted).show(ui);
                             }

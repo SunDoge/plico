@@ -15,8 +15,7 @@ use plico_renderer::{
 };
 use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame, WindowMode};
 use plico_window::{FrameDemand, FrameGate};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use snafu::{OptionExt, ResultExt, Whatever};
+use snafu::{OptionExt, Whatever};
 use std::{
     collections::HashMap,
     sync::{
@@ -233,18 +232,8 @@ impl Driver for AppKitLoop {
         };
         autoreleasepool(|_| w.tick(key, host, &self.wake))
     }
-    fn surface_parent(&self, key: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
+    fn surface_host(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>> {
         Some(self.windows.get(&key)?.surface.clone())
-    }
-    fn raw_handle(&self, key: Key) -> Option<RawWindowHandle> {
-        Some(
-            self.windows
-                .get(&key)?
-                .surface
-                .window_handle()
-                .ok()?
-                .as_raw(),
-        )
     }
     fn keyboard_focused(&self, key: Key, _: Option<u32>) -> bool {
         self.windows

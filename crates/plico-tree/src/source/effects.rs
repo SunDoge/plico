@@ -42,26 +42,15 @@ enum Route {
     Internal,
 }
 
+#[derive(plico::Defaults)]
 pub(super) struct Effects {
+    #[initial(initial_window_resource_key(0))]
     pub window: WindowResourceKey,
     next: u32,
     epoch: u64,
     pending: HashMap<EffectId, (EffectOp, Route)>,
     queued: VecDeque<EffectRequest>,
     selection_press: Option<(PointerId, SelectionMenu)>,
-}
-
-impl Default for Effects {
-    fn default() -> Self {
-        Self {
-            window: initial_window_resource_key(0),
-            next: 0,
-            epoch: 0,
-            pending: HashMap::new(),
-            queued: VecDeque::new(),
-            selection_press: None,
-        }
-    }
 }
 
 impl Effects {
@@ -530,11 +519,9 @@ impl<V: TreeView, const CHECKPOINTS: bool> TreeSource<V, CHECKPOINTS> {
         self.tree.needs_paint = true;
         self.last_semantics = None;
         Some(EventResponse {
-            handled: true,
             consume_key_text: true,
-            request_redraw: true,
             text_input: Some(true),
-            ..EventResponse::IGNORED
+            ..EventResponse::handled()
         })
     }
 }
@@ -553,10 +540,8 @@ fn collect_enabled(items: &[plico::ContextMenuItem], enabled: &mut Vec<String>) 
 
 fn selection_menu_response() -> EventResponse {
     EventResponse {
-        handled: true,
         consume_key_text: true,
-        request_redraw: true,
         text_input: Some(false),
-        ..EventResponse::IGNORED
+        ..EventResponse::handled()
     }
 }

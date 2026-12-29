@@ -1,7 +1,7 @@
 use super::*;
 
 impl App {
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn custom_resize_direction(&self) -> Option<ResizeDirection> {
         (self.window_options.resizable
             && !self.window_options.decorations
@@ -19,7 +19,7 @@ impl App {
             })?
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn sync_pointer_cursor(&self) {
         let Some(shell) = self.state.as_ref() else {
             return;
@@ -50,7 +50,7 @@ impl App {
     }
     pub(super) fn dispatch_focus_change(&mut self, focused: bool) {
         if !focused {
-            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            #[cfg(desktop_target)]
             {
                 self.pending_window_drag = None;
             }
@@ -65,14 +65,11 @@ impl App {
                 .collect::<Vec<_>>();
             self.pointer_buttons = 0;
             for (position, _, properties) in active {
-                self.dispatch_event(UiEvent::Pointer(PointerEvent {
-                    phase: PointerPhase::Cancel,
+                self.dispatch_event(UiEvent::Pointer(PointerEvent::cancel(
                     position,
-                    button: None,
-                    buttons: 0,
-                    modifiers: self.modifiers,
                     properties,
-                }));
+                    self.modifiers,
+                )));
             }
             // Some platforms do not send matching key/modifier releases after
             // deactivation. Never carry those physical states into the next
@@ -114,82 +111,10 @@ impl App {
         window_options: WindowOptions,
         services: DesktopServices,
     ) -> Self {
-        let window_options = window_options.normalized();
-        Self {
-            services,
-            window_key: crate::initial_window_resource_key(0),
-            source,
-            embedded_views: None,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            state: None,
-            window_options,
-            window_title: None,
-            window_metrics: WindowMetrics::default(),
-            modifiers: Modifiers::default(),
-            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-            pending_window_drag: None,
-            #[cfg(all(any(target_os = "windows", target_os = "linux"), feature = "wgpu"))]
-            last_titlebar_click: None,
-            pointer_buttons: 0,
-            pointer_position: Point { x: 0.0, y: 0.0 },
-            pointer_states: HashMap::new(),
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            ime_requested: false,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            ime_enabled: false,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            outgoing_drag: None,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            incoming_drags: HashMap::new(),
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            ime_composing: false,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            ime_state: None,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            startup_error: Arc::new(Mutex::new(None)),
-            frame_stats: FrameStats::default(),
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            present_retry_pending: false,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            gpu_recovery: Default::default(),
-            #[cfg(feature = "clipboard")]
-            clipboard: None,
-            #[cfg(all(
-                target_os = "linux",
-                feature = "wgpu",
-                any(feature = "clipboard", feature = "wayland")
-            ))]
-            selection: None,
-            pending_windows: Vec::new(),
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                feature = "wgpu"
-            ))]
-            native_host: None,
-            pending_window_commands: Vec::new(),
-            pending_extension_effects: Vec::new(),
-            pending_modal_effects: FuturesUnordered::new(),
-            effect_completions: Default::default(),
-            wake_callback: None,
-            close_requested: false,
-            application_exit_requested: false,
-            application_relaunch_requested: false,
-            lifecycle: WindowLifecycle::visible(),
-            force_semantics: false,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            scheduled_frame_deadline: None,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            skipped_present_deadline: None,
-            #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-            multi_click_settings: None,
-            hud_metrics: None,
-            inline_hud: PerformanceHud::inline_from_environment(),
-            #[cfg(feature = "recording")]
-            recording: crate::window_recording::WindowRecording::from_environment(),
-        }
+        Self::with_defaults(source, window_options.normalized(), services)
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn ensure_surface(&mut self, event_loop: &dyn ActiveEventLoop) -> Option<WindowId> {
         if let Some(shell) = &self.state {
             return Some(shell.window().id());
@@ -207,7 +132,7 @@ impl App {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn create_surface(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -233,7 +158,7 @@ impl App {
         self.wake_callback = Some(wake);
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn sync_multi_click_settings(&mut self) {
         if self.state.is_some() {
             let settings = plico_renderer::MultiClickSettings::default();
@@ -244,12 +169,12 @@ impl App {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn sync_window_metrics(&mut self) {
         self.sync_window_metrics_with_occlusion(self.window_metrics.occluded);
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn sync_window_metrics_with_occlusion(&mut self, occluded: bool) {
         let Some(shell) = self.state.as_ref() else {
             return;
@@ -294,7 +219,7 @@ impl App {
     /// Build one frame into `shell.scene` from the source. Returns
     /// `(node_count, build_frame_ms, scene_ms)` so the caller can fold the
     /// timings (plus its own present timing) into the EMA perf stats.
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    #[cfg(not(desktop_target))]
     pub(super) fn build(
         shell: &mut Shell,
         source: &mut dyn FrameSource,

@@ -1,19 +1,15 @@
 //! Wheel pickers for `plico-tree` following MyGO `ui/mobile/wheel.go` (MIT).
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc};
 
-use plico::{Align, CalendarDate, CalendarState, Color, Justify, TimeOfDay};
-use plico_renderer::{KeyPhase, PointerPhase, SemanticNode, SemanticRole, UiEvent};
+use crate::widget::prelude::*;
+use plico::{CalendarDate, CalendarState, Color, TimeOfDay};
 
-use super::spring::{AxisDrag, DragSpring, primary_or_touch};
+use super::spring::{DragMode, DragSpring, DragStep};
 use super::{Look, is_cupertino};
-use crate::style::FlexDirection;
-use crate::widgets::{calendar, column, row, text};
 use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, Size, Ui, Widget,
-    WidgetSpec,
+    style::FlexDirection,
+    widgets::{calendar, column, control_row, text},
 };
 
 const WHEEL_HEIGHT: f32 = 180.;
@@ -22,7 +18,6 @@ const ROW_HEIGHT: f32 = 40.;
 #[derive(Default)]
 struct WheelPhysics {
     spring: DragSpring,
-    drag: AxisDrag,
     target_index: usize,
     commit_pending: bool,
     immediate_value: Option<usize>,
@@ -42,7 +37,6 @@ impl WheelPhysics {
             DragSpring::STANDARD,
             now,
             self.target_index as f32 * ROW_HEIGHT,
-            self.drag.dragging,
             reduce_motion,
         )
     }
@@ -50,22 +44,35 @@ impl WheelPhysics {
 
 /// Vertical wheel picker. Commits selection once the wheel comes to rest (or immediately on
 /// keyboard / accessibility numeric value updates).
-#[rustfmt::skip]
 pub fn wheel<S: AsRef<str>>(
     ui: &mut Ui<'_>,
     label: &str,
     selected: &mut usize,
     items: &[S],
 ) -> bool {
-    if items.is_empty() {
+    wheel_rows(ui, label, selected, items.len(), &|i| {
+        Cow::Borrowed(items[i].as_ref())
+    })
+}
+
+// Format only the visible labels. Dates, times and arbitrary slices share
+// the same selection, spring, and accessibility implementation.
+#[rustfmt::skip]
+fn wheel_rows<'a>(
+    ui: &mut Ui<'_>,
+    label: &str,
+    selected: &mut usize,
+    count: usize,
+    item: &dyn Fn(usize) -> Cow<'a, str>,
+) -> bool {
+    if count == 0 {
         return false;
     }
-    let count = items.len();
     if *selected >= count {
         *selected = count - 1;
     }
     let now = ui.now();
-    let reduce_motion = ui.display_preferences().reduce_motion;
+    let reduce_motion = ui.reduced_motion();
     let initial = *selected;
 
     ui.local(
@@ -89,14 +96,14 @@ pub fn wheel<S: AsRef<str>>(
                     let animating = phys.step(now, reduce_motion);
                     if animating {
                         ui.request_animation_frame();
-                    } else if phys.commit_pending && !phys.drag.dragging {
+                    } else if phys.commit_pending && !phys.spring.dragging {
                         phys.commit_pending = false;
                         let clamped = phys.target_index.min(count - 1);
                         if *selected != clamped {
                             *selected = clamped;
                             changed = true;
                         }
-                    } else if !phys.drag.dragging
+                    } else if !phys.spring.dragging
                         && !phys.commit_pending
                         && phys.target_index != *selected
                     {
@@ -112,22 +119,20 @@ pub fn wheel<S: AsRef<str>>(
             let start = center_index.saturating_sub(2);
             let end = (center_index + 2).min(count - 1);
 
-            let (owner, ()) = ui.widget(WheelSpec {
+            let (owner, ()) = ui.widget(WheelWidget {
                 label: label.to_owned(),
                 count,
                 value: *selected,
                 physics: Rc::clone(phys_rc),
             });
             ui.with_parent(owner, |ui| {
-                column().width_percent(100.).height(WHEEL_HEIGHT).align(Align::Center).justify(Justify::Center)
-                    .clip(true).show(ui, |ui| {
-                    for (i, item) in items.iter().enumerate().take(end + 1).skip(start) {
+                column().size(FULL, WHEEL_HEIGHT).center().clip(true).show(ui, |ui| {
+                    for i in start..=end {
                         let active = i == center_index;
-                        column().key(i).height(ROW_HEIGHT).align(Align::Center).justify(Justify::Center)
-                            .show(ui, |ui| {
-                            text(item.as_ref()).font_size(if active { 17. } else { 15. })
-                                .color(if active { Color::Foreground } else { Color::Muted }).show(ui);
-                        });
+                        column().key(i).height(ROW_HEIGHT).center().child(
+                            text(item(i)).font_size(if active { 17. } else { 15. })
+                                .color(if active { Color::Foreground } else { Color::Muted }),
+                        ).show(ui);
                     }
                 });
             });
@@ -136,51 +141,16 @@ pub fn wheel<S: AsRef<str>>(
     )
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-fn days_in_month(year: u16, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 30,
-    }
-}
-
 /// Pick a calendar day with Cupertino wheels or a Material calendar.
 #[rustfmt::skip]
 pub fn wheel_date_picker(ui: &mut Ui<'_>, date: &mut CalendarDate, look: Look) -> bool {
     if !is_cupertino(ui, look) {
         let current = *date;
         return ui.local(
-            || {
-                let mut cal = CalendarState::new(current);
-                cal.select(current);
-                cal
-            },
+            || CalendarState::new(current).with_selected(current),
             |cal, ui| {
                 if cal.selected() != Some(*date) {
-                    *cal = CalendarState::new(*date);
-                    cal.select(*date);
+                    *cal = CalendarState::new(*date).with_selected(*date);
                 }
                 let resp = calendar(cal).show(ui);
                 if resp.changed
@@ -194,24 +164,29 @@ pub fn wheel_date_picker(ui: &mut Ui<'_>, date: &mut CalendarDate, look: Look) -
     }
     const BASE_YEAR: u16 = 1924;
     const YEAR_COUNT: usize = 201;
-    let years: Vec<String> = (0..YEAR_COUNT).map(|i| (BASE_YEAR + i as u16).to_string()).collect();
-    let max_day = days_in_month(date.year(), date.month()) as usize;
-    let days: Vec<String> = (1..=max_day).map(|d| d.to_string()).collect();
+    let catalog = ui.inherited_localizer();
+    let locale = catalog.as_deref().unwrap_or_else(|| plico::english());
+    let max_day = CalendarDate::days_in_month(date.year(), date.month()) as usize;
+    let month_name = |i| locale.month_name(CalendarDate::new(date.year(), i as u8 + 1, 1).unwrap());
 
     let mut month_idx = date.month().saturating_sub(1) as usize;
     let mut day_idx = date.day().saturating_sub(1).min((max_day - 1) as u8) as usize;
     let mut year_idx = date.year().saturating_sub(BASE_YEAR).min((YEAR_COUNT - 1) as u16) as usize;
 
     let mut changed = false;
-    row().gap(8.).align(Align::Center).show(ui, |ui| {
-        changed |= wheel(ui, "Month", &mut month_idx, &MONTHS);
-        changed |= wheel(ui, "Day", &mut day_idx, &days);
-        changed |= wheel(ui, "Year", &mut year_idx, &years);
+    control_row(8.).show(ui, |ui| {
+        changed |= wheel_rows(ui, "Month", &mut month_idx, 12, &month_name);
+        changed |= wheel_rows(ui, "Day", &mut day_idx, max_day, &|i| {
+            (i + 1).to_string().into()
+        });
+        changed |= wheel_rows(ui, "Year", &mut year_idx, YEAR_COUNT, &|i| {
+            (BASE_YEAR + i as u16).to_string().into()
+        });
     });
     if changed {
         let year = BASE_YEAR + year_idx as u16;
         let month = (month_idx + 1) as u8;
-        let day = ((day_idx + 1) as u8).min(days_in_month(year, month));
+        let day = ((day_idx + 1) as u8).min(CalendarDate::days_in_month(year, month));
         if let Some(next) = CalendarDate::new(year, month, day) {
             *date = next;
         }
@@ -222,48 +197,34 @@ pub fn wheel_date_picker(ui: &mut Ui<'_>, date: &mut CalendarDate, look: Look) -
 /// Choose a time with wheels using either 12-hour or 24-hour cycle.
 #[rustfmt::skip]
 pub fn wheel_time_picker(ui: &mut Ui<'_>, time: &mut TimeOfDay, use_12_hour: bool) -> bool {
-    let minutes: Vec<String> = (0..60).map(|m| format!("{m:02}")).collect();
-    let mut minute_idx = time.minute() as usize;
-    let mut changed = false;
-
+    let mut hour = time.hour() as usize;
+    let mut minute = time.minute() as usize;
+    let mut period = hour / 12;
     if use_12_hour {
-        let hours: Vec<String> = (1..=12).map(|h| h.to_string()).collect();
-        let mut period_idx = usize::from(time.hour() >= 12);
-        let h12 = match time.hour() % 12 {
-            0 => 12,
-            h => h,
+        hour = (hour + 11) % 12;
+    }
+    let padded = |i| Cow::Owned(format!("{i:02}"));
+    let mut changed = false;
+    control_row(8.).show(ui, |ui| {
+        changed |= if use_12_hour {
+            wheel_rows(ui, "Hour", &mut hour, 12, &|i| (i + 1).to_string().into())
+        } else {
+            wheel_rows(ui, "Hour", &mut hour, 24, &padded)
         };
-        let mut hour_idx = (h12 - 1) as usize;
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            changed |= wheel(ui, "Hour", &mut hour_idx, &hours);
-            changed |= wheel(ui, "Minute", &mut minute_idx, &minutes);
-            changed |= wheel(ui, "Day period", &mut period_idx, &["AM", "PM"]);
-        });
-        if changed {
-            let h = ((hour_idx + 1) % 12) as u8 + if period_idx == 1 { 12 } else { 0 };
-            if let Some(next) = TimeOfDay::new(h, minute_idx as u8) {
-                *time = next;
-            }
+        changed |= wheel_rows(ui, "Minute", &mut minute, 60, &padded);
+        if use_12_hour {
+            changed |= wheel(ui, "Day period", &mut period, &["AM", "PM"]);
         }
-    } else {
-        let hours: Vec<String> = (0..24).map(|h| format!("{h:02}")).collect();
-        let mut hour_idx = time.hour() as usize;
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            changed |= wheel(ui, "Hour", &mut hour_idx, &hours);
-            changed |= wheel(ui, "Minute", &mut minute_idx, &minutes);
-        });
-        if changed && let Some(next) = TimeOfDay::new(hour_idx as u8, minute_idx as u8) {
+    });
+    if changed {
+        if use_12_hour {
+            hour = (hour + 1) % 12 + period * 12;
+        }
+        if let Some(next) = TimeOfDay::new(hour as u8, minute as u8) {
             *time = next;
         }
     }
     changed
-}
-
-struct WheelSpec {
-    label: String,
-    count: usize,
-    value: usize,
-    physics: Rc<RefCell<WheelPhysics>>,
 }
 
 struct WheelWidget {
@@ -273,39 +234,16 @@ struct WheelWidget {
     physics: Rc<RefCell<WheelPhysics>>,
 }
 
-impl WidgetSpec for WheelSpec {
-    type Widget = WheelWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            WheelWidget {
-                label: self.label,
-                count: self.count,
-                value: self.value,
-                physics: self.physics,
-            },
-            (),
-        )
-    }
-
-    fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if crate::widget::update_fields!(w, self, label, count, value) {
-            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
-        }
-        w.physics = self.physics;
-        (dirty, ())
-    }
+impl WidgetSpec for WheelWidget {
+    retain_fields!(Self {
+        PAINT_ACCESS => label, count, value;
+        SYNC => physics;
+    });
 }
 
 impl Widget for WheelWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let style = crate::BoxStyle {
-            min_width: crate::Length::Px(72.),
-            height: crate::Length::Px(WHEEL_HEIGHT),
-            ..crate::BoxStyle::default()
-        };
+        let style = BoxStyle::default().min_width(72.).height(WHEEL_HEIGHT);
         style.to_taffy_flex(FlexDirection::Column)
     }
 
@@ -313,8 +251,6 @@ impl Widget for WheelWidget {
         let size = cx.layout_children(self.taffy_style(), constraints);
         Size::new(size.width.max(72.), WHEEL_HEIGHT)
     }
-
-    crate::widget::impl_paint_children!();
 
     crate::widget::capabilities!(focusable = true, interactive = true);
 
@@ -343,63 +279,42 @@ impl Widget for WheelWidget {
                 let now = cx.now();
                 let max_offset = (self.count.saturating_sub(1) as f32) * ROW_HEIGHT;
                 let phys = &mut *self.physics.borrow_mut();
-                match ev.phase {
-                    PointerPhase::Down if primary_or_touch(ev) => {
-                        cx.focus_self();
-                        phys.drag
-                            .begin(ev, now, &mut phys.spring, ev.position.y as f32, true);
-                        EventResult::HANDLED
-                    }
-                    PointerPhase::Move if phys.drag.pointer == Some(ev.properties.id) => {
-                        let y = ev.position.y as f32;
-                        if let Some(velocity) = phys.drag.sample(now, y, -1.) {
-                            phys.spring.velocity = velocity;
+                match phys.spring.pointer_step(ev, now, -1., DragMode::Wheel) {
+                    DragStep::Respond(reply) => {
+                        if ev.phase == PointerPhase::Down && reply.handled {
+                            cx.focus_self();
                         }
-                        let dy = y - phys.drag.start[1];
-                        phys.spring.position =
-                            (phys.drag.start_position - dy).clamp(0., max_offset);
-                        EventResult::REBUILD
+                        return reply;
                     }
-                    PointerPhase::Up if phys.drag.pointer == Some(ev.properties.id) => {
-                        phys.drag.end();
-                        let v = phys.drag.release_velocity(now, phys.spring.velocity);
+                    DragStep::Move(offset) => phys.spring.position = offset.clamp(0., max_offset),
+                    DragStep::Release(v) => {
                         let projected = (phys.spring.position + v * 0.25).clamp(0., max_offset);
-                        let target = ((projected / ROW_HEIGHT).round() as usize)
+                        phys.target_index = ((projected / ROW_HEIGHT).round() as usize)
                             .min(self.count.saturating_sub(1));
-                        phys.target_index = target;
                         phys.commit_pending = true;
-                        phys.spring.start_settle(now, v);
-                        EventResult::REBUILD
                     }
-                    PointerPhase::Cancel if phys.drag.pointer == Some(ev.properties.id) => {
-                        phys.drag.end();
-                        phys.spring.start_settle(now, 0.);
-                        EventResult::REBUILD
-                    }
-                    _ => EventResult::IGNORED,
+                    DragStep::Cancel => {}
+                    DragStep::Tap => return EventResult::IGNORED,
                 }
+                EventResult::REBUILD
             }
-            UiEvent::Key(ev)
-                if cx.focused() && ev.phase == KeyPhase::Down && ev.modifiers.is_empty() =>
-            {
-                match ev.key.as_str() {
-                    "ArrowDown" | "ArrowRight" => self.step_numeric_value(true),
-                    "ArrowUp" | "ArrowLeft" => self.step_numeric_value(false),
-                    "Home" => self.set_numeric_value(0.),
-                    "End" => self.set_numeric_value((self.count.saturating_sub(1)) as f64),
-                    _ => EventResult::IGNORED,
-                }
-            }
+            UiEvent::Key(ev) if cx.focused() && ev.is_plain_press() => match ev.key.as_str() {
+                "ArrowDown" | "ArrowRight" => self.step_numeric_value(true),
+                "ArrowUp" | "ArrowLeft" => self.step_numeric_value(false),
+                "Home" => self.set_numeric_value(0.),
+                "End" => self.set_numeric_value((self.count.saturating_sub(1)) as f64),
+                _ => EventResult::IGNORED,
+            },
             _ => EventResult::IGNORED,
         }
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Slider;
-        node.label = Some(self.label.clone());
-        node.numeric_value = Some(self.value as f64);
-        node.min_numeric_value = Some(0.);
-        node.max_numeric_value = Some((self.count.saturating_sub(1)) as f64);
-        node.numeric_value_step = Some(1.);
+        node.set_role_and_label(SemanticRole::Slider, &self.label);
+        node.set_numeric_range(
+            self.value as f64,
+            0. ..=(self.count.saturating_sub(1)) as f64,
+            Some(1.),
+        );
     }
 }

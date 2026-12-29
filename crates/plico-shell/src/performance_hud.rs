@@ -24,6 +24,8 @@ const SECONDARY_TEXT: [u8; 4] = [49, 60, 79, 255];
 const REFRESH_INTERVAL: Duration = Duration::from_millis(100);
 const IDLE_INTERVAL: Duration = Duration::from_millis(250);
 
+#[derive(plico_renderer::Defaults)]
+#[required(panel)]
 pub(crate) struct HudMetrics {
     panel: PerformanceHud,
     stats: FrameStats,
@@ -39,12 +41,7 @@ impl HudMetrics {
     }
 
     fn new() -> Self {
-        Self {
-            panel: PerformanceHud::new(true, false),
-            stats: FrameStats::default(),
-            dirty: false,
-            next_refresh: None,
-        }
+        Self::with_defaults(PerformanceHud::new(true, false))
     }
 
     pub(crate) fn observe(&mut self, now: Instant, stats: FrameStats, presented: bool) {
@@ -82,15 +79,14 @@ pub(crate) struct HudSource(pub(crate) Rc<RefCell<HudMetrics>>);
 
 impl HudSource {
     pub(crate) fn window_options() -> WindowOptions {
-        WindowOptions::new()
-            .title("Plico Performance HUD")
-            .initial_inner_size(
-                (PANEL_WIDTH + PANEL_MARGIN * 2.) as u32,
-                (PANEL_HEIGHT + PANEL_MARGIN * 2.) as u32,
-            )
-            .resizable(false)
-            .window_level(WindowLevel::AlwaysOnTop)
-            .activate_on_show(false)
+        WindowOptions::titled(
+            "Plico Performance HUD",
+            (PANEL_WIDTH + PANEL_MARGIN * 2.) as u32,
+            (PANEL_HEIGHT + PANEL_MARGIN * 2.) as u32,
+        )
+        .resizable(false)
+        .window_level(WindowLevel::AlwaysOnTop)
+        .activate_on_show(false)
     }
 }
 
@@ -198,17 +194,21 @@ impl PerformanceHud {
             top + BASE_HEIGHT + 24. * rows,
         );
         let device = Affine::scale(scale);
-        scene.draw_box_shadow(device, panel, Color::from_rgba8(15, 23, 42, 22), 8.0, 8.0);
+        scene.draw_box_shadow(
+            device,
+            panel,
+            Color::from_rgba8(15, 23, 42, 22),
+            plico_renderer::ShadowProfile::new(8.0, 8.0),
+        );
         scene.fill_transformed(
             device,
             Color::from_rgba8(248, 250, 252, if self.translucent { 174 } else { 255 }),
             &panel.to_rounded_rect(9.0),
         );
-        scene.stroke(
+        scene.stroke_transformed(
             &kurbo::Stroke::new(1.0),
             device,
             Color::from_rgba8(203, 213, 225, 115),
-            None,
             &panel.to_rounded_rect(9.0),
         );
 
@@ -220,93 +220,48 @@ impl PerformanceHud {
             &Rect::new(left + 14.0, top + 16.0, left + 18.0, top + 35.0).to_rounded_rect(2.0),
         );
 
-        self.text(
+        let mut panel = HudWriter {
             scene,
             text,
-            "Plico HUD",
-            [left + 26.0, top + 12.0],
-            13.5,
-            600.0,
-            PRIMARY_TEXT,
-            scale,
-        );
+            left,
+            top,
+            device,
+        };
+        panel.label("Plico HUD", [26., 12.], 13.5, 600., PRIMARY_TEXT);
         let cadence = if self.fps == 0.0 {
             "idle".to_owned()
         } else {
             format!("{:>3.0} fps", self.fps)
         };
-        self.text(
-            scene,
-            text,
-            &cadence,
-            [left + 268.0, top + 12.0],
-            12.5,
-            600.0,
-            PRIMARY_TEXT,
-            scale,
+        panel.label(&cadence, [268., 12.], 12.5, 600., PRIMARY_TEXT);
+        panel.row(
+            40.,
+            &[
+                ("Frame", format!("{total:.2} ms"), 14., 60.),
+                ("Nodes", stats.node_count.to_string(), 188., 234.),
+            ],
         );
-
-        self.metric(
-            scene,
-            text,
-            "Frame",
-            &format!("{total:.2} ms"),
-            [left + 14., left + 60., top + 40.],
-            scale,
+        panel.timings(
+            64.,
+            &[
+                ("Declare", stats.sample_declaration_ms, 14., 62.),
+                ("Backend", stats.sample_backend_ms, 116., 167.),
+                ("Scene", stats.sample_scene_ms, 230., 268.),
+            ],
         );
-        self.metric(
-            scene,
-            text,
-            "Nodes",
-            &stats.node_count.to_string(),
-            [left + 188., left + 234., top + 40.],
-            scale,
-        );
-
-        for (label, value, label_x, value_x) in [
-            ("Declare", stats.sample_declaration_ms, 14., 62.),
-            ("Backend", stats.sample_backend_ms, 116., 167.),
-            ("Scene", stats.sample_scene_ms, 230., 268.),
-        ] {
-            self.metric(
-                scene,
-                text,
-                label,
-                &format!("{value:.2}"),
-                [left + label_x, left + value_x, top + 64.],
-                scale,
-            );
-        }
-
-        self.metric(
-            scene,
-            text,
-            "Present",
-            &format!("{:.2} ms", stats.present_ms),
-            [left + 14., left + 66., top + 88.],
-            scale,
-        );
-        self.metric(
-            scene,
-            text,
-            "Viewport",
-            &format!("{}×{}", stats.viewport_w, stats.viewport_h),
-            [left + 188., left + 244., top + 88.],
-            scale,
+        let viewport = format!("{}×{}", stats.viewport_w, stats.viewport_h);
+        panel.row(
+            88.,
+            &[
+                ("Present", format!("{:.2} ms", stats.present_ms), 14., 66.),
+                ("Viewport", viewport, 188., 244.),
+            ],
         );
         if self.history.len() >= 2 {
             let peak = self.history.iter().copied().fold(60., f64::max);
             let ceiling = (peak / 60.).ceil() * 60.;
-            self.text(
-                scene,
-                text,
-                &format!("0–{ceiling:.0} fps"),
-                [left + 14., top + 112.],
-                12.5,
-                400.,
-                SECONDARY_TEXT,
-                scale,
-            );
+            let range = format!("0–{ceiling:.0} fps");
+            panel.label(&range, [14., 112.], 12.5, 400., SECONDARY_TEXT);
             let mut line = kurbo::BezPath::new();
             for (i, &fps) in self.history.iter().enumerate() {
                 let slot = HISTORY_FRAMES - self.history.len() + i;
@@ -318,84 +273,52 @@ impl PerformanceHud {
                     line.line_to(point);
                 }
             }
-            scene.stroke(
+            panel.scene.stroke_transformed(
                 &kurbo::Stroke::new(1.5),
                 device,
                 Color::from_rgb8(53, 94, 164),
-                None,
                 &line,
             );
         }
         let coverage = stats
             .damage_coverage
             .map_or_else(|| "n/a".to_owned(), |value| format!("{:.1}%", value * 100.));
-        self.metric(
-            scene,
-            text,
-            "Damage",
-            &coverage,
-            [left + 14., left + 66., top + 136.],
-            scale,
-        );
         let gpu = stats
             .gpu_ms
             .map_or_else(|| "n/a".to_owned(), |value| format!("{value:.2} ms"));
-        self.metric(
-            scene,
-            text,
-            "GPU",
-            &gpu,
-            [left + 188., left + 224., top + 136.],
-            scale,
+        panel.row(
+            136.,
+            &[("Damage", coverage, 14., 66.), ("GPU", gpu, 188., 224.)],
         );
-
-        for (label, value, label_x, value_x) in [
-            ("Prepare", stats.prepare_ms, 14., 68.),
-            ("Upload", stats.upload_ms, 118., 170.),
-            ("Encode", stats.encode_ms, 218., 270.),
-        ] {
-            self.metric(
-                scene,
-                text,
-                label,
-                &format!("{value:.2}"),
-                [left + label_x, left + value_x, top + 160.],
-                scale,
-            );
-        }
-        for (label, value, label_x, value_x) in [
-            ("Draws", stats.draw_calls.to_string(), 14., 60.),
-            ("Instances", stats.instances.to_string(), 118., 182.),
-            ("Up", format!("{}K", stats.upload_bytes / 1024), 238., 262.),
-        ] {
-            self.metric(
-                scene,
-                text,
-                label,
-                &value,
-                [left + label_x, left + value_x, top + 184.],
-                scale,
-            );
-        }
+        panel.timings(
+            160.,
+            &[
+                ("Prepare", stats.prepare_ms, 14., 68.),
+                ("Upload", stats.upload_ms, 118., 170.),
+                ("Encode", stats.encode_ms, 218., 270.),
+            ],
+        );
+        panel.row(
+            184.,
+            &[
+                ("Draws", stats.draw_calls.to_string(), 14., 60.),
+                ("Instances", stats.instances.to_string(), 118., 182.),
+                ("Up", format!("{}K", stats.upload_bytes / 1024), 238., 262.),
+            ],
+        );
         if rows >= 1. {
             let t = stats.text;
             let hit = t
                 .hit_rate()
                 .map_or_else(|| "n/a".to_owned(), |rate| format!("{:.0}%", rate * 100.));
-            for (label, value, x, vx) in [
-                ("Native", t.native.to_string(), 14., 60.),
-                ("Fallback", t.fallbacks().to_string(), 111., 169.),
-                ("Cache", hit, 218., 261.),
-            ] {
-                self.metric(
-                    scene,
-                    text,
-                    label,
-                    &value,
-                    [left + x, left + vx, top + 208.],
-                    scale,
-                );
-            }
+            panel.row(
+                208.,
+                &[
+                    ("Native", t.native.to_string(), 14., 60.),
+                    ("Fallback", t.fallbacks().to_string(), 111., 169.),
+                    ("Cache", hit, 218., 261.),
+                ],
+            );
             if rows >= 2. {
                 let mut reasons = String::new();
                 for (label, count) in [
@@ -424,70 +347,45 @@ impl PerformanceHud {
                         "All requests native"
                     });
                 }
-                self.text(
-                    scene,
-                    text,
-                    &reasons,
-                    [left + 14., top + 232.],
-                    12.,
-                    400.,
-                    SECONDARY_TEXT,
-                    scale,
-                );
+                panel.label(&reasons, [14., 232.], 12., 400., SECONDARY_TEXT);
             }
         }
     }
+}
 
-    #[inline]
-    fn metric(
-        &self,
-        scene: &mut Scene,
-        text: &mut TextContext,
-        label: &str,
-        value: &str,
-        [label_x, value_x, y]: [f64; 3],
-        scale: f64,
-    ) {
-        self.text(
-            scene,
-            text,
-            label,
-            [label_x, y],
-            12.5,
-            400.,
-            SECONDARY_TEXT,
-            scale,
-        );
-        self.text(
-            scene,
-            text,
-            value,
-            [value_x, y],
-            12.5,
-            600.,
-            PRIMARY_TEXT,
-            scale,
-        );
+// All HUD coordinates use logical pixels relative to the panel.
+struct HudWriter<'a> {
+    scene: &'a mut Scene,
+    text: &'a mut TextContext,
+    left: f64,
+    top: f64,
+    device: Affine,
+}
+
+impl HudWriter<'_> {
+    fn timings(&mut self, y: f64, timings: &[(&str, f64, f64, f64)]) {
+        for &(name, ms, x, value_x) in timings {
+            self.metric(y, name, &format!("{ms:.2}"), x, value_x);
+        }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn text(
-        &self,
-        scene: &mut Scene,
-        text: &mut TextContext,
-        value: &str,
-        origin: [f64; 2],
-        size: f32,
-        weight: f32,
-        color: [u8; 4],
-        scale: f64,
-    ) {
-        let layout = text.layout_label(Arc::from(value), size, weight, color, None, false);
-        layout.draw(
-            text,
-            scene,
-            Affine::scale(scale) * Affine::translate((origin[0], origin[1])),
-        );
+    fn row(&mut self, y: f64, cells: &[(&str, String, f64, f64)]) {
+        for (name, value, x, value_x) in cells {
+            self.metric(y, name, value, *x, *value_x);
+        }
+    }
+
+    fn metric(&mut self, y: f64, name: &str, value: &str, x: f64, value_x: f64) {
+        self.label(name, [x, y], 12.5, 400., SECONDARY_TEXT);
+        self.label(value, [value_x, y], 12.5, 600., PRIMARY_TEXT);
+    }
+
+    fn label(&mut self, value: &str, [x, y]: [f64; 2], size: f32, weight: f32, color: [u8; 4]) {
+        let layout = self
+            .text
+            .layout_label(Arc::from(value), size, weight, color, None, false);
+        let transform = self.device * Affine::translate((self.left + x, self.top + y));
+        layout.draw(self.text, self.scene, transform);
     }
 }
 
@@ -546,9 +444,9 @@ mod tests {
         let start = Instant::now();
         let mut hud = PerformanceHud::new(true, true);
         hud.begin_frame(start);
-        hud.begin_frame(start + std::time::Duration::from_millis(16));
+        hud.begin_frame(start + Duration::from_millis(16));
         assert!(hud.fps > 60.0);
-        hud.begin_frame(start + std::time::Duration::from_secs(1));
+        hud.begin_frame(start + Duration::from_secs(1));
         assert_eq!(hud.fps, 0.0);
     }
 

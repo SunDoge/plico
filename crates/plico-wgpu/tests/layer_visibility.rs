@@ -1,12 +1,6 @@
-use crate::render_fixture::{assert_replay, render_full, renderer_pair};
-use kurbo::{Affine, Circle, Rect};
-use peniko::{BlendMode, Color};
-use plico_renderer::{
-    Scene, SvgDocument,
-    filter::{BlurEdge, GaussianBlur},
-    svg::SvgImage,
-};
-use plico_wgpu::Renderer;
+use crate::prelude::*;
+use kurbo::Circle;
+use plico_renderer::{SvgDocument, filter::GaussianBlur, svg::SvgImage};
 
 fn icon() -> SvgDocument {
     SvgImage::parse(
@@ -23,39 +17,26 @@ fn icon() -> SvgDocument {
 fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
     let document = icon();
     let size = [128, 48];
-    let blur = GaussianBlur {
-        sigma: 4.,
-        edge: BlurEdge::Transparent,
-    };
+    let blur = GaussianBlur::new(4.);
     for masked in [false, true] {
         let (mut partial, mut full) = renderer_pair();
         for (frame, offset) in [84., 36., 84.].into_iter().enumerate() {
             let mut scene = Scene::new();
-            scene.push_clip(&Rect::new(0., 0., 48., 48.));
-            let transform = Affine::translate((offset, 0.));
+            scene.clip_rect([0., 0., 48., 48.]);
+            let layer = Layer::new(0.8)
+                .transform(Affine::translate((offset, 0.)))
+                .blur(blur);
             if masked {
-                scene.push_layer(
-                    BlendMode::default(),
-                    0.8,
-                    transform,
-                    &Circle::new((16., 24.), 16.),
-                    Some(blur),
-                );
+                scene.push_clipped_layer(layer, &Circle::new((16., 24.), 16.));
             } else {
-                scene.push_layer(
-                    BlendMode::default(),
-                    0.8,
-                    transform,
-                    &Rect::new(0., 0., 32., 48.),
-                    Some(blur),
-                );
+                scene.push_clipped_layer(layer, &Rect::new(0., 0., 32., 48.));
             }
             // The source starts to the right of the parent clip when the
             // layer is visible. Its blur must still reach into the viewport.
             scene.draw_svg(document.clone(), Affine::translate((offset + 14., 16.)));
             scene.pop_layer();
             scene.pop_layer();
-            let actual = assert_replay(&mut partial, &mut full, &scene, size, (masked, frame));
+            let actual = partial.assert_replay(&mut full, &scene, size, [0.; 4], (masked, frame));
             assert_eq!(partial.raster_cache_stats()[1].0, usize::from(frame > 0));
             if frame == 1 {
                 assert_ne!(actual[(24 * 128 + 47) * 4 + 3], 0, "visible halo");
@@ -68,39 +49,29 @@ fn clipped_isolated_layers_skip_children_but_keep_visible_blur_halos() {
 }
 
 #[plico_test::gpu]
-fn empty_masked_blur_does_not_clip_the_following_draw() {
+fn empty_masked_blur_does_not_clip_the_following_draw(mut renderer: Renderer) {
     let mut scene = Scene::new();
-    scene.push_layer(
-        BlendMode::default(),
-        0.8,
-        Affine::IDENTITY,
+    scene.push_clipped_layer(
+        Layer::new(0.8).blur(GaussianBlur::new(4.)),
         &Circle::new((12., 12.), 8.),
-        Some(GaussianBlur {
-            sigma: 4.,
-            edge: BlurEdge::Transparent,
-        }),
     );
     scene.pop_layer();
-    scene.fill_shape(Color::WHITE, &Rect::new(28., 8., 44., 24.));
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let actual = render_full(&mut renderer, &scene, [48, 32]);
-    assert_eq!(&actual[(16 * 48 + 36) * 4..][..4], &[255; 4]);
+    scene.fill_rect(Color::WHITE, [28., 8., 44., 24.]);
+    let actual = renderer.render_full(&scene, [48, 32]);
+    assert_eq!(pixel_at(&actual, 48, 36, 16), [255; 4]);
 }
 
 #[plico_test::gpu]
-fn only_visible_scroll_layers_prepare_children() {
+fn only_visible_scroll_layers_prepare_children(mut renderer: Renderer) {
     let icons: Vec<_> = (0..96).map(|_| icon()).collect();
     let scenes = [4096., 180.].map(|height| {
         let mut scene = Scene::new();
-        scene.push_clip(&Rect::new(0., 0., 64., height));
+        scene.clip_rect([0., 0., 64., height]);
         for (i, icon) in icons.iter().enumerate() {
             let y = i as f64 * 40.;
-            scene.push_layer(
-                BlendMode::default(),
-                0.9,
-                Affine::translate((0., y)),
+            scene.push_clipped_layer(
+                Layer::new(0.9).transform(Affine::translate((0., y))),
                 &Rect::new(0., 0., 48., 32.),
-                None,
             );
             scene.draw_svg(icon.clone(), Affine::translate((8., y + 3.)));
             scene.pop_layer();
@@ -108,7 +79,6 @@ fn only_visible_scroll_layers_prepare_children() {
         scene.pop_layer();
         scene
     });
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     for (mode, scene) in scenes.iter().enumerate() {
         renderer.trim_raster_cache();
         let before = renderer.scene_prepare_stats().0;

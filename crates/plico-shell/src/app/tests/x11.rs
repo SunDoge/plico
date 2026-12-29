@@ -1,4 +1,5 @@
 use super::*;
+use peniko::Color;
 use plico_window::Driver;
 use plico_window_x11::X11Loop;
 #[test]
@@ -6,9 +7,6 @@ use plico_window_x11::X11Loop;
 fn native_resize_uses_latest_extent_and_draws_once_in_single_and_multi_window_paths() {
     struct Source(Arc<Mutex<Vec<(u32, u32)>>>);
     impl FrameSource for Source {
-        fn base_color(&self) -> Color {
-            Color::BLACK
-        }
         fn prepare_layout(
             &mut self,
             _: &mut TextContext,

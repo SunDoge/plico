@@ -11,27 +11,44 @@ pub struct PrefixSearch {
 }
 
 impl PrefixSearch {
+    /// Extract one typeahead character. Spaces are allowed inside the query.
+    pub fn character(typed: &str) -> Option<char> {
+        typed.parse::<char>().ok().filter(|&ch| Self::accepts(ch))
+    }
+
+    fn accepts(ch: char) -> bool {
+        !ch.is_control() && (!ch.is_whitespace() || ch == ' ')
+    }
+
     /// A space continues the current query only before its typing timeout.
     pub fn in_progress(&self, now: Duration) -> bool {
         !self.typed.is_empty() && now.saturating_sub(self.last) < Duration::from_secs(1)
     }
 
-    /// Extend a prefix within one second. Repeating a letter cycles matching rows,
-    /// while a longer prefix first tries the current row.
-    pub fn find(
+    /// Search from the current row, wrapping once. Return no label for rows
+    /// that should be skipped. A repeated letter cycles through matching rows.
+    pub fn find<L: AsRef<str>>(
         &mut self,
-        typed: &str,
+        ch: char,
         now: Duration,
         at: Option<usize>,
         count: usize,
-        matches: impl Fn(usize, &str) -> bool,
+        label: impl Fn(usize) -> Option<L>,
     ) -> Option<usize> {
         if count == 0 {
             return None;
         }
-        let mut chars = typed.chars();
-        let ch = chars.next()?;
-        if chars.next().is_some() || ch.is_control() || (ch.is_whitespace() && ch != ' ') {
+        let (prefix, cycle) = self.extend(ch, now)?;
+        let start = at
+            .filter(|&index| index < count)
+            .map_or(0, |index| (index + usize::from(cycle)) % count);
+        (start..count)
+            .chain(0..start)
+            .find(|&index| label(index).is_some_and(|s| matches_prefix(s.as_ref(), prefix)))
+    }
+
+    fn extend(&mut self, ch: char, now: Duration) -> Option<(&str, bool)> {
+        if !Self::accepts(ch) {
             return None;
         }
         if !self.in_progress(now) {
@@ -49,13 +66,19 @@ impl PrefixSearch {
         } else {
             &self.typed
         };
-        let start = at
-            .filter(|&index| index < count)
-            .map_or(0, |index| (index + usize::from(cycle)) % count);
-        (start..count)
-            .chain(0..start)
-            .find(|&index| matches(index, prefix))
+        Some((prefix, cycle))
     }
+}
+
+// Most labels only need a comparison of the leading bytes. Fall back to
+// Unicode lowercasing when a non-ASCII prefix may change length or context.
+fn matches_prefix(label: &str, prefix: &str) -> bool {
+    if let Some(head) = label.as_bytes().get(..prefix.len())
+        && head.is_ascii()
+    {
+        return head.eq_ignore_ascii_case(prefix.as_bytes());
+    }
+    label.starts_with(prefix) || (!label.is_ascii() && label.to_lowercase().starts_with(prefix))
 }
 
 /// Apply a non-range selection while keeping the no-change path allocation free.

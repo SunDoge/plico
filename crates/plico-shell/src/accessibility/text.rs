@@ -141,7 +141,7 @@ fn inline_objects(
 }
 
 pub(super) fn link_action(snapshot: &SemanticSnapshot, node: NodeId) -> Option<SemanticAction> {
-    snapshot.exposed_nodes().into_iter().find_map(|owner| {
+    snapshot.exposed().find_map(|owner| {
         if owner.disabled {
             return None;
         }
@@ -490,8 +490,7 @@ pub(super) fn selection_action(
             .map(|(_, text)| text)
     })?;
     if !snapshot
-        .exposed_nodes()
-        .iter()
+        .exposed()
         .any(|node| node.id == target && !node.disabled)
     {
         return None;
@@ -515,31 +514,22 @@ mod tests {
     fn geometry_uses_slot_origin_zoom_and_scale_and_retires_scrolled_bounds() {
         use plico_renderer::platform::accessibility::{SemanticTextGeometry, SemanticTextLayout};
         let logical = SemanticTextRun {
-            start: 0,
             value: "abc".into(),
             character_lengths: vec![1, 1, 1],
             word_starts: vec![0],
             font_family: "sans-serif".into(),
             font_size: 13.,
             font_weight: 400,
-            italic: false,
-            underline: false,
-            strikethrough: false,
             foreground: [255; 4],
-            background: None,
             ends_line: true,
-            geometry: None,
-            link: None,
-            attachment: None,
+            ..Default::default()
         };
         let offscreen = SemanticText {
             revision: 1,
-            selection: [0, 0],
             origin: [10., 20.],
             scale: 1.5,
-            custom_links: false,
             runs: vec![logical.clone()].into(),
-            visible: Vec::new(),
+            ..Default::default()
         };
         let mut visible = offscreen.clone();
         let mut positioned = logical;
@@ -554,8 +544,10 @@ mod tests {
             runs: vec![positioned].into(),
             offset_y: 0.,
         });
-        let runs = projected_runs(&visible);
-        let changed = changed_runs(&offscreen, &visible, &runs, 2., [1., 2.], [false; 2]);
+        let changes = |old: &SemanticText, new: &SemanticText| {
+            changed_runs(old, new, &projected_runs(new), 2., [1., 2.], [false; 2])
+        };
+        let changed = changes(&offscreen, &visible);
         assert_eq!(changed.len(), 1);
         let node = &changed[0].1;
         assert_eq!(node.bounds(), Some(Rect::new(31., 56., 91., 101.)));
@@ -563,25 +555,11 @@ mod tests {
         assert_eq!(node.character_widths(), Some(&[18., 24., 18.][..]));
         let mut translated = visible.clone();
         translated.visible[0].offset_y = 3.;
-        let moved = changed_runs(
-            &visible,
-            &translated,
-            &projected_runs(&translated),
-            2.,
-            [1., 2.],
-            [false; 2],
-        );
+        let moved = changes(&visible, &translated);
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].0, changed[0].0);
         assert_eq!(moved[0].1.bounds(), Some(Rect::new(31., 65., 91., 110.)));
-        let retired = changed_runs(
-            &visible,
-            &offscreen,
-            &projected_runs(&offscreen),
-            2.,
-            [1., 2.],
-            [false; 2],
-        );
+        let retired = changes(&visible, &offscreen);
         assert_eq!(retired.len(), 1);
         assert_eq!(retired[0].0, changed[0].0);
         assert!(retired[0].1.bounds().is_none());
@@ -591,35 +569,27 @@ mod tests {
     fn range_positions_reject_older_native_nodes_and_preserve_selection_direction() {
         use plico_renderer::platform::accessibility::SemanticTextLink;
         let run = SemanticTextRun {
-            start: 0,
             value: "A😀e\u{301}".into(),
             character_lengths: vec![1, 4, 3],
             word_starts: vec![0, 2],
             font_family: "sans-serif".into(),
             font_size: 13.,
             font_weight: 700,
-            italic: false,
             underline: true,
-            strikethrough: false,
             foreground: [255; 4],
-            background: None,
             ends_line: true,
-            geometry: None,
             link: Some(std::sync::Arc::new(SemanticTextLink {
                 start: 0,
                 label: "A😀e\u{301}".into(),
                 url: "https://example.com".into(),
             })),
-            attachment: None,
+            ..Default::default()
         };
         let mut text = SemanticText {
             revision: 7,
             selection: [4, 1],
             runs: vec![run].into(),
-            origin: [0.; 2],
-            scale: 1.,
-            custom_links: false,
-            visible: Vec::new(),
+            ..Default::default()
         };
         let mut parent = Node::new(Role::MultilineTextInput);
         attach(&mut parent, &text, &projected_runs(&text));

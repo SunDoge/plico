@@ -17,43 +17,23 @@ pub enum ControlSize {
 }
 
 impl ControlSize {
-    pub const fn height(self) -> f32 {
+    // Height, icon size and type size use one platform scale.
+    const fn metrics(self) -> (f32, f32, f32) {
         match self {
-            Self::Mini => 16.,
-            Self::Small => 20.,
-            Self::Regular => 24.,
-            Self::Large => 28.,
-            Self::ExtraLarge => 36.,
+            Self::Mini => (16., 10., 10.),
+            Self::Small => (20., 12., 11.),
+            Self::Regular => (24., 14., 13.),
+            Self::Large => (28., 16., 13.),
+            Self::ExtraLarge => (36., 18., 15.),
         }
     }
 
-    pub const fn icon(self) -> f32 {
-        match self {
-            Self::Mini => 10.,
-            Self::Small => 12.,
-            Self::Regular => 14.,
-            Self::Large => 16.,
-            Self::ExtraLarge => 18.,
-        }
-    }
-
-    pub const fn font(self) -> f32 {
-        match self {
-            Self::Mini => 10.,
-            Self::Small => 11.,
-            Self::Regular | Self::Large => 13.,
-            Self::ExtraLarge => 15.,
-        }
-    }
-
-    pub const fn radius(self) -> f32 {
-        match self {
-            Self::Mini => 4.,
-            Self::Small => 5.,
-            Self::Regular => 6.,
-            Self::Large => 7.,
-            Self::ExtraLarge => 9.,
-        }
+    plico::field_getters! {
+        const (self);
+        height: f32 => self.metrics().0,
+        icon: f32 => self.metrics().1,
+        font: f32 => self.metrics().2,
+        radius: f32 => self.height() * 0.25,
     }
 
     pub fn button<'a>(self, label: impl Into<Cow<'a, str>>) -> Button<'a> {

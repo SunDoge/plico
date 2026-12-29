@@ -1,6 +1,7 @@
 //! A retained select with a committed value and independent provisional highlight.
 //! MyGO ui/base.go and ui/widgets.go, e577a4d7 (MIT).
 
+use crate::BuilderExt;
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
 mod search;
@@ -10,15 +11,14 @@ use plico_renderer::SemanticRole;
 
 use crate::{
     Key, NodeId, Ui,
-    style::{Align, Color, Justify, Length},
+    style::{Color, Justify, Length},
     widgets::{
-        box_, column,
+        box_, column, control_row,
         field_frame::choice_trigger,
         icon,
         option_rows::{OptionRows, option_button, option_label},
         panel_glass::BoundGlass,
         popup::{PanelGeometry, PopupAccess, Portal, StretchGlass},
-        row,
         select_input::{Direction, SelectInput, Trigger, TriggerSpec},
         text,
     },
@@ -42,10 +42,7 @@ impl<'a, T> SelectOption<'a, T> {
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
+    plico::builder_setters! { disabled(disabled: bool); }
 }
 
 #[derive(Default)]
@@ -112,10 +109,13 @@ impl State {
 
 /// A select whose popup state and keyboard highlight are retained by the control.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(label, value, options)]
 pub struct Select<'a, T> {
     label: Cow<'a, str>,
     value: &'a mut T,
     options: &'a [SelectOption<'a, T>],
+    #[initial(Cow::Borrowed(""))]
     placeholder: Cow<'a, str>,
     material: Option<BoundGlass>,
     stretch_glass: Option<&'static StretchGlass>,
@@ -123,6 +123,7 @@ pub struct Select<'a, T> {
     width: Option<f32>,
     checkmarks: bool,
     disabled: bool,
+    #[initial(Motion::Quick)]
     motion: Motion,
     search: Option<search::Filter<'a, T>>,
     key: Option<Key>,
@@ -132,19 +133,15 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     plico::builder_setters! {
         placeholder(label: impl Into<Cow<'a, str>>) => placeholder = label.into();
         material(material: LiquidGlass) => material = Some(BoundGlass::new(material));
+        /// Open once for each new token while leaving focus in its current control.
+        /// Removing the token closes an untouched preview.
+        preview(token: Option<u64>) => preview_token = token;
     }
 
     /// Use a refractive list that stretches from the trigger.
     pub fn glass(mut self) -> Self {
         self.stretch_glass = Some(StretchGlass::bind());
         self.material(LiquidGlass::regular())
-    }
-
-    /// Open once for each new token while leaving focus in its current control.
-    /// Removing the token closes an untouched preview.
-    pub fn preview(mut self, token: Option<u64>) -> Self {
-        self.preview_token = token;
-        self
     }
 
     pub fn width(mut self, width: f32) -> Self {
@@ -172,23 +169,15 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         ui.local(State::default, |state, ui| self.declare(ui, state))
     }
 
+    #[rustfmt::skip]
     fn declare(mut self, ui: &mut Ui<'_>, state: &mut State) -> bool {
         let was_open = state.open && !state.previewing;
         let searchable = self.search.is_some();
-        let selection = self
-            .options
-            .iter()
-            .find(|option| option.value == *self.value);
+        let selection = self.options.iter().find(|option| option.value == *self.value);
         let value = selection.map_or(self.placeholder.as_ref(), |option| option.label);
-        let committed = selection
-            .filter(|option| !option.disabled)
-            .map(|option| option.key)
-            .or_else(|| {
-                self.options
-                    .iter()
-                    .find(|option| !option.disabled)
-                    .map(|option| option.key)
-            });
+        let committed = selection.filter(|option| !option.disabled).map(|option| option.key).or_else(|| {
+            self.options.iter().find(|option| !option.disabled).map(|option| option.key)
+        });
         let disabled = self.disabled || committed.is_none();
         if disabled {
             state.set_open(false, committed);
@@ -205,10 +194,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         }
         if state.open
             && !searchable
-            && !self
-                .options
-                .iter()
-                .any(|option| Some(option.key) == state.active && !option.disabled)
+            && !self.options.iter().any(|option| Some(option.key) == state.active && !option.disabled)
         {
             state.active = committed;
         }
@@ -216,22 +202,14 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let metrics = ui.theme().metrics;
         let space = f32::from(metrics.spacing);
         let intrinsic = self.width.is_none() && self.stretch_glass.is_none();
-        let width = self
-            .width
-            .or_else(|| self.stretch_glass.map(|_| space * 35.));
-        let mut visual = choice_trigger(self.label.as_ref(), metrics)
-            .width(width.map_or(Length::Auto, Length::Px))
-            .min_width(if intrinsic { space * 35. } else { 0. })
-            .gap(if self.checkmarks { 6. } else { space * 1.5 })
-            .justify(Justify::SpaceBetween)
-            .clip(true)
-            .disabled(disabled);
-        if self.checkmarks {
-            visual = visual.padding_x(10.).padding_y(metrics.control_inset(6.));
-        }
-        if let Some(material) = self.material {
-            visual = visual.bound_material(material);
-        }
+        let width = self.width.or_else(|| self.stretch_glass.map(|_| space * 35.));
+        let visual = choice_trigger(self.label.as_ref(), metrics).width(width.map_or(Length::Auto, Length::Px))
+            .min_width(if intrinsic { space * 35. } else { 0. }).gap(if self.checkmarks { 6. } else { space * 1.5 })
+            .justify(Justify::SpaceBetween).clip(true).disabled(disabled).when(self.checkmarks, |visual| {
+            visual.padding_x(10.).padding_y(metrics.control_inset(6.))
+        }).when_some(self.material, |visual, material| {
+            visual.bound_material(material)
+        });
         let (anchor, input, _) = ui.container(
             TriggerSpec {
                 button: visual,
@@ -247,9 +225,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let mut chosen = None;
         let focus_inside_popup = searchable
             && ui.tree.popup_controls.get(&anchor).is_some_and(|&popup| {
-                ui.tree
-                    .focused
-                    .is_some_and(|id| ui.tree.contains_node(popup, id))
+                ui.tree.focused.is_some_and(|id| ui.tree.contains_node(popup, id))
             });
         if let Some(input) = input.filter(|input| {
             !disabled && !(matches!(input, SelectInput::Close) && focus_inside_popup)
@@ -261,38 +237,18 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             let before = (state.open, state.active);
             let committed = if searchable { None } else { committed };
             chosen = state.input(input, committed, self.options);
-            if before != (state.open, state.active) {
-                ui.request_rebuild();
-            }
+            ui.request_rebuild_if(before != (state.open, state.active));
         }
 
-        let old_focus = ui
-            .tree
-            .pod(anchor)
-            .widget_ref::<Trigger>()
-            .and_then(Trigger::active);
-        let direction = ui
-            .env::<plico::Direction>()
-            .copied()
-            .unwrap_or(plico::Direction::Ltr);
+        let old_focus = ui.tree.pod(anchor).widget_ref::<Trigger>().and_then(Trigger::active);
+        let direction = ui.direction();
         let mut open = state.open;
         let focus_search = open && !state.previewing && !was_open;
         let mut search_editor = None;
         let gap = if self.stretch_glass.is_some() {
             12.
-        } else if self.checkmarks {
-            4.
-        } else {
-            space
-        };
-        let mut popup = Portal::below(
-            &self.label,
-            SemanticRole::ListBox,
-            anchor,
-            direction,
-            width,
-            gap,
-        );
+        } else if self.checkmarks { 4. } else { space };
+        let mut popup = Portal::below(&self.label, SemanticRole::ListBox, anchor, direction, width, gap);
         popup.motion = self.motion;
         if searchable {
             popup.place.height_limit = 280.;
@@ -300,33 +256,17 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         let details = popup.show_configured(
             ui,
             &mut open,
-            if state.previewing {
-                PopupAccess::Preview
-            } else {
-                PopupAccess::PreserveFocus
-            },
+            if state.previewing { PopupAccess::Preview } else { PopupAccess::PreserveFocus },
             self.material,
             PanelGeometry::stretch_glass(self.stretch_glass).fit_width(intrinsic),
             |ui| {
-                let search = self
-                    .search
-                    .take()
-                    .map(|(query, show)| show(ui, state, self.options, query, focus_search));
+                let search = self.search.take().map(|(query, show)| show(ui, state, self.options, query, focus_search));
                 search_editor = search.as_ref().map(|result| result.editor);
-                let entries = search
-                    .as_ref()
-                    .map_or(Options::All(self.options), |result| {
-                        Options::Filtered(&result.options)
-                    });
-                let (active_node, choice) = options_panel(
-                    ui,
-                    entries,
-                    state,
-                    self.value,
-                    self.checkmarks,
-                    space,
-                    self.stretch_glass.is_some(),
-                );
+                let entries = search.as_ref().map_or(Options::All(self.options), |result| {
+                    Options::Filtered(&result.options)
+                });
+                let (active_node, choice) = options_panel(ui, entries, state, self.value, self.checkmarks, space,
+                    self.stretch_glass.is_some());
                 let choice = choice.or_else(|| search.as_ref().and_then(|result| result.choice));
                 let dismissed = search.is_some_and(|result| result.dismissed);
                 ((active_node, choice), dismissed || choice.is_some())
@@ -338,10 +278,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         chosen = chosen.or(picked);
         let active = node.filter(|_| state.open && !state.previewing);
         if let Some(trigger) = ui.tree.pod_mut(anchor).widget_mut::<Trigger>() {
-            trigger.highlight(
-                active,
-                search_editor.filter(|_| state.open && !state.previewing),
-            );
+            trigger.highlight(active, search_editor.filter(|_| state.open && !state.previewing));
         }
         let viewport = ui.viewport_size();
         let viewport_changed = std::mem::replace(&mut state.viewport, viewport) != viewport;
@@ -362,6 +299,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         }
     }
 }
+
+leaf_component!(Select<'_, T> => bool where T: PartialEq + Clone);
 
 enum Options<'a, T> {
     All(&'a [SelectOption<'a, T>]),
@@ -397,6 +336,7 @@ impl<T> Options<'_, T> {
     }
 }
 
+#[rustfmt::skip]
 fn options_panel<T: PartialEq>(
     ui: &mut Ui<'_>,
     options: Options<'_, T>,
@@ -406,52 +346,28 @@ fn options_panel<T: PartialEq>(
     space: f32,
     glass: bool,
 ) -> (Option<NodeId>, Option<Key>) {
-    let mut rows = OptionRows::new();
+    let mut rows = OptionRows::default();
     let (list, _) = column().width_full().show_id(ui, |ui| {
         let metrics = ui.theme().metrics;
         for index in 0..options.len() {
             let option = options.get(index);
             ui.keyed(option.key, |ui| {
                 let active = state.active == Some(option.key);
-                let color = if active {
-                    Color::OnAccent
-                } else {
-                    Color::Foreground
-                };
+                let color = if active { Color::OnAccent } else { Color::Foreground };
                 let button = option_button(option.label, index, options.len(), active, metrics)
-                    .disabled(option.disabled)
-                    .background(if active {
-                        Color::Accent
-                    } else {
-                        Color::Surface
-                    });
-                let button = if glass {
-                    button.height(40.).padding_y(0.).radius(18.)
-                } else {
-                    button
-                };
+                    .disabled(option.disabled).background(if active { Color::Accent } else { Color::Surface })
+                    .when(glass, super::option_rows::glass_row);
                 let (id, response) = button.show_children_id(ui, |ui| {
-                    row()
-                        .gap(space * 2.)
-                        .width_full()
-                        .align(Align::Center)
-                        .show(ui, |ui| {
-                            if checkmarks {
-                                if &option.value == value {
-                                    icon(&plico::icons::CHECK)
-                                        .size(16., 16.)
-                                        .color(color)
-                                        .show(ui);
-                                } else {
-                                    box_().width(16.).show(ui);
-                                }
+                    control_row(space * 2.).width_full().show(ui, |ui| {
+                        if checkmarks {
+                            if &option.value == value {
+                                icon(&plico::icons::CHECK).square(16.).color(color).show(ui);
+                            } else {
+                                box_().width(16.).show(ui);
                             }
-                            option_label(
-                                option.label,
-                                if option.disabled { Color::Muted } else { color },
-                            )
-                            .show(ui);
-                        });
+                        }
+                        option_label(option.label, if option.disabled { Color::Muted } else { color }).show(ui);
+                    });
                 });
                 rows.observe(ui, id, option.key, active, response.response);
             });
@@ -470,19 +386,5 @@ pub fn select<'a, T>(
     value: &'a mut T,
     options: &'a [SelectOption<'a, T>],
 ) -> Select<'a, T> {
-    Select {
-        label: label.into(),
-        value,
-        options,
-        placeholder: Cow::Borrowed(""),
-        material: None,
-        stretch_glass: None,
-        preview_token: None,
-        width: None,
-        checkmarks: false,
-        disabled: false,
-        motion: Motion::Quick,
-        search: None,
-        key: None,
-    }
+    Select::with_defaults(label.into(), value, options)
 }

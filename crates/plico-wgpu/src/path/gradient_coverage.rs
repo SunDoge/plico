@@ -66,7 +66,7 @@ impl GradientCoverageCache {
         self.0.put(
             key,
             Some(Coverage {
-                command: without_brush(command),
+                command: coverage_command(command),
                 mask,
             }),
             bytes,
@@ -75,7 +75,9 @@ impl GradientCoverageCache {
     }
 }
 
-fn without_brush(command: &PaintCommand) -> PaintCommand {
+/// Cache geometry independently of the gradient, including its animated transform.
+/// The same white coverage is rasterized for GPU recoloring.
+pub(crate) fn coverage_command(command: &PaintCommand) -> PaintCommand {
     let mut geometry = command.clone();
     if let PaintCommand::Fill {
         brush,
@@ -178,7 +180,7 @@ mod tests {
             if mode == "fill" {
                 scene.fill(Fill::EvenOdd, transform, &gradient, None, &path);
             } else {
-                scene.stroke(&stroke, transform, &gradient, None, &path);
+                scene.stroke_transformed(&stroke, transform, &gradient, &path);
             }
         }
         scene.commands.iter().cloned().collect()

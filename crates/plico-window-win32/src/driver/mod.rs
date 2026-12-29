@@ -16,8 +16,8 @@ use plico_renderer::{
 };
 use plico_window::{Driver, Host, Key, Present, WindowEvents, WindowFrame, WindowMode};
 use plico_window::{FrameDemand, FrameGate};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use snafu::{OptionExt, ResultExt, Whatever};
+use raw_window_handle::HasWindowHandle;
+use snafu::{OptionExt, Whatever};
 use std::{
     collections::HashMap,
     ptr::{null, null_mut},
@@ -42,6 +42,8 @@ impl Signal {
 }
 
 /// Construct and pump on the UI thread. The wake callback can cross threads.
+#[derive(plico_renderer::Defaults)]
+#[required(signal, wake)]
 pub struct Win32Loop {
     windows: HashMap<Key, Window>,
     clock: clock::Clock,
@@ -76,13 +78,7 @@ impl Win32Loop {
                 SetEvent(event.handle());
             }
         });
-        Ok(Self {
-            clock: Default::default(),
-            idle: Default::default(),
-            windows: HashMap::new(),
-            signal,
-            wake,
-        })
+        Ok(Self::with_defaults(signal, wake))
     }
 
     fn create(
@@ -245,18 +241,9 @@ impl Driver for Win32Loop {
             if std::mem::take(&mut w.consume) && matches!(e.event, UiEvent::TextInput(_)) {
                 continue;
             }
-            host.source()
-                .prepare_for_input(&mut w.frame.text, &e.event)
-                .whatever_context("Prepare Win32 input")?;
             let key_down = matches!(&e.event, UiEvent::Key(key) if key.phase == plico_renderer::KeyPhase::Down);
-            let r = match (e.stamp, e.event) {
-                (plico_window::InputStamp::ImeClient(id), UiEvent::Ime(edit)) => {
-                    if host.native_ime_state().is_none_or(|s| s.client_id != id) {
-                        continue;
-                    }
-                    host.dispatch_ime(edit, id)
-                }
-                (_, event) => host.dispatch(event),
+            let Some(r) = e.dispatch(host, &mut w.frame.text)? else {
+                continue;
             };
             if let Some(id) = offer
                 && r.native_drop.as_ref().is_some_and(|a| {
@@ -312,8 +299,8 @@ impl Driver for Win32Loop {
         }
         Ok(w.inbox.close.replace(false) || host.exiting())
     }
-    fn raw_handle(&self, k: Key) -> Option<RawWindowHandle> {
-        Some(self.windows.get(&k)?.surface.window_handle().ok()?.as_raw())
+    fn surface_host(&self, key: Key) -> Option<std::sync::Arc<dyn plico_wgpu::SurfaceHost>> {
+        Some(self.windows.get(&key)?.surface.clone())
     }
     fn keyboard_focused(&self, k: Key, _: Option<u32>) -> bool {
         self.windows.get(&k).is_some_and(|w| w.metrics.focused)
@@ -345,9 +332,6 @@ impl Driver for Win32Loop {
         w.collect();
         Some(&mut w.events)
     }
-    fn surface_parent(&self, k: Key) -> Option<Arc<dyn plico_wgpu::SurfaceHost>> {
-        Some(self.windows.get(&k)?.surface.clone())
-    }
     fn windows_underlay(
         &mut self,
         k: Key,
@@ -367,11 +351,6 @@ impl Driver for Win32Loop {
     }
     fn supports_display_idle_inhibition(&self) -> bool {
         true
-    }
-    fn supports_transparency(&self, k: Key) -> bool {
-        self.windows
-            .get(&k)
-            .is_some_and(|w| w.frame.supports_transparency())
     }
     fn monitor_size(&self, k: Key) -> Option<[u32; 2]> {
         let r = self.windows.get(&k)?.monitor()?.monitorInfo.rcMonitor;

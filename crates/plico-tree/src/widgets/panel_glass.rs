@@ -1,8 +1,8 @@
+use plico::materials::GlassFace;
 use std::{cell::Cell, sync::LazyLock, time::Duration};
 
-use kurbo::Affine;
 use plico::materials::liquid_glass_shader;
-use plico_renderer::{PaintContext, ShaderEffectId, ShaderEffectSource};
+use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
 use crate::{BoxStyle, LiquidGlass, PaintCx, Scene};
 
@@ -60,7 +60,7 @@ impl GlassProgram {
     pub(super) fn bind() -> Self {
         static RENDERER: GlassRenderer = GlassRenderer {
             source: LazyLock::new(|| {
-                super::shader::validate(liquid_glass_shader())
+                ShaderEffectSource::try_from(liquid_glass_shader())
                     .expect("the embedded glass shader must validate")
             }),
             paint: PanelGlass::paint,
@@ -137,17 +137,11 @@ impl PanelGlass {
         cx: &mut PaintCx<'_>,
         scene: &mut Scene,
     ) {
-        let surface = if let Some([hover, press]) = feedback {
-            glass.control_shader_surface(
-                cx.theme(),
-                style.radius,
-                style.corner_smoothing,
-                hover,
-                press,
-            )
-        } else {
-            glass.shader_surface(cx.theme(), style.radius, style.corner_smoothing)
+        let face = GlassFace::Pane {
+            smoothing: style.corner_smoothing,
+            feedback,
         };
+        let surface = glass.resolve_face(cx.theme(), style.radius, face);
         self.paint_surface(surface, cx.rect(), cx, scene);
     }
 
@@ -170,13 +164,13 @@ impl PanelGlass {
         } else {
             0.
         };
-        let mut paint = PaintContext::new(
-            bounds.width() as f32,
-            bounds.height() as f32,
-            cx.device_scale(),
-            cx.text(),
+        cx.paint_shader(
+            scene,
+            bounds,
+            self.id,
+            source,
+            time,
+            surface.values.as_slice().into(),
         );
-        paint.draw_shader_effect(self.id, source, time, surface.values.as_slice().into());
-        scene.append_scene(paint.finish(), Affine::translate(bounds.origin().to_vec2()));
     }
 }

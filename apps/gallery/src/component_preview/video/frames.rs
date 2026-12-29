@@ -1,7 +1,7 @@
 use plico::Bitmap;
 use plico_tree::prelude::*;
 use plico_video::{FramePlayer, VideoFrame, video};
-use std::{f32::consts::TAU, time::Duration};
+use std::f32::consts::TAU;
 
 const FRAMES: usize = 48;
 const FRAME_MS: u64 = 50;
@@ -54,25 +54,22 @@ fn waves() -> FramePlayer<Bitmap> {
 pub(in crate::component_preview) fn preview(ui: &mut Ui<'_>) {
     let now = ui.now();
     ui.local(waves, |player, ui| {
-        column().width_percent(100.).max_width(px(320.)).gap(8.).show(ui, |ui| {
+        column().width_full().max_width(px(320.)).gap(8.).show(ui, |ui| {
             video(ui, player).size(320., 180.).radius(8.).aria_label("Moving waves").show(ui);
             let mut position = player.position(now).as_secs_f64();
             let duration = player.duration().expect("indexed clip duration").as_secs_f64();
-            if slider("Playback position", &mut position, 0.0..=duration).width_percent(100.).step(0.05).show(ui)
-                .changed()
-            {
+            if slider("Playback position", &mut position, 0.0..=duration).width_full().step(0.05).show(ui).changed() {
                 player.seek(Duration::from_secs_f64(position));
                 ui.request_rebuild();
             }
-            row().align(Align::Center).gap(10.).show(ui, |ui| {
-                if button(if player.playing() { "Pause" } else { "Play" }).show(ui).clicked() {
+            control_row(10.).show(ui, |ui| {
+                button(if player.playing() { "Pause" } else { "Play" }).on_click(|| {
                     if player.playing() {
                         player.pause();
                     } else {
                         player.play();
                     }
-                    ui.request_rebuild();
-                }
+                }).show(ui);
                 let mut looping = player.looping();
                 if switch("Loop", &mut looping).show(ui).changed() {
                     player.set_loop(looping);

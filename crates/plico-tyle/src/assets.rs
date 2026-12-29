@@ -26,11 +26,9 @@ fn assets(ui: &Ui<'_>) -> Option<Rc<UiAssets>> {
     ui.env::<Rc<UiAssets>>().cloned()
 }
 
+#[rustfmt::skip]
 fn placeholder(ui: &mut Ui<'_>, width: f32, height: f32) {
-    widgets::box_()
-        .size(width.max(0.), height.max(0.))
-        .background(Color::Control)
-        .show(ui);
+    widgets::box_().size(width.max(0.), height.max(0.)).background(Color::Control).show(ui);
 }
 
 #[derive(tyle::Tyle)]
@@ -95,6 +93,7 @@ struct DownloadStyle {
 }
 
 #[tyle_widget]
+#[rustfmt::skip]
 fn net_image(ui: &mut Ui, asset: &str, label: &str, style: &DownloadStyle) {
     let resources = assets(ui);
     let source = resources.as_ref().and_then(|r| {
@@ -109,20 +108,14 @@ fn net_image(ui: &mut Ui, asset: &str, label: &str, style: &DownloadStyle) {
         max_side: style.max_side,
         no_fade: style.no_fade,
     };
-    widgets::net_image(source, options)
-        .size(style.width, style.height)
-        .radius(style.radius)
-        .aria_label(label)
-        .show(ui);
+    widgets::net_image(source, options).size(style.width, style.height).radius(style.radius).aria_label(label).show(ui);
 }
 
 #[tyle_widget(factory = with_icon)]
+#[rustfmt::skip]
 fn icon(ui: &mut Ui, asset: &str, size: f32, rgba: u32) {
     if let Some(data) = assets(ui).and_then(|r| r.vectors.get(asset).copied()) {
-        widgets::icon(&data)
-            .size(size, size)
-            .color(Color::Rgba(rgba))
-            .show(ui);
+        widgets::icon(&data).square(size).color(Color::Rgba(rgba)).show(ui);
     } else {
         placeholder(ui, size, size);
     }
@@ -137,14 +130,12 @@ struct VectorEffect {
 }
 
 #[tyle_widget]
+#[rustfmt::skip]
 fn svg(ui: &mut Ui, asset: &str, label: &str, style: &PictureStyle, effect: &VectorEffect) {
     if let Some(data) = assets(ui).and_then(|r| r.vectors.get(asset).copied()) {
-        let source = match effect.tint {
-            Some(tint) => widgets::icon(&data).color(Color::Rgba(tint)),
-            None => widgets::svg(&data),
-        };
-        let mut view = place!(source, style, label)
-            .rotate(effect.rotation)
+        let source = effect.tint.map_or_else(|| widgets::svg(&data),
+            |tint| widgets::icon(&data).color(Color::Rgba(tint)));
+        let mut view = place!(source, style, label).rotate(effect.rotation)
             .spin(Duration::from_millis(effect.spin_ms.into()));
         if effect.transition {
             view = view.content_transition();
@@ -166,6 +157,7 @@ macro_rules! asset_factory {
 }
 
 #[tyle_widget(factory = with_shader)]
+#[rustfmt::skip]
 fn shader(
     ui: &mut Ui,
     asset: &str,
@@ -176,15 +168,8 @@ fn shader(
     pointer: bool,
 ) {
     if let Some(data) = assets(ui).and_then(|r| r.shaders.get(asset).copied()) {
-        let effect = widgets::shader(&data)
-            .size(width, height)
-            .values(values)
-            .animated(animated);
-        let effect = if pointer {
-            effect.pointer_uniforms()
-        } else {
-            effect
-        };
+        let effect = widgets::shader(&data).size(width, height).values(values).animated(animated);
+        let effect = if pointer { effect.pointer_uniforms() } else { effect };
         if let Err(error) = effect.show(ui) {
             widgets::text(error).show(ui);
         }

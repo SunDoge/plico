@@ -7,29 +7,20 @@ static SEARCH_ICON: plico::SvgAsset = plico::SvgAsset::new(
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>"#,
 );
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct Playground {
+    #[initial("wave".into())]
     pub study: String,
     pub paused: bool,
+    #[initial(0.65)]
     pub energy: f64,
+    #[initial(28.)]
     pub refraction: f64,
+    #[initial(5.)]
     pub blur: f64,
     pub drop: f64,
     pub query: String,
-}
-impl Default for Playground {
-    fn default() -> Self {
-        Self {
-            study: "wave".into(),
-            paused: false,
-            energy: 0.65,
-            refraction: 28.,
-            blur: 5.,
-            drop: 0.,
-            query: String::new(),
-        }
-    }
 }
 
 const STUDIES: [(&str, &str); 6] = [
@@ -101,11 +92,8 @@ mod tests {
             plico::effects::edge_light(),
             super::ART_GLASS,
         ] {
-            plico_renderer::shader::ShaderEffectSource::with_backdrop(
-                asset.source(),
-                asset.reads_backdrop(),
-            )
-            .unwrap_or_else(|error| panic!("{}: {error}", asset.source_path().unwrap()));
+            plico_renderer::shader::ShaderEffectSource::try_from(asset)
+                .unwrap_or_else(|error| panic!("{}: {error}", asset.source_path().unwrap()));
         }
     }
 }

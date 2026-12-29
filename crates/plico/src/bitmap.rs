@@ -59,11 +59,10 @@ impl Bitmap {
         *self = Self::from_rgba(width, height, pixels)?;
         Ok(())
     }
-    pub fn dimensions(&self) -> [u32; 2] {
-        [self.0.width, self.0.height]
-    }
-    pub fn pixels(&self) -> &[u8] {
-        &self.0.pixels
+    crate::field_getters! {
+        (&self);
+        dimensions: [u32; 2] => [self.0.width, self.0.height],
+        pixels: &[u8] => &self.0.pixels,
     }
     /// Recover the pixel allocation when no other snapshot or renderer resource
     /// shares it. On failure, return the original bitmap.
@@ -131,12 +130,7 @@ impl PartialEq for Bitmap {
     }
 }
 fn valid_size(width: u32, height: u32, bytes: usize) -> bool {
-    width > 0
-        && height > 0
-        && u64::from(width)
-            .checked_mul(u64::from(height))
-            .and_then(|n| n.checked_mul(4))
-            == Some(bytes as u64)
+    bytes != 0 && plico_platform::rgba8_len(width, height) == Some(bytes)
 }
 
 #[cfg(test)]

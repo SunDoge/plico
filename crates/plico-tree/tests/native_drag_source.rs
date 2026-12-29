@@ -1,9 +1,6 @@
 use plico::{DropAction, NativeDragEvent, NativeDragOptions, NativeDragOutcome, transfer::Data};
-use plico_renderer::{
-    EventResponse, Point, PointerButton, PointerEvent, PointerId, PointerPhase, PointerProperties,
-    UiEvent,
-};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_renderer::{EventResponse, PointerEvent, PointerId, PointerProperties};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct App {
@@ -14,53 +11,47 @@ struct App {
 }
 
 impl TreeView for App {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         if self.remove {
             return;
         }
         column().padding(10.).show(ui, |ui| {
-            drag_area("Release notes")
-                .size(130., 60.)
-                .native_drag(Data::text("Release notes"), NativeDragOptions::default())
-                .show(ui, |ui, response| {
+            drag_area("Release notes").size(130., 60.)
+                .native_drag(Data::text("Release notes"), NativeDragOptions::default()).show(ui, |ui, response| {
                     self.dragging = response.dragging;
                     self.outcomes.extend(response.outcome);
-                    if button("Details").size(90., 30.).show(ui).clicked() {
-                        self.clicks += 1;
-                    }
+                    button("Details").size(90., 30.).on_click(|| self.clicks += 1).show(ui);
                 });
         });
     }
 }
 
 fn pointer(test: &mut TreeTester<App>, phase: PointerPhase, x: f64, id: u32) -> EventResponse {
-    test.source.dispatch(
-        &mut test.text,
-        UiEvent::Pointer(PointerEvent {
-            phase,
-            position: Point { x, y: 22. },
-            button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                .then_some(PointerButton::Primary),
-            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-            modifiers: Default::default(),
-            properties: PointerProperties {
-                id: PointerId { lo: id, hi: 0 },
-                ..Default::default()
-            },
-        }),
-    )
+    test.dispatch_without_frame(UiEvent::Pointer(PointerEvent {
+        phase,
+        position: Point::new(x, 22.),
+        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+            .then_some(PointerButton::Primary),
+        buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+        modifiers: Default::default(),
+        properties: PointerProperties {
+            id: PointerId { lo: id, hi: 0 },
+            ..Default::default()
+        },
+    }))
 }
 
 fn finish(test: &mut TreeTester<App>, id: u64, outcome: NativeDragOutcome) -> EventResponse {
-    test.source.dispatch(
-        &mut test.text,
-        UiEvent::NativeDrag(NativeDragEvent::Finished { id, outcome }),
-    )
+    test.dispatch_without_frame(UiEvent::NativeDrag(NativeDragEvent::Finished {
+        id,
+        outcome,
+    }))
 }
 
 #[test]
 fn native_drag_preserves_clicks_and_transfers_press_once() {
-    let mut test = TreeTester::with_viewport(App::default(), Size::new(220., 100.));
+    let mut test = TreeTester::with_viewport(App::default(), (220., 100.));
     pointer(&mut test, PointerPhase::Down, 22., 1);
     assert!(
         pointer(&mut test, PointerPhase::Move, 24., 1)
@@ -105,7 +96,7 @@ fn native_drag_preserves_clicks_and_transfers_press_once() {
 
 #[test]
 fn canceled_press_and_removed_source_do_not_deliver_a_drag() {
-    let mut test = TreeTester::with_viewport(App::default(), Size::new(220., 100.));
+    let mut test = TreeTester::with_viewport(App::default(), (220., 100.));
     pointer(&mut test, PointerPhase::Down, 22., 1);
     pointer(&mut test, PointerPhase::Cancel, 22., 1);
     assert!(
@@ -118,12 +109,10 @@ fn canceled_press_and_removed_source_do_not_deliver_a_drag() {
     let request = pointer(&mut test, PointerPhase::Move, 30., 1)
         .start_native_drag
         .unwrap();
-    test.source.update(|app| app.remove = true);
-    test.frame();
+    test.update(|app| app.remove = true);
     assert!(!finish(&mut test, request.id, NativeDragOutcome::Canceled).handled);
     assert!(test.view().outcomes.is_empty());
-    test.source.update(|app| app.remove = false);
-    test.frame();
+    test.update(|app| app.remove = false);
     pointer(&mut test, PointerPhase::Down, 22., 1);
     let request = pointer(&mut test, PointerPhase::Move, 30., 1)
         .start_native_drag
@@ -133,8 +122,36 @@ fn canceled_press_and_removed_source_do_not_deliver_a_drag() {
         request.id,
         NativeDragOutcome::Dropped(Some(DropAction::Link)),
     );
-    assert!(matches!(
-        &test.view().outcomes[..],
-        [NativeDragOutcome::Failed(_)]
-    ));
+    std::assert_matches!(&test.view().outcomes[..], [NativeDragOutcome::Failed(_)]);
+}
+
+#[test]
+fn changing_drag_axis_constrains_motion_and_projected_snap_on_the_same_handle() {
+    let mut ui = TreeTester::render_with(
+        (240., 160.),
+        (SpringDragState::default(), [0., 0.], false),
+        |(state, target, horizontal), ui| {
+            draggable_box("Handle")
+                .when(*horizontal, |drag| drag.horizontal_only())
+                .square(80.)
+                .limits([0., 120.], [0., 70.])
+                .show(ui, state, target, Some(&|[x, _]| [x, 55.]), |_| {});
+        },
+    );
+    let id = ui.expect("Handle").id;
+    ui.update(|view| view.model.2 = true);
+    assert_eq!(ui.expect("Handle").id, id);
+    for phase in [PointerPhase::Down, PointerPhase::Move, PointerPhase::Up] {
+        let position = if phase == PointerPhase::Down {
+            Point::new(10., 10.)
+        } else {
+            Point::new(30., 40.)
+        };
+        ui.advance(Duration::from_millis(16));
+        ui.dispatch_event(UiEvent::mouse_drag(phase, position, Modifiers::empty()));
+        if phase == PointerPhase::Move {
+            assert_eq!(ui.view().model.0.shown(), [20., 0.]);
+        }
+    }
+    assert_eq!(ui.view().model.1, [120., 0.]);
 }

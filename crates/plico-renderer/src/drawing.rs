@@ -1,7 +1,7 @@
 //! Shared scene encoding for Plico vector drawings.
 
 use plico::{
-    Color, Theme,
+    Theme,
     drawing::{Drawing, DrawingCommand, PathPaint},
 };
 
@@ -11,66 +11,53 @@ use crate::Scene;
 pub fn paint(scene: &mut Scene, drawing: &Drawing, theme: &Theme) {
     use kurbo::{Affine, Stroke};
 
+    let tint = |color, opacity| crate::style::resolve_color(theme, color).multiply_alpha(opacity);
     let mut transform = Affine::IDENTITY;
     let mut stack = Vec::new();
     for command in drawing.commands() {
         match command {
-            DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene
-                .fill_transformed(
-                    transform,
-                    resolve(*color, theme).multiply_alpha(*opacity),
-                    path,
-                ),
-            DrawingCommand::Path(
-                path,
+            DrawingCommand::Path(path, paint) => match paint {
+                PathPaint::Fill { color, opacity } => {
+                    scene.fill_transformed(transform, tint(*color, *opacity), path)
+                }
                 PathPaint::TransformedFill {
                     transform: local,
                     color,
                     opacity,
-                },
-            ) => scene.fill_reusable_path(
-                transform * *local,
-                path.clone(),
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-            ),
-            DrawingCommand::Path(
-                path,
+                } => scene.fill_reusable_path(
+                    transform * *local,
+                    path.clone(),
+                    tint(*color, *opacity),
+                    None,
+                ),
                 PathPaint::Stroke {
                     color,
                     width,
                     opacity,
-                },
-            ) => scene.stroke(
-                &Stroke::new(*width),
-                transform,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                None,
-                path,
-            ),
-            DrawingCommand::Path(
-                path,
+                } => scene.stroke_transformed(
+                    &Stroke::new(*width),
+                    transform,
+                    tint(*color, *opacity),
+                    path,
+                ),
                 PathPaint::Conic {
                     center,
                     angle,
                     stops,
-                },
-            ) => {
-                let mut brush = peniko::Gradient::new_sweep(*center, 0., std::f32::consts::TAU);
-                for stop in stops.iter() {
-                    brush.stops.push(
-                        (
-                            stop.offset,
-                            resolve(stop.color, theme).multiply_alpha(stop.opacity),
-                        )
-                            .into(),
-                    );
+                } => {
+                    let mut brush = peniko::Gradient::new_sweep(*center, 0., std::f32::consts::TAU);
+                    for stop in stops.iter() {
+                        brush
+                            .stops
+                            .push((stop.offset, tint(stop.color, stop.opacity)).into());
+                    }
+                    let rotation =
+                        Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
+                    scene.fill_reusable_path(transform, path.clone(), &brush, Some(rotation));
                 }
-                let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
-                scene.fill_reusable_path(transform, path.clone(), &brush, Some(rotation));
-            }
+            },
             DrawingCommand::RoundedFill(rect, color, opacity) => {
-                let color = resolve(*color, theme).multiply_alpha(*opacity);
+                let color = tint(*color, *opacity);
                 scene.fill_fractional_rounded_rect(transform, *rect, color);
             }
             DrawingCommand::RoundedStroke {
@@ -81,7 +68,7 @@ pub fn paint(scene: &mut Scene, drawing: &Drawing, theme: &Theme) {
             } => scene.stroke_fractional_rounded_rect(
                 transform,
                 *rect,
-                resolve(*color, theme).multiply_alpha(*opacity),
+                tint(*color, *opacity),
                 *width,
             ),
             DrawingCommand::ArcStroke {
@@ -90,13 +77,7 @@ pub fn paint(scene: &mut Scene, drawing: &Drawing, theme: &Theme) {
                 opacity,
                 width,
                 cap,
-            } => scene.stroke_circular_arc(
-                transform,
-                *arc,
-                resolve(*color, theme).multiply_alpha(*opacity),
-                *width,
-                *cap,
-            ),
+            } => scene.stroke_circular_arc(transform, *arc, tint(*color, *opacity), *width, *cap),
             DrawingCommand::PushTransform(local) => {
                 stack.push(transform);
                 transform *= *local;
@@ -108,9 +89,4 @@ pub fn paint(scene: &mut Scene, drawing: &Drawing, theme: &Theme) {
             DrawingCommand::PopClip => scene.pop_layer(),
         }
     }
-}
-
-fn resolve(color: Color, theme: &Theme) -> peniko::Color {
-    let [r, g, b, a] = theme.resolve_rgba(color).to_be_bytes();
-    peniko::Color::from_rgba8(r, g, b, a)
 }

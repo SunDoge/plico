@@ -43,6 +43,7 @@ impl LoadingIndicator<'_> {
         self
     }
 
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) {
         let now = ui.now();
         ui.local(
@@ -55,15 +56,14 @@ impl LoadingIndicator<'_> {
                     options: self.options,
                     clock: *clock,
                 };
-                canvas(state, paint)
-                    .size(height * self.kind.aspect() as f32, height)
-                    .shrink(0.)
-                    .named_semantics(SemanticRole::ProgressBar, self.label)
-                    .show(ui);
+                canvas(state, paint).size(height * self.kind.aspect() as f32, height).shrink(0.)
+                    .named_semantics(SemanticRole::ProgressBar, self.label).show(ui);
             },
         );
     }
 }
+
+leaf_component!(LoadingIndicator<'_> => ());
 
 pub fn loading_indicator(kind: LoadingKind, label: &str) -> LoadingIndicator<'_> {
     LoadingIndicator {

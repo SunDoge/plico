@@ -229,8 +229,7 @@ struct HotKeyState {
 
 fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
     Some(match key {
-        Code::Backslash => xkeysym::key::backslash,
-        Code::IntlBackslash => xkeysym::key::backslash,
+        Code::Backslash | Code::IntlBackslash => xkeysym::key::backslash,
         Code::IntlRo => xkeysym::key::kana_RO,
         Code::IntlYen => xkeysym::key::yen,
         Code::BracketLeft => xkeysym::key::bracketleft,
@@ -249,8 +248,8 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::KanaMode => xkeysym::key::Hiragana_Katakana,
         Code::Lang1 => xkeysym::key::Hangul,
         Code::Lang2 => xkeysym::key::Hangul_Hanja,
-        Code::Lang3 => xkeysym::key::Katakana,
-        Code::Lang4 => xkeysym::key::Hiragana,
+        Code::Lang3 | Code::Katakana => xkeysym::key::Katakana,
+        Code::Lang4 | Code::Hiragana => xkeysym::key::Hiragana,
         Code::Lang5 => xkeysym::key::Zenkaku_Hankaku,
         Code::NonConvert => xkeysym::key::Muhenkan,
         Code::Help => xkeysym::key::Help,
@@ -293,8 +292,6 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Again => xkeysym::key::Redo,
         Code::Find => xkeysym::key::Find,
         Code::Undo => xkeysym::key::Undo,
-        Code::Hiragana => xkeysym::key::Hiragana,
-        Code::Katakana => xkeysym::key::Katakana,
         Code::AudioVolumeDown => xkeysym::key::XF86_AudioLowerVolume,
         Code::AudioVolumeMute => xkeysym::key::XF86_AudioMute,
         Code::AudioVolumeUp => xkeysym::key::XF86_AudioRaiseVolume,

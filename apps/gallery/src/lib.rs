@@ -18,6 +18,7 @@ pub mod icons;
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod images;
 mod interaction_studio;
+mod kubai;
 mod liquid_showcase;
 pub mod markdown_chat;
 pub mod mines;
@@ -105,4 +106,6 @@ pub enum Page {
     NodeEditor,
     #[route(label = "Diff viewer", icon = color_icons::CHAT)]
     DiffViewer,
+    #[route(id = "kubai-icons", label = "Kubai Icons", icon = color_icons::DESIGN_IDEAS)]
+    KubaiIcons,
 }

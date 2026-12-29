@@ -1,26 +1,15 @@
 //! Forms with an intrinsically sized label column and labeled control groups.
 
-use std::borrow::Cow;
+use crate::widget::prelude::*;
 
-use kurbo::Affine;
-use plico_renderer::{
-    PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
-    text::brush_for_color,
-};
+use plico_renderer::TextContext;
 
 use super::control_label::{ControlLabel, Fit};
-use crate::{
-    style::{Color, Theme, resolve_color},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size, Widget,
-        WidgetSpec,
-    },
-    widgets::text,
-};
+use crate::{widget::Point, widgets::text};
 
 /// Retained form container that aligns all [`FieldWidget`] labels to the widest
 /// label in a SINGLE layout pass.
+#[derive(Default)]
 pub struct FormWidget {
     pub row_gap: f32,
     pub col_gap: f32,
@@ -58,8 +47,7 @@ impl Widget for FormWidget {
                     true
                 });
             if changed {
-                cx.tree
-                    .mark_dirty(child, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+                cx.tree.mark_dirty(child, DirtyFlags::LAYOUT_PAINT);
             }
             if i > 0 {
                 y += self.row_gap;
@@ -71,22 +59,21 @@ impl Widget for FormWidget {
         }
         constraints.constrain(Size::new(max_w, y))
     }
-
-    crate::widget::impl_paint_children!();
-
-    crate::impl_widget_any!();
 }
 
+#[derive(plico::Defaults)]
+#[required(label, description, font_size)]
 pub struct FieldWidget {
     pub label: String,
     description: String,
     font_size: f32,
     pub intrinsic_label_width: f32,
     pub aligned_label_width: f32,
+    #[initial(12.)]
     pub col_gap: f32,
     paragraph: ControlLabel,
     first_line_height: f32,
-    control: Option<crate::NodeId>,
+    control: Option<NodeId>,
 }
 
 impl FieldWidget {
@@ -95,7 +82,7 @@ impl FieldWidget {
         text: &mut TextContext,
         theme: &Theme,
     ) -> plico_renderer::text::ShapedParagraph {
-        let rgba = brush_for_color(resolve_color(theme, Color::Muted));
+        let rgba = theme.resolve_rgba(Color::Muted).to_be_bytes();
         self.paragraph
             .resolve(text, &self.label, self.font_size, 500, rgba, Fit::Natural)
     }
@@ -168,18 +155,15 @@ impl Widget for FieldWidget {
         EventResult::IGNORED
     }
 
-    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-        node.label = Some(self.label.clone());
-        node.controls.extend(self.control.map(crate::NodeId::raw));
+    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.set_role_and_label(SemanticRole::Group, &self.label);
+        node.controls.extend(self.control.map(NodeId::raw));
         if !self.description.is_empty() {
             node.relations
                 .get_or_insert_with(Default::default)
                 .description = Some(self.description.clone());
         }
     }
-
-    crate::impl_widget_any!();
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
@@ -194,33 +178,17 @@ impl Form {
         col_gap(gap: f32);
     }
 
+    child_component!(C::Response);
+
     pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         ui.container(self, children).2
     }
 }
 
 impl WidgetSpec for Form {
-    type Widget = FormWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            FormWidget {
-                row_gap: self.row_gap,
-                col_gap: self.col_gap,
-                computed_label_column_width: 0.,
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if crate::widget::update_fields!(widget, self, row_gap, col_gap) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        (dirty, ())
-    }
+    retain_fields!(FormWidget {
+        LAYOUT_PAINT => row_gap, col_gap;
+    });
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
@@ -236,6 +204,9 @@ impl<'t> Field<'t> {
         self
     }
 
+    child_component!(C::Response);
+
+    #[rustfmt::skip]
     pub fn show<R>(mut self, ui: &mut Ui<'_>, control: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
@@ -248,10 +219,7 @@ impl<'t> Field<'t> {
         let (id, (), result) = ui.container(self, |ui| {
             let result = ui.provide(field, control);
             if !description.is_empty() {
-                text(description)
-                    .color(Color::Muted)
-                    .font_size(f32::from(ui.theme().metrics.font_size) - 1.)
-                    .show(ui);
+                text(description).color(Color::Muted).font_size(f32::from(ui.theme().metrics.font_size) - 1.).show(ui);
             }
             result
         });
@@ -275,38 +243,27 @@ impl WidgetSpec for Field<'_> {
     fn mount(self) -> (Self::Widget, Self::Response) {
         let s = self.label.into_owned();
         (
-            FieldWidget {
-                label: s,
-                description: self.description.into_owned(),
-                first_line_height: 0.,
-                control: None,
-                font_size: self.font_size.unwrap_or(14.),
-                intrinsic_label_width: 0.,
-                aligned_label_width: 0.,
-                col_gap: 12.,
-                paragraph: ControlLabel::default(),
-            },
+            FieldWidget::with_defaults(
+                s,
+                self.description.into_owned(),
+                self.font_size.unwrap_or(14.),
+            ),
             (),
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.label.as_str() != self.label.as_ref() {
-            widget.label.clear();
-            widget.label.push_str(&self.label);
+        if dirty.update_text(&mut widget.label, self.label, DirtyFlags::ALL) {
             widget.paragraph = ControlLabel::default();
-            dirty |= DirtyFlags::ALL;
         }
-        if widget.description != self.description {
-            widget.description = self.description.into_owned();
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty.update_text(
+            &mut widget.description,
+            self.description,
+            DirtyFlags::ACCESS,
+        );
         let size = self.font_size.unwrap_or(14.);
-        if widget.font_size != size {
-            widget.font_size = size;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
+        dirty.update(&mut widget.font_size, size, DirtyFlags::LAYOUT_PAINT);
         (dirty, ())
     }
 }
@@ -348,18 +305,15 @@ pub fn fieldset(legend: &str) -> Fieldset<'_> {
 }
 
 impl Fieldset<'_> {
+    child_component!(C::Response);
+
+    #[rustfmt::skip]
     pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
         let spacing = f32::from(ui.theme().metrics.spacing) * 3.;
-        crate::widgets::column()
-            .width_full()
-            .gap(spacing)
-            .shrink(0.)
-            .group(self.legend)
-            .show(ui, |ui| {
-                text(self.legend).weight(600).semantic_hidden().show(ui);
-                body(ui)
-            })
-            .inner
+        crate::widgets::column().width_full().gap(spacing).shrink(0.).group(self.legend).show(ui, |ui| {
+            text(self.legend).weight(600).semantic_hidden().show(ui);
+            body(ui)
+        }).inner
     }
 }
 
@@ -381,15 +335,13 @@ pub fn property_field<'a>(
 }
 
 impl PropertyField<'_> {
+    #[rustfmt::skip]
     pub fn show(self, ui: &mut Ui<'_>) {
-        crate::widgets::row()
-            .width_full()
-            .gap(12.)
-            .align(crate::Align::Center)
-            .justify(crate::Justify::SpaceBetween)
-            .show(ui, |ui| {
-                text(self.label).font_size(12.).color(Color::Muted).show(ui);
-                text(self.value).font_size(12.).weight(600).show(ui);
-            });
+        crate::widgets::row().width_full().gap(12.).align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
+            text(self.label).font_size(12.).color(Color::Muted).show(ui);
+            text(self.value).font_size(12.).weight(600).show(ui);
+        });
     }
 }
+
+leaf_component!(PropertyField<'_> => ());

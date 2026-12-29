@@ -42,7 +42,6 @@ fn replayable(commands: &[PaintCommand]) -> bool {
                 | PaintCommand::Paragraph { .. }
                 | PaintCommand::MovingParagraph { .. }
                 | PaintCommand::BoxShadow { .. }
-                | PaintCommand::InsetBoxShadow { .. }
                 | PaintCommand::Fill {
                     brush: peniko::Brush::Solid(_) | peniko::Brush::Image(_),
                     ..
@@ -80,9 +79,8 @@ impl MatchingFillPrefix {
 impl From<&Scene> for PreparedCommands {
     fn from(scene: &Scene) -> Self {
         Self {
-            leading: None,
             tail: scene.commands.clone(),
-            spans: Default::default(),
+            ..Default::default()
         }
     }
 }
@@ -138,7 +136,7 @@ impl PreparedCommands {
         if leading.is_some() {
             let mut tail = Vec::new();
             let mut skip = skip;
-            expand_suffix(scene, Affine::IDENTITY, Vec2::ZERO, &mut skip, &mut tail);
+            scene.expand_commands(&mut tail, Affine::IDENTITY, &mut skip);
             debug_assert_eq!(skip, 0);
             return Self {
                 leading,
@@ -299,6 +297,8 @@ impl PreparedCommands {
 
 // Projection shares local runs at the root. Solid leading fills keep their
 // lower-cost contiguous replay path. The same walk is used to probe and emit.
+#[derive(crate::Defaults)]
+#[required(skip, output)]
 struct ReplayProjection<'a> {
     skip: usize,
     clips: Vec<Option<kurbo::Rect>>,
@@ -326,14 +326,7 @@ fn outside_clip(transform: Affine, ink: kurbo::Rect, clip: kurbo::Rect) -> bool 
 
 impl<'a> ReplayProjection<'a> {
     fn new(skip: usize, output: Option<&'a mut Vec<PaintCommand>>) -> Self {
-        Self {
-            skip,
-            last: None,
-            projecting: false,
-            spans: Default::default(),
-            clips: Vec::new(),
-            output,
-        }
+        Self::with_defaults(skip, output)
     }
 
     /// Stop probing once replay can retain or omit a run.
@@ -508,13 +501,7 @@ impl<'a> ReplayProjection<'a> {
                 _ => {}
             }
             if let Some(output) = self.output.as_mut() {
-                output.push(if transform == Affine::IDENTITY && motion == Vec2::ZERO {
-                    command.clone()
-                } else {
-                    command
-                        .clone()
-                        .transformed_with_text_motion(transform, motion)
-                });
+                output.push(command.projected(transform, motion).into_owned());
             }
         }
         false
@@ -561,42 +548,6 @@ fn retained_prefix(current: &Scene, previous: &Scene, limit: usize) -> usize {
     count
 }
 
-fn expand_suffix(
-    scene: &Scene,
-    transform: Affine,
-    inherited_motion: Vec2,
-    skip: &mut usize,
-    out: &mut Vec<PaintCommand>,
-) {
-    let motion = scene.accumulated_text_motion(transform, inherited_motion);
-    for command in &scene.commands {
-        match command {
-            PaintCommand::Fragment {
-                scene,
-                transform: local,
-            } => {
-                if *skip > 0 {
-                    let len = scene.commands.expanded_size().commands;
-                    if len <= *skip {
-                        *skip -= len;
-                        continue;
-                    }
-                }
-                expand_suffix(scene, transform * *local, motion, skip, out);
-            }
-            _ if *skip > 0 => *skip -= 1,
-            command if transform == Affine::IDENTITY && motion == Vec2::ZERO => {
-                out.push(command.clone())
-            }
-            command => out.push(
-                command
-                    .clone()
-                    .transformed_with_text_motion(transform, motion),
-            ),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -609,7 +560,12 @@ mod tests {
         let panel = |color| {
             let mut scene = Scene::new();
             for _ in 0..MIN_PROJECTED_COMMANDS {
-                scene.draw_box_shadow(Affine::IDENTITY, Rect::new(2., 2., 8., 8.), color, 1., 2.);
+                scene.draw_box_shadow(
+                    Affine::IDENTITY,
+                    Rect::new(2., 2., 8., 8.),
+                    color,
+                    crate::ShadowProfile::new(1., 2.),
+                );
             }
             scene
         };
@@ -681,7 +637,12 @@ mod tests {
         let rect = Rect::new(0., 0., 10., 10.);
         let mut panel = Scene::new();
         for _ in 0..128 {
-            panel.draw_box_shadow(Affine::IDENTITY, rect, Color::BLACK, 1., 2.);
+            panel.draw_box_shadow(
+                Affine::IDENTITY,
+                rect,
+                Color::BLACK,
+                crate::ShadowProfile::new(1., 2.),
+            );
         }
         let frame = |panel: &Scene, x, prefix, clipped| {
             let mut scene = Scene::new();
@@ -756,7 +717,7 @@ mod tests {
     fn replay_preserves_only_balanced_identity_layer_bodies() {
         let clip = Rect::new(0., 0., 12., 12.);
         let mut balanced = Scene::new();
-        balanced.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
+        balanced.push_clipped_layer(0.7, &clip);
         balanced.fill_shape(Color::WHITE, &clip);
         balanced.pop_layer();
         let mut premature_close = Scene::new();
@@ -769,16 +730,16 @@ mod tests {
             (&premature_close, Affine::IDENTITY, false),
         ] {
             let mut root = Scene::new();
-            root.push_layer(peniko::Compose::SrcOver, 0.5, Affine::IDENTITY, &clip, None);
+            root.push_clipped_layer(0.5, &clip);
             root.append_cached_scene(child.clone(), transform);
             root.pop_layer();
             let replay = PreparedCommands::expand_for_replay(&root, None, true);
             if retained {
                 assert_eq!(replay.len(), 3);
-                assert!(matches!(
+                std::assert_matches!(
                     replay.get(1),
                     Some(PaintCommand::Fragment { scene, .. }) if scene.shares_commands_with(child)
-                ));
+                );
             } else {
                 assert!(replay.same_commands(&PreparedCommands::expand(&root, None)));
             }

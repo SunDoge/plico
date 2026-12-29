@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use plico::{BackGesture, Direction, DisplayPreferences, KeyEvent, RouterTransition};
 use plico_renderer::{FrameSource, UiEvent};
 use plico_tree::{
@@ -8,7 +6,7 @@ use plico_tree::{
     widgets::mobile::{SheetOptions, sheet},
 };
 
-use super::{Fixture, UI, mount};
+use super::{Fixture, mount};
 
 #[derive(Default)]
 pub(super) struct Screen {
@@ -31,29 +29,15 @@ impl TreeView for Screen {
         self.router.back_gesture(event, now, preferences)
     }
 
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.router.history.set_title("Page");
-        let direction = if self.rtl {
-            Direction::Rtl
-        } else {
-            Direction::Ltr
-        };
+        let direction = Direction::from_rtl(self.rtl);
         ui.provide(direction, |ui| {
             let action = self.router.show(ui, |ui, detail| {
-                column()
-                    .size_full()
-                    .align(Align::Start)
-                    .show(ui, |ui| {
-                        button(if detail {
-                            "Open options"
-                        } else {
-                            "View details"
-                        })
-                        .show(ui)
-                        .clicked()
-                    })
-                    .inner
-                    .then_some(detail)
+                column().size_full().align(Align::Start).show(ui, |ui| {
+                    button(if detail { "Open options" } else { "View details" }).show(ui).clicked()
+                }).inner.then_some(detail)
             });
             match action {
                 Some(true) => {
@@ -108,18 +92,13 @@ pub fn back_gesture(phase: String, progress: f64) -> bool {
         "cancelled" => BackGesture::Cancelled,
         _ => panic!("unknown back gesture phase: {phase}"),
     };
-    UI.with_borrow_mut(|ui| {
-        ui.as_mut()
-            .unwrap()
-            .dispatch_event(UiEvent::BackGesture(event))
-            .handled
-    })
+    super::with_ui_mut(|ui| ui.dispatch_event(UiEvent::BackGesture(event)).handled)
 }
 
 #[tyle::export]
 pub fn system_back() -> bool {
-    UI.with_borrow_mut(|ui| {
-        let t = ui.as_mut().unwrap();
+    super::with_ui_mut(|ui| {
+        let t = ui;
         let _ = t.source.prepare_for_event(&mut t.text);
         let handled = t.source.system_back();
         t.frame();

@@ -10,3 +10,12 @@ pub struct DisplayPreferences {
     /// Strengthen semantic borders and secondary text contrast.
     pub high_contrast: bool,
 }
+
+impl DisplayPreferences {
+    /// Reduced motion without forcing contrast or transparency changes.
+    pub const REDUCED_MOTION: Self = Self {
+        reduce_motion: true,
+        high_contrast: false,
+        reduce_transparency: false,
+    };
+}

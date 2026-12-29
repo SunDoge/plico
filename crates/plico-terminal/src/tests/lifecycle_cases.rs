@@ -85,18 +85,8 @@ fn windows_command_line_quoting_preserves_argument_boundaries() {
 }
 
 #[cfg(unix)]
-#[test]
-fn child_reaper_waits_for_and_collects_exited_processes() {
-    let child = std::process::Command::new("/bin/sh")
-        .args(["-c", "exit 0"])
-        .spawn()
-        .unwrap();
-    let pid = child.id() as libc::pid_t;
-    // Dropping std::process::Child does not wait; ownership is handed to
-    // the same reaper used after Rio drops a terminal PTY.
-    drop(child);
-
-    spawn_child_reaper(pid).unwrap().join().unwrap().unwrap();
+#[track_caller]
+fn assert_reaped(pid: libc::pid_t) {
     let mut status = 0;
     assert_eq!(
         unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
@@ -110,9 +100,24 @@ fn child_reaper_waits_for_and_collects_exited_processes() {
 
 #[cfg(unix)]
 #[test]
+fn child_reaper_waits_for_and_collects_exited_processes() {
+    let child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
+    let pid = child.id() as libc::pid_t;
+    // Dropping std::process::Child does not wait; ownership is handed to
+    // the same reaper used after Rio drops a terminal PTY.
+    drop(child);
+
+    spawn_child_reaper(pid).unwrap().join().unwrap().unwrap();
+    assert_reaped(pid);
+}
+
+#[cfg(unix)]
+#[test]
 fn child_reaper_escalates_for_terminal_jobs_that_ignore_hangup() {
-    use std::io::BufRead;
-    use std::os::unix::process::CommandExt;
+    use std::{io::BufRead, os::unix::process::CommandExt};
 
     let mut command = std::process::Command::new("/bin/sh");
     command
@@ -140,15 +145,7 @@ fn child_reaper_escalates_for_terminal_jobs_that_ignore_hangup() {
     spawn_child_reaper(pid).unwrap().join().unwrap().unwrap();
     assert!(started.elapsed() >= Duration::from_millis(400));
     assert!(started.elapsed() < Duration::from_secs(3));
-    let mut status = 0;
-    assert_eq!(
-        unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
-        -1
-    );
-    assert_eq!(
-        std::io::Error::last_os_error().raw_os_error(),
-        Some(libc::ECHILD)
-    );
+    assert_reaped(pid);
 }
 
 #[cfg(unix)]
@@ -285,36 +282,24 @@ fn paint_consumes_damage_and_reuses_visible_row_storage() {
     assert!(widget.terminal.lock().peek_damage_event().is_some());
     let mut tcx = TextContext::new();
 
-    widget.paint(
-        DEFAULT_CELL_WIDTH * 20.0,
-        DEFAULT_LINE_HEIGHT * 4.0,
-        &mut tcx,
-    );
+    widget.paint_grid(20, 4, &mut tcx);
 
     assert!(widget.terminal.lock().peek_damage_event().is_none());
     let outer_capacity = widget.visible_rows.capacity();
-    let row_buffers = widget
-        .visible_rows
-        .iter()
-        .map(|row| row.inner.as_ptr())
-        .collect::<Vec<_>>();
-
-    widget.feed(b" second");
-    widget.paint(
-        DEFAULT_CELL_WIDTH * 20.0,
-        DEFAULT_LINE_HEIGHT * 4.0,
-        &mut tcx,
-    );
-
-    assert_eq!(widget.visible_rows.capacity(), outer_capacity);
-    assert_eq!(
+    let buffers = |widget: &TerminalWidget| {
         widget
             .visible_rows
             .iter()
             .map(|row| row.inner.as_ptr())
-            .collect::<Vec<_>>(),
-        row_buffers
-    );
+            .collect::<Vec<_>>()
+    };
+    let row_buffers = buffers(&widget);
+
+    widget.feed(b" second");
+    widget.paint_grid(20, 4, &mut tcx);
+
+    assert_eq!(widget.visible_rows.capacity(), outer_capacity);
+    assert_eq!(buffers(&widget), row_buffers);
     assert!(widget.visible_line(0).starts_with("first second"));
     assert!(widget.terminal.lock().peek_damage_event().is_none());
 }
@@ -327,6 +312,21 @@ fn kitty_graphic_updates_flow_from_vt_parser_into_renderer_cache() {
     assert!(widget.graphics.contains(rio_graphics::kitty_image_key(42)));
     let terminal = widget.terminal.lock();
     assert!(terminal.graphics.kitty_placements.contains_key(&(42, 9)));
+}
+
+fn title_change(title: Option<&str>, subtitle: Option<&str>) -> TerminalEvent {
+    TerminalEvent::TitleChange {
+        title: title.map(str::to_owned),
+        subtitle: subtitle.map(str::to_owned),
+    }
+}
+
+#[track_caller]
+fn assert_window_command(widget: &mut TerminalWidget, expected: WindowCommand) {
+    assert_eq!(
+        widget.take_effect().map(|request| request.payload),
+        Some(EffectPayload::window(expected))
+    );
 }
 
 #[test]
@@ -342,36 +342,19 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
     );
     assert_eq!(widget.take_effect(), None);
     let title = widget.take_event().expect("title node event");
-    assert_eq!(
-        title,
-        TerminalEvent::TitleChange {
-            title: Some("project shell".into()),
-            subtitle: None
-        }
-    );
+    assert_eq!(title, title_change(Some("project shell"), None));
 
     let mut synced = TerminalWidget::headless(20, 4);
     synced.set_sync_window_title(true);
     synced.feed(b"\x1b]0;synced shell\x07");
     synced.poll_async();
-    assert_eq!(
-        synced.take_effect().map(|request| request.payload),
-        Some(EffectPayload::window(WindowCommand::SetTitle(
-            "synced shell".into()
-        )))
-    );
+    assert_window_command(&mut synced, WindowCommand::SetTitle("synced shell".into()));
     synced.set_sync_window_title(false);
     assert!(!synced.sync_window_title);
-    assert_eq!(
-        synced.take_effect().map(|request| request.payload),
-        Some(EffectPayload::window(WindowCommand::RestoreTitle))
-    );
+    assert_window_command(&mut synced, WindowCommand::RestoreTitle);
     synced.set_sync_window_title(true);
     synced.unmount();
-    assert_eq!(
-        synced.take_effect().map(|request| request.payload),
-        Some(EffectPayload::window(WindowCommand::RestoreTitle))
-    );
+    assert_window_command(&mut synced, WindowCommand::RestoreTitle);
 }
 
 #[cfg(unix)]
@@ -385,25 +368,19 @@ fn pty_output_routes_osc_titles_through_the_widget_listener() {
         ],
         None,
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     let event = loop {
         widget.poll_async();
         if let Some(event) = widget.take_event() {
             break event;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "PTY output did not produce a terminal title event"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(
-        event,
-        TerminalEvent::TitleChange {
-            title: Some("pty-title".into()),
-            subtitle: None
-        }
-    );
+    assert_eq!(event, title_change(Some("pty-title"), None));
 }
 
 #[test]
@@ -420,21 +397,9 @@ fn terminal_subtitle_and_title_reset_remain_scoped_to_the_widget_node() {
     widget.poll_async();
     assert_eq!(widget.take_effect(), None);
     let titled = widget.take_event().expect("title event");
-    assert_eq!(
-        titled,
-        TerminalEvent::TitleChange {
-            title: Some("editor".into()),
-            subtitle: Some("README.md".into())
-        }
-    );
+    assert_eq!(titled, title_change(Some("editor"), Some("README.md")));
     let reset = widget.take_event().expect("reset event");
-    assert_eq!(
-        reset,
-        TerminalEvent::TitleChange {
-            title: None,
-            subtitle: None
-        }
-    );
+    assert_eq!(reset, title_change(None, None));
 }
 
 #[test]
@@ -468,29 +433,21 @@ fn osc_current_directory_is_scoped_and_deduplicated() {
 #[test]
 fn terminal_lifecycle_reports_are_exposed_as_node_events() {
     let mut widget = TerminalWidget::headless(20, 4);
-    widget.listener.send_event(
+    for event in [
         RioEvent::ProgressReport(rio_vt::event::ProgressReport {
             state: ProgressState::Set,
             progress: Some(42),
         }),
-        WindowId::from(0),
-    );
-    widget.listener.send_event(
         RioEvent::DesktopNotification {
             title: "Build \"done\"".into(),
             body: "All tests passed".into(),
         },
-        WindowId::from(0),
-    );
-    widget
-        .listener
-        .send_event(RioEvent::CloseTerminal(0), WindowId::from(0));
-    widget
-        .listener
-        .send_event(RioEvent::Exit, WindowId::from(0));
-    widget
-        .listener
-        .send_event(RioEvent::Quit, WindowId::from(0));
+        RioEvent::CloseTerminal(0),
+        RioEvent::Exit,
+        RioEvent::Quit,
+    ] {
+        widget.listener.send_event(event, WindowId::from(0));
+    }
 
     widget.poll_async();
     let progress = widget.take_event().expect("progress event");
@@ -675,10 +632,7 @@ fn cursor_blink_mode_and_bell_reach_the_frontend() {
     assert!(widget.poll_async());
     assert!(!widget.terminal.lock().blinking_cursor);
     assert!(widget.next_cursor_blink.is_none());
-    assert_eq!(
-        widget.take_effect().map(|request| request.payload),
-        Some(EffectPayload::window(WindowCommand::RequestAttention))
-    );
+    assert_window_command(&mut widget, WindowCommand::RequestAttention);
     assert_eq!(widget.take_event(), Some(TerminalEvent::Bell));
 }
 
@@ -705,17 +659,9 @@ fn cursor_blink_frames_retain_terminal_background_and_text() {
     let mut widget = terminal_with(b"steady text\x1b[1 q");
     widget.focus_changed(true);
     let mut tcx = TextContext::new();
-    let visible = widget.paint(
-        DEFAULT_CELL_WIDTH * 20.0,
-        DEFAULT_LINE_HEIGHT * 4.0,
-        &mut tcx,
-    );
+    let visible = widget.paint_grid(20, 4, &mut tcx);
     widget.cursor_on = false;
-    let hidden = widget.paint(
-        DEFAULT_CELL_WIDTH * 20.0,
-        DEFAULT_LINE_HEIGHT * 4.0,
-        &mut tcx,
-    );
+    let hidden = widget.paint_grid(20, 4, &mut tcx);
     let stable_commands = |scene: &Scene| {
         scene
             .commands
@@ -735,33 +681,33 @@ fn cursor_blink_frames_retain_terminal_background_and_text() {
 
 #[test]
 fn cursor_visual_stays_hollow_when_terminal_is_unfocused() {
+    let cursor = |focus, on, shape| cursor_visual(focus, on, shape, 10., 20., 8., 18.);
     let cell = Rect::new(10.5, 20.5, 17.5, 37.5);
     assert_eq!(
-        cursor_visual(false, false, CursorShape::Beam, 10.0, 20.0, 8.0, 18.0),
+        cursor(false, false, CursorShape::Beam),
         Some(CursorVisual::Hollow(cell))
     );
+    assert_eq!(cursor(true, false, CursorShape::Block), None);
     assert_eq!(
-        cursor_visual(true, false, CursorShape::Block, 10.0, 20.0, 8.0, 18.0),
-        None
-    );
-    assert_eq!(
-        cursor_visual(true, true, CursorShape::Beam, 10.0, 20.0, 8.0, 18.0),
+        cursor(true, true, CursorShape::Beam),
         Some(CursorVisual::Filled(Rect::new(10.0, 20.0, 12.0, 38.0)))
     );
-    assert_eq!(
-        cursor_visual(false, true, CursorShape::Hidden, 10.0, 20.0, 8.0, 18.0),
-        None
-    );
+    assert_eq!(cursor(false, true, CursorShape::Hidden), None);
+}
+
+fn blinking_terminal() -> (plico::VirtualClock, TerminalWidget) {
+    let clock = plico::VirtualClock::default();
+    let mut widget = TerminalWidget::headless(20, 4);
+    widget.set_clock(Arc::new(clock.clone()));
+    widget.focus_changed(true);
+    widget.feed(b"\x1b[1 q");
+    assert!(widget.poll_async());
+    (clock, widget)
 }
 
 #[test]
 fn cursor_blink_ticks_on_the_injected_clock() {
-    let clock = plico::VirtualClock::default();
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.set_clock(std::sync::Arc::new(clock.clone()));
-    widget.focus_changed(true);
-    widget.feed(b"\x1b[1 q");
-    assert!(widget.poll_async());
+    let (clock, mut widget) = blinking_terminal();
     assert!(
         widget.next_cursor_blink.is_some(),
         "blinking arms a deadline"
@@ -773,9 +719,7 @@ fn cursor_blink_ticks_on_the_injected_clock() {
 
     // Advance the clock past the deadline; the blink flips on the very
     // first poll after it, independent of real elapsed time.
-    clock
-        .advance(std::time::Duration::from_millis(500))
-        .unwrap();
+    clock.advance(Duration::from_millis(500)).unwrap();
     widget.update_cursor_blink();
     assert!(
         !widget.cursor_on,
@@ -785,53 +729,28 @@ fn cursor_blink_ticks_on_the_injected_clock() {
 
 #[test]
 fn cursor_blink_catches_up_without_replaying_ticks_or_shifting_phase() {
-    let clock = plico::VirtualClock::default();
-    let mut widget = TerminalWidget::headless(20, 4);
-    widget.set_clock(std::sync::Arc::new(clock.clone()));
-    widget.focus_changed(true);
-    widget.feed(b"\x1b[1 q");
-    assert!(widget.poll_async());
+    let (clock, mut widget) = blinking_terminal();
     let start = widget.clock.now_instant();
-    clock
-        .advance(std::time::Duration::from_millis(1250))
-        .unwrap();
-    widget.update_cursor_blink();
-    assert!(
-        widget.cursor_on,
-        "two missed blink boundaries preserve the on phase"
-    );
-    assert_eq!(
-        widget.next_cursor_blink,
-        Some(start + std::time::Duration::from_millis(1500))
-    );
-    // Repeated work at frozen virtual time must not toggle or push the deadline.
-    widget.update_cursor_blink();
-    assert!(widget.cursor_on);
-    assert_eq!(
-        widget.next_cursor_blink,
-        Some(start + std::time::Duration::from_millis(1500))
-    );
-    clock
-        .advance(std::time::Duration::from_millis(250))
-        .unwrap();
-    widget.update_cursor_blink();
-    assert!(!widget.cursor_on);
-    assert_eq!(
-        widget.next_cursor_blink,
-        Some(start + std::time::Duration::from_millis(2000))
-    );
-    // An odd number of missed boundaries flips once, with the original phase.
-    clock
-        .advance(std::time::Duration::from_millis(1750))
-        .unwrap();
-    widget.update_cursor_blink();
-    assert!(widget.cursor_on);
-    assert_eq!(
-        widget.next_cursor_blink,
-        Some(start + std::time::Duration::from_millis(3500))
-    );
+    // Two missed boundaries preserve the on phase. Repeating the poll at
+    // frozen time must not toggle or shift it. An odd skip flips only once.
+    for (elapsed, visible, next) in [
+        (1250, true, 1500),
+        (0, true, 1500),
+        (250, false, 2000),
+        (1750, true, 3500),
+    ] {
+        if elapsed > 0 {
+            clock.advance(Duration::from_millis(elapsed)).unwrap();
+        }
+        widget.update_cursor_blink();
+        assert_eq!(widget.cursor_on, visible, "after {elapsed} ms");
+        assert_eq!(
+            widget.next_cursor_blink,
+            Some(start + Duration::from_millis(next))
+        );
+    }
     widget.focus_changed(false);
-    clock.advance(std::time::Duration::from_secs(60)).unwrap();
+    clock.advance(Duration::from_secs(60)).unwrap();
     widget.update_cursor_blink();
     assert!(widget.next_cursor_blink.is_none());
 }
@@ -842,10 +761,10 @@ fn reserved_split_chord_never_sends_eof_but_control_d_still_does() {
     const SPLIT: &[plico::Shortcut] = &[plico::Shortcut::new("d", Modifiers::CONTROL).shift()];
     term.set_app_shortcuts(SPLIT);
     let split = letter_key("D", "d", Modifiers::CONTROL | Modifiers::SHIFT);
-    assert!(matches!(
+    std::assert_matches!(
         term.dispatch_native_event(&split),
         TerminalInputResult::Ignored
-    ));
+    );
     assert!(term.take_input().is_empty());
     term.dispatch_native_event(&letter_key("d", "d", Modifiers::CONTROL));
     assert_eq!(term.take_input(), [4]);

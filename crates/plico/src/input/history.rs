@@ -5,12 +5,64 @@ use zeroize::Zeroizing;
 const MAX_STEPS: usize = 200;
 const TYPING_GAP: Duration = Duration::from_secs(1);
 
-#[derive(Default)]
-pub(super) struct History {
-    undo: VecDeque<Step>,
-    redo: Vec<Step>,
+/// Bounded timeline shared by text buffers (edits) and rich text (snapshots).
+/// Steps before the cursor are undoable. A new edit discards the redo tail.
+/// Undo and redo borrow a step in place, so neither allocates nor clones it.
+#[derive(crate::Defaults)]
+pub struct EditHistory<T> {
+    steps: VecDeque<T>,
+    cursor: usize,
     last_typing: Option<Duration>,
 }
+
+impl<T> EditHistory<T> {
+    pub fn can_undo(&self) -> bool {
+        self.cursor > 0
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.cursor < self.steps.len()
+    }
+
+    pub fn end_typing(&mut self) {
+        self.last_typing = None;
+    }
+
+    /// Record an edit that actually changed the document. A timestamp joins
+    /// adjacent typing less than one second apart. Pass None for a new step.
+    /// The initializer runs only if a new step is needed.
+    pub fn record(&mut self, typing: Option<Duration>, new: impl FnOnce() -> T) -> &mut T {
+        let continues = typing
+            .zip(self.last_typing)
+            .and_then(|(now, previous)| now.checked_sub(previous))
+            .is_some_and(|gap| gap < TYPING_GAP);
+        self.steps.truncate(self.cursor);
+        if !continues || self.steps.is_empty() {
+            if self.steps.len() == MAX_STEPS {
+                self.steps.pop_front();
+            }
+            self.steps.push_back(new());
+            self.cursor = self.steps.len();
+        }
+        self.last_typing = typing;
+        self.steps.back_mut().unwrap()
+    }
+
+    pub fn undo(&mut self) -> Option<&mut T> {
+        self.cursor = self.cursor.checked_sub(1)?;
+        self.end_typing();
+        self.steps.get_mut(self.cursor)
+    }
+
+    pub fn redo(&mut self) -> Option<&mut T> {
+        let step = self.steps.get_mut(self.cursor)?;
+        self.cursor += 1;
+        self.last_typing = None;
+        Some(step)
+    }
+}
+
+pub(super) type History = EditHistory<Step>;
 
 struct Change {
     start: usize,
@@ -18,7 +70,7 @@ struct Change {
     inserted: Zeroizing<String>,
 }
 
-struct Step {
+pub(super) struct Step {
     changes: Vec<Change>,
     before: [usize; 2],
     before_visual: Option<super::visual::VisualSelection>,
@@ -26,62 +78,34 @@ struct Step {
 }
 
 impl History {
-    pub(super) fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
-    }
-
-    pub(super) fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
-    }
-
-    pub(super) fn end_typing(&mut self) {
-        self.last_typing = None;
-    }
-
     pub(super) fn update_selection_after(&mut self, selection: [usize; 2]) {
-        if let Some(step) = self.undo.back_mut() {
-            step.after = selection;
+        if let Some(index) = self.cursor.checked_sub(1) {
+            self.steps[index].after = selection;
         }
     }
 
-    fn push_step(&mut self, step: Step) {
-        self.undo.push_back(step);
-        if self.undo.len() > MAX_STEPS {
-            self.undo.pop_front();
-        }
-    }
-
-    fn record(
+    fn record_change(
         &mut self,
         change: Change,
         before: [usize; 2],
         after: [usize; 2],
         typing: Option<Duration>,
     ) {
-        let continues = typing.zip(self.last_typing).is_some_and(|(now, previous)| {
-            now.checked_sub(previous)
-                .is_some_and(|gap| gap < TYPING_GAP)
+        let step = self.record(typing, || Step {
+            changes: Vec::new(),
+            before,
+            before_visual: None,
+            after,
         });
-        if continues && let Some(step) = self.undo.back_mut() {
-            if let Some(last) = step.changes.last_mut()
-                && change.removed.is_empty()
-                && last.start + last.inserted.len() == change.start
-            {
-                last.inserted.push_str(&change.inserted);
-            } else {
-                step.changes.push(change);
-            }
-            step.after = after;
+        if let Some(last) = step.changes.last_mut()
+            && change.removed.is_empty()
+            && last.start + last.inserted.len() == change.start
+        {
+            last.inserted.push_str(&change.inserted);
         } else {
-            self.push_step(Step {
-                changes: vec![change],
-                before,
-                before_visual: None,
-                after,
-            });
+            step.changes.push(change);
         }
-        self.last_typing = typing;
-        self.redo.clear();
+        step.after = after;
     }
 }
 
@@ -93,7 +117,7 @@ impl State {
         typing: Option<Duration>,
     ) {
         if !self.secret && !(range.is_empty() && value.is_empty()) {
-            self.history.record(
+            self.history.record_change(
                 Change {
                     start: range.start,
                     removed: Zeroizing::new(self.value[range.clone()].to_owned()),
@@ -121,9 +145,7 @@ impl State {
             });
             self.replace_range(range.clone(), inserted);
         }
-        self.history.end_typing();
-        self.history.redo.clear();
-        self.history.push_step(Step {
+        self.history.record(None, || Step {
             changes,
             before,
             before_visual: Some(visual),
@@ -163,20 +185,19 @@ impl State {
         }
         [self.head, self.anchor] = after;
         if !changes.is_empty() {
-            self.history.push_step(Step {
+            self.history.record(None, || Step {
                 changes,
                 before,
                 before_visual: None,
                 after,
             });
-            self.history.redo.clear();
         }
     }
 
     pub(super) fn delete_ime_range(&mut self, range: Range<usize>) {
         let before = [self.head, self.anchor];
         let after = before.map(|byte| byte - byte.saturating_sub(range.start).min(range.len()));
-        self.history.record(
+        self.history.record_change(
             Change {
                 start: range.start,
                 removed: Zeroizing::new(self.value[range.clone()].to_owned()),
@@ -195,8 +216,8 @@ impl State {
         self.visual = None;
         self.history.end_typing();
         if self.value.as_str() != value {
-            self.history.redo.clear();
-            if let Some(step) = self.history.undo.back_mut() {
+            self.history.steps.truncate(self.history.cursor);
+            if let Some(step) = self.history.steps.back_mut() {
                 let mut before = Zeroizing::new(self.value.to_string());
                 for change in step.changes.iter().rev() {
                     before.replace_range(
@@ -212,35 +233,34 @@ impl State {
             }
         }
         self.replace_range(0..self.value.len(), value);
-        if let Some(step) = self.history.undo.back_mut() {
-            step.after = [self.head, self.anchor];
-        }
+        self.history
+            .update_selection_after([self.head, self.anchor]);
     }
 
     pub(super) fn take_back(&mut self, redo: bool) {
         self.history.end_typing();
+        let mut apply = |start: usize, before: &str, after: &str| {
+            super::replace_bytes(
+                &mut self.value,
+                &mut self.value_revision,
+                start..start + before.len(),
+                after,
+            );
+        };
         if redo {
-            if let Some(step) = self.history.redo.pop() {
+            if let Some(step) = self.history.redo() {
                 for change in &step.changes {
-                    self.replace_range(
-                        change.start..change.start + change.removed.len(),
-                        &change.inserted,
-                    );
+                    apply(change.start, &change.removed, &change.inserted);
                 }
                 self.visual = None;
                 [self.head, self.anchor] = step.after;
-                self.history.undo.push_back(step);
             }
-        } else if let Some(step) = self.history.undo.pop_back() {
+        } else if let Some(step) = self.history.undo() {
             for change in step.changes.iter().rev() {
-                self.replace_range(
-                    change.start..change.start + change.inserted.len(),
-                    &change.removed,
-                );
+                apply(change.start, &change.inserted, &change.removed);
             }
             self.visual = step.before_visual.clone();
             [self.head, self.anchor] = step.before;
-            self.history.redo.push(step);
         }
     }
 }

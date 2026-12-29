@@ -3,19 +3,12 @@
 
 use std::{cell::RefCell, rc::Rc};
 
+use crate::widget::prelude::*;
 use plico::{Direction, widgets::PrefixSearch};
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
 
 use super::branch_disclosure::{Branch, Disclosure, Target};
 
-use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, EventCx, EventResult, Justify, Key,
-    LayoutCx, NodeId, PaintCx, Response, Size, Ui, Widget, WidgetSpec,
-    style::BoxStyle,
-    widgets::{Button, ButtonWidget, button_base, column, text},
-};
+use crate::widgets::{Button, ButtonWidget, button_base, column, text};
 
 #[derive(Clone)]
 struct TreeScope {
@@ -44,7 +37,7 @@ impl TreeState {
         &mut self,
         current_id: NodeId,
         key: &str,
-        now: std::time::Duration,
+        now: Duration,
     ) -> Option<(Option<NodeId>, Option<NodeId>)> {
         if self.rows.is_empty() {
             return None;
@@ -92,11 +85,12 @@ impl TreeState {
                 }
             }
             _ => {
-                let found =
-                    self.search
-                        .find(key, now, current_idx, self.rows.len(), |i, prefix| {
-                            self.rows[i].label.to_ascii_lowercase().starts_with(prefix)
-                        })?;
+                let ch = PrefixSearch::character(key)?;
+                let found = self
+                    .search
+                    .find(ch, now, current_idx, self.rows.len(), |i| {
+                        Some(&self.rows[i].label)
+                    })?;
                 Some((Some(self.rows[found].id), None))
             }
         }
@@ -125,16 +119,12 @@ impl TreeWidget {
 }
 
 impl Widget for TreeWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-
-    crate::widget::impl_paint_children!(style);
+    crate::widget::impl_taffy_box_style!(Column, paint);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Tree;
         node.label = self.label.clone();
     }
-
-    crate::impl_widget_any!();
 }
 
 struct TreeSpec {
@@ -159,9 +149,8 @@ impl WidgetSpec for TreeSpec {
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        dirty |= widget.style.update(self.style);
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
+        let mut dirty = widget.style.update(self.style);
+        dirty |= update_fields!(widget, self, ACCESS => label);
         (dirty, Rc::clone(&widget.state))
     }
 }
@@ -177,11 +166,7 @@ pub fn tree_with_label(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut U
 }
 
 fn tree_impl(ui: &mut Ui<'_>, label: Option<String>, content: impl FnOnce(&mut Ui<'_>)) {
-    let style = BoxStyle {
-        width: crate::Length::Percent(100.),
-        gap: 0.,
-        ..BoxStyle::default()
-    };
+    let style = BoxStyle::default().width_full().gap(0.);
     let (owner, state) = ui.widget(TreeSpec { style, label });
     state.borrow_mut().rows.clear();
     ui.with_parent(owner, |ui| {
@@ -211,25 +196,7 @@ impl TreeItemWidget {
 }
 
 impl Widget for TreeItemWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        self.button.taffy_style()
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.button.layout(cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.button.paint(cx, scene);
-    }
-
-    fn focusable(&self) -> bool {
-        self.button.focusable()
-    }
-
-    fn interactive(&self) -> bool {
-        self.button.interactive()
-    }
+    crate::widget::delegate_widget!(button: taffy_style, layout, paint, focusable, interactive);
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if let UiEvent::Key(key) = event
@@ -275,8 +242,6 @@ impl Widget for TreeItemWidget {
         node.states.selected = Some(self.selected);
         node.states.expanded = self.expanded;
     }
-
-    crate::impl_widget_any!();
 }
 
 struct TreeItemSpec<'a> {
@@ -310,9 +275,7 @@ impl WidgetSpec for TreeItemSpec<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let (mut dirty, response) = self.button.update(&mut widget.button);
         widget.tree_state = self.tree_state;
-        if crate::widget::update_fields!(widget, self, selected, expanded) {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_fields!(widget, self, ACCESS => selected, expanded);
         (dirty, response)
     }
 }
@@ -336,6 +299,7 @@ pub fn tree_item(
     response
 }
 
+#[rustfmt::skip]
 fn item_row(
     ui: &mut Ui<'_>,
     label: &str,
@@ -344,44 +308,19 @@ fn item_row(
     depth: usize,
 ) -> (Response, bool) {
     let m = ui.theme().metrics;
-    let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+    let direction = ui.direction();
     let tree_state = ui.env::<TreeScope>().map(|s| Rc::clone(&s.state));
     let inset = f32::from(m.space(1)) + depth as f32 * f32::from(m.space(4));
     let end = f32::from(m.space(2));
     let icon_size = f32::from(m.space(4));
 
-    let (left_pad, right_pad) = if direction == Direction::Rtl {
-        (end, inset)
-    } else {
-        (inset, end)
-    };
-    let mut btn = button_base(label)
-        .direction(direction)
-        .width_full()
-        .height(f32::from(m.collection_row_height))
-        .min_width(0.)
-        .padding_top(0.)
-        .padding_bottom(0.)
-        .padding_left(left_pad)
-        .padding_right(right_pad)
-        .justify(Justify::Start)
-        .align(Align::Center)
-        .gap(f32::from(m.spacing) * 0.5)
-        .radius(f32::from(m.radius))
-        .selected(selected)
-        .hover_background(if selected {
-            Color::Accent
-        } else {
-            Color::ControlHover
-        })
-        .pressed_background(if selected {
-            Color::Accent
-        } else {
-            Color::ControlPressed
-        });
-    if selected {
-        btn = btn.background(Color::Accent);
-    }
+    let (left_pad, right_pad) = if direction.is_rtl() { (end, inset) } else { (inset, end) };
+    let btn = button_base(label).direction(direction).size(FULL, f32::from(m.collection_row_height)).min_width(0.)
+        .padding_top(0.).padding_bottom(0.).padding_left(left_pad).padding_right(right_pad).justify(Justify::Start)
+        .align(Align::Center).gap(f32::from(m.spacing) * 0.5).radius(f32::from(m.radius)).selected(selected)
+        .hover_background(if selected { Color::Accent } else { Color::ControlHover })
+        .pressed_background(if selected { Color::Accent } else { Color::ControlPressed })
+        .when(selected, |btn| btn.background(Color::Accent));
 
     let is_open_initial = branch.as_ref().map(|branch| *branch.open);
 
@@ -413,28 +352,16 @@ fn item_row(
                     target: Target::TreeRow,
                 },
                 |ui| {
-                    let ink = if selected {
-                        Color::OnAccent
-                    } else {
-                        Color::Muted
-                    };
+                    let ink = if selected { Color::OnAccent } else { Color::Muted };
                     branch.icon(direction).show(ui, icon_size, ink);
                 },
             );
             toggled_by_arrow = toggled;
         } else {
-            column().size(icon_size, 1.).shrink(0.).show(ui, |_| {});
+            column().size(icon_size, 1.).shrink(0.).show_empty(ui);
         }
-        text(label)
-            .font_size(f32::from(m.font_size))
-            .weight(400)
-            .color(if selected {
-                Color::OnAccent
-            } else {
-                Color::Foreground
-            })
-            .ellipsis(true)
-            .semantic_hidden()
+        text(label).font_size(f32::from(m.font_size)).weight(400)
+            .color(if selected { Color::OnAccent } else { Color::Foreground }).ellipsis(true).semantic_hidden()
             .show(ui);
     });
 

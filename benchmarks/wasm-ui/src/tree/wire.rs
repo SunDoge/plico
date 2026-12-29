@@ -133,49 +133,37 @@ pub(super) fn capture(tree: &mut Tree, targets: &super::Targets) -> Vec<Node> {
 impl FlexStyle {
     fn builder(&self) -> plico_tree::widgets::Flex {
         let flex = if self.horizontal { row() } else { column() };
-        let mut flex = flex
+        let flex = flex
             .width(self.width)
             .height(self.height)
             .gap(self.gap)
-            .position(self.position);
-        if let Some(align) = self.align {
-            flex = flex.align(align);
-        }
-        if self.position == Position::Absolute {
-            flex = flex.absolute(self.left, self.top);
-        }
-        if let Some(background) = self.background {
-            flex = flex.background(background);
-        }
-        if let Some((width, color)) = self.border {
-            flex = flex.border(width, color);
-        }
+            .position(self.position)
+            .when_some(self.align, |flex, align| flex.align(align))
+            .when(self.position == Position::Absolute, |flex| {
+                flex.absolute(self.left, self.top)
+            })
+            .when_some(self.background, |flex, background| {
+                flex.background(background)
+            })
+            .when_some(self.border, |flex, (width, color)| {
+                flex.border(width, color)
+            });
         flex
     }
 }
 
 #[cfg(feature = "wasm-host")]
+#[rustfmt::skip]
 pub fn replay(ui: &mut Ui<'_>, nodes: &[Node], clicks: &mut Vec<Action>) {
     for (index, node) in nodes.iter().enumerate() {
         match &node.kind {
             Kind::Flex(style) => {
-                style
-                    .builder()
-                    .key(("reader node", index))
-                    .show(ui, |ui| replay(ui, &node.children, clicks));
+                style.builder().key(("reader node", index)).show(ui, |ui| replay(ui, &node.children, clicks));
             }
-            Kind::Text => text(node.text.as_str())
-                .key(("reader node", index))
-                .show(ui),
+            Kind::Text => text(node.text.as_str()).key(("reader node", index)).show(ui),
             Kind::Button { action, disabled } => {
-                if button(node.text.as_str())
-                    .key(("reader action", *action))
-                    .disabled(*disabled)
-                    .show(ui)
-                    .clicked()
-                {
-                    clicks.push(*action);
-                }
+                button(node.text.as_str()).key(("reader action", *action)).disabled(*disabled)
+                    .on_click(|| clicks.push(*action)).show(ui);
             }
         }
     }

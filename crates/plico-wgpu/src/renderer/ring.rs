@@ -5,16 +5,16 @@ use super::*;
 // substantial and at least a quarter of the quad it replaces.
 const RING_SPLIT_MIN_PIXELS: u64 = 4096;
 
-fn target_scissor(bounds: [f32; 4], origin: [f32; 2], size: [u32; 2]) -> Option<[u32; 4]> {
+pub(super) fn target_scissor(
+    bounds: [f32; 4],
+    origin: [f32; 2],
+    size: [u32; 2],
+) -> Option<[u32; 4]> {
     let left = (bounds[0] - origin[0]).floor().max(0.) as u32;
     let top = (bounds[1] - origin[1]).floor().max(0.) as u32;
     let right = (bounds[2] - origin[0]).ceil().max(0.).min(size[0] as f32) as u32;
     let bottom = (bounds[3] - origin[1]).ceil().max(0.).min(size[1] as f32) as u32;
-    if right > left && bottom > top {
-        Some([left, top, right - left, bottom - top])
-    } else {
-        None
-    }
+    (right > left && bottom > top).then(|| [left, top, right - left, bottom - top])
 }
 
 pub(super) fn intersect_scissor(a: [u32; 4], b: [u32; 4]) -> Option<[u32; 4]> {
@@ -22,11 +22,7 @@ pub(super) fn intersect_scissor(a: [u32; 4], b: [u32; 4]) -> Option<[u32; 4]> {
     let top = a[1].max(b[1]);
     let right = (a[0] + a[2]).min(b[0] + b[2]);
     let bottom = (a[1] + a[3]).min(b[1] + b[3]);
-    if right > left && bottom > top {
-        Some([left, top, right - left, bottom - top])
-    } else {
-        None
-    }
+    (right > left && bottom > top).then(|| [left, top, right - left, bottom - top])
 }
 
 /// Up to four target-relative strips around a transparent ring core.
@@ -219,7 +215,7 @@ pub(super) fn outside_core(whole: [u32; 4], core: [u32; 4]) -> ScissorStrips {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render_fixture::render_draws;
+    use crate::render_fixture::RenderFixture;
 
     #[test]
     fn opaque_panel_keeps_fractional_ends_and_rejects_ambiguous_coverage() {
@@ -265,8 +261,8 @@ mod tests {
             panel.clip = Some([12., 6., 490., 460.]);
             let ink = Quad::new([96., 36., 260., 24.], [0.8, 0.1, 0.2, 0.6]);
             let draws = [crate::Draw::Quad(&panel), crate::Draw::Quad(&ink)];
-            let expected = render_draws(&mut renderer, &draws, size, bg);
-            render_draws(&mut renderer, &[], size, bg);
+            let expected = renderer.render_draws(&draws, size, bg);
+            renderer.render_draws(&[], size, bg);
             let encoder = renderer
                 .encode_frame_regions(
                     DrawSource::Borrowed(&draws),

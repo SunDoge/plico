@@ -27,11 +27,7 @@ impl Track {
     }
 
     pub fn write(&mut self, dir: &Path, index: u64, plays: &[Play]) -> Result<(), Error> {
-        let io = |source| Error::Io {
-            operation: "write temporary soundtrack",
-            path: dir.into(),
-            source,
-        };
+        let io = Error::io("write temporary soundtrack", dir);
         if self.file.is_none() {
             if plays.is_empty() {
                 return Ok(());
@@ -79,11 +75,7 @@ impl Track {
         let audio = audio.into_temp_path();
         let dir = video.parent().unwrap_or(Path::new("."));
         let out = NamedTempFile::new_in(dir)
-            .map_err(|source| Error::Io {
-                operation: "reserve multiplexed video",
-                path: dir.into(),
-                source,
-            })?
+            .map_err(Error::io("reserve multiplexed video", dir))?
             .into_temp_path();
         let mut cmd = Command::new(binary);
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
@@ -113,11 +105,7 @@ impl Track {
             .args(["-f", container])
             .arg(&out)
             .output()
-            .map_err(|source| Error::Io {
-                operation: "multiplex soundtrack",
-                path: binary.into(),
-                source,
-            })?;
+            .map_err(Error::io("multiplex soundtrack", Path::new(binary)))?;
         if !output.status.success() {
             return Err(Error::Ffmpeg {
                 message: String::from_utf8_lossy(&output.stderr).trim().into(),

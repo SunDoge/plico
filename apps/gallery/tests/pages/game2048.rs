@@ -9,7 +9,7 @@ use plico::{Color, VirtualClock, drawing::Shape};
 use plico_renderer::testing::draw_frame;
 use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, TextContext};
 use plico_renderer::{Modifiers, SemanticRole, UiEvent};
-use plico_tree::{Size, TreeSource, TreeTester};
+use plico_tree::{TreeSource, TreeTester};
 
 fn game_view(game: Game) -> RetainedGallery {
     let mut gallery = super::gallery_at(Page::Game2048);
@@ -24,7 +24,7 @@ fn key(value: &str) -> UiEvent {
 #[test]
 fn keyboard_slide_preserves_tile_identity_and_settles() {
     let game = Game::from_cells([[0, 0, 0, 8], [0; 4], [0; 4], [0; 4]]);
-    let mut ui = TreeTester::with_viewport(game_view(game), Size::new(1120., 820.));
+    let mut ui = TreeTester::with_viewport(game_view(game), (1120., 820.));
     ui.advance(Duration::from_secs(1));
 
     let read = |ui: &TreeTester<RetainedGallery>| {
@@ -33,9 +33,9 @@ fn keyboard_slide_preserves_tile_identity_and_settles() {
         (tile.id, tile.bounds[0])
     };
     let (id, resting) = read(&ui);
-    assert!(ui.source.dispatch(&mut ui.text, key("ArrowLeft")).handled);
+    ui.dispatch_without_frame(key("ArrowLeft")).assert_handled();
     ui.frame();
-    assert_eq!(ui.source.view().game2048.cells()[0][0], 8);
+    assert_eq!(ui.view().game2048.cells()[0][0], 8);
     assert_eq!(read(&ui), (id, resting));
 
     ui.advance(Duration::from_millis(50));
@@ -83,7 +83,7 @@ fn buttons_move_and_restart_the_game_at_minimum_width() {
     let mut game = Game::from_cells([[0, 0, 0, 0], [8, 0, 0, 0], [0; 4], [0; 4]]);
     game.score = 128;
     game.best = 512;
-    let mut ui = TreeTester::with_viewport(game_view(game), Size::new(640., 740.));
+    let mut ui = TreeTester::with_viewport(game_view(game), (640., 740.));
     ui.click_button("→");
     assert_eq!(ui.view().game2048.cells()[1][3], 8);
     assert_board_fits(&ui.scene, ui.source.tree.theme(), 640.);
@@ -93,9 +93,7 @@ fn buttons_move_and_restart_the_game_at_minimum_width() {
     assert_eq!(ui.view().game2048.score, 0);
     assert_eq!(ui.view().game2048.best, 512);
 
-    ui.source
-        .update(|view| view.shell.navigation.go(Page::Controls));
-    ui.frame();
+    ui.update(|view| view.shell.navigation.go(Page::Controls));
     let before = ui.view().game2048.clone();
     ui.press_key("ArrowLeft");
     assert_eq!(before.cells(), ui.view().game2048.cells());
@@ -115,7 +113,7 @@ fn game_over_and_win_show_actions_after_motion() {
         if !game.over {
             assert!(game.move_dir(Direction::Left));
         }
-        let mut ui = TreeTester::with_viewport(game_view(game), Size::new(920., 820.));
+        let mut ui = TreeTester::with_viewport(game_view(game), (920., 820.));
         assert!(ui.find("Try again").is_none());
         ui.advance(Duration::from_secs(1));
         assert!(ui.has_text(message));
@@ -150,7 +148,7 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
     draw_frame(&mut source, &mut scene, &mut text, (640, 740), 1.);
     clock.set(Duration::from_secs(10)).unwrap();
     // Deliver the key after ten seconds of idleness, without painting first.
-    assert!(source.handle_event(key("ArrowLeft")).handled);
+    source.handle_event(key("ArrowLeft")).assert_handled();
     draw_frame(&mut source, &mut scene, &mut text, (640, 740), 1.);
     let moved = &source.view().game2048;
     assert_eq!(moved.cells()[0][..2], [4, 4]);
@@ -183,7 +181,7 @@ fn scenario_uses_the_injected_key_time_and_keeps_the_serialized_game() {
         "a button pressed after idle must start a new animation"
     );
 
-    assert!(restored.handle_event(key("r")).handled);
+    restored.handle_event(key("r")).assert_handled();
     draw_frame(&mut restored, &mut scene, &mut text, (640, 740), 1.);
     assert_eq!(restored.view().game2048.tiles.len(), 2);
     assert_eq!(restored.view().game2048.score, 0);

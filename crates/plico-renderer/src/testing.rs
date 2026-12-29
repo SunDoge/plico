@@ -14,20 +14,71 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// Simulate a press where the key and code match, including physical shortcuts.
+/// Use `UiEvent::key_down` for purely logical keyboard input.
+pub fn key_press(name: &str, modifiers: Modifiers) -> UiEvent {
+    UiEvent::Key(KeyEvent::logical(KeyPhase::Down, name, modifiers).with_code(name))
+}
+
+/// Assert that a scene contains a matching command, including retained fragments.
+/// Pass `scene.commands` to inspect only the commands recorded directly in the buffer.
+///
+/// ```
+/// use plico_renderer::{assert_draws, Scene, PaintCommand};
+/// let mut scene = Scene::new();
+/// scene.push_clip(&kurbo::Rect::new(0., 0., 10., 10.));
+/// assert_draws!(scene, PaintCommand::PushClip { .. });
+/// ```
+#[macro_export]
+macro_rules! assert_draws {
+    ($scene:expr, $pattern:pat $(if $guard:expr)? $(, $message:literal)? $(,)?) => {
+        assert!($scene.any_command(|command| matches!(command, $pattern $(if $guard)?)) $(, $message)?);
+    };
+}
+
+/// A resolved paragraph using the renderer's default UI font and paint settings.
+pub fn plain_paragraph(
+    text: impl Into<Arc<str>>,
+    font_size: f32,
+    width: Option<f32>,
+) -> crate::paragraph::ParagraphRequest {
+    let paint = crate::style::Paint {
+        text: Some(text.into()),
+        font_size,
+        ..Default::default()
+    };
+    crate::paragraph::request_from_paint(&paint, width).expect("fixture supplies text")
+}
+
 /// Render a test frame into the caller's scene, preserving text and scene caches.
 /// Returns the source's node count and build and paint timings.
 ///
 /// # Panics
 /// Panics at the test call site if frame construction fails.
+// Preserve the caller's source type. Creating a FrameSource vtable here
+// also links unrelated hooks such as persisted_snapshot in render-only probes.
+#[inline]
 #[track_caller]
 pub fn draw_frame(
-    source: &mut dyn FrameSource,
+    source: &mut (impl FrameSource + ?Sized),
     scene: &mut crate::Scene,
     text: &mut TextContext,
     size: (u32, u32),
     scale: f64,
 ) -> (usize, f64, f64) {
     source.render_frame(scene, text, size, scale).unwrap()
+}
+
+impl crate::EventResponse {
+    /// Require the source to have consumed the dispatched input. Keep
+    /// redraw, clipboard and IME effects out of this assertion.
+    ///
+    /// # Panics
+    /// Panics at the test call site if the event was ignored.
+    #[track_caller]
+    pub fn assert_handled(&self) {
+        assert!(self.handled, "expected the source to handle this event");
+    }
 }
 
 impl SemanticSnapshot {
@@ -56,6 +107,45 @@ impl SemanticSnapshot {
     }
 }
 
+/// A semantic control locator that survives frame and arena changes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    /// Semantic role name.
+    pub role: String,
+    /// Accessible label of the control.
+    pub label: String,
+    /// Zero-based occurrence when the label is shared by several controls.
+    #[serde(default)]
+    pub occurrence: Option<usize>,
+}
+
+impl Target {
+    /// Expect a unique match unless an occurrence is selected with [`Self::nth`].
+    pub fn new(role: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            label: label.into(),
+            occurrence: None,
+        }
+    }
+
+    /// Resolve one of several matching controls in document order.
+    pub fn nth(mut self, index: usize) -> Self {
+        self.occurrence = Some(index);
+        self
+    }
+
+    /// Look up an exposed control without retaining its node id across frames.
+    /// Disabled controls remain available for inspection.
+    pub fn resolve<'a>(&self, tree: &'a SemanticSnapshot) -> Result<&'a SemanticNode, Error> {
+        let role = SemanticRole::from_name(&self.role).ok_or_else(|| Error::UnknownRole {
+            role: self.role.clone(),
+        })?;
+        find_by_role(tree, role, &self.label, self.occurrence)
+    }
+}
+
 /// Value-only commands for a test transport. They never contain arena handles.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -63,70 +153,23 @@ pub enum Command {
     /// Prepare input without applying an action.
     Snapshot,
     /// Move the primary mouse pointer in window-logical pixels.
-    PointerMove {
-        /// Horizontal position in logical pixels.
-        x: f64,
-        /// Vertical position in logical pixels.
-        y: f64,
-    },
+    PointerMove(Point),
     /// Press the primary pointer at window-logical coordinates; release separately.
-    PointerDown {
-        /// Horizontal position in logical pixels.
-        x: f64,
-        /// Vertical position in logical pixels.
-        y: f64,
-    },
+    PointerDown(Point),
     /// Release the primary pointer, allowing intermediate pressed-state captures.
-    PointerUp {
-        /// Horizontal position in logical pixels.
-        x: f64,
-        /// Vertical position in logical pixels.
-        y: f64,
-    },
+    PointerUp(Point),
     /// Remove the pointer from the window (clears hover and pointer queries).
     PointerLeave,
     /// Activate a semantic control by name.
-    Click {
-        /// Semantic role name.
-        role: String,
-        /// Accessible label of the control.
-        label: String,
-        #[serde(default)]
-        /// Zero-based occurrence when the label is shared by several controls.
-        occurrence: Option<usize>,
-    },
+    Click(Target),
     /// Primary mouse activation at the center of a named control. Unlike
     /// [`Self::Click`], this validates that hit testing reaches that control.
-    PointerClick {
-        /// Semantic role name.
-        role: String,
-        /// Accessible label of the control.
-        label: String,
-        #[serde(default)]
-        /// Zero-based occurrence when the label is shared by several controls.
-        occurrence: Option<usize>,
-    },
+    PointerClick(Target),
     /// Secondary mouse activation at the center of a named control. Uses the
     /// actual hit-testing route, never translates into a primary semantic click.
-    SecondaryClick {
-        /// Semantic role name.
-        role: String,
-        /// Accessible label of the control.
-        label: String,
-        #[serde(default)]
-        /// Zero-based occurrence when the label is shared by several controls.
-        occurrence: Option<usize>,
-    },
+    SecondaryClick(Target),
     /// Move keyboard focus to a semantic control.
-    Focus {
-        /// Semantic role name.
-        role: String,
-        /// Accessible label of the control.
-        label: String,
-        #[serde(default)]
-        /// Zero-based occurrence when the label is shared by several controls.
-        occurrence: Option<usize>,
-    },
+    Focus(Target),
     /// Set a numeric control value.
     SetValue {
         /// Accessible label of the control.
@@ -157,24 +200,13 @@ pub enum Command {
         event: KeyEvent,
     },
 }
-fn find_target<'a>(
-    tree: &'a SemanticSnapshot,
-    role: &str,
-    label: &str,
-    occurrence: Option<usize>,
-) -> Result<&'a SemanticNode, Error> {
-    let role =
-        SemanticRole::from_name(role).ok_or_else(|| Error::UnknownRole { role: role.into() })?;
-    find_by_role(tree, role, label, occurrence)
-}
-
 fn find_by_role<'a>(
     tree: &'a SemanticSnapshot,
     role: SemanticRole,
     label: &str,
     occurrence: Option<usize>,
 ) -> Result<&'a SemanticNode, Error> {
-    match_role(tree.exposed_nodes().into_iter(), role, label, occurrence)
+    match_role(tree.exposed(), role, label, occurrence)
 }
 
 /// Resolve a role and label with an optional occurrence in document order.
@@ -184,27 +216,10 @@ pub fn match_role<'a>(
     label: &str,
     occurrence: Option<usize>,
 ) -> Result<&'a SemanticNode, Error> {
-    let mut matches =
-        nodes.filter(|node| node.role == role && node.label.as_deref() == Some(label));
-    let mut count = 0;
-    let mut first = None;
-    for node in &mut matches {
-        if occurrence == Some(count) {
-            return Ok(node);
-        }
-        first.get_or_insert(node);
-        count += 1;
-    }
-    if let Some(node) = first
-        && occurrence.is_none()
-        && count == 1
-    {
-        return Ok(node);
-    }
-    Err(Error::Target {
+    SemanticNode::match_in(nodes, role, label, occurrence).map_err(|matches| Error::Target {
         role: role.as_str().into(),
         label: label.into(),
-        matches: count,
+        matches,
     })
 }
 
@@ -221,10 +236,7 @@ pub fn target_point(
     button: PointerButton,
 ) -> Result<Point, Error> {
     let bounds = node.bounds;
-    let position = Point {
-        x: (f64::from(bounds[0]) + f64::from(bounds[2])) / 2.,
-        y: (f64::from(bounds[1]) + f64::from(bounds[3])) / 2.,
-    };
+    let position = Point::center_of(bounds);
     let valid_bounds = bounds.iter().all(|value| value.is_finite())
         && bounds[2] > bounds[0]
         && bounds[3] > bounds[1];
@@ -243,32 +255,34 @@ pub fn target_point(
     Ok(position)
 }
 
+fn activate(
+    source: &mut dyn FrameSource,
+    label: &str,
+    action: SemanticAction,
+) -> Result<(), Error> {
+    source
+        .handle_semantic_action(action)
+        .then_some(())
+        .ok_or_else(|| Error::Rejected {
+            label: label.into(),
+        })
+}
+
 fn pointer_click(
     source: &mut dyn FrameSource,
     clipboard: &mut Option<&mut TestClipboard>,
-    role: &str,
-    label: &str,
-    occurrence: Option<usize>,
+    target: &Target,
     button: PointerButton,
     modifiers: Modifiers,
 ) -> Result<(), Error> {
     let tree = input_semantics(source)?;
-    let target = find_target(&tree, role, label, occurrence)?;
+    let target = target.resolve(&tree)?;
     let position = target_point(source, target, button)?;
-    let buttons = match button {
-        PointerButton::Primary => 1,
-        PointerButton::Secondary => 2,
-        _ => 0,
-    };
-    for (phase, button, buttons) in [
-        (PointerPhase::Move, None, 0),
-        (PointerPhase::Down, Some(button), buttons),
-        (PointerPhase::Up, Some(button), 0),
-    ] {
+    for phase in [PointerPhase::Move, PointerPhase::Down, PointerPhase::Up] {
         clipboard::route_event(
             source,
             clipboard,
-            UiEvent::mouse(phase, position, button, buttons, modifiers),
+            UiEvent::mouse_button(phase, position, button, modifiers),
         );
     }
     Ok(())
@@ -308,82 +322,43 @@ fn dispatch_with_pointer_modifiers(
         })?;
     match command {
         Command::Snapshot => {}
-        Command::PointerMove { x, y }
-        | Command::PointerDown { x, y }
-        | Command::PointerUp { x, y } => {
-            if !x.is_finite() || !y.is_finite() {
+        Command::PointerMove(point) | Command::PointerDown(point) | Command::PointerUp(point) => {
+            if !point.x.is_finite() || !point.y.is_finite() {
                 return Err(Error::PointerPosition);
             }
-            let (phase, button, buttons) = match command {
-                Command::PointerMove { .. } => (
-                    PointerPhase::Move,
-                    None,
-                    u32::from(source.has_primary_pointer_capture()),
-                ),
-                Command::PointerDown { .. } => {
-                    (PointerPhase::Down, Some(PointerButton::Primary), 1)
-                }
-                _ => (PointerPhase::Up, Some(PointerButton::Primary), 0),
+            let point = *point;
+            let phase = match command {
+                Command::PointerDown(_) => PointerPhase::Down,
+                Command::PointerUp(_) => PointerPhase::Up,
+                _ => PointerPhase::Move,
             };
-            let event = UiEvent::mouse(phase, Point { x: *x, y: *y }, button, buttons, modifiers);
+            let event = if phase == PointerPhase::Move && source.has_primary_pointer_capture() {
+                UiEvent::mouse_drag(phase, point, modifiers)
+            } else {
+                UiEvent::mouse_button(phase, point, PointerButton::Primary, modifiers)
+            };
             clipboard::route_event(source, clipboard, event);
         }
         Command::PointerLeave => {
-            let event = UiEvent::mouse(
-                PointerPhase::Leave,
-                Point { x: 0., y: 0. },
-                None,
-                0,
-                modifiers,
-            );
+            let event = UiEvent::mouse(PointerPhase::Leave, Point::new(0., 0.), None, 0, modifiers);
             clipboard::route_event(source, clipboard, event);
         }
-        Command::SecondaryClick {
-            role,
-            label,
-            occurrence,
-        }
-        | Command::PointerClick {
-            role,
-            label,
-            occurrence,
-        } => {
-            let button = if matches!(command, Command::SecondaryClick { .. }) {
+        Command::SecondaryClick(target) | Command::PointerClick(target) => {
+            let button = if matches!(command, Command::SecondaryClick(_)) {
                 PointerButton::Secondary
             } else {
                 PointerButton::Primary
             };
-            pointer_click(
-                source,
-                clipboard,
-                role,
-                label,
-                *occurrence,
-                button,
-                modifiers,
-            )?;
+            pointer_click(source, clipboard, target, button, modifiers)?;
         }
-        Command::Click {
-            role,
-            label,
-            occurrence,
-        }
-        | Command::Focus {
-            role,
-            label,
-            occurrence,
-        } => {
-            let target = find_target(&*input_semantics(source)?, role, label, *occurrence)?.id;
-            let action = if matches!(command, Command::Click { .. }) {
+        Command::Click(control) | Command::Focus(control) => {
+            let target = control.resolve(&*input_semantics(source)?)?.id;
+            let action = if matches!(command, Command::Click(_)) {
                 SemanticAction::Click { target }
             } else {
                 SemanticAction::Focus { target }
             };
-            if !source.handle_semantic_action(action) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
+            activate(source, &control.label, action)?;
         }
         Command::SetValue { label, value } => {
             let tree = input_semantics(source)?;
@@ -395,25 +370,31 @@ fn dispatch_with_pointer_modifiers(
                 target = find_by_role(&tree, role, label, None);
             }
             let target = target?.id;
-            if !source.handle_semantic_action(SemanticAction::SetNumericValue {
-                target,
-                value: *value,
-            }) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
+            activate(
+                source,
+                label,
+                SemanticAction::SetNumericValue {
+                    target,
+                    value: *value,
+                },
+            )?;
         }
         Command::SetExpanded { label, expanded } => {
-            let target = find_target(&*input_semantics(source)?, "treeitem", label, None)?.id;
-            if !source.handle_semantic_action(SemanticAction::SetExpanded {
-                target,
-                expanded: *expanded,
-            }) {
-                return Err(Error::Rejected {
-                    label: label.clone(),
-                });
-            }
+            let target = find_by_role(
+                &*input_semantics(source)?,
+                SemanticRole::TreeItem,
+                label,
+                None,
+            )?
+            .id;
+            activate(
+                source,
+                label,
+                SemanticAction::SetExpanded {
+                    target,
+                    expanded: *expanded,
+                },
+            )?;
         }
         Command::Text { text } => {
             clipboard::route_event(source, clipboard, UiEvent::TextInput(text.clone()));

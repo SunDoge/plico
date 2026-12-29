@@ -1,9 +1,5 @@
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent, WindowMetrics,
-    zoom::ZoomSource,
-};
-use plico_tree::prelude::*;
+use plico_renderer::zoom::ZoomSource;
+use plico_tree::testing::prelude::*;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -17,9 +13,12 @@ struct Demo {
 impl TreeView for Demo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(20.).gap(16.).show(ui, |ui| {
-            if button("Counter").width(140.).show(ui).clicked() {
-                self.clicks.fetch_add(1, Ordering::Relaxed);
-            }
+            button("Counter")
+                .width(140.)
+                .on_click(|| {
+                    self.clicks.fetch_add(1, Ordering::Relaxed);
+                })
+                .show(ui);
             text_input("Editor", &mut self.buffer).show(ui);
         });
     }
@@ -56,18 +55,9 @@ fn viewport_semantic_bounds_and_pointer_hits_share_the_zoom_factor() {
     let point = Point::center_of(button.bounds);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         source.prepare_for_event(&mut text).unwrap();
-        assert!(
-            source
-                .handle_event(UiEvent::Pointer(PointerEvent {
-                    phase,
-                    position: point,
-                    button: Some(PointerButton::Primary),
-                    buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-                    modifiers: Modifiers::empty(),
-                    properties: Default::default()
-                }))
-                .handled
-        );
+        source
+            .handle_event(PointerButton::Primary.at(phase, point))
+            .assert_handled();
     }
     source.prepare_layout(&mut text, 900, 760).unwrap();
     assert_eq!(clicks.load(Ordering::Relaxed), 1);
@@ -105,22 +95,9 @@ fn ctrl_shortcuts_change_zoom_and_invalid_factors_are_rejected() {
     assert!(!controller.set(0.));
     assert!(!controller.set(4.));
     for (key, expected) in [("+", 1.25), ("=", 1.5), ("-", 1.25), ("0", 1.)] {
-        assert!(
-            source
-                .handle_event(UiEvent::Key(KeyEvent {
-                    phase: KeyPhase::Down,
-                    key: key.into(),
-                    key_without_modifiers: key.into(),
-                    code: String::new(),
-                    text: None,
-                    text_with_all_modifiers: None,
-                    location: KeyLocation::Standard,
-                    modifiers: Modifiers::CONTROL,
-                    repeat: false,
-                    synthetic: false
-                }))
-                .handled
-        );
+        source
+            .handle_event(UiEvent::key_down(key, Modifiers::CONTROL))
+            .assert_handled();
         assert_eq!(controller.factor(), expected);
     }
 }
@@ -132,12 +109,7 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
     source.controller().set(1.5);
     source.prepare_layout(&mut text, 900, 760).unwrap();
     let snapshot = source.semantic_snapshot().unwrap();
-    let target = snapshot
-        .nodes
-        .iter()
-        .find(|n| n.label.as_deref() == Some("Editor"))
-        .unwrap()
-        .id;
+    let target = snapshot.named("Editor").next().unwrap().id;
     assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
     source.prepare_layout(&mut text, 900, 760).unwrap();
     let mut plain = TreeSource::new(view(Arc::default()));
@@ -153,17 +125,17 @@ fn ime_anchor_and_range_geometry_scale_without_changing_editor_offsets() {
     let inner = plain.ime_state().expect("Editor must activate IME");
     let projected = source.ime_state().unwrap();
     assert_eq!(projected.cursor_area, inner.cursor_area.map(|n| n * 1.5));
-    assert_eq!(projected.selection_utf16, inner.selection_utf16);
-    assert_eq!(projected.surrounding_text, "abc");
-    assert_eq!(source.ime_text_for_range(0..3), Some("abc".into()));
+    assert_eq!(projected.input.selection_utf16, inner.input.selection_utf16);
+    assert_eq!(projected.input.surrounding_text, "abc");
+    assert_eq!(source.ime_query_text(0..3).unwrap().value, "abc");
     assert_eq!(
         source.ime_query_text(1..100).unwrap().actual_range,
         Some(1..3)
     );
     assert_eq!(
-        source.ime_bounds_for_range(0..2),
+        source.ime_query_bounds(0..2),
         plain
-            .ime_bounds_for_range(0..2)
-            .map(|rect| rect.map(|v| v * 1.5))
+            .ime_query_bounds(0..2)
+            .map(|range| range.map(|rect| rect.map(|v| v * 1.5)))
     );
 }

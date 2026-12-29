@@ -4,7 +4,6 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 
-use plico::ImageFit;
 use plico_tree::prelude::*;
 use tyle::Tyle;
 
@@ -157,7 +156,7 @@ enum Scope {
 
 #[derive(Default)]
 pub(crate) struct ContentBuilder {
-    pub memos: crate::memo::Memos,
+    pub memos: memo::Memos,
     content: Content,
     count: usize,
     scopes: Vec<Scope>,
@@ -314,160 +313,14 @@ impl UiBuilder {
             item_height,
             height,
         } = self.kind
-            && !(item_height.is_finite() && item_height > 0. && height.is_finite() && height > 0.)
+            && !(values::positive(item_height) && values::positive(height))
         {
             return Err(ScriptError::invalid(
                 "list dimensions must be finite and positive",
             ));
         }
         for property in &self.properties {
-            let valid = property.supports(&self.kind)
-                && match property {
-                    UiProperty::PinnedRect { rest, shown } => {
-                        plico::PinnedRect::new(rest.native(), shown.native()).is_some()
-                    }
-                    UiProperty::CustomTooltip { bounds, .. } => {
-                        bounds.bounds().is_finite() && bounds.width > 0. && bounds.height > 0.
-                    }
-                    UiProperty::Gap(value)
-                    | UiProperty::Padding(value)
-                    | UiProperty::Shrink(value)
-                    | UiProperty::Radius(value)
-                    | UiProperty::Border { width: value, .. }
-                    | UiProperty::PaddingX(value)
-                    | UiProperty::Grow(value)
-                    | UiProperty::Width(value)
-                    | UiProperty::Height(value) => value.is_finite() && *value >= 0.,
-                    UiProperty::LineHeight(value) | UiProperty::FontSize(value) => {
-                        value.is_finite() && *value > 0.
-                    }
-                    UiProperty::Weight(value) => (1..=1000).contains(value),
-                    UiProperty::Shadow {
-                        x,
-                        y,
-                        blur,
-                        opacity,
-                        ..
-                    } => {
-                        x.is_finite()
-                            && y.is_finite()
-                            && blur.is_finite()
-                            && *blur >= 0.
-                            && (0.0..=1.0).contains(opacity)
-                    }
-                    UiProperty::MinWidth(value)
-                    | UiProperty::MinHeight(value)
-                    | UiProperty::MaxWidth(value)
-                    | UiProperty::MaxHeight(value)
-                    | UiProperty::WidthPercent(value)
-                    | UiProperty::HeightPercent(value)
-                    | UiProperty::PaddingY(value)
-                    | UiProperty::PaddingLeft(value)
-                    | UiProperty::PaddingRight(value)
-                    | UiProperty::PaddingTop(value)
-                    | UiProperty::PaddingBottom(value)
-                    | UiProperty::Circle(value)
-                    | UiProperty::Capsule(value)
-                    | UiProperty::FlexBasis(value)
-                    | UiProperty::Scale(value)
-                    | UiProperty::Blur(value)
-                    | UiProperty::ColumnGap(value)
-                    | UiProperty::RowGap(value)
-                    | UiProperty::StickyHeader(value) => value.is_finite() && *value >= 0.,
-                    UiProperty::Size { width, height } => [width, height]
-                        .into_iter()
-                        .all(|v| v.is_finite() && *v >= 0.),
-                    UiProperty::CornerSmoothing(value) | UiProperty::Opacity(value) => {
-                        (0.0..=1.0).contains(value)
-                    }
-                    UiProperty::AspectRatio(value) => value.is_finite() && *value > 0.,
-                    UiProperty::GridColumns(v)
-                    | UiProperty::GridRows(v)
-                    | UiProperty::GridAutoRows(v)
-                    | UiProperty::GridAutoColumns(v) => {
-                        v.len() <= 1024 && v.iter().all(|t| t.native().valid())
-                    }
-                    UiProperty::GridCell {
-                        column_index,
-                        row_index,
-                    } => *column_index != 0 && *row_index != 0,
-                    UiProperty::GridCellSpan {
-                        column_index,
-                        row_index,
-                        columns,
-                        rows,
-                    } => *column_index != 0 && *row_index != 0 && *columns > 0 && *rows > 0,
-                    UiProperty::ColumnSpan(span) => *span > 0,
-                    UiProperty::LivePose {
-                        x,
-                        y,
-                        scale,
-                        motion,
-                    } => {
-                        x.is_finite()
-                            && y.is_finite()
-                            && scale.is_finite()
-                            && *scale >= 0.
-                            && motion.valid()
-                    }
-                    UiProperty::LiveOpacity { alpha, motion } => {
-                        (0.0..=1.0).contains(alpha) && motion.valid()
-                    }
-                    UiProperty::Translate { x, y } | UiProperty::Absolute { x, y } => {
-                        x.is_finite() && y.is_finite()
-                    }
-                    UiProperty::AbsoluteRight { right, top } => {
-                        right.is_finite() && top.is_finite()
-                    }
-                    UiProperty::AbsoluteBottomRight { right, bottom } => {
-                        right.is_finite() && bottom.is_finite()
-                    }
-                    UiProperty::ZoomedContent {
-                        aspect_ratio,
-                        zoom,
-                        cross_position,
-                    } => {
-                        aspect_ratio.is_finite()
-                            && *aspect_ratio > 0.
-                            && zoom.is_finite()
-                            && *zoom > 0.
-                            && (0.0..=1.0).contains(cross_position)
-                    }
-                    UiProperty::AriaHeading(level) => (1..=6).contains(level),
-                    UiProperty::OnInView { amount, margin, .. } => {
-                        (0.0..=1.0).contains(amount)
-                            && [margin.top, margin.right, margin.bottom, margin.left]
-                                .into_iter()
-                                .all(f32::is_finite)
-                    }
-                    UiProperty::PaddingEdges(edges) => edges.valid(),
-                    UiProperty::RevealRange { start, end } => {
-                        start.is_finite() && end.is_finite() && start <= end
-                    }
-                    UiProperty::RevealItem { index, extent } => {
-                        *extent > 0. && ((*index as f32 + 1.) * extent).is_finite()
-                    }
-                    UiProperty::GridTemplate {
-                        columns,
-                        rows,
-                        areas,
-                    } => properties::template(columns, rows, areas).valid(),
-                    UiProperty::FocusRingOffset(value)
-                    | UiProperty::Margin(value)
-                    | UiProperty::MarginX(value)
-                    | UiProperty::MarginY(value)
-                    | UiProperty::MarginTop(value)
-                    | UiProperty::MarginBottom(value)
-                    | UiProperty::MarginLeft(value)
-                    | UiProperty::MarginRight(value)
-                    | UiProperty::ScrollTo(value)
-                    | UiProperty::ScrollBy(value) => value.is_finite(),
-                    UiProperty::AnimateStyle(motion) | UiProperty::AnimateLayout(motion) => {
-                        motion.valid()
-                    }
-                    _ => true,
-                };
-            if !valid {
+            if !property.valid_for(&self.kind) {
                 return Err(ScriptError::invalid("invalid widget style property"));
             }
         }
@@ -489,6 +342,7 @@ impl Content {
         self.show_children(ui, &self.tree, &self.tree.roots, native, actions);
     }
 
+    #[rustfmt::skip]
     fn show_children(
         &self,
         ui: &mut Ui<'_>,
@@ -526,12 +380,8 @@ impl Content {
             match &declaration.kind {
                 UiKind::Input { .. } => unreachable!("inputs use native registration"),
                 UiKind::Column | UiKind::Row => {
-                    let layout = if matches!(declaration.kind, UiKind::Column) {
-                        column()
-                    } else {
-                        row()
-                    }
-                    .key(node.key);
+                    let layout = if matches!(declaration.kind, UiKind::Column) { column() } else { row() }
+                        .key(node.key);
                     let layout = UiProperty::apply_layout(properties, layout);
                     let layout = effects::live(ui, node.key, properties, layout);
                     let (id, result) = layout.show_id(ui, |ui| {
@@ -546,36 +396,19 @@ impl Content {
                     height,
                 } => {
                     ui.__with_component_site(node.key, |ui| {
-                        each(&node.children)
-                            .key(|&index| tree.nodes[index].key)
-                            .item_height(*item_height)
-                            .height(*height)
-                            .show(ui, |ui, index| {
-                                self.show_children(
-                                    ui,
-                                    tree,
-                                    std::slice::from_ref(index),
-                                    native,
-                                    actions,
-                                );
-                            });
+                        each(&node.children).key(|&index| tree.nodes[index].key).item_height(*item_height)
+                            .height(*height).show(ui, |ui, index| {
+                            self.show_children(ui, tree, std::slice::from_ref(index), native, actions);
+                        });
                     });
                 }
                 UiKind::Scroll => {
                     let scroll = UiProperty::apply_scroll(properties, scroll().key(node.key));
-                    let response =
-                        scroll.show_with_viewport_response(ui, |ui, offset, max, back| {
-                            self.show_children(ui, tree, &node.children, native, actions);
-                            (offset, max, back)
-                        });
-                    effects::scroll(
-                        ui,
-                        node.key,
-                        properties,
-                        response.inner,
-                        response.response.clicked(),
-                        actions,
-                    );
+                    let response = scroll.show_with_viewport(ui, |ui, port| {
+                        self.show_children(ui, tree, &node.children, native, actions);
+                        port
+                    });
+                    effects::scroll(ui, node.key, properties, response.inner, response.clicked(), actions);
                 }
                 UiKind::Grid => {
                     UiProperty::apply_grid(properties, grid().key(node.key)).show(ui, |ui| {
@@ -606,9 +439,7 @@ impl Content {
                     } else {
                         switch(label, &mut value)
                     };
-                    UiProperty::apply_toggle(properties, toggle)
-                        .key(node.key)
-                        .show(ui);
+                    UiProperty::apply_toggle(properties, toggle).key(node.key).show(ui);
                     if value != *checked {
                         actions.push(event.clone());
                     }
@@ -617,10 +448,7 @@ impl Content {
                     let mut paragraph =
                         UiProperty::apply_text(properties, text(content).key(node.key));
                     if let Some(rich) = decorations {
-                        paragraph = paragraph
-                            .spans(&rich.spans)
-                            .highlights(&rich.highlights)
-                            .inline_links(&rich.links);
+                        paragraph = paragraph.spans(&rich.spans).highlights(&rich.highlights).inline_links(&rich.links);
                     }
                     let (id, link) = paragraph.show_with_links(ui);
                     if let Some(plico::InlineLinkActivation::Destination(action)) = link {
@@ -632,11 +460,7 @@ impl Content {
                     label,
                     action: event,
                 } => {
-                    let base = if container {
-                        button_base(label)
-                    } else {
-                        button(label)
-                    };
+                    let base = if container { button_base(label) } else { button(label) };
                     let control = UiProperty::apply_button(properties, base.key(node.key));
                     let (id, response) = if container {
                         let (id, inner) = control.show_children_id(ui, |ui| {

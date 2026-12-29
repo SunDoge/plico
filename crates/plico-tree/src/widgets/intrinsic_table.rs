@@ -1,13 +1,8 @@
 //! Authored tables with shared intrinsic column widths and real semantic rows.
 
-use std::hash::Hash;
+use crate::widget::prelude::*;
 
-use plico_renderer::{Scene, SemanticNode, SemanticRole};
-
-use crate::{
-    AccessCx, BoxConstraints, Color, DirtyFlags, Edges, Key, LayoutCx, NodeId, PaintCx, Point,
-    Size, Ui, Widget, WidgetSpec, impl_box_style_methods, style::BoxStyle,
-};
+use crate::Point;
 
 use super::{FlexWidget, column};
 
@@ -121,11 +116,7 @@ impl IntrinsicTableCells<'_, '_> {
             row: self.row,
             column: self.column,
             header: self.header,
-            style: BoxStyle {
-                padding,
-                background: Some(background),
-                ..BoxStyle::default()
-            },
+            style: BoxStyle::default().padding(padding).background(background),
         };
         self.column += 1;
         self.ui.container(spec, children);
@@ -163,22 +154,14 @@ impl WidgetSpec for IntrinsicTable {
         if widget.columns != self.columns || widget.cap != self.max_column_width {
             widget.widths.clear();
         }
-        let changed = widget.style != self.style
-            || widget.columns != self.columns
+        let dirty = widget.style.update(self.style);
+        let changed = widget.columns != self.columns
             || widget.cap != self.max_column_width
             || widget.retain_widths != self.retain_widths;
-        widget.style = self.style;
         widget.columns = self.columns;
         widget.cap = self.max_column_width;
         widget.retain_widths = self.retain_widths;
-        (
-            if changed {
-                DirtyFlags::ALL
-            } else {
-                DirtyFlags::empty()
-            },
-            (),
-        )
+        (if changed { DirtyFlags::ALL } else { dirty }, ())
     }
 }
 
@@ -248,11 +231,7 @@ impl Widget for TableWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
-        let shape = plico_renderer::corner_shape::corner_shape(
-            cx.rect(),
-            plico_renderer::style::CornerRadii::uniform(self.style.radius),
-            self.style.corner_smoothing,
-        );
+        let shape = self.style.contour(cx.rect()).shape();
         scene.push_clip(&shape);
         cx.paint_children(scene);
         scene.pop_layer();
@@ -277,20 +256,10 @@ impl WidgetSpec for TableRow {
         Some(self.key)
     }
 
-    crate::widget::mount_self!();
-
-    fn update(self, widget: &mut Self) -> (DirtyFlags, ()) {
-        let changed = widget.index != self.index;
-        widget.index = self.index;
-        (
-            if changed {
-                DirtyFlags::ACCESS
-            } else {
-                DirtyFlags::empty()
-            },
-            (),
-        )
-    }
+    retain_fields!(Self {
+        SYNC => key;
+        ACCESS => index;
+    });
 }
 
 impl Widget for TableRow {
@@ -299,14 +268,10 @@ impl Widget for TableRow {
         constraints.min
     }
 
-    crate::widget::impl_paint_children!();
-
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Row;
         node.states.row_index = Some(self.index);
     }
-
-    crate::impl_widget_any!();
 }
 
 struct CellSpec<'a> {
@@ -360,13 +325,7 @@ impl WidgetSpec for CellSpec<'_> {
 }
 
 impl Widget for TableCell {
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.flex.layout(cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        self.flex.paint(cx, scene);
-    }
+    crate::widget::delegate_widget!(flex: layout, paint);
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = if self.header {
@@ -378,6 +337,4 @@ impl Widget for TableCell {
         node.states.row_index = Some(self.row);
         node.states.column_index = Some(self.column);
     }
-
-    crate::impl_widget_any!();
 }

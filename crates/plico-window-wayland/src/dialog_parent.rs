@@ -1,6 +1,6 @@
 //! Export xdg toplevels on the same Wayland queue used to dispatch the window.
 use super::*;
-use wayland_client::{Dispatch, QueueHandle, globals::GlobalList};
+use wayland_client::{QueueHandle, globals::GlobalList};
 use wayland_protocols::xdg::foreign::{
     zv1::client::{
         zxdg_exported_v1::{self, ZxdgExportedV1},
@@ -74,32 +74,22 @@ impl Drop for Export {
 
 wayland_client::delegate_noop!(State: ignore ZxdgExporterV2);
 wayland_client::delegate_noop!(State: ignore ZxdgExporterV1);
-impl Dispatch<ZxdgExportedV1, plico_window::DialogParent> for State {
-    fn event(
-        _: &mut Self,
-        _: &ZxdgExportedV1,
-        event: zxdg_exported_v1::Event,
-        parent: &plico_window::DialogParent,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+wayland_event!(
+    ZxdgExportedV1,
+    plico_window::DialogParent,
+    |_, _, event, parent, _| {
         if let zxdg_exported_v1::Event::Handle { handle } = event {
             parent.resolve((!handle.is_empty()).then_some(handle));
         }
     }
-}
+);
 
-impl Dispatch<ZxdgExportedV2, plico_window::DialogParent> for State {
-    fn event(
-        _: &mut Self,
-        _: &ZxdgExportedV2,
-        event: zxdg_exported_v2::Event,
-        parent: &plico_window::DialogParent,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+wayland_event!(
+    ZxdgExportedV2,
+    plico_window::DialogParent,
+    |_, _, event, parent, _| {
         if let zxdg_exported_v2::Event::Handle { handle } = event {
             parent.resolve((!handle.is_empty()).then_some(handle));
         }
     }
-}
+);

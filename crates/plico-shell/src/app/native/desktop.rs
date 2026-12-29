@@ -16,9 +16,9 @@ pub(in crate::app) struct Desktop {
     semantics: bool,
     relaunch: bool,
     #[cfg(not(target_os = "macos"))]
-    pub(super) popup: Option<super::menu::Popup>,
+    pub(super) popup: Option<menu::Popup>,
     #[cfg(all(target_os = "linux", feature = "dialogs"))]
-    pub(super) dialogs: HashMap<Key, super::dialog::Active>,
+    pub(super) dialogs: HashMap<Key, dialog::Active>,
     hud: Option<(Key, Key)>,
 }
 fn failure(error: snafu::Whatever) -> crate::Error {
@@ -29,7 +29,7 @@ fn failure(error: snafu::Whatever) -> crate::Error {
 #[cfg(target_os = "linux")]
 fn connect() -> Result<Box<dyn plico_window::Driver>, snafu::Whatever> {
     #[cfg(feature = "wayland")]
-    if super::wayland_session() {
+    if wayland_session() {
         return Ok(Box::new(plico_window_wayland::WaylandLoop::connect()?));
     }
     #[cfg(feature = "x11")]
@@ -76,7 +76,7 @@ pub(in crate::app) fn run(
         let key = d.reserve();
         let options = HudSource::window_options();
         #[cfg(target_os = "linux")]
-        let options = if super::wayland_session() {
+        let options = if wayland_session() {
             options
                 .decorations(false)
                 .input_mode(plico_renderer::WindowInputMode::Passthrough)
@@ -492,10 +492,10 @@ impl Desktop {
                         key,
                         request.id,
                         request.payload.op(),
-                        crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::Unsupported,
-                            message: format!("Unhandled native effect {:?}", request.payload.op()),
-                        },
+                        crate::EffectErrorCode::Unsupported.with_message(format!(
+                            "Unhandled native effect {:?}",
+                            request.payload.op()
+                        )),
                     );
                 }
             }
@@ -546,10 +546,7 @@ impl Desktop {
     }
     fn create(&mut self, options: WindowOptions) -> crate::EffectResult {
         let Some(factory) = self.factory.clone() else {
-            return crate::EffectResult::Error {
-                code: crate::EffectErrorCode::Unsupported,
-                message: "No window source factory".into(),
-            };
+            return crate::EffectErrorCode::Unsupported.with_message("No window source factory");
         };
         let key = self.reserve();
         match factory(key, &options)
@@ -558,10 +555,7 @@ impl Desktop {
             Ok(()) => crate::EffectResult::Window(key),
             Err(message) => {
                 self.release(key);
-                crate::EffectResult::Error {
-                    code: crate::EffectErrorCode::PlatformFailure,
-                    message,
-                }
+                crate::EffectErrorCode::PlatformFailure.with_message(message)
             }
         }
     }

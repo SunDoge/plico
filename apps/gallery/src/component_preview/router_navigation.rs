@@ -21,9 +21,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 });
             });
         });
-        if router.history.current() != previous {
-            ui.request_rebuild();
-        }
+        ui.request_rebuild_if(router.history.current() != previous);
     });
 }
 

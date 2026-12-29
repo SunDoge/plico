@@ -35,9 +35,7 @@ impl Stretch {
         let size = (2 * delta + 2 * hop + 1).max(256);
         let floats = (size + 2 * hop) * ch + 2 * delta + 3 * hop + 1;
         if floats > 64 * 1024 * 1024 / size_of::<f32>() {
-            return Err(Error::Invalid {
-                reason: "time stretch buffers exceed 64 MiB",
-            });
+            return Err(Error::invalid("time stretch buffers exceed 64 MiB"));
         }
         let window = (0..hop)
             .map(|j| {

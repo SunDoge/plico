@@ -1,18 +1,17 @@
 //! D: theme; 1/2/3/4: 100/125/150/200% UI scale; wheel: scroll;
 //! Space: animate scrolling; C: toggle continuous versus pixel-snapped text.
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 mod support {
     pub mod text_page;
 }
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 use plico_wgpu::SurfaceHost;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[path = "surface-lifecycle/x11.rs"]
 pub mod x11;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 mod app {
-    use super::support::text_page::Page;
-    use super::{SurfaceHost, x11::Drawable};
+    use super::{SurfaceHost, support::text_page::Page, x11::Drawable};
     use plico_wgpu::Renderer;
     use std::{sync::Arc, time::Instant};
     use x11rb::{
@@ -226,11 +225,11 @@ mod app {
         Ok(())
     }
 }
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     app::run()
 }
-#[cfg(not(all(target_os = "linux", feature = "system-text")))]
+#[cfg(not(linux_text))]
 fn main() {
     eprintln!("The system-text window currently requires Linux and system-text.");
 }

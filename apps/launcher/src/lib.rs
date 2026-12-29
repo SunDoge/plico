@@ -3,7 +3,7 @@
 pub mod icons;
 use plico::{InputEdit, SvgAsset};
 use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, WindowCommand};
-use plico_tree::{fmt, prelude::*};
+use plico_tree::prelude::*;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Category {
@@ -30,96 +30,33 @@ struct Entry {
     action: Action,
 }
 
-static ENTRIES: &[Entry] = &[
-    Entry {
-        id: "code",
-        title: "Visual Studio Code",
-        detail: "代码与项目",
-        keywords: "vscode editor code 编辑器 代码",
-        icon: &icons::CODE,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "terminal",
-        title: "Terminal",
-        detail: "终端",
-        keywords: "terminal shell console 终端",
-        icon: &icons::TERMINAL,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "files",
-        title: "Files",
-        detail: "文件与目录",
-        keywords: "files folder 文件 目录",
-        icon: &icons::FOLDER,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "browser",
-        title: "Browser",
-        detail: "浏览器",
-        keywords: "browser web internet 浏览器",
-        icon: &icons::GLOBE,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "notes",
-        title: "Notes",
-        detail: "笔记",
-        keywords: "notes writing 笔记",
-        icon: &icons::NOTEBOOK,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "calculator",
-        title: "Calculator",
-        detail: "计算器",
-        keywords: "calculator math 计算器",
-        icon: &icons::CALCULATOR,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "calendar",
-        title: "Calendar",
-        detail: "日历",
-        keywords: "calendar schedule 日历",
-        icon: &icons::CALENDAR,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "settings",
-        title: "Settings",
-        detail: "系统设置",
-        keywords: "settings preferences 设置",
-        icon: &icons::SETTINGS,
-        action: Action::Preview,
-    },
-    Entry {
-        id: "theme",
-        title: "切换明暗主题",
-        detail: "外观",
-        keywords: "theme dark light 主题",
-        icon: &icons::SUN_MOON,
-        action: Action::Theme,
-    },
-    Entry {
-        id: "clear",
-        title: "清除搜索",
-        detail: "回到全部结果",
-        keywords: "clear reset 清除 搜索",
-        icon: &icons::ROTATE_CCW,
-        action: Action::Clear,
-    },
-    Entry {
-        id: "close",
-        title: "关闭启动器",
-        detail: "Escape",
-        keywords: "close quit exit 退出 关闭",
-        icon: &icons::X,
-        action: Action::Close,
-    },
-];
+// One stable id doubles as the first search term for each entry.
+macro_rules! catalog {
+    ($($id:ident => ($action:ident, $icon:ident, $title:literal, $detail:literal, $aliases:literal)),+ $(,)?) => {
+        &[$(Entry {
+            id: stringify!($id),
+            title: $title,
+            detail: $detail,
+            keywords: concat!(stringify!($id), " ", $aliases),
+            icon: &icons::$icon,
+            action: Action::$action,
+        }),+]
+    };
+}
+
+static ENTRIES: &[Entry] = catalog! {
+    code => (Preview, CODE, "Visual Studio Code", "代码与项目", "vscode editor 编辑器"),
+    terminal => (Preview, TERMINAL, "Terminal", "终端", "shell console"),
+    files => (Preview, FOLDER, "Files", "文件与目录", "folder"),
+    browser => (Preview, GLOBE, "Browser", "浏览器", "web internet"),
+    notes => (Preview, NOTEBOOK, "Notes", "笔记", "writing"),
+    calculator => (Preview, CALCULATOR, "Calculator", "计算器", "math"),
+    calendar => (Preview, CALENDAR, "Calendar", "日历", "schedule"),
+    settings => (Preview, SETTINGS, "Settings", "系统设置", "preferences"),
+    theme => (Theme, SUN_MOON, "切换明暗主题", "外观", "dark light"),
+    clear => (Clear, ROTATE_CCW, "清除搜索", "回到全部结果", "reset"),
+    close => (Close, X, "关闭启动器", "Escape", "quit exit 退出"),
+};
 
 #[derive(Default)]
 struct LauncherModel {
@@ -161,8 +98,9 @@ impl LauncherModel {
             {
                 continue;
             }
+            let title = entry.title.to_lowercase();
             let matches = normalized.split_whitespace().all(|token| {
-                entry.title.to_lowercase().contains(token)
+                title.contains(token)
                     || entry.keywords.contains(token)
                     || entry.detail.contains(token)
             });
@@ -259,24 +197,13 @@ impl Launcher {
             .map(|i| ENTRIES[*i].id)
     }
 
-    pub fn result_count(&self) -> usize {
-        self.model.matches.len()
-    }
-
-    pub fn feedback(&self) -> String {
-        self.model.feedback.clone()
-    }
-
-    pub fn dark(&self) -> bool {
-        self.model.dark
-    }
-
-    pub fn query_is_empty(&self) -> bool {
-        self.model.query.is_empty()
-    }
-
-    pub fn query_is_composing(&self) -> bool {
-        self.model.composing
+    plico::field_getters! {
+        (&self);
+        result_count: usize => self.model.matches.len(),
+        feedback: String => self.model.feedback.clone(),
+        dark: bool => self.model.dark,
+        query_is_empty: bool => self.model.query.is_empty(),
+        query_is_composing: bool => self.model.composing,
     }
 
     pub fn clear_query(&mut self) {
@@ -316,33 +243,32 @@ impl Launcher {
 #[component]
 fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     column().size_full().background(Color::Surface).show(ui, |ui| {
-        component_view(|ui| search(ui, model)).show(ui);
+        search(ui, model);
         divider().show(ui);
-        component_view(|ui| filters(ui, model)).show(ui);
-        component_view(|ui| results(ui, model)).show(ui);
+        filters(ui, model);
+        results(ui, model);
         spacer().show(ui);
         divider().show(ui);
-        row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
+        control_row(8.).size(FULL, 30.).padding_x(22.).child(
             text(if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback }).font_size(11.)
-                .color(Color::Muted).show(ui);
+                .color(Color::Muted),
+        ).show(ui);
+        control_row(8.).size(FULL, 40.).padding_x(22.).background(Color::Panel).show(ui, |ui| {
+            icon(&icons::COMMAND).square(14.).color(Color::Muted).show(ui);
+            text("Plico").font_size(12.).weight(650).show(ui);
+            spacer().show(ui);
+            text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
         });
-        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center)
-            .background(Color::Panel).show(ui, |ui| {
-                icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
-                text("Plico").font_size(12.).weight(650).show(ui);
-                spacer().show(ui);
-                text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
-            });
     });
 }
 
 #[rustfmt::skip]
 fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
-    row().width_full().height(74.).padding_x(22.).gap(16.).align(Align::Center).show(ui, |ui| {
-        icon(&icons::SEARCH).size(22., 22.).color(Color::Muted).show(ui);
+    control_row(16.).size(FULL, 74.).padding_x(22.).show(ui, |ui| {
+        icon(&icons::SEARCH).square(22.).color(Color::Muted).show(ui);
         let response = text_input("搜索应用与命令", &mut model.query).placeholder("搜索应用与命令…").autofocus(true)
-            .request_focus(model.focus_search).navigation(true).width(0.).grow(1.).height(48.).font_size(20.)
-            .borderless().padding_zero().background(Color::Surface).show(ui);
+            .request_focus(model.focus_search).navigation(true).flex_width().height(48.).font_size(20.).borderless()
+            .padding(0.).background(Color::Surface).show(ui);
         model.focus_search = false;
         model.composing = response.composing();
         if response.changed() {
@@ -356,26 +282,24 @@ fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         {
             model.activate(index);
         }
-        if button("").icon(&icons::X).aria_label("关闭").ghost().padding(8.).radius(6.).show(ui).clicked() {
+        button("").icon(&icons::X).aria_label("关闭").ghost().padding(8.).radius(6.).on_click(|| {
             model.effects.push(EffectPayload::window(WindowCommand::Close));
-        }
+        }).show(ui);
     });
 }
 
 #[rustfmt::skip]
 fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
-    row().width_full().padding_x(16.).height(42.).gap(6.).align(Align::Center).show(ui, |ui| {
+    control_row(6.).width_full().padding_x(16.).height(42.).show(ui, |ui| {
         for (category, label) in [
             (Category::All, "全部"),
             (Category::Applications, "应用"),
             (Category::Commands, "命令"),
         ] {
             let active = model.category == category;
-            if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
-                .background(if active { Color::Control } else { Color::Surface })
-                .hover_background(Color::Control).show_children(ui, |ui| {
-                    text(label).font_size(12.).weight(600).show(ui);
-                }).clicked()
+            if button_base(label).key(label).selected(active).padding([5., 12.]).radius(6.)
+                .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
+                .child(text(label).font_size(12.).weight(600)).show(ui).clicked()
             {
                 model.category = category;
                 model.refresh();
@@ -390,8 +314,8 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 #[rustfmt::skip]
 fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     if model.matches.is_empty() {
-        column().width_full().height(336.).justify(Justify::Center).align(Align::Center).gap(12.).show(ui, |ui| {
-            icon(&icons::SEARCH).size(28., 28.).color(Color::Muted).show(ui);
+        column().size(FULL, 336.).center().gap(12.).show(ui, |ui| {
+            icon(&icons::SEARCH).square(28.).color(Color::Muted).show(ui);
             text("没有找到匹配项").font_size(16.).weight(600).show(ui);
             text("试试应用名称，或按 Escape 清除搜索").font_size(12.).color(Color::Muted).show(ui);
         });
@@ -401,27 +325,25 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     let selected = model.selected;
     let reveal = model.reveal.take();
     let mut activate = None;
-    scroll().width_full().height(336.).gap(2.).reveal_item(reveal, 56.).show(ui, |ui| {
+    scroll().size(FULL, 336.).gap(2.).reveal_item(reveal, 56.).show(ui, |ui| {
         for (i, &entry_idx) in matches.iter().enumerate() {
             let entry = &ENTRIES[entry_idx];
             let is_selected = selected == Some(i);
             column().key(entry.id).width_full().padding_x(10.).show(ui, |ui| {
-                if button_base(entry.title).width_full().height(54.).padding_x(14.).gap(14.).radius(8.)
+                if button_base(entry.title).size(FULL, 54.).padding_x(14.).gap(14.).radius(8.)
                     .align(Align::Center).selected(is_selected)
                     .background(if is_selected { Color::Selection } else { Color::Surface })
                     .hover_background(Color::Control).show_children(ui, |ui| {
-                        column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
-                            .background(Color::Panel).show(ui, |ui| {
-                                icon(entry.icon).size(19., 19.).show(ui);
-                            });
-                        column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
+                        column().square(32.).radius(8.).center().background(Color::Panel)
+                            .child(icon(entry.icon).square(19.)).show(ui);
+                        column().flex_width().gap(3.).show(ui, |ui| {
                             text(entry.title).font_size(14.).weight(600).ellipsis(true).show(ui);
                             text(entry.detail).font_size(11.).color(Color::Muted).ellipsis(true).show(ui);
                         });
                         text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
                             .color(Color::Muted).show(ui);
                         if is_selected {
-                            icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
+                            icon(&icons::CORNER_DOWN_LEFT).square(15.).color(Color::Muted).show(ui);
                         }
                     }).clicked()
                 {
@@ -436,11 +358,7 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 }
 
 impl TreeView for Launcher {
-    fn on_unhandled_key(
-        &mut self,
-        key: &plico_desktop::KeyEvent,
-        _now: std::time::Duration,
-    ) -> bool {
+    fn on_unhandled_key(&mut self, key: &plico_desktop::KeyEvent, _now: Duration) -> bool {
         if key.key == "Escape" && key.modifiers.is_empty() && !key.repeat {
             self.model.navigate(InputNavigation::Cancel);
             self.model.focus_search = true;
@@ -473,6 +391,6 @@ impl TreeView for Launcher {
 
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        component_view(|ui| application(ui, &mut self.model)).show(ui);
+        application(ui, &mut self.model);
     }
 }

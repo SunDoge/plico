@@ -53,6 +53,7 @@ struct Destination {
     offset: f32,
 }
 
+#[derive(Default)]
 pub(super) struct SnapState {
     pub(super) mode: Snap,
     areas: Vec<Area>,
@@ -63,15 +64,15 @@ pub(super) struct SnapState {
 }
 
 impl SnapState {
-    pub(super) fn new(mode: Snap, virtual_rows: Option<VirtualRows>) -> Self {
-        Self {
-            mode,
-            areas: Vec::new(),
-            anchor: None,
-            row_key: None,
-            virtual_rows,
-            fresh: true,
-        }
+    pub(super) fn for_mode(mode: Snap, virtual_rows: Option<VirtualRows>) -> Option<Box<Self>> {
+        (mode != Snap::None).then(|| {
+            Box::new(Self {
+                mode,
+                virtual_rows,
+                fresh: true,
+                ..Self::default()
+            })
+        })
     }
 
     pub(super) fn clear_areas(&mut self) {
@@ -258,8 +259,7 @@ impl SnapState {
             {
                 Some(range)
             }
-            Some(Anchor::End) => None,
-            None => None,
+            Some(Anchor::End) | None => None,
         };
         if previous.is_some() {
             return previous;

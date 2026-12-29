@@ -3,14 +3,9 @@
 
 use std::rc::Rc;
 
+use crate::widget::prelude::*;
 use plico::ViewInput;
 use plico::drawing::{Drawing, Rect};
-use plico_renderer::{PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
-
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
-    Widget, WidgetSpec,
-};
 
 type InputHandler = Rc<dyn Fn(ViewInput) -> bool>;
 type DrawHandler = Rc<dyn Fn(&mut Drawing, Rect)>;
@@ -25,21 +20,13 @@ pub fn game_surface(
     on_input: impl Fn(ViewInput) -> bool + 'static,
     draw: impl Fn(&mut Drawing, Rect) + 'static,
 ) {
-    ui.widget(GameSurfaceSpec {
+    ui.widget(GameSurfaceWidget {
         label: label.to_owned(),
         width,
         height,
         on_input: Rc::new(on_input),
         draw: Rc::new(draw),
     });
-}
-
-struct GameSurfaceSpec {
-    label: String,
-    width: f32,
-    height: f32,
-    on_input: InputHandler,
-    draw: DrawHandler,
 }
 
 struct GameSurfaceWidget {
@@ -50,26 +37,12 @@ struct GameSurfaceWidget {
     draw: DrawHandler,
 }
 
-impl WidgetSpec for GameSurfaceSpec {
-    type Widget = GameSurfaceWidget;
-    type Response = ();
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            GameSurfaceWidget {
-                label: self.label,
-                width: self.width,
-                height: self.height,
-                on_input: self.on_input,
-                draw: self.draw,
-            },
-            (),
-        )
-    }
+impl WidgetSpec for GameSurfaceWidget {
+    crate::widget::mount_self!();
 
     fn update(self, w: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::PAINT;
-        dirty.update(&mut w.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(w, self, ACCESS => label);
         if (w.width - self.width).abs() > f32::EPSILON
             || (w.height - self.height).abs() > f32::EPSILON
         {
@@ -111,11 +84,7 @@ impl Widget for GameSurfaceWidget {
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Key(ev) => {
-                if (self.on_input)(ViewInput::Key(ev.clone())) {
-                    EventResult::REBUILD
-                } else {
-                    EventResult::IGNORED
-                }
+                EventResult::REBUILD.only_if((self.on_input)(ViewInput::Key(ev.clone())))
             }
             UiEvent::Pointer(ev) => {
                 let rect = cx.rect();
@@ -147,18 +116,13 @@ impl Widget for GameSurfaceWidget {
                     PointerPhase::Cancel => (self.on_input)(ViewInput::PointerCancel),
                     _ => false,
                 };
-                if handled {
-                    EventResult::REBUILD
-                } else {
-                    EventResult::IGNORED
-                }
+                EventResult::REBUILD.only_if(handled)
             }
             _ => EventResult::IGNORED,
         }
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Group, &self.label);
     }
 }

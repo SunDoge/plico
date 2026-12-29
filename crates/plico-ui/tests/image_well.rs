@@ -1,6 +1,5 @@
-use plico::{DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDrop};
-use plico_renderer::{Scene, TextContext, UiEvent, testing::draw_frame};
-use plico_tree::prelude::*;
+use plico::{DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDrop};
+use plico_tree::testing::prelude::*;
 
 #[derive(Default)]
 struct Picture {
@@ -9,10 +8,9 @@ struct Picture {
 }
 
 impl TreeView for Picture {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui) {
-        let response = plico_ui::image_well("Avatar")
-            .disabled(self.disabled)
-            .show(ui, |_| {});
+        let response = plico_ui::image_well("Avatar").disabled(self.disabled).show(ui, |_| {});
         self.received.extend(response.dropped);
     }
 }
@@ -26,12 +24,7 @@ fn picture_negotiates_only_images_and_files_and_consumes_a_drop_once() {
         });
         let mut text = TextContext::new();
         draw_frame(&mut source, &mut Scene::new(), &mut text, (160, 160), 1.);
-        let mut offer = NativeDragOffer {
-            id: 1,
-            position: Some([20., 20.]),
-            formats: vec![DropFormat::Text],
-            proposed_action: Some(DropAction::Copy),
-        };
+        let mut offer = NativeDragOffer::copy(1, [20., 20.], [DropFormat::Text]);
         assert!(
             source
                 .dispatch(
@@ -56,10 +49,7 @@ fn picture_negotiates_only_images_and_files_and_consumes_a_drop_once() {
             request.native_drop.unwrap().formats,
             [DropFormat::Png, DropFormat::UriList]
         );
-        let payload = NativeDrop {
-            data: vec![DropData::Png(vec![1, 2, 3].into())],
-            action: Some(DropAction::Copy),
-        };
+        let payload = NativeDrop::copy([DropData::Png(vec![1, 2, 3].into())]);
         for _ in 0..2 {
             source.dispatch(
                 &mut text,

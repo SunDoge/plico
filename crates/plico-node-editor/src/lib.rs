@@ -59,22 +59,13 @@ pub struct Edge {
 }
 
 /// Serializable node graph with internal stable-ID allocation.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    #[initial(1)]
     next_id: u64,
-}
-
-impl Default for Graph {
-    fn default() -> Self {
-        Self {
-            nodes: Vec::new(),
-            edges: Vec::new(),
-            next_id: 1,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Snafu, PartialEq, Eq)]
@@ -137,18 +128,7 @@ impl Graph {
         label: impl Into<String>,
         kind: impl Into<String>,
     ) -> Result<PortId, GraphError> {
-        let id = PortId(self.id());
-        let target = self
-            .nodes
-            .iter_mut()
-            .find(|candidate| candidate.id == node)
-            .ok_or(GraphError::MissingNode { id: node })?;
-        target.inputs.push(Port {
-            id,
-            label: label.into(),
-            kind: kind.into(),
-        });
-        Ok(id)
+        self.add_port(node, label, kind, |n| &mut n.inputs)
     }
 
     /// Add an output to an existing node.
@@ -158,13 +138,21 @@ impl Graph {
         label: impl Into<String>,
         kind: impl Into<String>,
     ) -> Result<PortId, GraphError> {
+        self.add_port(node, label, kind, |n| &mut n.outputs)
+    }
+
+    fn add_port(
+        &mut self,
+        node: NodeId,
+        label: impl Into<String>,
+        kind: impl Into<String>,
+        ports: fn(&mut Node) -> &mut Vec<Port>,
+    ) -> Result<PortId, GraphError> {
         let id = PortId(self.id());
         let target = self
-            .nodes
-            .iter_mut()
-            .find(|candidate| candidate.id == node)
+            .node_mut(node)
             .ok_or(GraphError::MissingNode { id: node })?;
-        target.outputs.push(Port {
+        ports(target).push(Port {
             id,
             label: label.into(),
             kind: kind.into(),
@@ -175,9 +163,7 @@ impl Graph {
     /// Connect an output to an input after validating identity and kind.
     pub fn connect(&mut self, from: Endpoint, to: Endpoint) -> Result<EdgeId, GraphError> {
         let from_node = self
-            .nodes
-            .iter()
-            .find(|node| node.id == from.node)
+            .node(from.node)
             .ok_or(GraphError::MissingNode { id: from.node })?;
         let output = from_node
             .outputs
@@ -188,9 +174,7 @@ impl Graph {
                 port: from.port,
             })?;
         let to_node = self
-            .nodes
-            .iter()
-            .find(|node| node.id == to.node)
+            .node(to.node)
             .ok_or(GraphError::MissingNode { id: to.node })?;
         let input = to_node
             .inputs
@@ -245,24 +229,15 @@ impl Graph {
 
 /// Serializable view and selection state. Pointer anchors are intentionally
 /// absent and remain transient component state.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, plico::Defaults)]
 #[serde(default)]
 pub struct EditorState {
+    #[initial([28., 28.])]
     pub pan: [f32; 2],
+    #[initial(1.)]
     pub zoom: f32,
     pub selected: BTreeSet<NodeId>,
     pub connecting: Option<Endpoint>,
-}
-
-impl Default for EditorState {
-    fn default() -> Self {
-        Self {
-            pan: [28., 28.],
-            zoom: 1.,
-            selected: BTreeSet::new(),
-            connecting: None,
-        }
-    }
 }
 
 impl EditorState {
@@ -273,8 +248,9 @@ impl EditorState {
     }
 
     pub fn reset_view(&mut self) {
-        self.pan = [28., 28.];
-        self.zoom = 1.;
+        let defaults = Self::default();
+        self.pan = defaults.pan;
+        self.zoom = defaults.zoom;
     }
 }
 

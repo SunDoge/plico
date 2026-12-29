@@ -22,8 +22,8 @@ pub enum AttachmentPoint {
 
 impl AttachmentPoint {
     /// Resolve the point as fractions of the box from its physical top-left.
-    pub fn fractions(self, direction: crate::Direction) -> [f32; 2] {
-        let (start, end) = if direction == crate::Direction::Rtl {
+    pub fn fractions(self, direction: Direction) -> [f32; 2] {
+        let (start, end) = if direction == Direction::Rtl {
             (1., 0.)
         } else {
             (0., 1.)
@@ -62,6 +62,8 @@ pub enum Length {
     Percent(f32),
 }
 pub const AUTO: Length = Length::Auto;
+/// The full length of the parent's content area, usable wherever a length is accepted.
+pub const FULL: Length = Length::Percent(100.);
 pub const fn px(value: f32) -> Length {
     Length::Px(value)
 }
@@ -85,14 +87,24 @@ pub struct Edges<T> {
     pub bottom: T,
     pub left: T,
 }
+impl<T: Copy> From<T> for Edges<T> {
+    fn from(value: T) -> Self {
+        Self::all(value)
+    }
+}
+impl<T: Copy> From<[T; 2]> for Edges<T> {
+    fn from([vertical, horizontal]: [T; 2]) -> Self {
+        Self::new(vertical, horizontal, vertical, horizontal)
+    }
+}
+impl<T: Copy> From<[T; 4]> for Edges<T> {
+    fn from([top, right, bottom, left]: [T; 4]) -> Self {
+        Self::new(top, right, bottom, left)
+    }
+}
 impl<T: Copy> Edges<T> {
     pub const fn all(value: T) -> Self {
-        Self {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
-        }
+        Self::new(value, value, value, value)
     }
     pub const fn new(top: T, right: T, bottom: T, left: T) -> Self {
         Self {
@@ -132,6 +144,18 @@ pub enum Direction {
     #[default]
     Ltr,
     Rtl,
+}
+
+impl Direction {
+    /// Whether inline progress runs from right to left.
+    pub const fn is_rtl(self) -> bool {
+        matches!(self, Self::Rtl)
+    }
+
+    /// Map a platform's right-to-left flag to the layout direction.
+    pub const fn from_rtl(rtl: bool) -> Self {
+        if rtl { Self::Rtl } else { Self::Ltr }
+    }
 }
 #[cfg_attr(
     feature = "archive",

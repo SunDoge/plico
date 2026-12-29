@@ -47,17 +47,14 @@ impl Input {
     pub fn pointer_released(&self, b: usize) -> bool {
         self.b_released.get(b) == Some(&true)
     }
-    /// Summed wheel deltas in local DIPs, positive right/down.
-    pub fn wheel(&self) -> [f32; 2] {
-        self.wheel
-    }
-    /// Current viewport size in logical pixels.
-    pub fn size(&self) -> [f32; 2] {
-        self.size
-    }
-    /// Whether this view has keyboard focus.
-    pub fn focused(&self) -> bool {
-        self.focused
+    plico::field_getters! {
+        (&self);
+        /// Summed wheel deltas in local DIPs, positive right/down.
+        wheel: [f32; 2],
+        /// Current viewport size in logical pixels.
+        size: [f32; 2],
+        /// Whether this view has keyboard focus.
+        focused: bool,
     }
 
     pub fn step(&mut self) {
@@ -183,23 +180,10 @@ fn known(name: &str) -> Option<String> {
     (physical_letter
         || digit
         || function
+        || KeyEvent::EDITING_KEYS.contains(&name)
         || matches!(
             name,
-            "Enter"
-                | "Escape"
-                | "Backspace"
-                | "Tab"
-                | "Space"
-                | "Delete"
-                | "Insert"
-                | "Home"
-                | "End"
-                | "PageUp"
-                | "PageDown"
-                | "ArrowLeft"
-                | "ArrowRight"
-                | "ArrowUp"
-                | "ArrowDown"
+            "Space"
                 | "Minus"
                 | "Equal"
                 | "Comma"

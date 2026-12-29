@@ -1,11 +1,9 @@
-use super::support::{center, mount, primary_drag as drag};
+use super::support::mount;
 
 use std::time::Duration;
 
 use gallery::{Page, retained_gallery::RetainedGallery};
-use plico_renderer::{
-    Modifiers, Point, PointerButton, PointerPhase, SemanticRole, UiEvent, WheelDeltaMode,
-};
+use plico_renderer::{Modifiers, Point, PointerPhase, SemanticRole, UiEvent};
 use plico_tree::TreeTester;
 
 fn patterns() -> TreeTester<RetainedGallery> {
@@ -13,7 +11,7 @@ fn patterns() -> TreeTester<RetainedGallery> {
 }
 
 fn point(test: &TreeTester<RetainedGallery>, label: &str) -> Point {
-    center(test.find(label).unwrap().bounds)
+    Point::center_of(test.expect(label).bounds)
 }
 
 #[test]
@@ -35,15 +33,12 @@ fn patterns_drops_release_notes_and_refreshes_after_a_pull() {
     let mut test = patterns();
     let origin = point(&test, "Release notes");
     let target = point(&test, "Drop a label here");
-    drag(&mut test, origin, target);
+    test.drag(origin, target);
     assert!(!test.has_text("Drop a label here"));
 
     let from = point(&test, "Item 1");
-    let to = Point {
-        x: from.x,
-        y: from.y + 75.,
-    };
-    drag(&mut test, from, to);
+    let to = Point::new(from.x, from.y + 75.);
+    test.drag(from, to);
     assert!(test.has_text("Refreshing…"));
     test.advance(Duration::from_millis(1100));
     assert!(!test.has_text("Refreshing…"));
@@ -54,11 +49,7 @@ fn horizontal_scroll_snaps_once_after_the_gesture() {
     let mut test = mount(Page::Patterns, 900., 3600.);
     let start = test.text_bounds("Page 2").unwrap().x0;
     let p = point(&test, "Snap pages");
-    let response = test.source.dispatch(
-        &mut test.text,
-        UiEvent::scroll(p, [134., 0.], WheelDeltaMode::Pixel),
-    );
-    test.frame();
+    let response = test.dispatch_event(UiEvent::scroll_pixels(p, [134., 0.]));
     let after_wheel = test.text_bounds("Page 2").unwrap().x0;
     assert!(
         after_wheel < start,
@@ -102,15 +93,15 @@ fn collapsing_patterns_keeps_controls_in_viewport_and_navigation_identity_stable
     let heading =
         |test: &TreeTester<RetainedGallery>| test.text_bounds("Workspace / Gallery").unwrap().x0;
     let target = motion_id(&test);
-    assert!(test.find("Toast").unwrap().bounds[2] <= 1120.);
+    assert!(test.expect("Toast").bounds[2] <= 1120.);
     let expanded = heading(&test);
     test.activate(SemanticRole::Button, "Toggle navigation");
     test.advance(Duration::from_millis(100));
     let intermediate = heading(&test);
     test.advance(Duration::from_millis(250));
     let collapsed = heading(&test);
-    assert!(test.find("Toast").unwrap().bounds[2] <= 1120.);
-    assert!(test.find("Dark theme").unwrap().bounds[2] <= 1120.);
+    assert!(test.expect("Toast").bounds[2] <= 1120.);
+    assert!(test.expect("Dark theme").bounds[2] <= 1120.);
     assert!(
         expanded > intermediate && intermediate > collapsed,
         "{expanded}, {intermediate}, {collapsed}"
@@ -139,16 +130,7 @@ fn patterns_native_transfer_uses_tree_source() {
         "{origin:?} {target:?}"
     );
     let send = |test: &mut TreeTester<RetainedGallery>, phase, position| {
-        test.source.dispatch(
-            &mut test.text,
-            UiEvent::mouse(
-                phase,
-                position,
-                (phase == PointerPhase::Down).then_some(PointerButton::Primary),
-                1,
-                Modifiers::empty(),
-            ),
-        )
+        test.dispatch_without_frame(UiEvent::mouse_drag(phase, position, Modifiers::empty()))
     };
     send(&mut test, PointerPhase::Down, origin);
     let request = send(
@@ -167,15 +149,9 @@ fn patterns_native_transfer_uses_tree_source() {
         b"Release notes from Plico"
     );
 
-    let offer = NativeDragOffer {
-        id: 1,
-        position: Some([target.x, target.y]),
-        formats: vec![DropFormat::Text],
-        proposed_action: Some(DropAction::Copy),
-    };
+    let offer = NativeDragOffer::copy(1, [target.x, target.y], [DropFormat::Text]);
     let dispatch = |test: &mut TreeTester<RetainedGallery>, event| {
-        test.source
-            .dispatch(&mut test.text, UiEvent::NativeDrag(event))
+        test.dispatch_without_frame(UiEvent::NativeDrag(event))
     };
     let hover = dispatch(&mut test, NativeDragEvent::Hover(offer.clone()));
     assert_eq!(
@@ -190,10 +166,7 @@ fn patterns_native_transfer_uses_tree_source() {
         &mut test,
         NativeDragEvent::Drop {
             id: 1,
-            drop: Some(NativeDrop {
-                data: vec![DropData::Text("Imported notes".into())],
-                action: Some(DropAction::Copy),
-            }),
+            drop: Some(NativeDrop::copy([DropData::Text("Imported notes".into())])),
         },
     );
     dispatch(
@@ -204,6 +177,5 @@ fn patterns_native_transfer_uses_tree_source() {
         },
     );
     test.frame();
-    assert!(test.has_text("Imported notes"));
-    assert!(test.has_text("Release notes sent"));
+    test.assert_texts(&["Imported notes", "Release notes sent"]);
 }

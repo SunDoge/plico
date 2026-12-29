@@ -56,17 +56,14 @@ fn render(ui: &mut Ui<'_>, spec: &UiBuilder, actions: &mut Vec<String>) {
         }
     }
     if let Some((gained, lost)) = focus {
-        ui.local(
-            || false,
-            |last, _| {
-                if *last != response.focused {
-                    *last = response.focused;
-                    let action = if *last { gained } else { lost };
-                    if !action.is_empty() {
-                        actions.push(action.clone());
-                    }
+        ui.local_value(false, |last, _| {
+            if *last != response.focused {
+                *last = response.focused;
+                let action = if *last { gained } else { lost };
+                if !action.is_empty() {
+                    actions.push(action.clone());
                 }
-            },
-        );
+            }
+        });
     }
 }

@@ -3,8 +3,7 @@
 //! See ../third_party/README.md and mygo-LICENSE.
 use objc2_app_kit::{NSColor, NSView};
 use objc2_quartz_core::{CATransaction, kCACornerCurveContinuous};
-use raw_window_handle::HasWindowHandle;
-use raw_window_handle::RawWindowHandle;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 #[derive(Default)]
 pub(crate) struct NativeWindowFrame {

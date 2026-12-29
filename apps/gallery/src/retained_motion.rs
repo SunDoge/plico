@@ -2,9 +2,7 @@
 
 mod timeline;
 
-use std::time::Duration;
-
-use plico::{Localizer, SpringOptions};
+use plico::Localizer;
 use plico_tree::prelude::*;
 
 use crate::{AURORA, i18n, icons};
@@ -34,19 +32,15 @@ impl MotionPage {
             "motion-description",
             "One state change. Dimensions, spacing, color and opacity move together.",
         )).color(Color::Muted).show(ui);
-        scroll().height(0.).min_height(0.).grow(1.).show_content(
-            ui,
-            crate::page::body(20.),
-            |ui| {
-                self.shared_element(ui, l);
-                self.layout_tween(ui, l);
-                self.spring(ui, l);
-                study_card(16.).show(ui, |ui| {
-                    text("Timeline").font_size(17.).weight(650).show(ui);
-                    self.timeline.show(ui);
-                });
-            },
-        );
+        scroll().flex_height().min_height(0.).show_content(ui, crate::page::body(20.), |ui| {
+            self.shared_element(ui, l);
+            self.layout_tween(ui, l);
+            self.spring(ui, l);
+            study_card(16.).show(ui, |ui| {
+                text("Timeline").font_size(17.).weight(650).show(ui);
+                self.timeline.show(ui);
+            });
+        });
         self.shader_demo(ui, l);
     }
 
@@ -57,24 +51,22 @@ impl MotionPage {
                 ui,
                 l.text("shared-element", "Shared element").as_ref(),
                 |ui| {
-                    button(l.text("move-shared-element", "Move element")).show(ui).toggle_on_click(ui, &mut self.moved);
+                    button(l.text("move-shared-element", "Move element")).toggle_on_click(&mut self.moved).show(ui);
                 },
             );
             let progress = ui.animate_to(f32::from(self.moved), Animation::SNAPPY);
             let w = 84. + 36. * progress;
             let h = 56. + 24. * progress;
-            row().width_full().height(100.).gap(16.).show(ui, |ui| {
+            row().size(FULL, 100.).gap(16.).show(ui, |ui| {
                 for right in [false, true] {
-                    box_().key(right).width(0.).height_full().grow(1.).radius(10.).background(Color::Surface).show(ui);
+                    box_().key(right).flex_width().height_full().radius(10.).background(Color::Surface).show(ui);
                 }
                 // The two hosts split the space after their gap. Keep the tile's
                 // declaration identity while it moves between their centers.
                 column().absolute(Length::Percent(25. + 50. * progress), 50.)
                     .translate(8. * progress - 4. - w * 0.5, -h * 0.5).size(w, h).radius(8.).background(Color::Accent)
-                    .align(Align::Center).justify(Justify::Center)
-                    .group(l.text("shared-element", "Shared element")).show(ui, |ui| {
-                        svg(&icons::LAYERS).size(20., 20.).color(Color::OnAccent).show(ui);
-                    });
+                    .center().group(l.text("shared-element", "Shared element"))
+                    .child(svg(&icons::LAYERS).square(20.).color(Color::OnAccent)).show(ui);
             });
         });
     }
@@ -83,7 +75,7 @@ impl MotionPage {
     fn layout_tween(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
         study_card(20.).show(ui, |ui| {
             study_header(ui, "Layout + style", |ui| {
-                button("Animate layout").primary().font_size(12.).show(ui).toggle_on_click(ui, &mut self.expanded);
+                button("Animate layout").primary().font_size(12.).toggle_on_click(&mut self.expanded).show(ui);
             });
             let (width, height, padding, radius, background, opacity) = if self.expanded {
                 (320., 110., 22., 24., Color::Literal(0x2259c9), 1.)
@@ -116,29 +108,25 @@ impl MotionPage {
                 ui,
                 l.text("spring-physics", "Spring physics").as_ref(),
                 |ui| {
-                    button(l.text("animate-spring", "Animate spring")).primary().font_size(12.).show(ui)
-                        .toggle_on_click(ui, &mut self.sprung);
+                    button(l.text("animate-spring", "Animate spring")).primary().font_size(12.)
+                        .toggle_on_click(&mut self.sprung).show(ui);
                 },
             );
             let width = ui.animate_to(
                 if self.sprung { 320. } else { 200. },
-                Animation {
-                    spring: SpringOptions {
-                        mass: 1.,
-                        stiffness: 170.,
-                        damping: 14.,
-                        precision: 0.001,
-                        ..SpringOptions::default()
-                    },
-                    ..Animation::default()
-                },
+                Animation::spring(SpringOptions {
+                    mass: 1.,
+                    stiffness: 170.,
+                    damping: 14.,
+                    precision: 0.001,
+                    ..SpringOptions::default()
+                }),
             );
             column().height(150.).justify(Justify::Center).show(ui, |ui| {
-                column().size(width, 78.).radius(12.).background(Color::Accent)
-                    .group("Spring width").show(ui, |ui| {
-                        text(l.text("overshoot-then-settle", "Overshoot, then settle.")).font_size(15.).weight(600)
-                            .color(Color::OnAccent).show(ui);
-                    });
+                column().size(width, 78.).radius(12.).background(Color::Accent).group("Spring width").child(
+                    text(l.text("overshoot-then-settle", "Overshoot, then settle.")).font_size(15.).weight(600)
+                        .color(Color::OnAccent),
+                ).show(ui);
             });
             crate::page::caption(if self.sprung {
                 l.text("spring-out", "Sprung / out")
@@ -151,20 +139,18 @@ impl MotionPage {
     #[rustfmt::skip]
     fn shader_demo(&mut self, ui: &mut Ui<'_>, l: &dyn Localizer) {
         column().padding(16.).gap(10.).radius(12.).background(Color::Panel).show(ui, |ui| {
-            row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
+            control_row(8.).wrap(true).show(ui, |ui| {
                 text(l.text("custom-shader", "Custom shader")).font_size(17.).weight(650).grow(1.).show(ui);
                 crate::page::caption(l.text("exposure", "Exposure")).show(ui);
-                slider("Exposure", &mut self.shader_settings.exposure, -1.0..=1.0).step(0.05).width(120.)
-                    .show(ui);
+                slider("Exposure", &mut self.shader_settings.exposure, -1.0..=1.0).step(0.05).width(120.).show(ui);
                 let label = if self.shader_settings.paused {
                     l.text("resume-shader", "Resume shader")
                 } else {
                     l.text("pause-shader", "Pause shader")
                 };
-                button(label).ghost().font_size(12.).show(ui)
-                    .toggle_on_click(ui, &mut self.shader_settings.paused);
+                button(label).ghost().font_size(12.).toggle_on_click(&mut self.shader_settings.paused).show(ui);
             });
-            shader(&AURORA).width_full().height(110.).values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])
+            shader(&AURORA).size(FULL, 110.).values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])
                 .animated(true).paused(self.shader_settings.paused).show(ui).expect("valid aurora shader");
             crate::page::fine_print(l.text("native-gpu-surface-injected-clock-retained-resources",
                 "Native GPU surface · injected clock · retained resources")).show(ui);
@@ -182,7 +168,7 @@ fn study_card(gap: f32) -> plico_tree::widgets::Flex {
 
 #[rustfmt::skip]
 fn study_header(ui: &mut Ui<'_>, title: &str, action: impl FnOnce(&mut Ui<'_>)) {
-    row().justify(Justify::SpaceBetween).align(Align::Center).gap(8.).show(ui, |ui| {
+    control_row(8.).justify(Justify::SpaceBetween).show(ui, |ui| {
         text(title).font_size(17.).weight(650).grow(1.).show(ui);
         action(ui);
     });

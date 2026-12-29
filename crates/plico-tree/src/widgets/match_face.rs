@@ -57,12 +57,12 @@ pub(crate) struct FaceFlight {
 }
 
 impl FaceFlight {
-    pub(crate) fn new(from: MatchFace, timing: Animation, now: Duration) -> Self {
+    pub(crate) fn new(from: MatchFace, timing: Animation) -> Self {
         Self {
             from,
             current: from,
             timing,
-            channel: ValueChannel::new(0., now),
+            channel: ValueChannel::new(0.),
             glass: None,
         }
     }
@@ -160,22 +160,18 @@ pub(super) fn paint(
             } else {
                 track.glass.as_deref()
             };
-            if alpha < 1. {
-                scene.push_opacity_layer(alpha);
-            }
-            paint_panel(
-                glass,
-                BoxStyle {
-                    material: surface.material,
-                    background: surface.background,
-                    ..style
-                },
-                cx,
-                scene,
-            );
-            if alpha < 1. {
-                scene.pop_layer();
-            }
+            scene.fade(alpha, None, |scene| {
+                paint_panel(
+                    glass,
+                    BoxStyle {
+                        material: surface.material,
+                        background: surface.background,
+                        ..style
+                    },
+                    cx,
+                    scene,
+                );
+            });
         }
     } else {
         style.background = face.background;

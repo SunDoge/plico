@@ -1,32 +1,29 @@
 use super::*;
 
 pub(super) fn exercise_mouse() {
-    let (stop, shutdown) = mpsc::channel::<()>();
-    let (mut driver, worker) = spawn_compositor(move |mut display, mut handle, server| {
-        advertise(&handle);
-        connect_seat_v5(&mut handle, server);
-        let mut state = SeatServer {
-            pointer_only: true,
-            ..Default::default()
-        };
-        let mut entered = false;
-        let mut left = false;
-        dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
-            if let (Some(surface), Some(pointer)) = (state.toplevels.first(), &state.pointer) {
-                if !entered {
-                    pointer.enter(31, surface, 10., 12.);
-                    pointer.frame();
-                    entered = true;
+    let (mut driver, worker) =
+        spawn_compositor(move |mut display, mut handle, server, shutdown| {
+            advertise(&handle);
+            connect_seat_v5(&mut handle, server);
+            let mut state = SeatServer::with_capability(wl_seat::Capability::Pointer);
+            let mut entered = false;
+            let mut left = false;
+            dispatch_until_stopped(&mut display, &mut state, &shutdown, |state| {
+                if let (Some(surface), Some(pointer)) = (state.toplevels.first(), &state.pointer) {
+                    if !entered {
+                        pointer.enter(31, surface, 10., 12.);
+                        pointer.frame();
+                        entered = true;
+                    }
+                    if !left && state.cursor_buffers.len() >= 2 {
+                        pointer.leave(33, surface);
+                        pointer.frame();
+                        left = true;
+                    }
                 }
-                if !left && state.cursor_buffers.len() >= 2 {
-                    pointer.leave(33, surface);
-                    pointer.frame();
-                    left = true;
-                }
-            }
+            });
+            state.cursor_buffers
         });
-        state.cursor_buffers
-    });
     let key = open_test_window(&mut driver);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -57,8 +54,7 @@ pub(super) fn exercise_mouse() {
     assert!(driver.state.devices[0].input.cursor_deadline().is_none());
     driver.dispatch(Some(Duration::from_millis(130))).unwrap();
     driver.sync_outputs().unwrap();
-    drop(stop);
-    let frames = worker.join().unwrap();
+    let frames = worker.finish();
     assert_eq!(frames.len(), 2);
     assert_ne!(frames[0], frames[1]);
 }

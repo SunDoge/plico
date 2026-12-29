@@ -13,22 +13,16 @@ fn group_press_shades_one_shared_face_and_keeps_menu_commands_clickable() {
     dispatch_pointer(&mut ui, Move, x, y);
     dispatch_pointer(&mut ui, Down, x, y);
     ui.advance(Duration::from_millis(180));
-    let layers: Vec<_> = ui
-        .scene
-        .flattened()
-        .commands
-        .into_iter()
-        .filter_map(|command| {
-            if let PaintCommand::Shader { effect, .. } = command
-                && effect.values().get(23) == Some(&-1.)
-                && effect.values().get(17) == Some(&1.)
-            {
-                Some(effect.logical_size()[0])
-            } else {
-                None
-            }
-        })
-        .collect();
+    let layers: Vec<_> = ui.scene.collect_commands(|command| {
+        if let PaintCommand::Shader { effect, .. } = command
+            && effect.values().get(23) == Some(&-1.)
+            && effect.values().get(17) == Some(&1.)
+        {
+            Some(effect.logical_size()[0])
+        } else {
+            None
+        }
+    });
     assert_eq!(layers.len(), 1);
     assert!(layers[0] > right - left + 40.);
     assert_eq!(bounds(&ui, Button, "Archive"), [left, top, right, bottom]);
@@ -50,10 +44,7 @@ fn group_press_shades_one_shared_face_and_keeps_menu_commands_clickable() {
 
 fn clear_optics(ui: &TreeTester<RetainedGallery>) -> [f32; 3] {
     ui.scene
-        .flattened()
-        .commands
-        .iter()
-        .find_map(|command| {
+        .find_command_map(|command| {
             let PaintCommand::Shader { effect, .. } = command else {
                 return None;
             };

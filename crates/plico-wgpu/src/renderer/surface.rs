@@ -49,9 +49,7 @@ impl Renderer {
         let internal = pollster::block_on(internal.pop());
         let validation = pollster::block_on(validation.pop());
         if let Some(error) = memory.or(internal).or(validation) {
-            return Err(Error::Surface {
-                message: error.to_string(),
-            });
+            return Err(Error::surface(error.to_string()));
         }
         Ok(())
     }
@@ -75,9 +73,7 @@ impl Renderer {
                 | wgpu::TextureFormat::Bgra8Unorm
                 | wgpu::TextureFormat::Bgra8UnormSrgb
         ) {
-            return Err(Error::InvalidInput {
-                reason: "unsupported present target format".into(),
-            });
+            return Err(Error::invalid("unsupported present target format"));
         }
         let encoder = self.encode_frame(items, size, background, time)?;
         self.submit_to_view(encoder, destination, format)
@@ -133,9 +129,7 @@ impl Renderer {
                 .pipelines
                 .blit
                 .blitter(&self.device, format)
-                .ok_or_else(|| Error::InvalidInput {
-                    reason: "unsupported present target format".into(),
-                })?;
+                .ok_or_else(|| Error::invalid("unsupported present target format"))?;
             self.blitter = Some(blitter);
         }
         Ok(())
@@ -154,16 +148,24 @@ impl Renderer {
     ) -> Result<()> {
         self.prepare_present(format)?;
         let submit_started = Instant::now();
+        self.encode_present_blit(&mut encoder, destination);
+        self.submit_present_commands(encoder, submit_started)
+            .map(drop)
+    }
+
+    pub(crate) fn encode_present_blit(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        destination: &wgpu::TextureView,
+    ) {
         let view = &self.target.as_ref().unwrap().view;
         self.blitter.as_mut().unwrap().encode(
             &self.device,
-            &mut encoder,
+            encoder,
             view,
             destination,
             &self.frame.buffer,
         );
-        self.submit_present_commands(encoder, submit_started)
-            .map(drop)
     }
 
     #[cfg(any(feature = "surface", test))]

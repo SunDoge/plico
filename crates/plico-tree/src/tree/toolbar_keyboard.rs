@@ -138,7 +138,7 @@ impl Tree {
             "End" => count - 1,
             "ArrowUp" => (index + count - 1) % count,
             "ArrowLeft" if direction == Direction::Ltr => (index + count - 1) % count,
-            "ArrowRight" if direction == Direction::Rtl => (index + count - 1) % count,
+            "ArrowRight" if direction.is_rtl() => (index + count - 1) % count,
             _ => (index + 1) % count,
         };
         self.inner.focus_with_reveal(entries[next]);

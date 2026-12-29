@@ -20,6 +20,8 @@ struct State {
     manual: Panels,
 }
 
+#[derive(plico::Defaults)]
+#[required(start)]
 struct Playback {
     start: Duration,
     phase: Option<LoopPhase>,
@@ -29,12 +31,7 @@ struct Playback {
 
 impl Playback {
     fn new(now: Duration) -> Self {
-        Self {
-            start: now,
-            phase: None,
-            demo: Showcase::default(),
-            panels: Panels::default(),
-        }
+        Self::with_defaults(now)
     }
 
     fn advance(&mut self, ui: &mut Ui<'_>) -> Option<u64> {
@@ -148,13 +145,12 @@ impl Showcase {
         let tile_width = ((width - GAP * (columns - 1) as f32) / columns as f32).max(1.);
         column().size_full().gap(GAP).show(ui, |ui| {
             if wall {
-                let reduced = ui.display_preferences().reduce_motion;
+                let reduced = ui.reduced_motion();
                 let mut playing = state.playback.is_some() && !reduced;
-                row().width_full().gap(12.).wrap(true).align(Align::Center)
-                    .justify(Justify::SpaceBetween).show(ui, |ui| {
-                        text(heading).font_size(if columns == 1 { 28. } else { 36. }).weight(650).show(ui);
-                        checkbox(autoplay_label, &mut playing).disabled(reduced).show(ui);
-                    });
+                control_row(12.).width_full().wrap(true).justify(Justify::SpaceBetween).show(ui, |ui| {
+                    text(heading).font_size(if columns == 1 { 28. } else { 36. }).weight(650).show(ui);
+                    checkbox(autoplay_label, &mut playing).disabled(reduced).show(ui);
+                });
                 if playing {
                     state.playback.get_or_insert_with(|| Playback::new(ui.now()));
                 } else {
@@ -171,14 +167,14 @@ impl Showcase {
             };
             crate::page::scroll().gap(GAP).show(ui, |ui| {
                 if !wall {
-                    column().width_full().height(190.).gap(12.).center().show(ui, |ui| {
-                        text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. })
-                            .weight(650).show(ui);
+                    column().size(FULL, 190.).gap(12.).center().show(ui, |ui| {
+                        text("Glass that bends the page.").font_size(if columns == 2 { 48. } else { 30. }).weight(650)
+                            .show(ui);
                         text("Liquid Glass components for Plico").color(Color::Muted).show(ui);
                     });
-                    column().width_full().height(if columns == 2 { 520. } else { 360. }).radius(28.).background(stage)
+                    column().size(FULL, if columns == 2 { 520. } else { 360. }).radius(28.).background(stage)
                         .clip(true).show(ui, |ui| {
-                            column().grow(1.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                            column().grow(1.).center().show(ui, |ui| {
                                 column().size(width.min(520.), 280.).center().show(ui, |ui| {
                                     grid_backdrop(ui, dark);
                                     play(ui, demo, None);
@@ -208,8 +204,8 @@ impl Showcase {
                                     } else {
                                         None
                                     };
-                                    column().width_full().height(0.).min_height(0.).grow(1.).gap(10.)
-                                        .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                                    column().width_full().flex_height().min_height(0.).gap(10.)
+                                        .center().show(ui, |ui| {
                                             if matches!(
                                         title,
                                         "Button"
@@ -232,10 +228,9 @@ impl Showcase {
                                             }
                                         });
                                     column().width_full().padding_x(if wall { 20. } else { 28. })
-                                        .padding_bottom(if wall { 16. } else { 24. }).show(ui, |ui| {
-                                            text(title).font_size(if wall { 16. } else { 19. }).weight(600)
-                                                .show(ui);
-                                        });
+                                        .padding_bottom(if wall { 16. } else { 24. }).child(
+                                        text(title).font_size(if wall { 16. } else { 19. }).weight(600),
+                                    ).show(ui);
                                 });
                         }
                     });

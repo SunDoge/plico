@@ -32,6 +32,8 @@ pub enum WriteError {
 #[derive(Clone)]
 pub struct X11Clipboard(Rc<RefCell<State>>);
 
+#[derive(plico_renderer::Defaults)]
+#[required(released, events)]
 struct State {
     wake: Option<WakeCallback>,
     released: mpsc::Sender<u64>,
@@ -47,14 +49,9 @@ impl X11Clipboard {
     /// Create a writer and the native loop integration that delivers its release callbacks.
     pub fn new() -> (Self, impl ShellExtension) {
         let (released, events) = mpsc::channel();
-        let handle = Self(Rc::new(RefCell::new(State {
-            wake: None,
-            released,
-            events,
-            callbacks: BTreeMap::new(),
-            next: 0,
-            current: None,
-        })));
+        let handle = Self(Rc::new(RefCell::new(State::with_defaults(
+            released, events,
+        ))));
         (handle.clone(), Extension(handle))
     }
 

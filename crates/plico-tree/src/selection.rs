@@ -231,10 +231,7 @@ impl Selection {
                     self.cancel_drag();
                     let needs_paint = !self.ranges.is_empty();
                     self.update_ranges(tree);
-                    return needs_paint.then_some(EventResult {
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    });
+                    return needs_paint.then_some(EventResult::BUBBLE_PAINT);
                 };
                 let at = hit_endpoint(tree, node, point)?;
                 if self.last_paragraph != Some(node) {
@@ -320,10 +317,7 @@ impl Selection {
             _ => return None,
         }
         self.update_ranges(tree);
-        Some(EventResult {
-            request_rebuild: activated,
-            ..EventResult::REPAINT
-        })
+        Some(EventResult::REPAINT.with_rebuild(activated))
     }
 
     fn extend_drag(&mut self, tree: &TreeInner, point: Point) -> Option<()> {
@@ -578,12 +572,7 @@ fn nearest_paragraph(tree: &TreeInner, paragraphs: &[NodeId], point: Point) -> O
 }
 
 fn visible_bounds(tree: &TreeInner, id: NodeId) -> Option<Rect> {
-    let mut rect = tree.rect_of(id)?.intersect(Rect::new(
-        0.,
-        0.,
-        tree.viewport.width.into(),
-        tree.viewport.height.into(),
-    ));
+    let mut rect = tree.rect_of(id)?.intersect(tree.viewport.to_rect());
     let mut current = tree.get_pod(id)?.parent;
     while let Some(ancestor) = current {
         let pod = tree.get_pod(ancestor)?;

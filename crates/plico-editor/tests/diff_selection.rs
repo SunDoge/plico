@@ -1,11 +1,7 @@
-use std::time::Duration;
-
-use plico::Modifiers;
 use plico_editor::{
     DiffDocument, DiffLayout, DiffLineRange, DiffSide, DiffState, retained_diff::diff_view,
 };
-use plico_renderer::{GesturePhase, Point, PointerPhase, UiEvent, WheelDeltaMode, WheelEvent};
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
 struct SelectionView {
     diff: DiffState,
@@ -14,11 +10,9 @@ struct SelectionView {
 }
 
 impl TreeView for SelectionView {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        let response = column()
-            .size_full()
-            .show(ui, |ui| diff_view(ui, &mut self.diff, self.height))
-            .inner;
+        let response = column().size_full().show(ui, |ui| diff_view(ui, &mut self.diff, self.height)).inner;
         if response.selection_changed {
             self.changes.push(self.diff.selected_lines());
         }
@@ -58,7 +52,7 @@ fn large_unchanged_diff() -> TreeTester<SelectionView> {
 }
 
 fn gutter(ui: &TreeTester<SelectionView>, label: &str) -> Point {
-    Point::center_of(ui.find(label).unwrap().bounds)
+    Point::center_of(ui.expect(label).bounds)
 }
 
 fn settle(ui: &mut TreeTester<SelectionView>) {
@@ -72,10 +66,7 @@ fn send_pointer(
     position: Point,
     modifiers: Modifiers,
 ) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::mouse_drag(phase, position, modifiers),
-    );
+    ui.dispatch_without_frame(UiEvent::mouse_drag(phase, position, modifiers));
 }
 
 fn pointer(ui: &mut TreeTester<SelectionView>, phase: PointerPhase, x: f64, y: f64) {
@@ -106,17 +97,14 @@ fn wheel(
     delta_y: f64,
     modifiers: Modifiers,
 ) {
-    ui.source.dispatch(
-        &mut ui.text,
-        UiEvent::Wheel(WheelEvent {
-            position: Point { x, y: 80. },
-            delta_x,
-            delta_y,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers,
-        }),
-    );
+    ui.dispatch_without_frame(UiEvent::Wheel(
+        WheelEvent::new(
+            Point::new(x, 80.),
+            [delta_x, delta_y],
+            WheelDeltaMode::Pixel,
+        )
+        .modifiers(modifiers),
+    ));
     settle(ui);
 }
 

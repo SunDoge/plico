@@ -4,7 +4,7 @@ use crate::{Error, Result, texture};
 #[derive(Clone, Copy)]
 pub(crate) struct Layout {
     pub size: [u32; 2],
-    pub pitch: u32,
+    pitch: u32,
 }
 
 impl Layout {
@@ -21,25 +21,20 @@ impl Layout {
     }
 
     pub fn allocate(self, device: &wgpu::Device, label: &str) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size: self.bytes(),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
+        crate::bindings::readback_buffer(device, Some(label), self.bytes())
     }
 
     pub fn copy(
         self,
         encoder: &mut wgpu::CommandEncoder,
-        source: &wgpu::Texture,
+        source: wgpu::TexelCopyTextureInfo<'_>,
         buffer: &wgpu::Buffer,
     ) {
         encoder.copy_texture_to_buffer(
-            source.as_image_copy(),
+            source,
             wgpu::TexelCopyBufferInfo {
                 buffer,
-                layout: crate::texture::row_layout(self.pitch, Some(self.size[1])),
+                layout: texture::row_layout(self.pitch, Some(self.size[1])),
             },
             texture::extent_2d(self.size),
         );
@@ -56,6 +51,15 @@ impl Layout {
                 let _ = tx.send(result);
             });
         rx
+    }
+
+    #[cfg(test)]
+    #[track_caller]
+    pub fn read_sync(self, device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
+        let mapped = self.map(buffer);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        mapped.recv().unwrap().unwrap();
+        self.pixels(buffer).unwrap()
     }
 
     pub fn pixels(self, buffer: &wgpu::Buffer) -> Result<Vec<u8>> {

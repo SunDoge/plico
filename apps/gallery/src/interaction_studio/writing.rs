@@ -1,7 +1,5 @@
 //! A draft review whose text carries over into the suggested layout.
 
-use std::time::Duration;
-
 use plico::TextSpan;
 use plico_tree::{
     prelude::*,
@@ -83,7 +81,7 @@ impl Writing {
     #[rustfmt::skip]
     pub(super) fn show(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
         let reviewing = phase.map_or(self.review, |time| time >= 0.84);
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let pose = if let Some(time) = phase {
             let effective = if reduced && reviewing { 1.90 } else { time };
             ReviewPose::sample(effective, beat(effective, 0.27, 0.45))
@@ -101,14 +99,11 @@ impl Writing {
                 });
                 caption("Draft saved").font_size(11.).show(ui);
             });
-            row().width_full().height(24.).align(Align::Center).show(ui, |ui| {
-                if action(if reviewing { "✧  Suggestion" } else { "✧  Shortening" })
+            row().size(FULL, 24.).align(Align::Center).show(ui, |ui| {
+                action(if reviewing { "✧  Suggestion" } else { "✧  Shortening" })
                     .aria_label(if reviewing { "Hide suggestions" } else { "Review suggestions" }).height(24.)
-                    .font_size(11.).padding_x(4.).text_color(Color::Muted).show(ui).clicked()
-                {
-                    self.review = !self.review;
-                    ui.request_rebuild();
-                }
+                    .font_size(11.).padding_x(4.).text_color(Color::Muted).toggle_on_click(&mut self.review)
+                    .show(ui);
             });
 
             column().width_full().grow(1.).position(Position::Relative).margin_top(8.).show(ui, |ui| {
@@ -134,31 +129,23 @@ impl Writing {
                             revision.semantic_hidden().show_id(ui)
                         }
                     });
-                    component_view(|ui| {
-                        flight::review_layers(ui, draft.inner, revision.inner, pose);
-                    }).show(ui);
+                    flight::review_layers(ui, draft.inner, revision.inner, pose);
                 }
             });
 
-            row().width_full().height(29.).align(Align::Center).gap(7.).show(ui, |ui| {
+            control_row(7.).size(FULL, 29.).show(ui, |ui| {
                 caption(if reviewing && !self.accepted {
                     "56 → 30 words"
                 } else if self.accepted { "31 words" } else { "56 words" }).font_size(11.).grow(1.).show(ui);
                 let can_act = reviewing && show_revision;
                 if pose.controls > 0.005 && !self.accepted {
-                    if action("Discard").height(27.).font_size(11.).disabled(!can_act).opacity(pose.controls)
-                        .show(ui).clicked()
-                    {
-                        self.review = false;
-                        ui.request_rebuild();
-                    }
-                    if primary("Accept").height(27.).font_size(11.).disabled(!can_act).opacity(pose.controls)
-                        .show(ui).clicked()
-                    {
+                    action("Discard").height(27.).font_size(11.).disabled(!can_act).opacity(pose.controls)
+                        .on_click(|| self.review = false).show(ui);
+                    primary("Accept").height(27.).font_size(11.).disabled(!can_act).opacity(pose.controls)
+                        .on_click(|| {
                         self.accepted = true;
                         self.review = false;
-                        ui.request_rebuild();
-                    }
+                    }).show(ui);
                 }
             });
         });
@@ -202,12 +189,5 @@ fn draft_marks(theme: Theme, pose: ReviewPose) -> (Vec<TextSpan>, Vec<TextHighli
 }
 
 fn mark(range: std::ops::Range<usize>, color: Color) -> TextSpan {
-    TextSpan {
-        range,
-        weight: 400,
-        italic: false,
-        strikethrough: false,
-        font_size_percent: None,
-        color: Some(color),
-    }
+    TextSpan::new(range, 400, Some(color))
 }

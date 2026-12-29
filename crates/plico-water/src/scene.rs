@@ -92,9 +92,9 @@ impl SceneRenderer {
             Some("Plico water scene bind group layout"),
             [
                 (Stage::VERTEX_FRAGMENT, bindings::UNIFORM),
-                (Stage::VERTEX_FRAGMENT, bindings::sampled(Dim::D2, true)),
-                (Stage::FRAGMENT, bindings::sampled(Dim::D2, true)),
-                (Stage::FRAGMENT, bindings::sampled(Dim::D2, true)),
+                (Stage::VERTEX_FRAGMENT, bindings::FILTERABLE_2D),
+                (Stage::FRAGMENT, bindings::FILTERABLE_2D),
+                (Stage::FRAGMENT, bindings::FILTERABLE_2D),
                 (Stage::FRAGMENT, bindings::sampled(Dim::Cube, true)),
                 (Stage::VERTEX_FRAGMENT, bindings::FILTERING_SAMPLER),
             ],
@@ -302,14 +302,7 @@ fn draw_mesh<'a>(
 }
 
 fn create_depth(device: &wgpu::Device, size: [u32; 2]) -> wgpu::Texture {
-    plico_wgpu::texture::create_2d(
-        device,
-        Some("Plico water scene depth"),
-        plico_wgpu::texture::extent_2d(size),
-        1,
-        DEPTH_FORMAT,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    )
+    plico_wgpu::texture::color_target(device, "Plico water scene depth", size, DEPTH_FORMAT)
 }
 
 fn decode_jpeg(source: &str) -> image::RgbaImage {
@@ -343,15 +336,7 @@ fn create_texture_2d(
     for level in 0..mip_level_count {
         let width = level_image.width();
         let height = level_image.height();
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                mip_level: level,
-                ..texture.as_image_copy()
-            },
-            level_image.as_raw(),
-            plico_wgpu::texture::row_layout(width * 4, Some(height)),
-            plico_wgpu::texture::extent_2d([width, height]),
-        );
+        plico_wgpu::texture::upload_level(queue, &texture, level, 0, level_image.as_raw());
         if level + 1 < mip_level_count {
             level_image = image::imageops::resize(
                 &level_image,
@@ -395,19 +380,7 @@ fn create_sky_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textu
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
     for (layer, face) in faces.iter().enumerate() {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer as u32,
-                },
-                ..texture.as_image_copy()
-            },
-            face.as_raw(),
-            plico_wgpu::texture::row_layout(width * 4, Some(height)),
-            plico_wgpu::texture::extent_2d([width, height]),
-        );
+        plico_wgpu::texture::upload_level(queue, &texture, 0, layer as u32, face.as_raw());
     }
     texture
 }

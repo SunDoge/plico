@@ -85,6 +85,4 @@ impl Widget for DragWidget {
         self.pointer = pointer;
         EventResult::REBUILD
     }
-
-    plico_tree::impl_widget_any!();
 }

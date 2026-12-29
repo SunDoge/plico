@@ -2,15 +2,21 @@
 
 #[path = "support/image_fixture.rs"]
 mod image_fixture;
-#[cfg(all(feature = "system-text", target_os = "linux"))]
-#[path = "../../../tests/support/key.rs"]
-mod key_events;
 #[path = "support/render_fixture.rs"]
 mod render_fixture;
 #[path = "support/scene_fixture.rs"]
 mod scene_fixture;
-#[path = "support/target_fixture.rs"]
-mod target_fixture;
+
+/// Shared rendering assertions and the types used to build regression scenes.
+mod prelude {
+    pub(crate) use crate::render_fixture::assert_pixels;
+    pub use crate::render_fixture::{RenderFixture, SceneFixture, renderer_pair};
+    pub use kurbo::{Affine, Rect};
+    pub use peniko::Color;
+    pub use plico_renderer::{Layer, PaintCommand, Scene, ShaderEffect, TextContext};
+    pub use plico_renderer::{image::pixel_at, testing::draw_frame};
+    pub use plico_wgpu::{Draw, Quad, Renderer};
+}
 
 mod affine_images;
 mod analytic_clips;

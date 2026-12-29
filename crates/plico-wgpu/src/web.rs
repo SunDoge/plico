@@ -32,9 +32,7 @@ impl WebRenderer {
         };
         let surface = instance
             .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
-            .map_err(|e| Error::Surface {
-                message: e.to_string(),
-            })?;
+            .map_err(|e| Error::surface(e.to_string()))?;
         let renderer = Renderer::new_for_surface(&instance, &surface).await?;
         let caps = renderer.surface_capabilities(&surface);
         let format = caps
@@ -95,9 +93,7 @@ impl WebRenderer {
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             _ => {
                 self.renderer.invalidate_scene_damage();
-                return Err(Error::Surface {
-                    message: "browser canvas surface unavailable".into(),
-                });
+                return Err(Error::surface("browser canvas surface unavailable"));
             }
         };
         let view = frame.texture.create_view(&Default::default());

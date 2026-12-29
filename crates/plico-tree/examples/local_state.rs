@@ -7,10 +7,7 @@ fn counter() -> impl Component<Response = ()> {
             || 0_u32,
             |count, ui| {
                 column().gap(12.).padding(24.).show(ui, |ui| {
-                    if button("Increment").show(ui).clicked() {
-                        *count += 1;
-                        ui.request_rebuild();
-                    }
+                    button("Increment").on_click(|| *count += 1).show(ui);
                     text_fmt(format_args!("Count: {count}")).show(ui);
                 });
             },

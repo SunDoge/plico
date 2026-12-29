@@ -10,10 +10,10 @@ mod cursor;
 pub use cursor::{CursorStyle, PointerConstraint, RelativeMotion};
 pub mod drawing;
 #[doc(hidden)]
-pub use plico_platform::builder_setters;
-#[doc(hidden)]
 pub use plico_platform::effect::MenuKeyboardFocus;
 pub use plico_platform::effect::{ContextMenuCommand, ContextMenuItem, MenuMark, MenuShortcut};
+#[doc(hidden)]
+pub use plico_platform::{builder_setters, field_getters};
 mod native_drag;
 pub use native_drag::{
     DragImage, DropAction, DropData, DropFormat, NativeDragOffer, NativeDragOptions,
@@ -34,7 +34,7 @@ mod inline_link;
 mod input;
 #[doc(hidden)]
 pub mod popup_attachment;
-pub use ime::{ImeRangeResult, TextInputSnapshot, TextReplacement};
+pub use ime::{ImeRangeResult, TextInputSnapshot, TextReplacement, WidgetImePurpose};
 pub use inline_link::{
     InlineLink, InlineLinkActivation, InlineLinkMenuBuilder, InlineLinkMenuSelection,
 };
@@ -60,7 +60,9 @@ pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdge
 mod router;
 #[doc(hidden)]
 pub use input::visual_word_boundary;
-pub use input::{ImeCommitSelection, InputEdit, InputNavigation, InputPresentation, TextBuffer};
+pub use input::{
+    EditHistory, ImeCommitSelection, InputEdit, InputNavigation, InputPresentation, TextBuffer,
+};
 pub use layout::*;
 #[doc(hidden)]
 pub use motion::OpticalSpring;
@@ -90,13 +92,10 @@ pub use numeric::{NumberFormat, NumericRange, NumericTextRange};
 mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderTransition, ShaderValue};
 mod selection;
-pub use plico_platform::document_link;
-pub use plico_platform::effect::HapticFeedback;
 #[doc(hidden)]
 pub use plico_platform::embedded_view::EmbeddedViewKey;
-pub use plico_platform::transfer;
-pub use plico_platform::window::WindowCommand;
-pub use plico_platform::window_lifecycle::AppLifecycleEvent;
+pub use plico_platform::{document_link, effect::HapticFeedback};
+pub use plico_platform::{transfer, window::WindowCommand, window_lifecycle::AppLifecycleEvent};
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 #[doc(hidden)]
 pub use selection::{edge_scroll_speed, grapheme_floor, unit_range};
@@ -113,6 +112,39 @@ pub use model::{
     Align, BoxShadow, CheckState, Color, CornerRadii, CubicBezier, Easing, FontFamily, Justify,
     Key, Motion, Snap, TextSpan,
 };
+/// Keep the few custom defaults of an options struct next to their fields.
+///
+/// ```
+/// #[derive(plico::Defaults)]
+/// struct DisplayOptions<T> {
+///     #[initial(1.0)]
+///     opacity: f32,
+///     content: Option<T>,
+/// }
+/// struct Content; // No Default implementation required.
+/// let options = DisplayOptions::<Content>::default();
+/// assert_eq!(options.opacity, 1.0);
+/// assert!(options.content.is_none());
+/// ```
+///
+/// List required fields on the struct to generate a private constructor
+/// instead. This keeps the public API separate from field initialization.
+///
+/// ```
+/// #[derive(plico::Defaults)]
+/// #[required(label, item)]
+/// struct Row<'a, T> {
+///     item: T,
+///     label: &'a str,
+///     #[initial(true)]
+///     visible: bool,
+///     selected: bool,
+/// }
+/// struct Item;
+/// let row = Row::with_defaults("Home", Item);
+/// assert!(row.visible && !row.selected);
+/// ```
+pub use plico_macros::Defaults;
 pub use plico_macros::Route;
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition};
 pub use theme::{Metrics, Theme, Tone};

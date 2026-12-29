@@ -1,9 +1,10 @@
 //! In-flow row groups use the committed scroll clip, including headers,
 //! nested columns and preceding lists. Offscreen spans need only two spacers.
+use crate::BuilderExt;
 use std::ops::Range;
 
 use crate::{
-    Edges, NodeId, Ui,
+    Edges, FULL, NodeId, Ui,
     tree::TreeInner,
     visibility::clipped_bounds,
     widgets::{ScrollAxis, ScrollWidget, box_, column},
@@ -110,40 +111,32 @@ impl EmbeddedRows {
     }
 }
 
+#[rustfmt::skip]
 pub(super) fn show(
     ui: &mut Ui<'_>,
     count: usize,
-    height: Option<f32>,
-    overscan: usize,
-    options: super::RowOptions<'_>,
+    options: super::RowWindow<'_>,
     key: &dyn Fn(usize) -> crate::Key,
     render: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (NodeId, Range<usize>) {
+    let height = options.item_height;
     let (id, result) = column().width_full().shrink(0.).show_id(ui, |ui| {
         let id = ui.parent;
         let estimate = height.unwrap_or(options.estimate);
         let generation = options.generation;
-        let mut rows = ui
-            .tree
-            .visibility
-            .lists
-            .remove(&id)
-            .filter(|r| {
-                r.heights.is_some() == height.is_none()
-                    && r.generation == generation
-                    && r.height == estimate
-            })
-            .unwrap_or_else(|| EmbeddedRows {
-                count,
-                height: estimate,
-                generation,
-                width: 0.,
-                heights: height
-                    .is_none()
-                    .then(|| plico::VariableHeights::with_estimate(count, estimate)),
-                mounted: 0..0,
-                refill_end: 0,
-            });
+        let mut rows = ui.tree.visibility.lists.remove(&id).filter(|r| {
+            r.heights.is_some() == height.is_none()
+                && r.generation == generation
+                && r.height == estimate
+        }).unwrap_or_else(|| EmbeddedRows {
+            count,
+            height: estimate,
+            generation,
+            width: 0.,
+            heights: height.is_none().then(|| plico::VariableHeights::with_estimate(count, estimate)),
+            mounted: 0..0,
+            refill_end: 0,
+        });
         rows.height = estimate;
         rows.count = count;
         if let Some(heights) = &mut rows.heights {
@@ -151,32 +144,23 @@ pub(super) fn show(
             heights.seed(options.estimates);
         }
         let range = if let Some(view) = visible(ui.tree, id) {
-            let start = rows.row_at(view.start).saturating_sub(overscan).min(count);
-            let end = rows
-                .row_at(view.end)
-                .saturating_add(1)
-                .saturating_add(overscan)
-                .min(count);
-            start..end.max(rows.refill_end.min(count))
+            let range =
+                options.measured_range(rows.row_at(view.start), rows.row_at(view.end), count);
+            range.start..range.end.max(rows.refill_end.min(count))
         } else {
             0..0
         };
         let top = rows.top(range.start);
         let tail = rows.top(count) - rows.top(range.end);
         if range.start > 0 {
-            box_().width_full().height(top as f32).show(ui);
+            box_().size(FULL, top as f32).show(ui);
         }
         for index in range.clone() {
-            let row = column().with_key(key(index)).width_full().shrink(0.);
-            let row = if let Some(h) = height {
-                row.height(h)
-            } else {
-                row
-            };
+            let row = column().with_key(key(index)).width_full().shrink(0.).when_some(height, |row, h| row.height(h));
             row.show(ui, |ui| render(ui, index));
         }
         if range.end < count {
-            box_().width_full().height(tail as f32).show(ui);
+            box_().size(FULL, tail as f32).show(ui);
         }
         rows.mounted = range;
         rows
@@ -184,10 +168,7 @@ pub(super) fn show(
     let mut rows = result.inner;
     if let Some(i) = options.reveal.filter(|&i| i < count) {
         let top = rows.top(i) as f32;
-        let region = options
-            .reveal_region
-            .map(|[a, b]| [top + a, top + b])
-            .unwrap_or([top, rows.top(i + 1) as f32]);
+        let region = options.region(top, rows.top(i + 1) as f32);
         ui.reveal_in_scroll_region(id, region);
     }
     let range = rows.mounted.clone();

@@ -1,17 +1,12 @@
 //! Attached non-modal portals following the MyGO popup placement rules.
 
-use std::time::Duration;
+use crate::widget::prelude::*;
 
 use plico::{AttachmentPoint, Direction, Motion, popup_attachment::place_axis};
-use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
 use crate::{
-    NodeId, Ui,
-    style::{BoxStyle, Color, Elevation},
-    widget::{
-        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
-        Widget, WidgetSpec,
-    },
+    style::Elevation,
+    widget::Point,
     widgets::{button, column, scroll},
 };
 
@@ -19,6 +14,25 @@ use super::{
     overlay_presence::{OverlayStatus, Presence},
     panel_glass::{BoundGlass, GlassProgram, PanelGlass, paint_panel},
 };
+
+pub(super) const DEFAULT_WIDTH: f32 = 220.;
+
+// A non-finite override leaves the current setting intact, including the
+// unbounded initial height. Negative lengths clamp to zero.
+macro_rules! panel_lengths {
+    ($($(#[$attr:meta])* $name:ident => $field:ident;)+) => {
+        $(
+            $(#[$attr])*
+            pub fn $name(mut self, value: f32) -> Self {
+                if value.is_finite() {
+                    self.$field = value.max(0.);
+                }
+                self
+            }
+        )+
+    };
+}
+pub(super) use panel_lengths;
 
 mod anchored;
 mod glass;
@@ -48,7 +62,7 @@ pub(super) enum PlacementTarget {
 /// and rows. Plain menus and fixed glass panels never bind that path.
 pub(super) struct StretchGlass {
     create: fn(BoundGlass, bool, Duration, bool) -> GlassPopup,
-    paint: fn(&GlassPopup, &mut PaintCx<'_>, &mut Scene, kurbo::Rect, GlassPaint),
+    paint: fn(&GlassPopup, &mut PaintCx<'_>, &mut Scene, Rect, GlassPaint),
 }
 
 impl StretchGlass {
@@ -67,9 +81,10 @@ impl PartialEq for StretchGlass {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, plico::Defaults)]
 pub(super) struct PanelGeometry {
     height: Option<f32>,
+    #[initial(1.)]
     scale: f32,
     attached_origin: bool,
     stretch_glass: Option<&'static StretchGlass>,
@@ -90,26 +105,12 @@ impl PanelGeometry {
     }
 }
 
-impl Default for PanelGeometry {
-    fn default() -> Self {
-        Self {
-            height: None,
-            scale: 1.,
-            attached_origin: false,
-            stretch_glass: None,
-            fit_width: false,
-        }
-    }
-}
-
 struct PopupWidget {
     label: String,
     place: Placement,
     geometry: PanelGeometry,
     origin: Point,
     role: SemanticRole,
-    dismissed: bool,
-    open: bool,
     preview: bool,
     dismiss_on_tab: bool,
     presence: Presence,
@@ -188,11 +189,11 @@ impl Widget for PopupWidget {
     );
 
     fn overlay_present(&self) -> bool {
-        self.open || self.presence.exit_at.is_some()
+        self.presence.present()
     }
 
     fn is_inert(&self) -> bool {
-        !self.open || self.preview
+        !self.presence.open || self.preview
     }
 
     fn overlay_anchor(&self) -> Option<NodeId> {
@@ -212,7 +213,7 @@ impl Widget for PopupWidget {
     }
 
     fn dismiss_overlay(&mut self) {
-        self.dismissed = true;
+        self.presence.dismissed = true;
     }
 
     fn dismisses_on_tab(&self) -> bool {
@@ -224,10 +225,7 @@ impl Widget for PopupWidget {
     }
 
     fn taffy_style(&self) -> taffy::Style {
-        taffy::Style {
-            display: taffy::Display::None,
-            ..taffy::Style::DEFAULT
-        }
+        crate::style::hidden()
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -239,7 +237,7 @@ impl Widget for PopupWidget {
         let p = self.place;
         let bounds = match p.target {
             Some(PlacementTarget::Node(target)) => cx.tree.rect_of(target),
-            Some(PlacementTarget::Pointer(point)) => Some(kurbo::Rect::from_points(point, point)),
+            Some(PlacementTarget::Pointer(point)) => Some(Rect::from_points(point, point)),
             None => cx.tree.rect_of(p.anchor),
         };
         let Some(bounds) = bounds else {
@@ -319,18 +317,14 @@ impl Widget for PopupWidget {
                     anchor_id: self.place.anchor,
                     flipped: self.flipped,
                     menu: self.role == SemanticRole::Menu,
-                    open: self.open,
+                    open: self.presence.open,
                 },
             );
             return;
         }
-        let opacity = self.presence.sample(cx, self.open);
+        let opacity = self.presence.sample(cx);
         if opacity <= 0. {
             return;
-        }
-        if opacity < 1. {
-            // Include panel elevation in the group fade.
-            scene.push_clipped_layer(opacity, &cx.rect().inset(36.));
         }
         let rect = cx.rect();
         let [x, y] = self.pivot.map(f64::from);
@@ -349,6 +343,8 @@ impl Widget for PopupWidget {
             cx,
             scene,
             opacity,
+            // Include panel elevation in the group fade.
+            Some(rect.inset(36.)),
             origin,
             slide,
             |cx, scene| {
@@ -361,12 +357,10 @@ impl Widget for PopupWidget {
                     );
                     paint_panel(
                         self.material_face.as_deref(),
-                        BoxStyle {
-                            radius,
-                            material: Some(material.value),
-                            elevation: Some(Elevation::FLOATING),
-                            ..BoxStyle::default()
-                        },
+                        BoxStyle::default()
+                            .radius(radius)
+                            .material(material.value)
+                            .elevation(Elevation::FLOATING),
                         cx,
                         scene,
                     );
@@ -374,15 +368,12 @@ impl Widget for PopupWidget {
                 cx.paint_children(scene);
             },
         );
-        if opacity < 1. {
-            scene.pop_layer();
-        }
     }
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Key(key) if key.phase == KeyPhase::Down && key.key == "Escape" => {
-                self.dismissed = true;
+                self.presence.dismissed = true;
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,
@@ -417,7 +408,7 @@ impl WidgetSpec for PopupSpec<'_> {
     type Response = (OverlayStatus, Option<NodeId>);
 
     fn mount(self) -> (PopupWidget, Self::Response) {
-        let presence = Presence::new(self.now, self.open, self.motion);
+        let presence = Presence::new(self.now, self.open, self.motion, None);
         let glass = self.glass.map(|(effect, material, centered)| {
             let mut list = (effect.create)(material, centered, self.now, false);
             list.set_open(self.now, self.open);
@@ -430,8 +421,6 @@ impl WidgetSpec for PopupSpec<'_> {
                 geometry: self.geometry,
                 origin: Point::ZERO,
                 role: self.role,
-                dismissed: false,
-                open: self.open,
                 preview: self.preview,
                 dismiss_on_tab: self.dismiss_on_tab,
                 presence,
@@ -456,22 +445,17 @@ impl WidgetSpec for PopupSpec<'_> {
         let mut dirty = DirtyFlags::empty();
         // Record the previous owner before changing placement or detaching
         // the effect. The popup may stay open when the binding changes.
-        let was_present = widget.overlay_present();
         let hidden_trigger = widget.hidden_trigger();
         if widget.label != self.label || widget.role != self.role {
             self.label.clone_into(&mut widget.label);
             widget.role = self.role;
             dirty |= DirtyFlags::ACCESS;
         }
-        if crate::widget::update_fields!(widget, self, place, geometry) {
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        let was_interactive = widget.open && !widget.preview;
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => place, geometry);
+        let was_interactive = widget.presence.open && !widget.preview;
         let interactive = self.open && !self.preview;
-        dirty.update(&mut widget.preview, self.preview, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, ACCESS => preview);
         widget.dismiss_on_tab = self.dismiss_on_tab;
-        let opened = self.open && !widget.open;
-        let closed = !self.open && widget.open;
         let old_glass = widget
             .glass
             .as_ref()
@@ -487,7 +471,12 @@ impl WidgetSpec for PopupSpec<'_> {
                 }
                 (_, glass) => {
                     widget.glass = glass.map(|(effect, material, centered)| {
-                        Box::new((effect.create)(material, centered, self.now, widget.open))
+                        Box::new((effect.create)(
+                            material,
+                            centered,
+                            self.now,
+                            widget.presence.open,
+                        ))
                     });
                 }
             }
@@ -496,40 +485,24 @@ impl WidgetSpec for PopupSpec<'_> {
         if let Some(glass) = &mut widget.glass {
             glass.set_open(self.now, self.open);
         }
-        if opened || closed || widget.presence.motion != self.motion {
-            widget.open = self.open;
-            widget.presence.set_open(self.now, self.open, self.motion);
-            if closed && let Some(glass) = &widget.glass {
-                widget.presence.exit_at = Some(self.now.saturating_add(glass.exit_duration()));
-            }
-            if !was_present && !self.open {
-                widget.presence.exit_at = None;
-            }
-            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
-        }
-        if widget.presence.exit_at.is_some_and(|end| self.now >= end) {
-            widget.presence.exit_at = None;
-        }
-        let presence_changed = was_present != widget.overlay_present();
-        if presence_changed {
-            dirty |= DirtyFlags::LAYOUT;
-        }
-        if self.open && widget.material != self.material {
-            widget.material = self.material;
-            dirty |= DirtyFlags::PAINT;
+        let exit = widget.glass.as_deref().map(GlassPopup::exit_duration);
+        let (motion, mut status) =
+            widget
+                .presence
+                .update(self.now, self.open, self.motion, None, exit);
+        // A preview is visible without taking focus. Becoming interactive
+        // counts as an open even when the surface was already present.
+        status.opened = interactive && !was_interactive;
+        status.closed = !interactive && was_interactive;
+        dirty |= motion | DirtyFlags::LAYOUT.only_if(status.presence_changed);
+        if self.open {
+            dirty |= update_fields!(widget, self, PAINT => material);
         }
         let program = widget
             .material
             .filter(|_| widget.overlay_present() && widget.glass.is_none())
             .and_then(BoundGlass::enabled_program);
         PanelGlass::update(&mut widget.material_face, program);
-        let status = OverlayStatus {
-            opened: interactive && !was_interactive,
-            closed: !interactive && was_interactive,
-            presence_changed,
-            dismissed: std::mem::take(&mut widget.dismissed),
-            exit_at: widget.presence.exit_at,
-        };
         (dirty, (status, hidden_trigger))
     }
 }
@@ -628,6 +601,7 @@ impl<'a> Portal<'a> {
         )
     }
 
+    #[rustfmt::skip]
     pub(super) fn show_configured<R>(
         mut self,
         ui: &mut Ui<'_>,
@@ -680,11 +654,7 @@ impl<'a> Portal<'a> {
             now: ui.tree.event_time,
             glass: glass.map(|(effect, material)| (effect, material, centered)),
             material,
-            motion: if moved_to_toolbar || ui.display_preferences().reduce_motion {
-                Motion::None
-            } else {
-                self.motion
-            },
+            motion: if moved_to_toolbar || ui.reduced_motion() { Motion::None } else { self.motion },
         });
         let hidden =
             (glass.is_some() && centered && (*open || status.exit_at.is_some())).then_some(anchor);
@@ -708,10 +678,7 @@ impl<'a> Portal<'a> {
         if status.closed {
             let restore = moved_to_toolbar
                 && !ui.tree.layout_hidden(trigger)
-                && ui
-                    .tree
-                    .focused
-                    .is_some_and(|id| ui.tree.contains_node(popup, id));
+                && ui.tree.focused.is_some_and(|id| ui.tree.contains_node(popup, id));
             ui.tree.close_overlay(popup, Some(anchor));
             if restore {
                 ui.set_focus(trigger);
@@ -731,23 +698,10 @@ impl<'a> Portal<'a> {
         let previous_focus = ui.tree.focused;
         let (inner, selected) = ui.with_parent(popup, |ui| {
             let spacing = f32::from(ui.theme().metrics.spacing);
-            let radius = panel_radius(
-                ui.theme().metrics,
-                self.role,
-                geometry.stretch_glass.is_some(),
-                centered,
-            );
-            let content = scroll()
-                .fit_content()
-                .width_full()
-                .padding(if compact { spacing } else { spacing * 3. })
-                .gap(if compact { spacing * 0.5 } else { spacing * 2. })
-                .radius(radius);
-            let content = if geometry.fit_width {
-                content.fit_cross_axis()
-            } else {
-                content
-            };
+            let radius = panel_radius(ui.theme().metrics, self.role, geometry.stretch_glass.is_some(), centered);
+            let content = scroll().fit_content().width_full().padding(if compact { spacing } else { spacing * 3. })
+                .gap(if compact { spacing * 0.5 } else { spacing * 2. }).radius(radius)
+                .when(geometry.fit_width, |content| content.fit_cross_axis());
             let body = |ui: &mut Ui<'_>| {
                 let owner = (glass.is_some() && !centered).then_some(popup);
                 if owner.is_some() || ui.env::<PopupListOwner>().is_some() {
@@ -759,20 +713,14 @@ impl<'a> Portal<'a> {
             if material.is_some() {
                 content.show(ui, body).inner
             } else {
-                content
-                    .border(1., Color::Border)
-                    .background(Color::Panel)
-                    .elevation(Elevation::FLOATING)
-                    .show(ui, body)
+                content.border(1., Color::Border).background(Color::Panel).elevation(Elevation::FLOATING).show(ui, body)
                     .inner
             }
         });
         if status.opened {
             ui.tree.popup_controls.insert(anchor, popup);
             let is_dialog = self.role == SemanticRole::Dialog;
-            let opener = previous_focus
-                .filter(|&id| is_dialog && !ui.tree.contains_node(popup, id))
-                .unwrap_or(anchor);
+            let opener = previous_focus.filter(|&id| is_dialog && !ui.tree.contains_node(popup, id)).unwrap_or(anchor);
             ui.tree.modal_openers.insert(popup, opener);
             ui.tree.tooltips.popup_opened(anchor);
             if matches!(
@@ -785,10 +733,7 @@ impl<'a> Portal<'a> {
             {
                 let entries = ui.tree.menu_entries(popup);
                 let first_input = entries.iter().copied().find(|&id| {
-                    ui.tree
-                        .pod(id)
-                        .as_widget()
-                        .is_some_and(Widget::accepts_text_input)
+                    ui.tree.pod(id).as_widget().is_some_and(Widget::accepts_text_input)
                 });
                 if let Some(entry) = first_input.or_else(|| entries.first().copied()) {
                     ui.tree.focus_with_reveal(entry);
@@ -815,20 +760,12 @@ impl<'a> Portal<'a> {
 }
 
 /// Declare the indexed actions of a split control.
+#[rustfmt::skip]
 pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
     let mut selected = None;
     column().gap(2.).show(ui, |ui| {
         for (index, &label) in items.iter().enumerate() {
-            if button(label)
-                .menu_item()
-                .key(index)
-                .ghost()
-                .width_full()
-                .show(ui)
-                .clicked()
-            {
-                selected = Some(index);
-            }
+            button(label).menu_item().key(index).ghost().width_full().on_click(|| selected = Some(index)).show(ui);
         }
     });
     selected

@@ -17,6 +17,7 @@ impl TreeView for Form {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().align(Align::Start).gap(4.).show(ui, |ui| {
             button("Save 保存").primary().show(ui);
@@ -29,16 +30,9 @@ impl TreeView for Form {
             combobox("Country", &mut self.value, &["Canada", "中国"]).show(ui);
             time_input("Time", &mut plico::TimeOfDay::new(9, 30).unwrap()).show(ui);
             date_input("Date", &mut plico::CalendarDate::new(2026, 1, 1).unwrap()).show(ui);
-            segmented(&mut self.index, &["Day", "月份"])
-                .aria_label("Period")
-                .show(ui);
-            tabs(&mut self.index, &["First", "Second"])
-                .aria_label("Pages")
-                .show(ui);
-            radio_group(&mut self.index, &["Left", "Right"])
-                .horizontal()
-                .aria_label("Side")
-                .show(ui);
+            segmented(&mut self.index, &["Day", "月份"]).aria_label("Period").show(ui);
+            tabs(&mut self.index, &["First", "Second"]).aria_label("Pages").show(ui);
+            radio_group(&mut self.index, &["Left", "Right"]).horizontal().aria_label("Side").show(ui);
             toggle_button("Pin", &mut self.checked).show(ui);
             split_button("Run", &mut self.split).show(ui, &["Save"]);
             menu("Actions", &mut self.menu).show(ui, &[MenuItem::new(1, "Export")]);
@@ -49,8 +43,7 @@ impl TreeView for Form {
                     SelectOption::new(0, 0, "Stable"),
                     SelectOption::new(1, 1, "Beta"),
                 ],
-            )
-            .show(ui);
+            ).show(ui);
         });
     }
 }
@@ -143,13 +136,10 @@ fn table_and_outline_share_the_collection_pitch() {
                 tree(ui, |ui| {
                     tree_item(ui, "Books", false, None, 0, |_| {});
                 });
-                data_table().rows(
+                data_table(0..2, plico::Key::from, |i| format!("Book {i}")).show(
                     ui,
                     &mut TableState::default(),
                     &[TableColumnSpec::new("Title")],
-                    2,
-                    |index| (index as u64).into(),
-                    |i| format!("Book {i}"),
                     |ui, _, _| {
                         text("Title").show(ui);
                     },
@@ -160,7 +150,7 @@ fn table_and_outline_share_the_collection_pitch() {
     for (compact, height) in [(true, 24.), (false, 32.)] {
         let t = TreeTester::new(Collections(compact));
         for name in ["Home", "Inbox", "Books", "Book 0", "Book 1"] {
-            let [_, y, _, b] = t.find(name).unwrap().bounds;
+            let [_, y, _, b] = t.expect(name).bounds;
             assert_eq!(b - y, height, "{name}");
         }
     }
@@ -197,7 +187,7 @@ fn desktop_indicators_and_clear_button_preserve_hit_targets() {
 
 #[test]
 fn desktop_context_menu_uses_appkit_only_on_macos() {
-    use plico_renderer::{FrameSource, Modifiers, Point, PointerButton, PointerPhase, UiEvent};
+    use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase};
     struct Target;
     impl TreeView for Target {
         fn theme(&self) -> Theme {
@@ -216,13 +206,7 @@ fn desktop_context_menu_uses_appkit_only_on_macos() {
         }
     }
     let mut tree = TreeTester::new(Target);
-    tree.dispatch_event(UiEvent::mouse(
-        PointerPhase::Down,
-        Point { x: 5., y: 5. },
-        Some(PointerButton::Secondary),
-        2,
-        Modifiers::empty(),
-    ));
+    tree.dispatch_event(PointerButton::Secondary.at(PointerPhase::Down, Point::new(5., 5.)));
     assert_eq!(
         tree.source.take_effect().is_some(),
         cfg!(target_os = "macos")

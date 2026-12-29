@@ -7,10 +7,7 @@ use jni::{
 use plico_renderer::platform::{EffectErrorCode, EffectResult};
 
 pub(super) fn failure(_: jni::errors::Error) -> EffectResult {
-    EffectResult::Error {
-        code: EffectErrorCode::PlatformFailure,
-        message: "Android clipboard service failed".into(),
-    }
+    EffectErrorCode::PlatformFailure.with_message("Android clipboard service failed")
 }
 
 pub(super) fn text(app: &AndroidApp, write: Option<&str>) -> jni::errors::Result<Option<String>> {

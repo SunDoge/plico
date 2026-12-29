@@ -3,7 +3,7 @@ use gtk::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 use webkit2gtk::{FileChooserRequestExt, ScriptDialog, ScriptDialogType, WebViewExt};
 
-use crate::app::wayland_message::bind_gtk_window;
+use crate::app::gtk_parent::bind_gtk_window;
 
 use super::Frames;
 

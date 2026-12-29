@@ -79,38 +79,37 @@ impl App {
                 position,
                 primary,
                 source,
-            } => {
-                let request = self.handle_pointer_motion(
-                    PointerPhase::Move,
-                    position,
-                    pointer_source_properties(device_id, primary, &source),
-                );
-                if let Some(request) = request {
-                    self.begin_outgoing_drag(event_loop, window_id, request);
-                }
-            }
+            } => self.handle_pointer_motion(
+                event_loop,
+                window_id,
+                PointerPhase::Move,
+                Some(position),
+                pointer_source_properties(device_id, primary, &source),
+            ),
             WindowEvent::PointerEntered {
                 device_id,
                 position,
                 primary,
                 kind,
-            } => {
-                let request = self.handle_pointer_motion(
-                    PointerPhase::Enter,
-                    position,
-                    pointer_kind_properties(device_id, primary, kind),
-                );
-                if let Some(request) = request {
-                    self.begin_outgoing_drag(event_loop, window_id, request);
-                }
-            }
+            } => self.handle_pointer_motion(
+                event_loop,
+                window_id,
+                PointerPhase::Enter,
+                Some(position),
+                pointer_kind_properties(device_id, primary, kind),
+            ),
             WindowEvent::PointerLeft {
                 device_id,
                 position,
                 primary,
                 kind,
-            } => self
-                .handle_pointer_left(position, pointer_kind_properties(device_id, primary, kind)),
+            } => self.handle_pointer_motion(
+                event_loop,
+                window_id,
+                PointerPhase::Leave,
+                position,
+                pointer_kind_properties(device_id, primary, kind),
+            ),
             WindowEvent::PointerButton {
                 device_id,
                 position,
@@ -191,10 +190,7 @@ impl App {
                     }
                     return false;
                 }
-                let phase = match event.state {
-                    ElementState::Pressed => KeyPhase::Down,
-                    ElementState::Released => KeyPhase::Up,
-                };
+                let phase = KeyPhase::from_pressed(event.state == ElementState::Pressed);
                 // Winit reports ordinary composed text on KeyboardInput. IME
                 // composition uses the separate Ime::Commit path below.
                 let text = (event.state == ElementState::Pressed)
@@ -325,31 +321,22 @@ impl App {
             let frame = self.gpu_recovery.wake(now, visible);
             return WindowWake { frame, maintenance };
         }
-        let source_animation = self.source.has_anim();
-        let fallback = self
-            .state
-            .as_ref()
-            .and_then(|shell| shell.renderer.presentation_deadline());
-        let source_deadline = (!source_animation || fallback.is_some())
-            .then(|| self.source.animation_deadline())
-            .flatten();
-        let (has_animation, deadline) =
-            presentation_work(source_animation, source_deadline, fallback);
-        let wake = scheduled_frame_wake(
-            visible,
-            has_animation,
-            self.skipped_present_deadline,
-            deadline,
-            &mut self.scheduled_frame_deadline,
-            now,
-            self.state
-                .as_ref()
-                .is_some_and(|shell| shell.renderer.surface_acquire_pending()),
+        let renderer = self.state.as_ref().map(|shell| &shell.renderer);
+        let surface = if !visible {
+            Presentation::Hidden
+        } else if renderer.is_some_and(|r| r.surface_acquire_pending()) {
+            Presentation::Pending
+        } else {
+            self.skipped_present_deadline
+                .map_or(Presentation::Ready, Presentation::Retry)
+        };
+        let work = FrameWork::new(
+            self.source.has_anim(),
+            renderer.and_then(|r| r.presentation_deadline()),
+            || self.source.animation_deadline(),
         );
-        WindowWake {
-            frame: wake,
-            maintenance,
-        }
+        let frame = work.wake(surface, now, &mut self.scheduled_frame_deadline);
+        WindowWake { frame, maintenance }
     }
 
     pub(super) fn drain_proxy_wake_up(&mut self) -> bool {

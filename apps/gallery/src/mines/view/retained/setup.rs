@@ -1,4 +1,4 @@
-use plico_tree::{prelude::*, widgets::InputNavigation};
+use plico_tree::prelude::*;
 
 use super::{ACCENT, HIDDEN, INK, LINE, MUTED, Mines, PANEL, TINTS, action, elevation};
 
@@ -11,39 +11,27 @@ impl Mines {
         let scale = ((width - 32.) / 440.).min((height - 24.) / 490.).clamp(0.5, 1.);
         let content_width = 440. * scale;
         let preview_height = ((height - 438. * scale - 48.) / scale).clamp(0., 150.);
-        column().size_full().align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+        column().size_full().center().show(ui, |ui| {
             column().width(content_width).align(Align::Center).show(ui, |ui| {
                 text("Mines").font_size(34. * scale).weight(700).color(INK).show(ui);
                 box_().height(8. * scale).show(ui);
-                text("Choose a field and how many mines hide in it.").font_size(14. * scale).color(MUTED)
-                    .show(ui);
+                text("Choose a field and how many mines hide in it.").font_size(14. * scale).color(MUTED).show(ui);
                 if preview_height >= 48. {
                     box_().height(24. * scale).show(ui);
                     preview(ui, self.columns, self.rows, content_width * 0.66, preview_height * scale);
                 }
                 box_().height(28. * scale).show(ui);
-                row().align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                    for (index, caption) in
-                        ["COLUMNS", "ROWS", "MINES"].into_iter().enumerate()
+                row().center().show(ui, |ui| {
+                    for (index, caption) in ["COLUMNS", "ROWS", "MINES"].into_iter().enumerate()
                     {
                         if index == 1 {
-                            column().width(44. * scale).align(Align::Center).show(
-                                ui,
-                                |ui| {
-                                    text("×").font_size(24.).color(MUTED).show(ui);
-                                },
-                            );
+                            column().width(44. * scale).align(Align::Center)
+                                .child(text("×").font_size(24.).color(MUTED)).show(ui);
                         } else if index == 2 {
-                            column().width(37. * scale).align(Align::Center).show(
-                                ui,
-                                |ui| {
-                                    box_().size(1., 40. * scale).background(LINE).show(ui);
-                                },
-                            );
+                            column().width(37. * scale).align(Align::Center)
+                                .child(box_().size(1., 40. * scale).background(LINE)).show(ui);
                         }
-                        ui.keyed(caption, |ui| {
-                            self.retained_field(ui, index, caption, scale)
-                        });
+                        ui.keyed(caption, |ui| self.retained_field(ui, index, caption, scale));
                     }
                 });
                 box_().height(12. * scale).show(ui);
@@ -64,10 +52,10 @@ impl Mines {
                     ui.request_rebuild();
                 }
                 box_().height(28. * scale).show(ui);
-                row().width_full().gap(12.).align(Align::Center).show(ui, |ui| {
-                    box_().height(1.).width(0.).grow(1.).background(LINE).show(ui);
+                control_row(12.).width_full().show(ui, |ui| {
+                    box_().height(1.).flex_width().background(LINE).show(ui);
                     text("or pick a classic").font_size(12. * scale).color(MUTED).show(ui);
-                    box_().height(1.).width(0.).grow(1.).background(LINE).show(ui);
+                    box_().height(1.).flex_width().background(LINE).show(ui);
                 });
                 box_().height(16. * scale).show(ui);
                 self.retained_presets(ui, (content_width - 24. * scale) / 3., scale);
@@ -88,17 +76,16 @@ impl Mines {
             let response = column().size(112. * scale, 84. * scale).radius(18. * scale).background(PANEL).border(
                 if selected { 2. } else { 1.5 },
                 if selected { ACCENT } else { LINE },
-            ).elevation(elevation(3., 12., 0.07)).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                text_input(caption, &mut self.fields[index]).borderless().padding_zero()
+            ).elevation(elevation(3., 12., 0.07)).center().child(
+                text_input(caption, &mut self.fields[index]).borderless().padding(0.)
                     .size(112. * scale, 84. * scale).padding_x(
                     ((112. - digits as f32 * font * 0.63 - 4.) * 0.5).max(0.) * scale,
                 ).font_size(font * scale).background(Color::Rgba(0)).color(INK).navigation(true)
-                    .autofocus(index == 0).show(ui)
-            }).inner;
+                    .autofocus(index == 0),
+            ).show(ui).inner;
             text(caption).font_size(11. * scale).weight(600).color(MUTED).show(ui);
-            if response.focused && self.selected_field != index {
-                self.selected_field = index;
-                ui.request_rebuild();
+            if response.focused {
+                ui.set_if_changed(&mut self.selected_field, index);
             }
             if response.changed() {
                 self.selected_field = index;
@@ -121,10 +108,7 @@ impl Mines {
                 ui.request_rebuild();
             } else if !response.focused {
                 let next = value.to_string();
-                if self.fields[index] != next {
-                    self.fields[index] = next;
-                    ui.request_rebuild();
-                }
+                ui.set_if_changed(&mut self.fields[index], next);
             }
             if response.submitted() {
                 self.restart();
@@ -145,18 +129,15 @@ impl Mines {
                 ("Medium", 16, 16, 40),
                 ("Hard", 30, 16, 99),
             ] {
-                if button_base(label).key(label).size(width, 72. * scale).padding(0.).radius(14. * scale)
-                    .align(Align::Center).justify(Justify::Center).gap(5.).background(PANEL)
-                    .hover_background(Color::Literal(0xffffff)).pressed_background(HIDDEN).border(1., LINE)
-                    .elevation(elevation(2., 8., 0.08)).show_children(ui, |ui| {
+                button_base(label).key(label).size(width, 72. * scale).padding(0.).radius(14. * scale).center().gap(5.)
+                    .background(PANEL).hover_background(Color::Literal(0xffffff)).pressed_background(HIDDEN)
+                    .border(1., LINE).elevation(elevation(2., 8., 0.08)).show_children(ui, |ui| {
                         text(label).font_size(14. * scale).weight(600).color(INK).semantic_hidden().show(ui);
                         fmt!("{columns} × {rows} · {mines} mines").font_size(11. * scale).color(MUTED).show(ui);
-                    }).clicked()
-                {
+                    }).on_click(ui, || {
                     self.custom_mines = false;
                     self.configure(columns, rows, mines);
-                    ui.request_rebuild();
-                }
+                });
             }
         });
     }

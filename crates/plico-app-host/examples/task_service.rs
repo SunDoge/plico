@@ -19,16 +19,15 @@ impl TreeServiceApp for Demo {
 
     fn show(&mut self, ui: &mut Ui<'_>, services: &mut Services<Self::Snapshot, Self::Command>) {
         let mut save = services.task();
-        if button("Save").disabled(save.pending()).show(ui).clicked() {
-            save.start("document".to_owned());
-        }
+        button("Save")
+            .disabled(save.pending())
+            .on_click(|| save.start("document".to_owned()))
+            .show(ui);
         match save.status() {
             TaskStatus::Idle => text("Ready to save").show(ui),
             TaskStatus::Pending => {
                 text("Saving...").show(ui);
-                if button("Cancel").show(ui).clicked() {
-                    save.cancel();
-                }
+                button("Cancel").on_click(|| save.cancel()).show(ui);
             }
             TaskStatus::Ready(Ok(result)) => text(result.as_str()).show(ui),
             TaskStatus::Ready(Err(error)) => text(error.as_str()).show(ui),
@@ -79,9 +78,7 @@ fn run() {
     ui.frame();
     assert!(ui.has_text("Save failed"));
 
-    ui.source
-        .update(|view| view.services.send(TaskCommand::Start("late".into())));
-    ui.frame();
+    ui.update(|view| view.services.send(TaskCommand::Start("late".into())));
     ui.click("Cancel");
     assert!(ui.has_text("Cancelled"));
     flush();

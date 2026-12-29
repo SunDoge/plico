@@ -1,7 +1,6 @@
 //! Wgpu resources produced outside Plico's command encoder.
 
-/// A texture allocated on the window renderer's device and updated by an
-/// external producer such as libmpv.
+/// A texture shared with a producer on the window renderer’s device.
 pub struct ExternalTexture {
     texture: wgpu::Texture,
     size: [u32; 2],
@@ -54,6 +53,21 @@ pub struct ExternalNv12Texture {
 }
 
 impl ExternalNv12Texture {
+    fn chroma_size(size: [u32; 2]) -> [u32; 2] {
+        size.map(|side| side.div_ceil(2))
+    }
+
+    /// Allocate writable luma and interleaved CbCr planes for `Self::new`.
+    /// Planes are independent of the frame revision and colorimetry.
+    pub fn allocate_planes(device: &wgpu::Device, size: [u32; 2]) -> [wgpu::Texture; 2] {
+        use crate::texture::sampled;
+        use wgpu::TextureFormat::{R8Unorm, Rg8Unorm};
+        [
+            sampled(device, "Plico NV12 Y", size, R8Unorm),
+            sampled(device, "Plico NV12 CbCr", Self::chroma_size(size), Rg8Unorm),
+        ]
+    }
+
     /// Retain preallocated R8 luma and RG8 CbCr textures. The chroma plane
     /// uses ceil-half dimensions on both axes. Both require TEXTURE_BINDING.
     pub fn new(
@@ -63,14 +77,14 @@ impl ExternalNv12Texture {
         full_range: bool,
         siting: ChromaSiting,
     ) -> crate::Result<Self> {
-        let expected_chroma = [luma.width().div_ceil(2), luma.height().div_ceil(2)];
+        let expected_chroma = Self::chroma_size([luma.width(), luma.height()]);
         if !sampleable_plane(&luma, wgpu::TextureFormat::R8Unorm)
             || !sampleable_plane(&chroma, wgpu::TextureFormat::Rg8Unorm)
             || [chroma.width(), chroma.height()] != expected_chroma
         {
-            return Err(crate::Error::InvalidInput {
-                reason: "NV12 requires sampleable R8 luma and ceil-half RG8 chroma".into(),
-            });
+            return Err(crate::Error::invalid(
+                "NV12 requires sampleable R8 luma and ceil-half RG8 chroma",
+            ));
         }
         Ok(Self {
             luma: luma.create_view(&Default::default()),
@@ -92,9 +106,9 @@ impl ExternalNv12Texture {
         siting: ChromaSiting,
     ) -> crate::Result<Self> {
         if !sampleable_plane(&texture, wgpu::TextureFormat::NV12) {
-            return Err(crate::Error::InvalidInput {
-                reason: "NV12 requires a sampleable two-dimensional NV12 texture".into(),
-            });
+            return Err(crate::Error::invalid(
+                "NV12 requires a sampleable two-dimensional NV12 texture",
+            ));
         }
         let plane = |aspect, format| {
             texture.create_view(&wgpu::TextureViewDescriptor {
@@ -141,12 +155,8 @@ impl ExternalNv12Texture {
     ) -> wgpu::BindGroup {
         self.binding
             .get_or_init(|| {
-                let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-                    label: Some("Plico video bilinear sampler"),
-                    mag_filter: wgpu::FilterMode::Linear,
-                    min_filter: wgpu::FilterMode::Linear,
-                    ..Default::default()
-                });
+                let sampler =
+                    crate::bindings::bilinear_sampler(device, "Plico video bilinear sampler");
                 crate::bindings::group(
                     device,
                     Some("Plico video planes"),

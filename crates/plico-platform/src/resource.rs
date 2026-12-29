@@ -66,14 +66,12 @@ impl<Family> ResourceKey<Family> {
         Self::from_parts(value as u32, (value >> 32) as u32)
     }
 
-    /// Low 32 bits: the non-zero SlotMap slot index.
-    pub const fn lo(self) -> u32 {
-        self.lo
-    }
-
-    /// High 32 bits: the non-zero odd SlotMap generation.
-    pub const fn hi(self) -> u32 {
-        self.hi
+    crate::field_getters! {
+        const (self);
+        /// Low 32 bits: the non-zero SlotMap slot index.
+        lo: u32,
+        /// High 32 bits: the non-zero odd SlotMap generation.
+        hi: u32,
     }
 
     /// Convert to the compact representation used only inside Rust.

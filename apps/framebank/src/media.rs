@@ -78,8 +78,7 @@ impl Asset {
             || {
                 self.path
                     .as_ref()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+                    .map_or_default(|path| path.to_string_lossy().into_owned())
             },
             |demo| format!("demo:{demo}"),
         )

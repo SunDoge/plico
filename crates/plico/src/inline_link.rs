@@ -106,22 +106,19 @@ impl InlineLink {
 
     #[doc(hidden)]
     pub fn activation(&self) -> InlineLinkActivation {
-        match self.reference_target() {
-            Some(target) => InlineLinkActivation::DocumentReference(target),
-            None => InlineLinkActivation::Destination(self.url.clone()),
-        }
+        self.reference_target().map_or_else(
+            || InlineLinkActivation::Destination(self.url.clone()),
+            InlineLinkActivation::DocumentReference,
+        )
     }
 
-    /// Route activation to the enclosing selectable layout instead of the host.
-    pub fn into_scoped(mut self) -> Self {
-        self.action = Action::Scope;
-        self
-    }
-
-    /// Keep this byte range for context menus and tips without enabling activation.
-    pub fn into_passive(mut self) -> Self {
-        self.action = Action::Passive;
-        self
+    crate::builder_setters! {
+        /// Route activation to the enclosing selectable layout instead of the host.
+        into_scoped() => action = Action::Scope;
+        /// Keep this byte range for context menus and tips without enabling activation.
+        into_passive() => action = Action::Passive;
+        /// Opt in to a lazy preview declared by the enclosing selectable scope.
+        with_component_preview() => component_preview = true;
     }
 
     pub fn can_activate(&self) -> bool {
@@ -145,12 +142,6 @@ impl InlineLink {
         if !preview.is_empty() {
             self.tooltip = Tooltip::Preview(preview);
         }
-        self
-    }
-
-    /// Opt in to a lazy preview declared by the enclosing selectable scope.
-    pub fn with_component_preview(mut self) -> Self {
-        self.component_preview = true;
         self
     }
 
@@ -179,10 +170,9 @@ impl InlineLink {
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
     }
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-    pub fn title(&self) -> &str {
-        &self.title
+    crate::field_getters! {
+        (&self);
+        url: &str => &self.url,
+        title: &str => &self.title,
     }
 }

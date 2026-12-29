@@ -42,52 +42,26 @@ impl Weather {
     }
 
     #[component]
+    #[rustfmt::skip]
     fn today(&mut self, ui: &mut Ui, p: Palette) {
         let (_, condition, temp, current) = CITIES[self.city];
         let art = plico::shader_asset!("landscape.wgsl");
         let ink = Color::Literal(if self.dark { 0xfff5ff } else { 0x281c47 });
-        column()
-            .width_full()
-            .height(212.)
-            .shrink(0.)
-            .radius(30.)
-            .clip(true)
-            .position(Position::Relative)
-            .show(ui, |ui| {
-                shader(&art)
-                    .absolute(0., 0.)
-                    .size_full()
-                    .values(&[f32::from(self.dark)])
-                    .show(ui)
-                    .expect("landscape shader");
-                column().padding(22.).show(ui, |ui| {
-                    DisplayLarge
-                        .text(self.temp(temp))
-                        .font_size(74.)
-                        .line_height(84.)
-                        .color(ink)
-                        .show(ui);
-                    TitleMedium.text(condition).color(ink).show(ui);
-                });
-                row()
-                    .absolute(22., 168.)
-                    .align(Align::Center)
-                    .gap(8.)
-                    .show(ui, |ui| {
-                        icon(current)
-                            .size(20., 20.)
-                            .color(Color::Literal(0xffffff))
-                            .show(ui);
-                        LabelLarge
-                            .text(format!(
-                                "High {}   Low {}",
-                                self.temp(temp + 2),
-                                self.temp(temp - 8)
-                            ))
-                            .color(Color::Literal(0xffffff))
-                            .show(ui);
-                    });
+        column().size(FULL, 212.).shrink(0.).radius(30.).clip(true).position(Position::Relative).show(ui, |ui| {
+            shader(&art).absolute_fill().values(&[f32::from(self.dark)]).show(ui).expect("landscape shader");
+            column().padding(22.).show(ui, |ui| {
+                DisplayLarge.text(self.temp(temp)).font_size(74.).line_height(84.).color(ink).show(ui);
+                TitleMedium.text(condition).color(ink).show(ui);
             });
+            control_row(8.).absolute(22., 168.).show(ui, |ui| {
+                icon(current).square(20.).color(Color::Literal(0xffffff)).show(ui);
+                LabelLarge.text(format!(
+                    "High {}   Low {}",
+                    self.temp(temp + 2),
+                    self.temp(temp - 8)
+                )).color(Color::Literal(0xffffff)).show(ui);
+            });
+        });
         if !self.hide_details {
             row().width_full().gap(8.).show(ui, |ui| {
                 for (label, value, asset) in [
@@ -95,16 +69,9 @@ impl Weather {
                     ("Humidity", "56%", &DROPLETS),
                     ("Wind", "8 km/h", &WIND),
                 ] {
-                    column()
-                        .key(label)
-                        .width(0.)
-                        .grow(1.)
-                        .radius(20.)
-                        .background(p.surface_container)
-                        .padding(14.)
-                        .gap(4.)
-                        .show(ui, |ui| {
-                            icon(asset).size(21., 21.).color(p.primary).show(ui);
+                    column().key(label).flex_width().radius(20.).background(p.surface_container).padding(14.)
+                        .gap(4.).show(ui, |ui| {
+                            icon(asset).square(21.).color(p.primary).show(ui);
                             BodySmall.text(label).color(p.on_surface_variant).show(ui);
                             TitleMedium.text(value).color(p.on_surface).show(ui);
                         });
@@ -123,66 +90,39 @@ impl Weather {
                 ] {
                     let now = time == "Now";
                     let (bg, fg) = p.container_colors(now);
-                    column()
-                        .key(time)
-                        .width(0.)
-                        .grow(1.)
-                        .align(Align::Center)
-                        .padding_y(14.)
-                        .gap(9.)
-                        .radius(28.)
-                        .background(bg)
-                        .show(ui, |ui| {
+                    column().key(time).flex_width().align(Align::Center).padding_y(14.).gap(9.).radius(28.)
+                        .background(bg).show(ui, |ui| {
                             LabelMedium.text(time).color(fg).show(ui);
-                            icon(asset).size(24., 24.).color(fg).show(ui);
+                            icon(asset).square(24.).color(fg).show(ui);
                             TitleMedium.text(self.temp(temp + delta)).color(fg).show(ui);
                         });
                 }
             });
-            m3::button("Weather details")
-                .variant(m3::ButtonVariant::Tonal)
-                .icon(&WIND)
-                .show(ui)
+            m3::button("Weather details").variant(m3::ButtonVariant::Tonal).icon(&WIND).show(ui)
                 .on_click(ui, || self.panels.details = true);
             return;
         }
-        column()
-            .width_full()
-            .radius(24.)
-            .background(p.surface_container)
-            .padding(16.)
-            .gap(16.)
-            .show(ui, |ui| {
-                for (day, delta, asset) in [
-                    ("Tuesday", 1, &CLOUD),
-                    ("Wednesday", -2, &CLOUD_RAIN),
-                    ("Thursday", -4, &CLOUD_LIGHTNING),
-                    ("Friday", -1, &CLOUD_SUN),
-                    ("Saturday", 2, &SUN),
-                ] {
-                    row()
-                        .key(day)
-                        .width_full()
-                        .align(Align::Center)
-                        .gap(14.)
-                        .show(ui, |ui| {
-                            BodyLarge.text(day).color(p.on_surface).show(ui);
-                            spacer().show(ui);
-                            icon(asset).size(22., 22.).color(p.primary).show(ui);
-                            BodyLarge
-                                .text(self.temp(temp + delta - 8))
-                                .color(p.on_surface_variant)
-                                .show(ui);
-                            TitleMedium
-                                .text(self.temp(temp + delta))
-                                .color(p.on_surface)
-                                .show(ui);
-                        });
-                }
-            });
+        column().width_full().radius(24.).background(p.surface_container).padding(16.).gap(16.).show(ui, |ui| {
+            for (day, delta, asset) in [
+                ("Tuesday", 1, &CLOUD),
+                ("Wednesday", -2, &CLOUD_RAIN),
+                ("Thursday", -4, &CLOUD_LIGHTNING),
+                ("Friday", -1, &CLOUD_SUN),
+                ("Saturday", 2, &SUN),
+            ] {
+                control_row(14.).key(day).width_full().show(ui, |ui| {
+                    BodyLarge.text(day).color(p.on_surface).show(ui);
+                    spacer().show(ui);
+                    icon(asset).square(22.).color(p.primary).show(ui);
+                    BodyLarge.text(self.temp(temp + delta - 8)).color(p.on_surface_variant).show(ui);
+                    TitleMedium.text(self.temp(temp + delta)).color(p.on_surface).show(ui);
+                });
+            }
+        });
     }
 
     #[component]
+    #[rustfmt::skip]
     fn places(&mut self, ui: &mut Ui, p: Palette) {
         m3::search_bar("Search cities", &mut self.filter, &SEARCH).show(ui);
         let filter = self.filter.trim().to_lowercase();
@@ -195,26 +135,23 @@ impl Weather {
             let selected = i == self.city;
             let city = m3::list_item(name, asset, Some(condition), selected, |ui, fg| {
                 if selected {
-                    icon(&CHECK).size(18., 18.).color(fg).show(ui);
+                    icon(&CHECK).square(18.).color(fg).show(ui);
                 }
                 HeadlineMedium.text(self.temp(temp)).color(fg).show(ui);
             });
-            if ui.keyed(name, |ui| city.show(ui)).clicked() {
+            ui.keyed(name, |ui| city.show(ui)).on_click(ui, || {
                 self.filter.clear();
                 self.city = i;
                 self.page = 0;
-                ui.request_rebuild();
-            }
+            });
         }
         if matches == 0 {
-            BodyLarge
-                .text("No matching cities")
-                .color(p.on_surface_variant)
-                .show(ui);
+            BodyLarge.text("No matching cities").color(p.on_surface_variant).show(ui);
         }
     }
 
     #[component]
+    #[rustfmt::skip]
     fn settings(&mut self, ui: &mut Ui, p: Palette) {
         m3::card().show(ui, |ui| {
             TitleMedium.text("Display").color(p.primary).show(ui);
@@ -222,34 +159,20 @@ impl Weather {
             m3::switch("Hide weather details", &mut self.hide_details).show(ui);
         });
         m3::card().show(ui, |ui| {
-            row().gap(8.).align(Align::Center).show(ui, |ui| {
-                icon(&THERMOMETER).size(20., 20.).color(p.primary).show(ui);
+            control_row(8.).show(ui, |ui| {
+                icon(&THERMOMETER).square(20.).color(p.primary).show(ui);
                 TitleMedium.text("Temperature").color(p.primary).show(ui);
             });
-            m3::radio_group(
-                "Temperature",
-                &mut self.unit,
-                &["Celsius (°C)", "Fahrenheit (°F)"],
-            )
-            .show(ui);
+            m3::radio_group("Temperature", &mut self.unit, &["Celsius (°C)", "Fahrenheit (°F)"]).show(ui);
         });
-        m3::button("Reset preferences")
-            .variant(m3::ButtonVariant::Outlined)
-            .show(ui)
+        m3::button("Reset preferences").variant(m3::ButtonVariant::Outlined).show(ui)
             .on_click(ui, || self.panels.reset = true);
-        BodyMedium
-            .text("Plico Weather · Offline sample data")
-            .color(p.on_surface_variant)
-            .show(ui);
+        BodyMedium.text("Plico Weather · Offline sample data").color(p.on_surface_variant).show(ui);
     }
 }
 
 impl TreeView for Weather {
-    fn on_unhandled_key(
-        &mut self,
-        event: &plico_renderer::KeyEvent,
-        _: std::time::Duration,
-    ) -> bool {
+    fn on_unhandled_key(&mut self, event: &plico_renderer::KeyEvent, _: Duration) -> bool {
         if self.page != 0
             && event.phase == plico_renderer::KeyPhase::Down
             && event.key == "BrowserBack"
@@ -263,26 +186,19 @@ impl TreeView for Weather {
         self.colors.palette(self.dark).theme
     }
     #[component]
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui) {
         let p = self.colors.palette(self.dark);
         p.provide(ui, |ui| {
             column().size_full().background(p.surface).show(ui, |ui| {
                 self.header(ui);
-                let body = column()
-                    .width_full()
-                    .padding_x(16.)
-                    .padding_bottom(20.)
-                    .gap(16.);
-                scroll()
-                    .key(self.page)
-                    .width_full()
-                    .grow(1.)
-                    .min_height(0.)
+                let body = column().width_full().padding_x(16.).padding_bottom(20.).gap(16.);
+                scroll().key(self.page).width_full().grow(1.).min_height(0.)
                     .show_content(ui, body, |ui| match self.page {
-                        0 => self.today(ui, p),
-                        1 => self.places(ui, p),
-                        _ => self.settings(ui, p),
-                    });
+                    0 => self.today(ui, p),
+                    1 => self.places(ui, p),
+                    _ => self.settings(ui, p),
+                });
                 m3::navigation_bar(&mut self.page, &PAGES).show(ui);
                 self.overlays(ui, p);
             });

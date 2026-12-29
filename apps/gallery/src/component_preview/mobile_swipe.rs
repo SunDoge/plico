@@ -23,14 +23,10 @@ impl Default for State {
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local(State::default, |state, ui| {
-        column().width_percent(100.).gap(12.).show(ui, |ui| {
-            if button("Close actions").show(ui).clicked() {
-                state.swipe.close();
-            }
+        column().width_full().gap(12.).show(ui, |ui| {
+            button("Close actions").on_click(|| state.swipe.close()).show(ui);
             let selected = swipe_row(ui, Some(&mut state.swipe), MAIL_ACTIONS, |ui| {
-                row().justify(Justify::Center).width_percent(100.).padding(14.).show(ui, |ui| {
-                    text("Project notes").show(ui);
-                });
+                row().justify(Justify::Center).width_full().padding(14.).child(text("Project notes")).show(ui);
             });
             if let Some(action) = selected {
                 state.last = action_label(action);

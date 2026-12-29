@@ -1,24 +1,13 @@
 use super::*;
 
+#[rustfmt::skip]
 pub(super) fn release(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut MotionState) {
     let (started, released) = &mut state.release;
-    let progress = frame
-        .phase(0.2, 6.)
-        .map(|p| smooth((p - 0.26) * 5.) * smooth((0.82 - p) * 8.));
+    let progress = frame.phase(0.2, 6.).map(|p| smooth((p - 0.26) * 5.) * smooth((0.82 - p) * 8.));
     let complete = progress.is_some_and(|p| p >= 0.999);
-    let width = cx
-        .animate_to(
-            width.min(if complete { 40. } else { 258. }),
-            Animation::SNAPPY,
-        )
-        .max(1.);
-    capsule_button("Hold to publish", 40.)
-        .track_press()
-        .width(width)
-        .clip(true)
-        .background(frame.look.soft)
-        .justify(Justify::Center)
-        .show_children(cx, |cx| {
+    let width = cx.animate_to(width.min(if complete { 40. } else { 258. }), Animation::SNAPPY).max(1.);
+    capsule_button("Hold to publish", 40.).track_press().width(width).clip(true).background(frame.look.soft)
+        .justify(Justify::Center).show_children(cx, |cx| {
             let now = cx.now();
             let p = if let Some(progress) = progress {
                 progress
@@ -44,48 +33,22 @@ pub(super) fn release(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut Mot
             };
             let label = if complete {
                 "✓"
-            } else if p >= 1. {
-                "Published ✓"
-            } else {
-                "Hold to publish"
-            };
-            text(label)
-                .font_size(14.)
-                .weight(650)
-                .color(frame.look.ink)
-                .show(cx);
+            } else if p >= 1. { "Published ✓" } else { "Hold to publish" };
+            text(label).font_size(14.).weight(650).color(frame.look.ink).show(cx);
             let hidden = width * (1. - p);
             if p > 0. {
                 // Slide a fixed-size clip across the fill while keeping its
                 // copy of the label aligned with the base label.
-                column()
-                    .absolute(0., 0.)
-                    .size(width, 40.)
-                    .translate(-hidden, 0.)
-                    .clip(true)
-                    .background(if complete {
-                        frame.look.accent
-                    } else {
-                        frame.look.ink
-                    })
-                    .show(cx, |cx| {
-                        column()
-                            .absolute(0., 0.)
-                            .size(width, 40.)
-                            .translate(hidden, 0.)
-                            .center()
-                            .show(cx, |cx| {
-                                text(label)
-                                    .font_size(14.)
-                                    .weight(650)
-                                    .color(frame.look.card)
-                                    .show(cx);
-                            });
-                    });
+                column().absolute(0., 0.).size(width, 40.).translate(-hidden, 0.).clip(true)
+                    .background(if complete { frame.look.accent } else { frame.look.ink }).child(
+                    column().absolute(0., 0.).size(width, 40.).translate(hidden, 0.).center().child(
+                        text(label).font_size(14.).weight(650).color(frame.look.card)),
+                ).show(cx);
             }
         });
 }
 
+#[rustfmt::skip]
 pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &mut MotionState) {
     let (stage, started) = &mut state.status_island;
     let now = cx.now();
@@ -102,73 +65,31 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
     if phase.is_none() && selected != 0 && within < 1. {
         continue_progress(cx, *started, Duration::from_secs(2));
     }
-    let w = cx
-        .animate_to(
-            width.min([68., 225., 170., 222.][selected]),
-            Animation::SNAPPY,
-        )
-        .max(1.);
-    let entry = if phase.is_some() {
-        smooth(within * 8.)
-    } else {
-        1.
-    };
+    let w = cx.animate_to(width.min([68., 225., 170., 222.][selected]), Animation::SNAPPY).max(1.);
+    let entry = if phase.is_some() { smooth(within * 8.) } else { 1. };
     let labels = ["Next status", "Uploading", "Focus timer", "Incoming call"];
-    if capsule_button(labels[selected], 37.)
-        .width(w)
-        .clip(true)
-        .background(frame.look.soft)
-        .justify(Justify::Center)
-        .show_children(cx, |cx| {
-            row()
-                .gap(7.)
-                .align(Align::Center)
-                .opacity(entry)
-                .translate(0., 5. * (1. - entry))
-                .show(cx, |cx| match selected {
-                    1 => {
-                        progress_ring_sized(
-                            cx,
-                            within,
-                            21.,
-                            2.,
-                            frame.look.accent,
-                            frame.look.card,
-                        );
-                        text("Uploading")
-                            .font_size(12.)
-                            .color(frame.look.ink)
-                            .show(cx);
-                        fmt!("{:.0}%", within * 100.)
-                            .font_size(12.)
-                            .color(frame.look.accent)
-                            .show(cx);
-                    }
-                    2 => {
-                        text("◷  Focus")
-                            .font_size(12.)
-                            .color(frame.look.ink)
-                            .show(cx);
-                        fmt!("04:{:02}", 59 - (within * 10.) as u32)
-                            .font_size(12.)
-                            .color(frame.look.accent)
-                            .show(cx);
-                    }
-                    3 => {
-                        initials(cx, "M", frame.look.accent, 23.);
-                        text("Mira is calling")
-                            .font_size(12.)
-                            .color(frame.look.ink)
-                            .show(cx);
-                        text("↗").font_size(16.).color(frame.look.accent).show(cx);
-                    }
-                    _ => {
-                        caption("•••", frame.look).show(cx);
-                    }
-                });
-        })
-        .response
-        .clicked()
+    if capsule_button(labels[selected], 37.).width(w).clip(true).background(frame.look.soft)
+        .justify(Justify::Center).show_children(cx, |cx| {
+            control_row(7.).opacity(entry).translate(0., 5. * (1. - entry)).show(cx, |cx| match selected {
+                1 => {
+                    progress_ring(within, 21.).stroke(2.).colors(frame.look.accent, frame.look.card).show(cx);
+                    text("Uploading").font_size(12.).color(frame.look.ink).show(cx);
+                    fmt!("{:.0}%", within * 100.).font_size(12.).color(frame.look.accent).show(cx);
+                }
+                2 => {
+                    text("◷  Focus").font_size(12.).color(frame.look.ink).show(cx);
+                    fmt!("04:{:02}", 59 - (within * 10.) as u32).font_size(12.).color(frame.look.accent).show(cx);
+                }
+                3 => {
+                    initials(cx, "M", frame.look.accent, 23.);
+                    text("Mira is calling").font_size(12.).color(frame.look.ink).show(cx);
+                    text("↗").font_size(16.).color(frame.look.accent).show(cx);
+                }
+                _ => {
+                    caption("•••", frame.look).show(cx);
+                }
+            });
+        }).clicked()
         && phase.is_none()
     {
         update_state(cx, stage, (selected + 1) % labels.len());
@@ -176,42 +97,18 @@ pub(super) fn status_island(cx: &mut Ui<'_>, frame: Frame, width: f32, state: &m
     }
 }
 
+#[rustfmt::skip]
 pub(super) fn preview(cx: &mut Ui<'_>, frame: Frame, _: f32, state: &mut MotionState) {
     let ready = &mut state.preview;
     let on = frame.time.map_or(*ready, |_| frame.show(1.4, 4.));
-    let p = cx
-        .animate_to(f32::from(on), Animation::SNAPPY)
-        .clamp(0., 1.);
-    let label = if on {
-        "Preview ready"
-    } else {
-        "Prepare preview"
-    };
-    if capsule_button(label, 42.)
-        .width(165. + 18. * p)
-        .background(if on {
-            frame.look.accent
-        } else {
-            frame.look.ink
-        })
-        .hover_background(frame.look.accent)
-        .justify(Justify::Center)
-        .gap(9.)
-        .show_children(cx, |cx| {
-            text(label)
-                .font_size(14.)
-                .weight(650)
-                .color(frame.look.card)
-                .show(cx);
-            column().translate(6. * p, 0.).show(cx, |cx| {
-                text(if on { "✓" } else { "→" })
-                    .color(frame.look.card)
-                    .font_size(17.)
-                    .show(cx);
-            });
-        })
-        .response
-        .clicked()
+    let p = cx.animate_to(f32::from(on), Animation::SNAPPY).clamp(0., 1.);
+    let label = if on { "Preview ready" } else { "Prepare preview" };
+    if capsule_button(label, 42.).width(165. + 18. * p).background(if on { frame.look.accent } else { frame.look.ink })
+        .hover_background(frame.look.accent).justify(Justify::Center).gap(9.).show_children(cx, |cx| {
+            text(label).font_size(14.).weight(650).color(frame.look.card).show(cx);
+            column().translate(6. * p, 0.).child(
+                text(if on { "✓" } else { "→" }).color(frame.look.card).font_size(17.)).show(cx);
+        }).clicked()
     {
         update_state(cx, ready, !on);
     }

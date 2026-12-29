@@ -8,21 +8,17 @@
 
 #![warn(missing_docs)]
 
-use std::num::NonZeroUsize;
-use std::sync::Arc;
+use std::{num::NonZeroUsize, sync::Arc};
 
-use crate::{Glyph, Scene};
+use crate::{Glyph, Scene, style::TextAlign};
 use kurbo::{Affine, Rect, Vec2};
 use lru::LruCache;
 use parley::{
     Alignment, AlignmentOptions, FontContext, Layout, LayoutContext, PositionedLayoutItem,
     StyleProperty,
 };
-use peniko::Fill;
+use peniko::{Color, Fill};
 use unicode_segmentation::UnicodeSegmentation;
-
-use crate::style::TextAlign;
-use peniko::Color;
 
 mod stats;
 pub use stats::TextFrameStats;
@@ -63,7 +59,7 @@ pub fn brush_for_color(color: Color) -> [u8; 4] {
     color.to_rgba8().to_u8_array()
 }
 
-pub use plico_text_core::{FontAsset, TextRun};
+pub use plico_text_core::{FontAsset, ParagraphRequest, TextRun};
 
 /// Convert declared styled spans into runs for the shared text shaper.
 pub fn runs_for_spans<'a>(
@@ -128,7 +124,7 @@ struct TextLayoutKey {
     alignment: TextAlign,
     color: [u8; 4],
     runs: TextRunsKey,
-    font_family: Option<Arc<str>>,
+    font_family: Arc<str>,
     tabular_nums: bool,
     break_all: bool,
 }
@@ -150,7 +146,7 @@ pub struct TextContext {
     profile: TextProfile,
     native: Option<Box<dyn crate::paragraph::ParagraphEngine>>,
     native_error: Option<String>,
-    fallback: Option<fn(&mut Self, plico_text_core::ParagraphRequest) -> ShapedParagraph>,
+    fallback: Option<fn(&mut Self, ParagraphRequest) -> ShapedParagraph>,
     font_assets: Vec<FontAsset>,
     default_font_family: Option<Arc<str>>,
     paragraph_revision: u64,
@@ -197,6 +193,12 @@ pub const DEFAULT_UI_FONT_FAMILY: &str = if cfg!(target_os = "linux") {
 } else {
     "sans-serif"
 };
+
+pub(crate) fn ui_family() -> Arc<str> {
+    static DEFAULT: std::sync::LazyLock<Arc<str>> =
+        std::sync::LazyLock::new(|| DEFAULT_UI_FONT_FAMILY.into());
+    DEFAULT.clone()
+}
 
 /// Optional geometric small-text weight tuning, in milli-em.
 ///
@@ -374,7 +376,7 @@ impl TextContext {
         &self,
         paint: &crate::style::Paint,
         width: Option<f32>,
-    ) -> Option<crate::paragraph::ParagraphRequest> {
+    ) -> Option<ParagraphRequest> {
         let mut request = crate::paragraph::request_from_paint(paint, width)?;
         request.font_revision = self.paragraph_revision;
         if paint.font_family.is_none()
@@ -421,7 +423,7 @@ impl TextContext {
     /// Lay out an ordinary text request with the selected host engine.
     pub fn native_paragraph(
         &mut self,
-        request: Arc<crate::paragraph::ParagraphRequest>,
+        request: Arc<ParagraphRequest>,
     ) -> Option<std::rc::Rc<dyn crate::paragraph::NativeParagraph>> {
         let engine = self.native.as_mut()?;
         match engine.layout(request) {
@@ -754,7 +756,7 @@ impl TextContext {
                         // The buffer moves straight into the command; the
                         // iterator-taking entry point would collect a second
                         // copy per run.
-                        scene.draw_glyphs_vec(
+                        scene.draw_glyphs(
                             &font_data,
                             run.font_size() * device_scale as f32,
                             hint,
@@ -799,65 +801,64 @@ impl TextContext {
     }
 }
 
-/// Build a single-line layout for `text` at `font_size`. The returned layout
-/// borrows `tcx` for its lifetime.
-pub fn layout_text(tcx: &mut TextContext, text: &str, font_size: f32) -> Arc<Layout<[u8; 4]>> {
-    layout_text_styled(
-        tcx,
-        Arc::from(text),
-        font_size,
-        400.0,
-        false,
-        None,
-        TextAlign::Start,
-        [0, 0, 0, 255],
-        Arc::from([]),
-        None,
-        None,
-    )
+/// Build or reuse a single-line portable layout with the current font defaults.
+pub fn layout_text(tcx: &mut TextContext, text: &str, font_size: f32) -> SharedTextLayout {
+    tcx.layout_portable(tcx.text_request(text.into(), font_size))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn text_layout_key(
-    text: Arc<str>,
-    font_size: f32,
-    font_weight: f32,
-    font_italic: bool,
-    letter_spacing: f32,
-    line_height: Option<(f32, bool)>,
-    alignment: TextAlign,
-    color: [u8; 4],
-    runs: Arc<[TextRun]>,
-    font_family: Option<&Arc<str>>,
-    max_width: Option<f32>,
-    tabular_nums: bool,
-    break_all: bool,
-) -> TextLayoutKey {
-    TextLayoutKey {
-        text,
-        font_size: font_size.to_bits(),
-        font_weight: font_weight.to_bits(),
-        font_italic,
-        letter_spacing: letter_spacing.to_bits(),
-        line_height: line_height.map(|(value, relative)| (value.to_bits(), relative)),
-        max_width: max_width.map(f32::to_bits),
-        alignment,
-        color,
-        runs: TextRunsKey(runs),
-        font_family: font_family.cloned(),
-        tabular_nums,
-        break_all,
+impl From<ParagraphRequest> for TextLayoutKey {
+    fn from(request: ParagraphRequest) -> Self {
+        Self {
+            text: request.text,
+            font_size: request.font_size.to_bits(),
+            font_weight: request.font_weight.to_bits(),
+            font_italic: request.italic,
+            letter_spacing: request.letter_spacing.to_bits(),
+            line_height: request
+                .line_height
+                .map(|(value, relative)| (value.to_bits(), relative)),
+            max_width: request
+                .width
+                .filter(|_| request.wrap || request.ellipsis)
+                .map(f32::to_bits),
+            alignment: request.align,
+            color: request.color,
+            runs: TextRunsKey(request.runs),
+            font_family: request.family,
+            tabular_nums: request.tabular_nums,
+            break_all: request.wrap && request.break_all,
+        }
     }
 }
 
-// Keep one typed style signature for the public Parley entry points.
-// Each operation declares its trailing options and the width to cache.
+impl TextContext {
+    /// Shape a portable layout, using the same request as native paragraphs.
+    /// Use this only where direct access to Parley runs or glyphs is required.
+    /// Single-line ellipsis and line clamping respect grapheme boundaries.
+    pub fn layout_portable(&mut self, request: ParagraphRequest) -> SharedTextLayout {
+        let max_lines = request.max_lines.min(u32::MAX as usize) as u32;
+        let ellipsis = request.ellipsis;
+        let key = request.into();
+        if max_lines > 1 || (max_lines == 1 && !ellipsis) {
+            clamp(self, key, max_lines, ellipsis)
+        } else {
+            overflow(self, key, ellipsis)
+        }
+    }
+
+    /// Return [min-content, max-content] independent of the requested layout width.
+    /// Both values equal the unbroken width when wrapping is disabled.
+    pub fn intrinsic_widths(&mut self, mut request: ParagraphRequest) -> [f32; 2] {
+        request.width = None;
+        let wrap = request.wrap;
+        intrinsic_widths(self, request.into(), wrap)
+    }
+}
+
+// Positional entry points for existing callers. New code composes a ParagraphRequest.
 macro_rules! styled_layout {
-    (
-        $(#[$doc:meta])*
-        fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;
-        $operation:ident($width:expr $(, $option:ident)*)
-    ) => {
+    ($(#[$doc:meta])* fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;
+     $operation:ident($width:expr $(, $option:ident)*)) => {
         $(#[$doc])*
         #[allow(clippy::too_many_arguments)]
         pub fn $name(
@@ -865,20 +866,24 @@ macro_rules! styled_layout {
             text: Arc<str>,
             font_size: f32,
             font_weight: f32,
-            font_italic: bool,
+            italic: bool,
             letter_spacing: f32,
             line_height: Option<(f32, bool)>,
-            alignment: TextAlign,
+            align: TextAlign,
             color: [u8; 4],
             runs: Arc<[TextRun]>,
             font_family: Option<&Arc<str>>,
             $($arg: $ty),*
         ) -> $ret {
-            let key = text_layout_key(
-                text, font_size, font_weight, font_italic, letter_spacing,
-                line_height, alignment, color, runs, font_family, $width,
-                tcx.tabular_nums, false,
-            );
+            let mut request = tcx.text_request(text, font_size);
+            if let Some(family) = font_family {
+                request.family = family.clone();
+            }
+            let key = TextLayoutKey::from(ParagraphRequest {
+                font_weight, italic, letter_spacing, line_height, align, color, runs,
+                width: $width,
+                ..request
+            });
             $operation(tcx, key $(, $option)*)
         }
     };
@@ -969,10 +974,7 @@ fn shape(tcx: &mut TextContext, key: TextLayoutKey) -> SharedTextLayout {
         key.letter_spacing,
     )));
     builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
-        key.font_family
-            .as_ref()
-            .or(tcx.default_font_family.as_ref())
-            .map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
+        key.font_family.as_ref(),
     )));
     if key.break_all {
         builder.push_default(StyleProperty::WordBreak(parley::WordBreak::BreakAll));
@@ -1114,8 +1116,7 @@ fn clamp(
     let final_line_end = base
         .lines()
         .nth(line_limit - 1)
-        .map(|line| line.text_range().end.min(text.len()))
-        .unwrap_or(0);
+        .map_or(0, |line| line.text_range().end.min(text.len()));
     let result = if ellipsis {
         fit_ellipsis(tcx, key, final_line_end, "…", |candidate| {
             candidate.len() <= line_limit
@@ -1280,19 +1281,7 @@ mod tests {
                 .family_by_name("Plico font asset test")
                 .is_some()
         );
-        let _ = layout_text_styled(
-            &mut context,
-            Arc::from("font cache"),
-            14.,
-            400.,
-            false,
-            None,
-            TextAlign::Start,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
-            None,
-        );
+        let _ = context.layout_portable(context.text_request(Arc::from("font cache"), 14.));
         let entries = context.cache_entries();
         assert!(entries.0 > 0);
         assert!(!context.register_font(&asset.clone()));
@@ -1357,29 +1346,16 @@ mod tests {
         use kurbo::Shape;
         let mut context = TextContext::new();
         let run = TextRun {
-            range: 0..9,
-            font_size: 24.,
-            font_weight: 400.,
-            font_italic: false,
-            line_height: None,
             strikethrough: true,
-            color: [180, 20, 30, 255],
+            ..TextRun::new(0..9, 24., [180, 20, 30, 255])
         };
         let mut layout = |run| {
-            layout_text_styled_with_spacing(
-                &mut context,
-                "word word".into(),
-                24.,
-                400.,
-                false,
-                0.,
-                None,
-                TextAlign::Start,
-                [180, 20, 30, 255],
-                Arc::from([run]),
-                None,
-                Some(80.),
-            )
+            context.layout_portable(ParagraphRequest {
+                color: [180, 20, 30, 255],
+                runs: Arc::from([run]),
+                width: Some(80.),
+                ..context.text_request("word word".into(), 24.)
+            })
         };
         let struck = layout(run.clone());
         let plain = layout(TextRun {
@@ -1420,19 +1396,11 @@ mod tests {
         alignment: TextAlign,
         width: Option<f32>,
     ) -> Arc<Layout<[u8; 4]>> {
-        layout_text_styled(
-            context,
-            text,
-            16.,
-            400.,
-            false,
-            None,
-            alignment,
-            [0, 0, 0, 255],
-            Arc::from([]),
-            None,
+        context.layout_portable(ParagraphRequest {
+            align: alignment,
             width,
-        )
+            ..context.text_request(text, 16.)
+        })
     }
 
     #[test]
@@ -1511,21 +1479,11 @@ mod tests {
         let mut context = TextContext::new();
         let text = "Family 👨‍👩‍👧‍👦 credentials and recovery material";
         let mut shape = |width| {
-            layout_text_styled_overflow(
-                &mut context,
-                Arc::from(text),
-                16.,
-                400.,
-                false,
-                0.,
-                None,
-                TextAlign::Start,
-                [0, 0, 0, 255],
-                Arc::from([]),
-                None,
+            context.layout_portable(ParagraphRequest {
                 width,
-                true,
-            )
+                ellipsis: true,
+                ..context.text_request(Arc::from(text), 16.)
+            })
         };
         let full = shape(None);
         let truncated = shape(Some(120.));
@@ -1543,22 +1501,12 @@ mod tests {
         let text = "A long native UI description with emoji 👨‍👩‍👧‍👦 that needs several wrapped lines";
         let full = shape_test_text(&mut context, Arc::from(text), TextAlign::Start, Some(120.));
         let mut shape = |ellipsis| {
-            layout_text_styled_clamped(
-                &mut context,
-                Arc::from(text),
-                16.,
-                400.,
-                false,
-                0.,
-                None,
-                TextAlign::Start,
-                [0, 0, 0, 255],
-                Arc::from([]),
-                None,
-                Some(120.),
-                2,
+            context.layout_portable(ParagraphRequest {
+                width: Some(120.),
+                max_lines: 2,
                 ellipsis,
-            )
+                ..context.text_request(Arc::from(text), 16.)
+            })
         };
         let clamped = shape(true);
         let cached = shape(true);
@@ -1577,20 +1525,10 @@ mod tests {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("Tracking");
         let mut shape = |spacing| {
-            layout_text_styled_with_spacing(
-                &mut context,
-                text.clone(),
-                16.,
-                400.,
-                false,
-                spacing,
-                None,
-                TextAlign::Start,
-                [0, 0, 0, 255],
-                Arc::from([]),
-                None,
-                None,
-            )
+            context.layout_portable(ParagraphRequest {
+                letter_spacing: spacing,
+                ..context.text_request(text.clone(), 16.)
+            })
         };
         let normal = shape(0.);
         let wide = shape(2.);
@@ -1606,20 +1544,10 @@ mod tests {
         let mut context = TextContext::new();
         let text: Arc<str> = Arc::from("short words with one extraordinarilylongtoken");
         let measure = |context: &mut TextContext, wrap| {
-            measure_text_intrinsic_widths(
-                context,
-                text.clone(),
-                16.0,
-                400.0,
-                false,
-                0.0,
-                None,
-                TextAlign::Start,
-                [0, 0, 0, 255],
-                Arc::from([]),
-                None,
+            context.intrinsic_widths(ParagraphRequest {
                 wrap,
-            )
+                ..context.text_request(text.clone(), 16.0)
+            })
         };
 
         let wrapped = measure(&mut context, true);

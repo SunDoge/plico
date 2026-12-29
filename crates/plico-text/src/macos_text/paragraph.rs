@@ -4,18 +4,7 @@ use crate::paragraph_geometry::{hard_lines, line_box};
 use std::ops::Range;
 
 /// Paragraph-relative horizontal alignment, resolved per hard paragraph.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Alignment {
-    /// Leading edge: left for LTR, right for RTL.
-    #[default]
-    Start,
-    /// Center each line in the available width.
-    Center,
-    /// Trailing edge: right for LTR, left for RTL.
-    End,
-    /// Natively justify soft-wrapped lines except the final line of each hard paragraph.
-    Justify,
-}
+pub use crate::TextAlign as Alignment;
 
 /// One retained native line positioned within a paragraph's logical coordinates.
 pub struct ParagraphLine {
@@ -42,6 +31,45 @@ pub struct Paragraph {
     size: [f64; 2],
     alignment_width: f64,
 }
+impl<'t> Request<'t> {
+    /// Intrinsic measurement and layout must shape identical style ranges.
+    pub(super) fn sections<'s>(
+        &self,
+        spans: &'s [StyleSpan],
+    ) -> Result<
+        impl Iterator<Item = (Range<usize>, Range<usize>, Self, Vec<StyleSpan>)> + use<'t, 's>,
+    > {
+        snafu::ensure!(
+            self.valid_paragraph() && valid_style_spans(self.text, spans),
+            InvalidRequestSnafu
+        );
+        // Reject excessive hard lines before allocating thousands of native fonts.
+        snafu::ensure!(
+            hard_lines(self.text).take(4097).count() <= 4096,
+            WrappingSnafu
+        );
+        let request = *self;
+        Ok(hard_lines(request.text).map(move |(content, separator)| {
+            let part = Self {
+                text: &request.text[content.clone()],
+                ..request
+            };
+            let local = spans
+                .iter()
+                .filter_map(|span| {
+                    let start = span.range.start.max(content.start);
+                    let end = span.range.end.min(content.end);
+                    (start < end).then(|| StyleSpan {
+                        range: start - content.start..end - content.start,
+                        ..span.clone()
+                    })
+                })
+                .collect();
+            (content, separator, part, local)
+        }))
+    }
+}
+
 impl Paragraph {
     /// Lay out text with optional soft-wrap width and absolute logical line height.
     /// Unlike `Line::new`, this accepts CRLF, CR, LF, NEL, LS and PS separators.
@@ -103,41 +131,14 @@ impl Paragraph {
         alignment: Alignment,
         wrap: bool,
     ) -> Result<Self> {
-        if !request.valid_paragraph()
-            || !valid_style_spans(request.text, spans)
-            || width.is_some_and(|w| !w.is_finite() || w <= 0. || w > 1e9)
-            || line_height.is_some_and(|h| !h.is_finite() || h <= 0. || h > 1e9)
-        {
-            return Err(Error::InvalidRequest);
-        }
-        // Reject excessive hard lines before allocating thousands of native fonts.
-        if hard_lines(request.text).take(4097).count() > 4096 {
-            return Err(Error::Wrapping);
+        for extent in [width, line_height].into_iter().flatten() {
+            snafu::ensure!(extent > 0. && extent <= 1e9, InvalidRequestSnafu);
         }
         let mut lines = Vec::new();
         let mut y = 0.;
         let mut max_width = 0f64;
-        for (content, separator) in hard_lines(request.text) {
-            if lines.len() >= 4096 {
-                return Err(Error::Wrapping);
-            }
-            let part = Request {
-                text: &request.text[content.clone()],
-                ..*request
-            };
-            let part_spans = spans
-                .iter()
-                .filter_map(|span| {
-                    let start = span.range.start.max(content.start);
-                    let end = span.range.end.min(content.end);
-                    (start < end).then(|| StyleSpan {
-                        range: start - content.start..end - content.start,
-                        size: span.size,
-                        style: span.style,
-                        color: span.color,
-                    })
-                })
-                .collect::<Vec<_>>();
+        for (content, separator, part, part_spans) in request.sections(spans)? {
+            snafu::ensure!(lines.len() < 4096, WrappingSnafu);
             let right_to_left = crate::text_direction::paragraph_is_rtl(part.text);
             let wrapped = match width.filter(|_| wrap) {
                 Some(width) => Line::wrap_styled(&part, &part_spans, width)?,
@@ -208,9 +209,7 @@ impl Paragraph {
                     .native
                     .pen_offset_for_flush(flush, alignment_width)
             };
-            if !x.is_finite() || x.abs() > 1e9 {
-                return Err(Error::Metrics);
-            }
+            snafu::ensure!(x.abs() <= 1e9, super::MetricsSnafu);
             placed.baseline[0] = x;
         }
         Ok(Self {
@@ -238,9 +237,7 @@ impl Paragraph {
     /// At soft-wrap boundaries the following line is selected. A boundary inside
     /// CRLF maps to the preceding content edge; multibyte interiors are rejected.
     pub fn caret_rects(&self, byte: usize) -> Result<[[f64; 4]; 2]> {
-        if !self.text.is_char_boundary(byte) {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(self.text.is_char_boundary(byte), super::InvalidRequestSnafu);
         let index = self
             .lines
             .partition_point(|line| line.range.start <= byte)
@@ -264,12 +261,10 @@ impl Paragraph {
     /// direction run is clipped separately, preserving visual gaps through bidi
     /// text. Hard separators have no glyph rectangle; empty ranges return none.
     pub fn selection_rects(&self, range: Range<usize>) -> Result<Vec<[f64; 4]>> {
-        if range.start > range.end
-            || !self.text.is_char_boundary(range.start)
-            || !self.text.is_char_boundary(range.end)
-        {
-            return Err(Error::InvalidRequest);
-        }
+        snafu::ensure!(
+            self.text.get(range.clone()).is_some(),
+            super::InvalidRequestSnafu
+        );
         let mut rectangles = Vec::new();
         for placed in &self.lines {
             let start = range.start.max(placed.range.start);

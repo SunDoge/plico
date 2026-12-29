@@ -22,6 +22,14 @@ pub struct GaussianBlur {
     pub edge: BlurEdge,
 }
 impl GaussianBlur {
+    /// Blur with transparent pixels outside the source bounds.
+    pub const fn new(sigma: f32) -> Self {
+        Self {
+            sigma,
+            edge: BlurEdge::Transparent,
+        }
+    }
+
     /// Whether the logical sigma is supported before device scaling.
     pub fn is_valid(self) -> bool {
         self.sigma.is_finite() && (0. ..=64.).contains(&self.sigma)

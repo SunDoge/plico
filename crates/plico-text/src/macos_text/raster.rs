@@ -1,9 +1,10 @@
 use super::{Error, Line, Result};
-use crate::raster_bounds::{raster_bounds, valid_clip, valid_sampling};
-use objc2_core_foundation::CGAffineTransform;
-use objc2_core_graphics::{
-    CGBitmapContextCreate, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGTextDrawingMode,
+use crate::{
+    raster_bounds::{raster_bounds, valid_clip},
+    valid_sampling,
 };
+use objc2_core_foundation::CGAffineTransform;
+use objc2_core_graphics::{CGContext, CGTextDrawingMode};
 
 /// A top-down premultiplied sRGB RGBA image of one native line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,30 +77,13 @@ impl Line {
         else {
             return Ok(None);
         };
-        let [width, height] = bounds.size;
+        let height = bounds.size[1];
         let mut pixels = vec![0u8; bounds.bytes];
         // SAFETY: The initialized byte allocation is exactly width*height*4;
         // RGBA8 big-endian component order matches the stride. It is not moved,
         // accessed, or freed while the CGContext owns its temporary raw pointer.
-        let context = super::drawing::with_srgb(|space| {
-            unsafe {
-                CGBitmapContextCreate(
-                    pixels.as_mut_ptr().cast(),
-                    width as usize,
-                    height as usize,
-                    8,
-                    width as usize * 4,
-                    Some(space),
-                    CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0,
-                )
-            }
-            .ok_or(Error::Allocation)
-        })?;
+        let context = unsafe { super::drawing::text_bitmap(&mut pixels, bounds.size)? };
         let ctx = Some(&*context);
-        CGContext::set_allows_antialiasing(ctx, true);
-        CGContext::set_should_antialias(ctx, true);
-        CGContext::set_allows_font_smoothing(ctx, false);
-        CGContext::set_should_smooth_fonts(ctx, false);
         CGContext::set_allows_font_subpixel_positioning(ctx, true);
         CGContext::set_should_subpixel_position_fonts(ctx, true);
         CGContext::set_allows_font_subpixel_quantization(ctx, false);
@@ -154,11 +138,7 @@ mod tests {
     use crate::macos_text::Request;
     #[test]
     fn native_rasters_are_repeatable_dpi_aware_and_premultiplied() {
-        let line = Line::new(&Request {
-            size: 24.,
-            ..Request::new("S 中文 日本語 🙂")
-        })
-        .unwrap();
+        let line = Line::new(&Request::new("S 中文 日本語 🙂").size(24.)).unwrap();
         let metrics = line.metrics();
         for scale in [1., 1.25, 1.5, 2.] {
             for phase in [0., 0.25, 0.5, 0.75] {
@@ -196,11 +176,7 @@ mod tests {
     }
     #[test]
     fn foreground_and_asymmetric_glyph_rows_are_not_ignored_or_flipped() {
-        let line = Line::new(&Request {
-            size: 40.,
-            ..Request::new("F")
-        })
-        .unwrap();
+        let line = Line::new(&Request::new("F").size(40.)).unwrap();
         let image = line
             .rasterize(1., [0.; 2], [255, 0, 0, 255])
             .unwrap()
@@ -229,11 +205,7 @@ mod tests {
     }
     #[test]
     fn clipped_native_rasters_match_full_image_crops_and_keep_long_line_geometry() {
-        let line = Line::new(&Request {
-            size: 28.,
-            ..Request::new("Sss 中文 日本語")
-        })
-        .unwrap();
+        let line = Line::new(&Request::new("Sss 中文 日本語").size(28.)).unwrap();
         for scale in [1., 1.25, 2.] {
             let full = line
                 .rasterize(scale, [0.25, 0.], [20, 90, 180, 200])

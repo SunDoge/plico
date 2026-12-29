@@ -4,7 +4,7 @@ use plico::{Bitmap, ImageAsset};
 use plico_tree::{TreeTester, prelude::*};
 use plico_tyle::{NativeComponents, ScriptPanel, tyle_widget};
 use plico_video::{FramePlayer, VideoFrame, video};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(tyle::Tyle)]
 struct Model {
@@ -49,7 +49,7 @@ fn cover_image(ui: &mut Ui, asset: &Cover, label: &str) {
         Cover::Shore => &SHORE,
         Cover::Ridge => &RIDGE,
     };
-    image(asset).size(64., 64.).aria_label(label).show(ui);
+    image(asset).square(64.).aria_label(label).show(ui);
 }
 
 #[tyle_widget(name = "video")]
@@ -87,9 +87,7 @@ fn native_media_replays_without_sending_frames_to_the_vm() {
     assert_eq!(ui.source.tree.rebuild_at(), Some(duration));
     ui.advance(Duration::from_millis(125));
     assert_ne!(player.borrow().image(), &first);
-    ui.source
-        .update(|view| view.0.set_snapshot(Model { visible: false }).unwrap());
-    ui.frame();
+    ui.update(|view| view.0.set_snapshot(Model { visible: false }).unwrap());
     assert!(ui.find("Preview").is_none());
     assert_eq!(ui.source.tree.rebuild_at(), None);
 }

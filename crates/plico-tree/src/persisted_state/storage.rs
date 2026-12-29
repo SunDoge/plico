@@ -42,22 +42,17 @@ struct StateStorageSnapshot {
     version: u32,
     entries: Vec<(StorageKey, Vec<u8>)>,
 }
-trait Stored {
-    fn as_any(&self) -> &dyn Any;
+trait Stored: Any {
     fn encode(&self) -> Result<Vec<u8>, StorageError>;
 }
-struct Value<T>(Rc<RefCell<T>>);
-impl<T: Serialize + 'static> Stored for Value<T> {
-    fn as_any(&self) -> &dyn Any {
-        &self.0
-    }
+impl<T: Serialize + 'static> Stored for RefCell<T> {
     fn encode(&self) -> Result<Vec<u8>, StorageError> {
-        rmp_serde::to_vec_named(&*self.0.borrow()).map_err(|source| StorageError::Encode { source })
+        rmp_serde::to_vec_named(&*self.borrow()).map_err(|source| StorageError::Encode { source })
     }
 }
 enum Slot {
     Saved(Vec<u8>),
-    Live(Box<dyn Stored>),
+    Live(Rc<dyn Stored>),
 }
 #[derive(Default)]
 pub(crate) struct StateStorage {
@@ -72,10 +67,10 @@ impl StateStorage {
         init: impl FnOnce() -> T,
     ) -> LocalState<T> {
         if let Some(Slot::Live(value)) = self.slots.get(&key)
-            && let Some(value) = value.as_any().downcast_ref::<Rc<RefCell<T>>>()
+            && let Ok(value) = (value.clone() as Rc<dyn Any>).downcast::<RefCell<T>>()
         {
             return LocalState {
-                value: Rc::clone(value),
+                value,
                 changed: Rc::clone(&self.changed),
             };
         }
@@ -94,8 +89,7 @@ impl StateStorage {
             None => init(),
         };
         let value = Rc::new(RefCell::new(value));
-        self.slots
-            .insert(key, Slot::Live(Box::new(Value(Rc::clone(&value)))));
+        self.slots.insert(key, Slot::Live(value.clone()));
         LocalState {
             value,
             changed: Rc::clone(&self.changed),

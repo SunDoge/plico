@@ -7,15 +7,14 @@ use plico_editor::richtext::{
 };
 
 fn paragraph(text: &str, id: &str, heading: u8) -> Paragraph {
-    Paragraph {
-        style: ParagraphStyle {
+    Paragraph::new(
+        ParagraphStyle {
             heading,
             id: id.into(),
             ..ParagraphStyle::default()
         },
-        runs: vec![Run::new(text, Attributes::default())],
-        ..Paragraph::default()
-    }
+        vec![Run::plain(text)],
+    )
 }
 
 #[test]
@@ -140,10 +139,10 @@ fn text_at_link_code_and_tag_edges_inherits_only_extending_formats() {
         weight: 700,
         ..Attributes::default()
     };
-    let original = Text::from_paragraphs([Paragraph {
-        runs: vec![Run::new("αβ", attrs), Run::new("!", Attributes::default())],
-        ..Paragraph::default()
-    }]);
+    let original = Text::from_paragraphs([Paragraph::from_runs(vec![
+        Run::new("αβ", attrs),
+        Run::plain("!"),
+    ])]);
     let document = Document::new(original);
     document.set_selection(1, 1);
     assert!(document.typing_attributes().code);
@@ -254,8 +253,8 @@ fn typing_coalesces_using_the_host_clock_and_format_changes_break_undo_groups() 
 #[test]
 fn json_preserves_styles_ids_and_terminal_typing_attributes() {
     let text = Text::from_paragraphs([
-        Paragraph {
-            style: ParagraphStyle {
+        Paragraph::new(
+            ParagraphStyle {
                 quote: true,
                 quote_depth: 2,
                 list: ListKind::Tasks,
@@ -264,15 +263,14 @@ fn json_preserves_styles_ids_and_terminal_typing_attributes() {
                 id: "note".into(),
                 ..ParagraphStyle::default()
             },
-            runs: vec![Run::new(
+            vec![Run::new(
                 "你",
                 Attributes {
                     italic: true,
                     ..Attributes::default()
                 },
             )],
-            ..Paragraph::default()
-        },
+        ),
         Paragraph {
             end_attributes: Some(Attributes {
                 weight: 700,
@@ -380,34 +378,31 @@ fn markdown_distinguishes_empty_tasks_from_escaped_brackets() {
 
 #[test]
 fn markdown_falls_back_to_inline_html_at_ambiguous_boundaries() {
-    let mixed = Text::from_paragraphs([Paragraph {
-        runs: vec![
-            Run::new(
-                "foo.",
-                Attributes {
-                    weight: 700,
-                    ..Attributes::default()
-                },
-            ),
-            Run::new("bar", Attributes::default()),
-            Run::new(
-                "`code`",
-                Attributes {
-                    code: true,
-                    underline: true,
-                    ..Attributes::default()
-                },
-            ),
-            Run::new(
-                "  ",
-                Attributes {
-                    code: true,
-                    ..Attributes::default()
-                },
-            ),
-        ],
-        ..Paragraph::default()
-    }]);
+    let mixed = Text::from_paragraphs([Paragraph::from_runs(vec![
+        Run::new(
+            "foo.",
+            Attributes {
+                weight: 700,
+                ..Attributes::default()
+            },
+        ),
+        Run::plain("bar"),
+        Run::new(
+            "`code`",
+            Attributes {
+                code: true,
+                underline: true,
+                ..Attributes::default()
+            },
+        ),
+        Run::new(
+            "  ",
+            Attributes {
+                code: true,
+                ..Attributes::default()
+            },
+        ),
+    ])]);
     let markdown = mixed.to_markdown();
     assert!(markdown.contains("<strong>foo.</strong>"), "{markdown}");
     assert_eq!(Text::from_markdown(&markdown), mixed, "{markdown}");

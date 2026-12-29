@@ -1,19 +1,19 @@
 use super::*;
-use plico_tree::{Size, TreeTester};
+use plico_tree::TreeTester;
 
 #[test]
 fn stillroom_opens_toggles_immersive_and_returns_to_wall() {
     let assets = crate::media::samples().unwrap();
     let mut t = TreeTester::with_viewport(
         Library::new(assets, false, Design::Stillroom),
-        Size::new(1280., 850.),
+        (1280., 850.),
     );
     assert!(t.view().selected.is_none());
     t.click("Quiet elevations");
     assert_eq!(t.view().selected, Some(1));
     assert!(!t.view().stillroom.immersive);
 
-    let node = t.find("Toggle immersive zoom").unwrap();
+    let node = t.expect("Toggle immersive zoom");
     assert!(
         node.bounds[2] > node.bounds[0] && node.bounds[3] > node.bounds[1],
         "expected non-empty bounds, got {:?}",
@@ -32,7 +32,7 @@ fn framebank_filters_favorites_and_inspects_assets() {
     let assets = crate::media::samples().unwrap();
     let mut t = TreeTester::with_viewport(
         Library::new(assets, false, Design::Framebank),
-        Size::new(1280., 850.),
+        (1280., 850.),
     );
     t.click("Quiet elevations");
     assert_eq!(t.view().selected, Some(1));
@@ -50,7 +50,7 @@ fn framebank_pan_buttons_move_the_zoomed_photo_and_reset_restores_fit() {
     let assets = crate::media::samples().unwrap();
     let mut library = Library::new(assets, false, Design::Framebank);
     library.select(1);
-    let mut t = TreeTester::with_viewport(library, Size::new(1280., 850.));
+    let mut t = TreeTester::with_viewport(library, (1280., 850.));
     let photo = t
         .source
         .tree
@@ -83,9 +83,9 @@ fn stillroom_switches_inspector_panes_and_navigates_the_filtered_filmstrip() {
     let mut library = Library::new(crate::media::samples().unwrap(), false, Design::Stillroom);
     library.filter = Filter::Photo;
     library.select(1);
-    let mut t = TreeTester::with_viewport(library, Size::new(1280., 850.));
+    let mut t = TreeTester::with_viewport(library, (1280., 850.));
 
-    assert!(t.find("Previous asset").unwrap().disabled);
+    assert!(t.expect("Previous asset").disabled);
     t.click("Similar");
     assert!(t.view().related);
     assert!(t.has_text("Closest palettes"));
@@ -119,10 +119,10 @@ fn stillroom_wall_packs_different_aspect_ratios_by_column() {
     let ratios = [expected_ratio(first), expected_ratio(second)];
     let t = TreeTester::with_viewport(
         Library::new(assets, false, Design::Stillroom),
-        Size::new(1280., 850.),
+        (1280., 850.),
     );
-    let first = t.find(&first_label).unwrap().bounds;
-    let second = t.find(&second_label).unwrap().bounds;
+    let first = t.expect(&first_label).bounds;
+    let second = t.expect(&second_label).bounds;
 
     assert!(second[0] > first[0]);
     assert_eq!(first[1], second[1]);
@@ -134,29 +134,21 @@ fn stillroom_wall_packs_different_aspect_ratios_by_column() {
 
 #[test]
 fn stillroom_reverses_the_photo_flight_and_restores_the_wall_scroll() {
-    use plico_renderer::{Point, UiEvent, WheelDeltaMode};
+    use plico_renderer::{Point, UiEvent};
     use std::time::Duration;
 
     let library = Library::new(crate::media::samples().unwrap(), false, Design::Stillroom);
-    let mut t = TreeTester::with_viewport(library, Size::new(900., 600.));
-    t.source.dispatch(
-        &mut t.text,
-        UiEvent::scroll(
-            Point { x: 300., y: 220. },
-            [0., 180.],
-            WheelDeltaMode::Pixel,
-        ),
-    );
-    t.frame();
+    let mut t = TreeTester::with_viewport(library, (900., 600.));
+    t.dispatch_event(UiEvent::scroll_pixels(Point::new(300., 220.), [0., 180.]));
     let label = "Road to red rock";
-    let before = t.find(label).unwrap().bounds;
+    let before = t.expect(label).bounds;
     t.click(label);
     assert!(t.frame_pending());
     t.advance(Duration::from_millis(60));
     t.click("Back to library");
     assert!(t.view().selected.is_none());
     assert!(t.frame_pending());
-    assert_eq!(t.find(label).unwrap().bounds, before);
+    assert_eq!(t.expect(label).bounds, before);
     assert!(t.settle_for(120, Duration::from_millis(16)));
-    assert_eq!(t.find(label).unwrap().bounds, before);
+    assert_eq!(t.expect(label).bounds, before);
 }

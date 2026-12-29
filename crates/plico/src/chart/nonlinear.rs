@@ -80,10 +80,7 @@ impl Log {
     }
 
     pub fn span(self, lo: f64, hi: f64) -> Span {
-        Span {
-            lo: self.at(lo),
-            hi: self.at(hi),
-        }
+        Span::new(self.at(lo), self.at(hi))
     }
 
     pub fn nice(self) -> Self {
@@ -118,35 +115,24 @@ impl Log {
         let base = self.base();
         let threshold = (base * count as f64 / values.len() as f64).max(1.);
         let singleton = values.len() == 1;
-        values
-            .into_iter()
-            .map(|value| {
+        Tick::project(
+            values,
+            |value| self.at(value),
+            |value| {
                 let coefficient =
                     value.abs() / power((log_base(value.abs(), base) + 1e-12).floor(), base);
-                let label = if singleton || coefficient <= threshold + 1e-10 {
+                if singleton || coefficient <= threshold + 1e-10 {
                     significant_label(value)
                 } else {
                     String::new()
-                };
-                Tick {
-                    at: self.at(value),
-                    value,
-                    label,
                 }
-            })
-            .collect()
+            },
+        )
     }
 
     /// Apply a label to every tick, including the normally unlabelled minor ticks.
-    pub fn ticks_with(self, count: usize, mut label: impl FnMut(f64) -> String) -> Vec<Tick> {
-        self.values(count)
-            .into_iter()
-            .map(|value| Tick {
-                at: self.at(value),
-                value,
-                label: label(value),
-            })
-            .collect()
+    pub fn ticks_with(self, count: usize, label: impl FnMut(f64) -> String) -> Vec<Tick> {
+        Tick::project(self.values(count), |value| self.at(value), label)
     }
 
     fn values(self, count: usize) -> Vec<f64> {
@@ -289,10 +275,7 @@ impl SymLog {
     }
 
     pub fn span(self, lo: f64, hi: f64) -> Span {
-        Span {
-            lo: self.at(lo),
-            hi: self.at(hi),
-        }
+        Span::new(self.at(lo), self.at(hi))
     }
 
     pub fn nice(self, count: usize) -> Self {

@@ -64,20 +64,16 @@ mod shader;
 mod surface_acquire;
 #[cfg(any(all(target_os = "macos", feature = "surface"), test))]
 mod transaction_policy;
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
+#[cfg(web_text)]
 pub mod web;
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
+#[cfg(web_text)]
 mod web_text;
 #[cfg(feature = "surface")]
 mod window;
-#[cfg(feature = "surface")]
-pub use window::WindowDeviceFactory;
 #[cfg(all(feature = "surface", target_os = "windows"))]
 pub use window::WindowsUnderlay;
-#[cfg(all(target_os = "linux", feature = "wayland-presentation"))]
-pub use window::with_private_gpu_queue;
 #[cfg(feature = "surface")]
-pub use window::{SurfaceHost, WgpuWindow};
+pub use window::{SurfaceHost, WgpuWindow, WindowDeviceFactory, with_external_gpu_queue};
 /// An observed host display-link callback, in the host's monotonic clock domain.
 #[cfg(any(feature = "surface", test))]
 #[derive(Clone, Copy, Debug)]
@@ -90,47 +86,31 @@ pub struct PresentationTick {
 
 pub mod image;
 mod image_pixels;
-#[cfg(all(target_os = "macos", feature = "system-text"))]
+#[cfg(all(test, target_os = "macos", native_text))]
 mod macos_paragraph;
 pub mod mask;
 #[cfg(test)]
 use plico_text::native_raster_window;
-#[cfg(all(
-    feature = "system-text",
-    any(target_os = "linux", target_os = "macos", target_os = "windows")
-))]
+#[cfg(native_text)]
 mod paragraph;
-#[cfg(all(target_os = "windows", feature = "system-text"))]
+#[cfg(all(test, target_os = "windows", native_text))]
 mod windows_paragraph;
-#[cfg(all(target_os = "macos", feature = "system-text"))]
-pub use macos_paragraph::MacosTextCacheStats;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
-pub use paragraph::ParagraphCacheStats;
-#[cfg(all(target_os = "windows", feature = "system-text"))]
-pub use windows_paragraph::WindowsTextCacheStats;
+#[cfg(native_text)]
+pub use plico_text::ParagraphCacheStats;
 mod coverage_pixels;
 mod path;
 mod path_atlas;
 pub mod scene;
 mod svg;
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 pub mod text;
 #[doc(hidden)]
 pub mod texture;
 pub use external::{ChromaSiting, ExternalNv12Texture, ExternalTexture, YuvMatrix};
 pub use renderer::LayerPoolStats;
-pub use renderer::{ForegroundGpuTiming, FrameBatchStats, GpuPassTotal, GpuStageSample, Renderer};
-
-/// Native display connection kept alive by a window host.
-///
-/// The address is intentionally stored as an integer: display pointers are
-/// opaque, and consumers such as libmpv only borrow them while the window is
-/// alive. Headless renderers leave this capability unset.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum NativeDisplay {
-    X11(usize),
-    Wayland(usize),
-}
+pub use renderer::{
+    ForegroundGpuTiming, FrameBatchStats, GpuPassTotal, GpuStageSample, RenderOverrides, Renderer,
+};
 
 /// Cloneable handles for allocating an external surface on the exact device
 /// used by a Plico window.
@@ -139,7 +119,6 @@ pub struct ExternalGpuContext {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub adapter: wgpu::AdapterInfo,
-    pub native_display: Option<NativeDisplay>,
 }
 
 use snafu::Snafu;
@@ -171,6 +150,51 @@ pub enum Error {
     #[snafu(display("GPU readback failed: {message}"))]
     Readback { message: String },
 }
+
+impl Error {
+    #[cold]
+    fn at_command(mut self, index: usize) -> Self {
+        if let Self::Unsupported { command, .. } = &mut self {
+            *command = index;
+        }
+        self
+    }
+    #[cold]
+    fn offset_command(mut self, start: usize) -> Self {
+        if let Self::Unsupported { command, .. } = &mut self {
+            *command += start;
+        }
+        self
+    }
+
+    #[cold]
+    pub(crate) fn invalid(reason: impl Into<String>) -> Self {
+        Self::InvalidInput {
+            reason: reason.into(),
+        }
+    }
+    #[cfg(any(web_text, feature = "surface"))]
+    #[cold]
+    pub(crate) fn surface(message: impl Into<String>) -> Self {
+        Self::Surface {
+            message: message.into(),
+        }
+    }
+    #[cold]
+    pub(crate) fn shader(message: impl Into<String>) -> Self {
+        Self::Shader {
+            message: message.into(),
+        }
+    }
+    #[cold]
+    fn unsupported(command: usize, reason: impl Into<String>) -> Self {
+        Self::Unsupported {
+            command,
+            reason: reason.into(),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -199,10 +223,12 @@ pub(crate) enum QuadGeometry {
 
 /// Physical-pixel quad. Colors are straight sRGB RGBA, channels in 0..=1.
 /// The border is inside the rectangle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, plico_renderer::Defaults)]
+#[required(rect, colors)]
 pub struct Quad {
     /// x, y, width, height; negative positions are allowed.
     pub rect: [f32; 4],
+    #[initial(QuadGeometry::AxisAligned)]
     pub(crate) geometry: QuadGeometry,
     /// Circular corner radii: top-left, top-right, bottom-right, bottom-left.
     /// The renderer shrinks overlapping adjacent corners proportionally.
@@ -220,6 +246,7 @@ pub struct Quad {
     /// Top and bottom gradient colors; equal colors produce a solid fill.
     pub colors: [[f32; 4]; 2],
     /// Gradient start/end in normalized rectangle coordinates.
+    #[initial([0., 0., 0., 1.])]
     pub gradient: [f32; 4],
     /// Interpolate colors premultiplied (CSS); false preserves Canvas-style straight interpolation.
     pub gradient_premultiplied: bool,
@@ -245,25 +272,7 @@ fn valid_clip_radii(radii: [f32; 4]) -> bool {
 
 impl Quad {
     pub fn new(rect: [f32; 4], color: [f32; 4]) -> Self {
-        Self {
-            rect,
-            geometry: QuadGeometry::AxisAligned,
-            radii: [0.; 4],
-            shadow_sigma: 0.,
-            shadow_smoothing: 0.,
-            shadow_hole: None,
-            border_width: 0.,
-            border_color: [0.; 4],
-            colors: [color; 2],
-            gradient: [0., 0., 0., 1.],
-            gradient_premultiplied: false,
-            clip: None,
-            clip_radii: [0.; 4],
-            clip_contour: None,
-            clip_antialias: false,
-            material: false,
-            parameter: 0.,
-        }
+        Self::with_defaults(rect, [color; 2])
     }
     fn validate(&self) -> Result<()> {
         let valid_rect = |r: [f32; 4]| r.iter().all(|v| v.is_finite()) && r[2] >= 0. && r[3] >= 0.;
@@ -328,7 +337,9 @@ impl Quad {
             || !self.colors.into_iter().all(valid_color)
             || !valid_color(self.border_color)
         {
-            return Err(Error::InvalidInput {reason:"quad coordinates must be finite, extents/radii/borders nonnegative and colors in 0..=1".into()});
+            return Err(Error::invalid(
+                "quad coordinates must be finite, extents/radii/borders nonnegative and colors in 0..=1",
+            ));
         }
         Ok(())
     }
@@ -360,7 +371,7 @@ pub enum Draw<'a> {
     #[doc(hidden)]
     SetCoverage(&'a mask::CoverageMask<mask::CoveragePixels>),
     ResetMask,
-    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    #[cfg(linux_text)]
     Text(text::TextRun<'a>),
 }
 
@@ -369,14 +380,10 @@ pub enum Draw<'a> {
 // On Linux, enable the gles feature to allow WGPU_BACKEND=gl.
 pub(crate) fn instance_descriptor() -> wgpu::InstanceDescriptor {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        descriptor.backends = wgpu::Backends::PRIMARY;
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        descriptor.backends = wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL;
-    }
+    descriptor.backends = cfg_select! {
+        target_arch = "wasm32" => wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL,
+        _ => wgpu::Backends::PRIMARY,
+    };
     // The x86_64 Android emulator's ranchu driver crashes while naming
     // Vulkan objects through VK_EXT_debug_utils.
     #[cfg(all(target_os = "android", target_arch = "x86_64"))]
@@ -384,12 +391,5 @@ pub(crate) fn instance_descriptor() -> wgpu::InstanceDescriptor {
     descriptor.with_env()
 }
 
-#[cfg(any(
-    test,
-    all(target_arch = "wasm32", feature = "web"),
-    all(
-        any(target_os = "linux", target_os = "windows", target_os = "macos"),
-        feature = "system-text"
-    )
-))]
+#[cfg(any(test, platform_text))]
 mod text_phase;

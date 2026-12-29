@@ -15,13 +15,10 @@ struct Peer {
     done: bool,
 }
 fn payload() -> NativeDrop {
-    NativeDrop {
-        data: vec![
-            DropData::Text("你好 Plico".repeat(16384).into()),
-            DropData::Html("<b>Plico</b>".into()),
-        ],
-        action: Some(DropAction::Copy),
-    }
+    NativeDrop::copy([
+        DropData::Text("你好 Plico".repeat(16384).into()),
+        DropData::Html("<b>Plico</b>".into()),
+    ])
 }
 impl plico_window::Host for Peer {
     fn source(&mut self) -> &mut dyn FrameSource {

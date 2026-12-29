@@ -14,38 +14,46 @@ fn snapshot(widget: &mut TerminalWidget) {
     terminal.reset_damage();
 }
 
-fn paint_rows(
-    widget: &mut TerminalWidget,
-    text: &mut TextContext,
-    cache: Option<&mut RowPaintCache>,
-    selection: Option<SelectionRange>,
-    colors: &TermColors,
-    scale: f64,
-) -> Scene {
-    let mut scene = Scene::new();
-    let mut cx = RowPaintContext {
-        span: None,
-        scene: &mut scene,
-        text,
-        colors,
-        default_background: terminal_ansi_color(
-            AnsiColor::Named(NamedColor::Background),
-            false,
-            colors,
-            widget.theme_foreground,
-            widget.theme_background,
-        ),
-        device_scale: scale,
-    };
-    if let Some(cache) = cache {
-        cache.draw_rows(widget, &mut cx, selection, 0);
-    } else {
-        for row in 0..widget.visible_rows.len() {
-            widget.draw_row(&mut cx, &mut RowInk::default(), selection, 0, row);
-        }
-    }
-    scene
+#[derive(Default)]
+struct RowPainter {
+    text: TextContext,
+    cache: RowPaintCache,
 }
+
+impl RowPainter {
+    fn paint(
+        &mut self,
+        widget: &mut TerminalWidget,
+        mode: Mode,
+        selection: Option<SelectionRange>,
+        scale: f64,
+    ) -> Scene {
+        let mut scene = Scene::new();
+        let colors = &TermColors::default();
+        let mut cx = RowPaintContext {
+            span: None,
+            scene: &mut scene,
+            text: &mut self.text,
+            colors,
+            default_background: widget.default_background(colors),
+            device_scale: scale,
+        };
+        if let Mode::Cached = mode {
+            self.cache.draw_rows(widget, &mut cx, selection, 0);
+        } else {
+            for row in 0..widget.visible_rows.len() {
+                widget.draw_row(&mut cx, &mut RowInk::default(), selection, 0, row);
+            }
+        }
+        scene
+    }
+}
+
+enum Mode {
+    Cached,
+    Direct,
+}
+use Mode::{Cached, Direct};
 
 fn fragment(scene: &Scene, index: usize) -> &Scene {
     let PaintCommand::Fragment { scene, .. } = &scene.commands[index] else {
@@ -58,31 +66,15 @@ fn fragment(scene: &Scene, index: usize) -> &Scene {
 fn scrolling_keeps_rows_and_respects_fractional_cell_geometry() {
     let mut widget = TerminalWidget::headless(28, 4);
     widget.set_font_metrics(8.25, 17.5);
-    let mut text = TextContext::new();
-    let mut cache = RowPaintCache::default();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     let scale = 1.25;
     widget.feed("first\r\n\x1b[1;32mCafe\u{301}\x1b[0m\r\n\x1b[41m█┘你\x1b[0m\r\n Café".as_bytes());
     snapshot(&mut widget);
-    let before = paint_rows(
-        &mut widget,
-        &mut text,
-        Some(&mut cache),
-        None,
-        &colors,
-        scale,
-    );
+    let before = painter.paint(&mut widget, Cached, None, scale);
 
     widget.feed(b"\r\nnext");
     snapshot(&mut widget);
-    let after = paint_rows(
-        &mut widget,
-        &mut text,
-        Some(&mut cache),
-        None,
-        &colors,
-        scale,
-    );
+    let after = painter.paint(&mut widget, Cached, None, scale);
     assert!(fragment(&after, 0).shares_commands_with(fragment(&before, 1)));
     assert!(!fragment(&after, 1).shares_commands_with(fragment(&before, 2)));
     assert!(fragment(&after, 2).shares_commands_with(fragment(&before, 3)));
@@ -93,27 +85,13 @@ fn scrolling_keeps_rows_and_respects_fractional_cell_geometry() {
         false,
     );
     for selection in [None, Some(selection), None] {
-        let cached = paint_rows(
-            &mut widget,
-            &mut text,
-            Some(&mut cache),
-            selection,
-            &colors,
-            scale,
-        );
-        let reference = paint_rows(&mut widget, &mut text, None, selection, &colors, scale);
+        let cached = painter.paint(&mut widget, Cached, selection, scale);
+        let reference = painter.paint(&mut widget, Direct, selection, scale);
         assert_eq!(cached.flattened(), reference);
     }
 
-    text.clear_caches();
-    let refreshed = paint_rows(
-        &mut widget,
-        &mut text,
-        Some(&mut cache),
-        None,
-        &colors,
-        scale,
-    );
+    painter.text.clear_caches();
+    let refreshed = painter.paint(&mut widget, Cached, None, scale);
     assert!(!fragment(&refreshed, 0).shares_commands_with(fragment(&after, 0)));
 }
 
@@ -121,16 +99,14 @@ fn scrolling_keeps_rows_and_respects_fractional_cell_geometry() {
 fn cursor_and_snapshot_updates_keep_unchanged_paint_fragments() {
     let mut widget = TerminalWidget::headless(20, 4);
     widget.set_font_metrics(8.0, 18.0);
-    let mut text = TextContext::new();
-    let mut cache = RowPaintCache::default();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     widget.feed(b"replace me\r\nsame row\r\nthird row\r\nlast row");
     snapshot(&mut widget);
     for (input, row_changed) in [
         (&b"\x1b[4;1H"[..], false),
         (&b"\x1b[1;1H\x1b[2Ksame row"[..], true),
     ] {
-        let before = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.0);
+        let before = painter.paint(&mut widget, Cached, None, 1.0);
         widget.feed(input);
         // External snapshots also consume Rio's damage. The next paint must
         // still see the dirty row in its shared snapshot storage.
@@ -138,8 +114,8 @@ fn cursor_and_snapshot_updates_keep_unchanged_paint_fragments() {
         snapshot(&mut widget);
         assert_eq!(widget.visible_rows[0].dirty, row_changed);
         assert!(widget.visible_rows[1..].iter().all(|row| !row.dirty));
-        let after = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.0);
-        let reference = paint_rows(&mut widget, &mut text, None, None, &colors, 1.0);
+        let after = painter.paint(&mut widget, Cached, None, 1.0);
+        let reference = painter.paint(&mut widget, Direct, None, 1.0);
         assert_eq!(after.flattened(), reference);
         for row in 1..4 {
             assert!(fragment(&after, row).shares_commands_with(fragment(&before, row)));
@@ -153,18 +129,16 @@ fn cursor_and_snapshot_updates_keep_unchanged_paint_fragments() {
 #[test]
 fn matches_the_positions_of_style_runs_among_identical_cells() {
     let mut widget = TerminalWidget::headless(12, 3);
-    let mut text = TextContext::new();
-    let mut cache = RowPaintCache::default();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     widget.feed(b"\x1b[31mAA\x1b[0mAAAA\r\nAA\x1b[31mAA\x1b[0mAA");
     snapshot(&mut widget);
-    let before = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.0);
+    let before = painter.paint(&mut widget, Cached, None, 1.0);
     assert!(!fragment(&before, 0).shares_commands_with(fragment(&before, 1)));
 
     widget.feed(b"\x1b[1;1HAA\x1b[31mAA\x1b[0mAA");
     snapshot(&mut widget);
-    let after = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.0);
-    let reference = paint_rows(&mut widget, &mut text, None, None, &colors, 1.0);
+    let after = painter.paint(&mut widget, Cached, None, 1.0);
+    let reference = painter.paint(&mut widget, Direct, None, 1.0);
     assert!(fragment(&after, 0).shares_commands_with(fragment(&before, 1)));
     assert_eq!(after.flattened(), reference);
 }
@@ -172,14 +146,13 @@ fn matches_the_positions_of_style_runs_among_identical_cells() {
 #[test]
 fn paints_styled_and_selected_trailing_blanks() {
     let mut widget = TerminalWidget::headless(12, 3);
-    let mut text = TextContext::new();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     widget.feed(b"A\x1b[41m \x1b[0m");
     snapshot(&mut widget);
     widget.set_font_metrics(8.25, 17.5);
     let scale = 1.25;
     let mut spans = |selection| {
-        let scene = paint_rows(&mut widget, &mut text, None, selection, &colors, scale);
+        let scene = painter.paint(&mut widget, Direct, selection, scale);
         scene
             .commands
             .iter()
@@ -209,14 +182,7 @@ fn batching_keeps_fractional_cell_positions_and_ansi_boundaries() {
     widget.set_font_metrics(8.25, 17.5);
     widget.feed(b"AA A\x1b[31mAA");
     snapshot(&mut widget);
-    let scene = paint_rows(
-        &mut widget,
-        &mut TextContext::new(),
-        None,
-        None,
-        &TermColors::default(),
-        1.25,
-    );
+    let scene = RowPainter::default().paint(&mut widget, Direct, None, 1.25);
     let runs: Vec<_> = scene
         .commands
         .iter()
@@ -241,9 +207,7 @@ fn batching_keeps_fractional_cell_positions_and_ansi_boundaries() {
 #[test]
 fn changed_lines_reuse_shapes_but_not_changed_extras_or_colors() {
     let mut widget = TerminalWidget::headless(40, 2);
-    let mut text = TextContext::new();
-    let mut cache = RowPaintCache::default();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     for (content, scale) in [
         ("A\x1b[31mA\x1b[0m你 e\u{301} 1", 1.),
         ("A\x1b[32mA\x1b[0m你 e\u{308} 2", 1.),
@@ -251,15 +215,8 @@ fn changed_lines_reuse_shapes_but_not_changed_extras_or_colors() {
     ] {
         widget.feed(format!("\r{content}").as_bytes());
         snapshot(&mut widget);
-        let actual = paint_rows(
-            &mut widget,
-            &mut text,
-            Some(&mut cache),
-            None,
-            &colors,
-            scale,
-        );
-        let reference = paint_rows(&mut widget, &mut text, None, None, &colors, scale);
+        let actual = painter.paint(&mut widget, Cached, None, scale);
+        let reference = painter.paint(&mut widget, Direct, None, scale);
         assert_eq!(actual.flattened(), reference);
     }
 }
@@ -292,24 +249,22 @@ fn a_repeated_shape_skips_the_builder_and_collisions_only_evict() {
 fn unchanged_damaged_rows_do_not_rebuild_viewport_index() {
     let mut widget = TerminalWidget::headless(28, 48);
     widget.feed("status: ready\r\n终端".as_bytes());
-    let mut text = TextContext::new();
-    let mut cache = RowPaintCache::default();
-    let colors = TermColors::default();
+    let mut painter = RowPainter::default();
     snapshot(&mut widget);
-    let before = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.);
-    let original = cache.rows.clone();
-    cache.by_key.shrink_to_fit();
+    let before = painter.paint(&mut widget, Cached, None, 1.);
+    let original = painter.cache.rows.clone();
+    painter.cache.by_key.shrink_to_fit();
     widget.feed("\x1b[Hstatus: ready\r\n终端".as_bytes());
     snapshot(&mut widget);
     assert!(widget.visible_rows.iter().any(|row| row.dirty));
-    let after = paint_rows(&mut widget, &mut text, Some(&mut cache), None, &colors, 1.);
-    assert_eq!(cache.by_key.capacity(), 0);
+    let after = painter.paint(&mut widget, Cached, None, 1.);
+    assert_eq!(painter.cache.by_key.capacity(), 0);
     assert_eq!(before.flattened(), after.flattened());
-    assert_eq!(cache.rows.len(), 48);
+    assert_eq!(painter.cache.rows.len(), 48);
     assert!(
         original
             .iter()
-            .zip(&cache.rows)
+            .zip(&painter.cache.rows)
             .all(|(a, b)| Arc::ptr_eq(a, b))
     );
 }

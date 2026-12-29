@@ -1,8 +1,8 @@
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 mod support {
     pub mod text_page;
 }
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new())?;
     println!("{:?}", renderer.adapter_info());
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("120 warmed frames: no glyph growth or texture upload; {after:?}");
     Ok(())
 }
-#[cfg(not(all(target_os = "linux", feature = "system-text")))]
+#[cfg(not(linux_text))]
 fn main() {
     eprintln!("The system-text quality example currently requires Linux and system-text.");
 }

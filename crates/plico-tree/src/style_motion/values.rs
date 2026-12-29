@@ -201,7 +201,7 @@ impl PropertyFlight {
             if previous.is_none() && start == end {
                 return end;
             }
-            let mut value = previous.map_or_else(|| ValueChannel::new(start, now), |ch| ch.value);
+            let mut value = previous.map_or_else(|| ValueChannel::new(start), |ch| ch.value);
             let mut animation = animation;
             let span = f64::from((end - start).abs()).max(0.01);
             animation.spring.precision = precision * span;

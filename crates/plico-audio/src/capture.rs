@@ -58,9 +58,9 @@ pub struct VoiceDetector {
 impl VoiceDetector {
     pub fn new(sample_rate: u32, channels: u16) -> Result<Self> {
         if sample_rate < 100 || !(1..=2).contains(&channels) {
-            return Err(Error::Invalid {
-                reason: "expected mono or stereo audio at 100 Hz or higher",
-            });
+            return Err(Error::invalid(
+                "expected mono or stereo audio at 100 Hz or higher",
+            ));
         }
         Ok(Self {
             channels: channels.into(),
@@ -93,9 +93,7 @@ impl VoiceDetector {
         mut notify: impl FnMut(u64, Speech),
     ) -> Result<()> {
         if !samples.len().is_multiple_of(self.channels) {
-            return Err(Error::Invalid {
-                reason: "partial input frame",
-            });
+            return Err(Error::invalid("partial input frame"));
         }
         for frame in samples.chunks_exact_mut(self.channels) {
             for (sample, (x, y)) in frame.iter_mut().zip(&mut self.previous) {

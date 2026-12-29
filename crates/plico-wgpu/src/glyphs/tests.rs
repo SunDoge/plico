@@ -3,7 +3,7 @@ use kurbo::Rect;
 use peniko::ImageData;
 use plico_renderer::{PaintCommand, TextContext, text::layout_text};
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 fn visible_idle_reuses_the_terminal_run_without_pinning_large_fonts() {
     let mut cache = crate::glyphs::GlyphCache::default();
@@ -34,7 +34,7 @@ fn visible_idle_reuses_the_terminal_run_without_pinning_large_fonts() {
     assert_eq!(read(&mut cache), first);
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 fn cairo_positioned_glyph_working_set_keeps_hundreds_of_rasters() {
     use crate::glyphs::GlyphCache;
@@ -96,7 +96,7 @@ fn assert_reuses_working_set<C>(
     assert_eq!(first, read());
 }
 
-#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[cfg(linux_text)]
 #[test]
 fn cairo_terminal_positions_reuse_warm_glyphs() {
     let mut cache = crate::glyphs::GlyphCache::default();

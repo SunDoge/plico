@@ -5,13 +5,10 @@ use plico_tree::prelude::*;
 
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(
-        || 3.,
-        |copies, ui| {
-            row().gap(12.).align(Align::Center).show(ui, |ui| {
-                fmt!("{copies:.0} copies").show(ui);
-                stepper(ui, "Copies", copies, 1.0..=99.0, 1.);
-            });
-        },
-    );
+    ui.local_value(3., |copies, ui| {
+        control_row(12.).show(ui, |ui| {
+            fmt!("{copies:.0} copies").show(ui);
+            stepper(ui, "Copies", copies, 1.0..=99.0, 1.);
+        });
+    });
 }

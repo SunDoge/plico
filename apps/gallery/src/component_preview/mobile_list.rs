@@ -1,21 +1,15 @@
 //! Grouped rows with accessories and platform-specific disclosure and press feedback.
 //! @family Navigation
 
+use super::support::controls::mobile_appearance;
 use plico_tree::prelude::*;
 use plico_tree::widgets::mobile::{self, Look, RowOptions};
 
-#[derive(Default)]
-struct State {
-    appearance: usize,
-    selected: &'static str,
-}
-
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
-    ui.local(State::default, |state, ui| {
-        column().width_percent(100.).gap(12.).show(ui, |ui| {
-            segmented(&mut state.appearance, &["Cupertino", "Material"]).aria_label("Appearance").show(ui);
-            let look = if state.appearance == 0 { Look::Cupertino } else { Look::Material };
+    ui.local_value("", |selected, ui| {
+        column().width_full().gap(12.).show(ui, |ui| {
+            let look = mobile_appearance(ui, Look::Cupertino);
             mobile::section(
                 ui,
                 "Library",
@@ -43,11 +37,11 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                             }
                         },
                     ) {
-                        state.selected = title;
+                        *selected = title;
                     }
                 },
             );
-            fmt!("Selected: {}", state.selected).show(ui);
+            fmt!("Selected: {}", *selected).show(ui);
         });
     });
 }

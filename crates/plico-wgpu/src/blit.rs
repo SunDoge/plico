@@ -18,16 +18,10 @@ impl BlitPipelines {
             _ => return None,
         };
         let layout = self.layout.get_or_init(|| {
-            bindings::layout(
+            bindings::fragment_layout(
                 device,
-                Some("Plico frame copy"),
-                [
-                    (
-                        wgpu::ShaderStages::FRAGMENT,
-                        bindings::sampled(wgpu::TextureViewDimension::D2, false),
-                    ),
-                    (wgpu::ShaderStages::FRAGMENT, bindings::uniform_slot(None)),
-                ],
+                "Plico frame copy",
+                [bindings::TEXTURE_2D, bindings::UNIFORM],
             )
         });
         let pipeline =
@@ -45,31 +39,23 @@ impl BlitPipelines {
         layout: &wgpu::BindGroupLayout,
         format: TextureFormat,
     ) -> wgpu::RenderPipeline {
-        let shader = crate::pipeline::shader_module(
+        crate::pipeline::fullscreen_color(
             device,
-            "pixel-exact frame copy",
+            "Plico present",
+            &[Some(layout)],
             format!(
                 "const TARGET_SRGB:bool={};\n{}",
                 format.remove_srgb_suffix() != format,
                 include_str!("blit.wgsl")
             )
             .into(),
-        );
-        let pipeline_layout = crate::pipeline::layout(device, None, &[Some(layout)]);
-        crate::pipeline::fullscreen_color(
-            device,
-            "Plico present",
-            &pipeline_layout,
-            &shader,
             (format, None),
-            ("vs", "fs"),
-            &[],
         )
     }
 }
 
 pub(crate) struct Blitter {
-    pub format: wgpu::TextureFormat,
+    pub format: TextureFormat,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     source: Option<(wgpu::TextureView, wgpu::BindGroup)>,

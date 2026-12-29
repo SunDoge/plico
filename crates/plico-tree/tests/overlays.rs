@@ -1,10 +1,55 @@
-use plico_tree::{Size, TreeTester, prelude::*};
+use plico_tree::testing::prelude::*;
 
+#[test]
+fn toast_viewport_anchors_in_its_parent_and_holds_over_card_and_close() {
+    let mut host = ToastHost::default();
+    host.add(Toast::message("Saved"));
+    let mut t = TreeTester::render_with((640., 400.), host, |host, ui| {
+        column().size_full().show(ui, |ui| {
+            if button("Save again").show(ui).clicked() {
+                host.add(Toast::message("Saved"));
+            }
+            toast_viewport(host).interaction_ms(120).show(ui);
+        });
+    });
+    t.advance(Duration::from_millis(120));
+    let [x, y, right, bottom] = t.node_bounds(SemanticRole::Button, "Close toast");
+    assert!(
+        x > 560. && y > 330. && right < 640. && bottom < 400.,
+        "{x} {y} {right} {bottom}"
+    );
+    for left in [x - 100., x + 5.] {
+        t.move_pointer(left, y + 5.);
+        t.advance(Duration::from_secs(10));
+        assert_eq!(t.view().model.len(), 1);
+    }
+    t.click_button("Close toast");
+    assert!(t.view().model.is_empty());
+    t.advance(Duration::from_millis(150));
+    assert!(t.find("Close toast").is_none());
+    assert!(!t.frame_pending());
+
+    t.set_reduced_motion(true);
+    t.click_button("Save again");
+    assert_eq!(
+        t.node_bounds(SemanticRole::Button, "Close toast"),
+        [x, y, right, bottom]
+    );
+    assert!(!t.frame_pending());
+    t.click_button("Close toast");
+    t.frame();
+    assert!(t.find("Close toast").is_none());
+}
+
+#[derive(plico::Defaults)]
 struct OverlaysApp {
     bold: bool,
+    #[initial([true, false])]
     checks: [bool; 2],
     radio_idx: usize,
+    #[initial(20.)]
     low: f64,
+    #[initial(80.)]
     high: f64,
     menu_open: bool,
     menu_pick: Option<usize>,
@@ -16,30 +61,8 @@ struct OverlaysApp {
     palette_act: Option<String>,
     alert_open: bool,
     alert_choice: Option<AlertChoice>,
+    #[initial(vec![(Tone::Info, "Saved".into())])]
     toasts: Vec<(Tone, String)>,
-}
-
-impl Default for OverlaysApp {
-    fn default() -> Self {
-        Self {
-            bold: false,
-            checks: [true, false],
-            radio_idx: 0,
-            low: 20.,
-            high: 80.,
-            menu_open: false,
-            menu_pick: None,
-            split_open: false,
-            split_act: None,
-            combo_q: String::new(),
-            combo_pick: None,
-            palette: CommandPalette::default(),
-            palette_act: None,
-            alert_open: false,
-            alert_choice: None,
-            toasts: vec![(Tone::Info, "Saved".into())],
-        }
-    }
 }
 
 impl TreeView for OverlaysApp {
@@ -73,9 +96,7 @@ impl TreeView for OverlaysApp {
             {
                 self.combo_pick = Some(idx);
             }
-            if button("Open Palette").show(ui).clicked() {
-                self.palette.open = true;
-            }
+            button("Open Palette").on_click(|| self.palette.open = true).show(ui);
             if let Some(idx) = command_palette(
                 ui,
                 &mut self.palette,
@@ -87,9 +108,7 @@ impl TreeView for OverlaysApp {
             ) {
                 self.palette_act = Some(idx);
             }
-            if button("Delete Item").show(ui).clicked() {
-                self.alert_open = true;
-            }
+            button("Delete Item").on_click(|| self.alert_open = true).show(ui);
             if let Some(c) = alert_dialog(ui, &mut self.alert_open, "Confirm Delete", "This cannot be undone.",
                 &["Cancel", "Confirm"].map(AlertButton::new)) {
                 self.alert_choice = Some(c);
@@ -103,7 +122,7 @@ impl TreeView for OverlaysApp {
 fn synthesized_key_release_disarms_a_toggle_without_activating_it() {
     use plico_renderer::{KeyEvent, KeyPhase, UiEvent};
 
-    let mut t = TreeTester::with_viewport(OverlaysApp::default(), Size::new(800., 900.));
+    let mut t = TreeTester::with_viewport(OverlaysApp::default(), (800., 900.));
     t.press_key("Tab");
     let space = |t: &mut TreeTester<OverlaysApp>, phase, synthetic| {
         let mut key = KeyEvent::logical(phase, "Space", Default::default());
@@ -122,7 +141,7 @@ fn synthesized_key_release_disarms_a_toggle_without_activating_it() {
 
 #[test]
 fn selection_and_overlay_family_works() {
-    let mut t = TreeTester::with_viewport(OverlaysApp::default(), Size::new(800., 900.));
+    let mut t = TreeTester::with_viewport(OverlaysApp::default(), (800., 900.));
 
     t.click("Bold");
     assert!(t.view().bold);
@@ -153,8 +172,7 @@ fn selection_and_overlay_family_works() {
     // Command palette keyboard nav + Enter
     t.click("Open Palette");
     assert!(t.view().palette.open);
-    t.press_key("ArrowDown");
-    t.press_key("Enter");
+    t.press_keys(&["ArrowDown", "Enter"]);
     assert_eq!(t.view().palette_act.as_deref(), Some("reload"));
     assert!(!t.view().palette.open);
 
@@ -173,7 +191,7 @@ fn selection_and_overlay_family_works() {
 
 #[test]
 fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
-    use plico_renderer::{Point, SemanticRole, UiEvent, WheelDeltaMode};
+    use plico_renderer::{Point, SemanticRole, UiEvent};
 
     struct View {
         open: bool,
@@ -202,7 +220,7 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
             open: true,
             message: message.clone(),
         },
-        Size::new(300., 200.),
+        (300., 200.),
     );
     let bounds = |ui: &TreeTester<View>, role, label: &str| {
         ui.semantics()
@@ -217,7 +235,7 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
     assert!(action[3] <= panel[3]);
     let body = bounds(&ui, SemanticRole::Label, &message);
     let background = bounds(&ui, SemanticRole::Label, "Background");
-    let event = UiEvent::scroll(Point { x: 150., y: 56. }, [0., 60.], WheelDeltaMode::Pixel);
+    let event = UiEvent::scroll_pixels(Point::new(150., 56.), [0., 60.]);
     ui.dispatch_event(event);
     assert!(bounds(&ui, SemanticRole::Label, &message)[1] < body[1]);
     assert_eq!(bounds(&ui, SemanticRole::Button, "Save"), action);
@@ -245,46 +263,34 @@ fn menu_search_cycles_matches_and_preserves_space_activation() {
         }
     }
 
-    let mut t = TreeTester::with_viewport(Menu::default(), Size::new(400., 300.));
-    let focused = |tester: &TreeTester<Menu>, label| {
-        let snapshot = tester.semantics();
-        let id = snapshot
-            .nodes
-            .iter()
-            .find(|node| node.label.as_deref() == Some(label))
-            .unwrap()
-            .id;
-        assert_eq!(snapshot.focus, Some(id), "focus was expected on {label}");
-    };
+    let mut t = TreeTester::with_viewport(Menu::default(), (400., 300.));
     t.click("Actions");
-    focused(&t, "Italic");
+    t.assert_focused(t.expect("Italic").id);
     for label in ["Inspector", "Italic"] {
         t.press_key("i");
-        focused(&t, label);
+        t.assert_focused(t.expect(label).id);
     }
     let shortcut = UiEvent::key_down("b", Modifiers::CONTROL);
-    assert!(!t.source.dispatch(&mut t.text, shortcut).handled);
-    focused(&t, "Italic");
+    assert!(!t.dispatch_without_frame(shortcut).handled);
+    t.assert_focused(t.expect("Italic").id);
     t.advance(Duration::from_secs(1));
     for key in ["N", "E", "W", "Space", "r", "é"] {
         let key = UiEvent::key_down(key, Modifiers::SHIFT);
-        assert!(t.source.dispatch(&mut t.text, key).consume_key_text);
+        assert!(t.dispatch_without_frame(key).consume_key_text);
         t.frame();
     }
     assert!(t.view().open);
-    focused(&t, "New Révision");
+    t.assert_focused(t.expect("New Révision").id);
     t.advance(Duration::from_secs(1));
     t.press_key("Space");
     assert_eq!(t.view().chosen, Some(3));
     assert!(!t.view().open);
-    focused(&t, "Actions");
+    t.assert_focused(t.expect("Actions").id);
     t.press_key("ArrowUp");
-    focused(&t, "New Révision");
+    t.assert_focused(t.expect("New Révision").id);
     t.press_key("n");
-    focused(&t, "New Rules");
-    t.press_key("Escape");
-    t.press_key("ArrowUp");
-    t.press_key("Space");
+    t.assert_focused(t.expect("New Rules").id);
+    t.press_keys(&["Escape", "ArrowUp", "Space"]);
     assert_eq!(t.view().chosen, Some(3), "reopening should clear typeahead");
     assert!(!t.view().open);
 }
@@ -293,53 +299,28 @@ fn menu_search_cycles_matches_and_preserves_space_activation() {
 fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
     use plico_renderer::{Modifiers, SemanticRole, UiEvent};
 
-    #[derive(Default)]
-    struct Split {
-        open: bool,
-    }
-
-    impl TreeView for Split {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().padding(15.).gap(10.).width(240.).show(ui, |ui| {
-                button("Before").show(ui);
-                split_button("Deploy", &mut self.open).show(ui, &["Staging", "Production"]);
-                button("After").show(ui);
-            });
-        }
-    }
-
-    let mut t = TreeTester::with_viewport(Split::default(), Size::new(420., 360.));
-    let node = |tester: &TreeTester<Split>, label| {
-        tester
-            .semantics()
-            .nodes
-            .iter()
-            .find(|node| node.label.as_deref() == Some(label))
-            .unwrap()
-            .clone()
-    };
-    let after = node(&t, "After");
-    let main = t
-        .semantics()
-        .nodes
-        .iter()
-        .find(|node| node.role == SemanticRole::Button && node.label.as_deref() == Some("Deploy"))
-        .unwrap()
-        .clone();
-    let arrow = node(&t, "More options");
+    let mut t = TreeTester::render_with((420., 360.), false, |open, ui| {
+        column().padding(15.).gap(10.).width(240.).show(ui, |ui| {
+            button("Before").show(ui);
+            split_button("Deploy", open).show(ui, &["Staging", "Production"]);
+            button("After").show(ui);
+        });
+    });
+    let after = t.expect("After");
+    let main = t.node(SemanticRole::Button, "Deploy");
+    let arrow = t.expect("More options");
     t.click_button("Before");
     t.press_key("Tab");
-    assert_eq!(t.semantics().focus, Some(main.id));
+    t.assert_focused(main.id);
     t.press_key("ArrowRight");
-    assert_eq!(t.semantics().focus, Some(arrow.id));
+    t.assert_focused(arrow.id);
     t.press_key("Tab");
-    assert_eq!(t.semantics().focus, Some(after.id));
+    t.assert_focused(after.id);
     t.click_button("Before");
-    t.press_key("Tab");
-    t.press_key("ArrowLeft");
-    assert_eq!(t.semantics().focus, Some(main.id));
+    t.press_keys(&["Tab", "ArrowLeft"]);
+    t.assert_focused(main.id);
     let alt_down = UiEvent::key_down("ArrowDown", Modifiers::ALT);
-    assert!(t.source.dispatch(&mut t.text, alt_down).handled);
+    t.dispatch_without_frame(alt_down).assert_handled();
     t.frame();
     let panel = t
         .semantics()
@@ -348,62 +329,44 @@ fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
         .find(|node| node.role == SemanticRole::Menu)
         .unwrap()
         .bounds;
-    assert_eq!(node(&t, "After").bounds, after.bounds);
+    assert_eq!(t.expect("After").bounds, after.bounds);
     assert!(panel[1] >= arrow.bounds[3]);
-    assert_eq!(t.semantics().focus, Some(node(&t, "Staging").id));
+    t.assert_focused(t.expect("Staging").id);
     t.press_key("Escape");
-    assert!(!t.view().open);
-    assert_eq!(t.semantics().focus, Some(arrow.id));
+    assert!(!t.view().model);
+    t.assert_focused(arrow.id);
 }
 
 #[test]
 fn rtl_split_button_mirrors_navigation_and_can_disable_only_its_main_action() {
+    #[derive(Default)]
     struct Split {
         open: bool,
         action_disabled: bool,
     }
 
     impl TreeView for Split {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
-            ui.provide(plico::Direction::Rtl, |ui| {
-                split_button("Publish", &mut self.open)
-                    .action_disabled(self.action_disabled)
-                    .show(ui, &["Schedule"]);
+            ui.provide(Direction::Rtl, |ui| {
+                split_button("Publish", &mut self.open).action_disabled(self.action_disabled).show(ui, &["Schedule"]);
             });
         }
     }
 
-    let mut t = TreeTester::with_viewport(
-        Split {
-            open: false,
-            action_disabled: false,
-        },
-        Size::new(360., 280.),
-    );
-    let snapshot = t.semantics();
-    let primary = snapshot
-        .nodes
-        .iter()
-        .find(|node| {
-            node.role == plico_renderer::SemanticRole::Button
-                && node.label.as_deref() == Some("Publish")
-        })
-        .unwrap();
-    let arrow = snapshot
-        .nodes
-        .iter()
-        .find(|node| node.label.as_deref() == Some("More options"))
-        .unwrap();
+    let mut t = TreeTester::with_viewport(Split::default(), (360., 280.));
+    let primary = t.node(SemanticRole::Button, "Publish");
+    let arrow = t.expect("More options");
     assert!(arrow.bounds[2] <= primary.bounds[0]);
     t.press_key("Tab");
-    assert_eq!(t.semantics().focus, Some(primary.id));
+    t.assert_focused(primary.id);
     t.press_key("ArrowLeft");
-    assert_eq!(t.semantics().focus, Some(arrow.id));
+    t.assert_focused(arrow.id);
 
     t.view_mut().action_disabled = true;
     t.frame();
     t.press_key("ArrowRight");
-    assert_eq!(t.semantics().focus, Some(arrow.id));
+    t.assert_focused(arrow.id);
     t.press_key("ArrowDown");
     assert!(t.view().open);
 }
@@ -413,30 +376,18 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
     use plico_renderer::{Point, SemanticRole, UiEvent};
     use std::time::Duration;
 
-    #[derive(Default)]
-    struct Tooltips {
-        declarations: usize,
+    #[rustfmt::skip]
+    fn draw_tooltip(declarations: &mut usize, ui: &mut Ui<'_>) {
+        *declarations += 1;
+        column().size_full().padding(20.).child(
+            column().size(140., 40.).group("Tooltip anchor").tooltip("Open the project").child(button("Open")),
+        ).show(ui);
     }
 
-    impl TreeView for Tooltips {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            self.declarations += 1;
-            column().size_full().padding(20.).show(ui, |ui| {
-                column()
-                    .size(140., 40.)
-                    .group("Tooltip anchor")
-                    .tooltip("Open the project")
-                    .show(ui, |ui| {
-                        button("Open").show(ui);
-                    });
-            });
-        }
-    }
-
-    let mut tester = TreeTester::new(Tooltips::default());
-    let open = tester.find("Open").unwrap().bounds;
-    let declarations = tester.view().declarations;
-    let tip_bounds = |tester: &TreeTester<Tooltips>| {
+    let mut tester = TreeTester::new(TestState::new(0, draw_tooltip));
+    let open = tester.expect("Open").bounds;
+    let declarations = tester.view().model;
+    let tip_bounds = |tester: &TreeTester<TestState<usize>>| {
         tester
             .semantics()
             .nodes
@@ -445,7 +396,7 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
             .expect("tooltip is an accessible description")
             .bounds
     };
-    let send_move = |tester: &mut TreeTester<Tooltips>, x: f64, y: f64| {
+    let send_move = |tester: &mut TreeTester<TestState<usize>>, x: f64, y: f64| {
         tester.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     assert_eq!(tip_bounds(&tester), [0.; 4]);
@@ -462,76 +413,40 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
 
     send_move(&mut tester, 650., 500.);
     assert_eq!(tip_bounds(&tester), [0.; 4]);
-    assert_eq!(tester.view().declarations, declarations);
+    assert_eq!(tester.view().model, declarations);
 }
 
 #[test]
 fn custom_tooltip_escapes_its_scroll_clip_and_passes_pointer_input_through() {
-    #[derive(Default)]
-    struct CustomTooltip {
-        clicked: bool,
-    }
-
-    impl TreeView for CustomTooltip {
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().size_full().show(ui, |ui| {
-                self.clicked |= button("Behind tooltip")
-                    .absolute(20., 5.)
-                    .size(130., 40.)
-                    .show(ui)
-                    .clicked();
-                scroll().absolute(20., 55.).size(160., 80.).show(ui, |ui| {
-                    let (anchor, _) = button_base("Anchor")
-                        .size(100., 35.)
-                        .custom_tooltip(
-                            "Description",
-                            plico::drawing::Rect::new(0., -50., 110., -10.),
-                        )
-                        .show_children_id(ui, |ui| text("Anchor").show(ui));
-                    if ui.tooltip_open(anchor) {
-                        ui.tooltip_layer(anchor, |ui| {
-                            button("Decorative only").size_full().show(ui);
-                        });
-                    }
-                });
+    #[rustfmt::skip]
+    fn custom_tooltip(clicked: &mut bool, ui: &mut Ui<'_>) {
+        column().size_full().show(ui, |ui| {
+            *clicked |= button("Behind tooltip").absolute(20., 5.).size(130., 40.).show(ui).clicked();
+            scroll().absolute(20., 55.).size(160., 80.).show(ui, |ui| {
+                let (anchor, _) = button_base("Anchor").size(100., 35.).custom_tooltip("Description",
+                    plico::drawing::Rect::new(0., -50., 110., -10.)).show_children_id(ui, |ui| text("Anchor").show(ui));
+                if ui.tooltip_open(anchor) {
+                    ui.tooltip_layer(anchor, |ui| {
+                        button("Decorative only").size_full().show(ui);
+                    });
+                }
             });
-        }
+        });
     }
 
-    let mut ui = TreeTester::new(CustomTooltip::default());
-    ui.dispatch_event(plico_renderer::UiEvent::Pointer(
-        plico_renderer::PointerEvent {
-            phase: plico_renderer::PointerPhase::Move,
-            position: plico_renderer::Point { x: 60., y: 65. },
-            button: None,
-            buttons: 0,
-            modifiers: Default::default(),
-            properties: Default::default(),
-        },
-    ));
+    let mut ui = TreeTester::new(TestState::new(Default::default(), custom_tooltip));
+    ui.dispatch_event(UiEvent::mouse_move(Point::new(60., 65.)));
 
-    let roles = ui.semantics();
-    let tooltip = roles
-        .nodes
-        .iter()
-        .find(|node| {
-            node.role == plico_renderer::SemanticRole::Tooltip
-                && node.label.as_deref() == Some("Description")
-        })
-        .unwrap();
+    let tooltip = ui.node(SemanticRole::Tooltip, "Description");
     assert_eq!(tooltip.bounds, [20., 5., 130., 45.]);
     assert!(ui.find("Decorative only").is_none());
 
     let glyph_runs = ui
         .scene
-        .flattened()
-        .commands
-        .iter()
-        .filter(|command| matches!(command, plico_renderer::PaintCommand::GlyphRun { .. }))
-        .count();
+        .count_commands(|command| matches!(command, PaintCommand::GlyphRun { .. }));
     assert_eq!(glyph_runs, 3);
     ui.click_point(60., 25.);
-    assert!(ui.view().clicked);
+    assert!(ui.view().model);
 }
 
 #[test]
@@ -542,12 +457,11 @@ fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
     }
 
     impl TreeView for View {
+        #[rustfmt::skip]
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().padding(48.).show(ui, |ui| {
-                anchored_popover("Details", &mut self.open)
-                    .trigger(button(self.label).size(180., 30.))
-                    .motion(plico::Motion::None)
-                    .show(ui, |ui| text("Popover body").show(ui));
+                anchored_popover("Details", &mut self.open).trigger(button(self.label).size(180., 30.))
+                    .motion(plico::Motion::None).child(text("Popover body")).show(ui);
             });
         }
     }
@@ -556,13 +470,13 @@ fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
         label: "Open",
         open: true,
     });
-    let before = tester.find("Details").unwrap().bounds;
+    let before = tester.expect("Details").bounds;
     let layouts = tester.source.tree.overlay_layout_runs();
     tester.view_mut().label = "Open with a longer label";
     tester.source.request_rebuild();
     tester.frame();
 
-    assert_eq!(tester.find("Details").unwrap().bounds, before);
+    assert_eq!(tester.expect("Details").bounds, before);
     assert_eq!(tester.source.tree.overlay_layout_runs(), layouts);
 }
 
@@ -570,21 +484,18 @@ fn an_anchor_relayout_keeps_the_cached_popover_at_the_same_position() {
 fn preview_waits_then_allows_crossing_the_gap_and_dismissal() {
     use plico_renderer::{Point, UiEvent};
     use std::time::Duration;
-    struct Example;
-    impl TreeView for Example {
-        #[component]
-        fn show(&mut self, ui: &mut Ui<'_>) {
-            column().show(ui, |ui| {
-                let (id, _) = button("Trigger").size(100., 40.).show_id(ui);
-                preview_card("Details", id).show(ui, |ui| {
-                    text("Preview body").show(ui);
-                    button("Open").show(ui);
-                });
+    #[component]
+    fn show(ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            let (id, _) = button("Trigger").size(100., 40.).show_id(ui);
+            preview_card("Details", id).show(ui, |ui| {
+                text("Preview body").show(ui);
+                button("Open").show(ui);
             });
-        }
+        });
     }
-    let mut t = TreeTester::with_viewport(Example, Size::new(640., 480.));
-    let hover = |t: &mut TreeTester<Example>, x, y| {
+    let mut t = TreeTester::render((640., 480.), show);
+    let hover = |t: &mut TreeTester<TestView>, x, y| {
         t.dispatch_event(UiEvent::mouse_move(Point { x, y }));
     };
     hover(&mut t, 20., 20.);

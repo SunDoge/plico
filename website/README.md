@@ -12,6 +12,10 @@ anvix run //website:dev
 
 The site reads [Gallery previews](../apps/gallery/src/component_preview/) directly. Add `component.rs` for a component or `component__variant.rs` for a variant. Restart the dev server after changing Rust examples. Use [catalog.js](src/lib/catalog.js) for additional descriptions, grouping and API notes.
 
+Each variant has its own URL. For example, `nova__dialog.rs` builds at `/components/nova--dialog/`. The example's leading `//!` lines can set `@name`, `@family`, `@tall` and a description. The browser renders the same example whose source appears on the page. Switching themes preserves its state. Reset starts a new preview.
+
+The native quickstart and release links use [release.js](src/lib/release.js). Update that tag after a release. The Gallery and guide snippets follow the current checkout.
+
 ## Interactive build
 
 Install the [Web Gallery prerequisites](../docs/web.md#运行-gallery) including the wasm32 target and the wasm-bindgen CLI version in Cargo.lock. The build script accepts `WASM_BINDGEN`, a matching mise installation, or the CLI on PATH.
@@ -22,6 +26,8 @@ anvix run //website:preview -- 8080
 ```
 
 Preview serves `website/dist/` at http://127.0.0.1:8080/ using Python 3. The build invokes the [Web Gallery build](../crates/plico-web-host/web/build.sh) from this checkout. Cargo handles incremental compilation. Component pages and the [system monitor](src/routes/showcase/) use the smaller preview bundle. The full Gallery loads separately at `/gallery/`. Each has a WebGPU build and a WebGL2 fallback, all with content-hashed WASM URLs. Previews skip Parley’s optional word-break dictionaries. Use the full Gallery for dictionary-sensitive text checks. The guides under `/docs/` pull examples directly from this checkout.
+
+Run `bun run test:gallery` and `bun run test:browser-gallery` from the repository root to check Gallery interactions and the browser host.
 
 ## Deployment
 

@@ -36,7 +36,8 @@ pub enum BlockKind {
     Rule,
     Table,
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, plico::Defaults)]
+#[required(source, kind)]
 pub struct Block {
     pub source: Range<usize>,
     pub kind: BlockKind,
@@ -62,11 +63,10 @@ pub struct Document {
     pub parsed_bytes: usize,
 }
 impl Document {
-    pub fn source(&self) -> &str {
-        self.source.as_str()
-    }
-    pub fn blocks(&self) -> &[Block] {
-        &self.blocks
+    plico::field_getters! {
+        (&self);
+        source: &str => self.source.as_str(),
+        blocks: &[Block] => &self.blocks,
     }
     pub fn update(&mut self, source: &str, now: Duration) {
         if self.source() == source {
@@ -132,22 +132,7 @@ impl Block {
     }
 
     fn new(source: Range<usize>, kind: BlockKind) -> Self {
-        Self {
-            source,
-            kind,
-            text: String::new(),
-            spans: Vec::new(),
-            links: Arc::from([]),
-            heading_anchor: None,
-            alert: None,
-            footnote_label: None,
-            children: Vec::new(),
-            list: None,
-            task: None,
-            paragraph_wrapped: false,
-            appeared: Duration::ZERO,
-            table: None,
-        }
+        Self::with_defaults(source, kind)
     }
 }
 

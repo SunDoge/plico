@@ -13,19 +13,14 @@ struct Demo {
 }
 
 impl TreeView for Demo {
+    #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         ui.request_animation_frame();
         let now_ms = ui.now().as_millis();
-        column()
-            .size_full()
-            .background(Color::Literal(0xffffff))
-            .show(ui, |ui| {
-                text(format!("Count {} / time {now_ms}", self.count)).show(ui);
-                if button("Increment").show(ui).clicked() {
-                    self.count += 1;
-                    ui.request_rebuild();
-                }
-            });
+        column().size_full().background(Color::Literal(0xffffff)).show(ui, |ui| {
+            text(format!("Count {} / time {now_ms}", self.count)).show(ui);
+            button("Increment").on_click(|| self.count += 1).show(ui);
+        });
     }
 }
 
@@ -159,7 +154,7 @@ fn recording_reuses_identical_frames_without_changing_the_cadence() {
         .record_source_frames_in(
             &mut session,
             60,
-            |(), clock| plico_tree::TreeSource::with_clock(view, clock),
+            |(), clock| TreeSource::with_clock(view, clock),
             |time, image| {
                 frames.push((time, image));
                 Ok(())

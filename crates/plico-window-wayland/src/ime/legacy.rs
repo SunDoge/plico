@@ -162,36 +162,18 @@ impl Ime {
             }
             self.legacy.edits = Edits::default();
         }
-        let (mut hint, purpose) = content_v1(editor.purpose);
-        if editor.multiline {
-            hint |= Hint::Multiline;
-        }
+        let (hint, purpose) = editor_content(&editor);
         // v1 state is sticky across activation, so overwrite the context
         // with empty text when entering sensitive fields.
         let (text, cursor, anchor) = if hint.contains(Hint::SensitiveData) {
             ("", 0, 0)
         } else {
-            if editor.completion {
-                hint |= Hint::AutoCompletion;
-            }
-            if editor.spellcheck {
-                hint |= Hint::AutoCorrection;
-            }
-            surrounding(
-                &editor.surrounding_text,
-                editor.surrounding_cursor,
-                editor.surrounding_anchor,
-            )
+            editor_context(&editor)
         };
         input.set_surrounding_text(text.to_owned(), cursor as u32, anchor as u32);
         input.set_content_type(hint, purpose);
-        let [x, y, right, bottom] = editor.cursor_area;
-        input.set_cursor_rectangle(
-            x.floor() as i32,
-            y.floor() as i32,
-            (right - x).ceil().max(1.) as i32,
-            (bottom - y).ceil().max(1.) as i32,
-        );
+        let [x, y, width, height] = cursor_rect(&editor);
+        input.set_cursor_rectangle(x, y, width, height);
         input.commit_state(self.serial);
         if activated {
             input.show_input_panel();
@@ -204,26 +186,7 @@ impl Ime {
     }
 }
 
-fn content_v1(purpose: Purpose) -> (Hint, Kind) {
-    let secret = Hint::SensitiveData;
-    let kind = match purpose {
-        Purpose::Normal => Kind::Normal,
-        Purpose::Password => return (secret | Hint::HiddenText, Kind::Password),
-        Purpose::Pin => return (secret | Hint::HiddenText, Kind::Digits),
-        Purpose::OneTimeCode { numeric } => {
-            return (secret, if numeric { Kind::Digits } else { Kind::Normal });
-        }
-        Purpose::Terminal => Kind::Terminal,
-        Purpose::Number => Kind::Number,
-        Purpose::Phone => Kind::Phone,
-        Purpose::Url => Kind::Url,
-        Purpose::Email => Kind::Email,
-        Purpose::Date => Kind::Date,
-        Purpose::Time => Kind::Time,
-        Purpose::DateTime => Kind::Datetime,
-    };
-    (Hint::empty(), kind)
-}
+text_input_content!(content_v1, Digits, AutoCompletion, AutoCorrection);
 
 fn surrounding_delete(
     editor: &ImeState,
@@ -231,14 +194,14 @@ fn surrounding_delete(
     length: u32,
     absolute_backspace: &mut bool,
 ) -> Option<(isize, usize)> {
-    if length == 0 || content_v1(editor.purpose).0.contains(Hint::SensitiveData) {
+    if length == 0
+        || content_v1(editor.input.purpose)
+            .0
+            .contains(Hint::SensitiveData)
+    {
         return None;
     }
-    let (text, caret, _) = surrounding(
-        &editor.surrounding_text,
-        editor.surrounding_cursor,
-        editor.surrounding_anchor,
-    );
+    let (text, caret, _) = editor_context(editor);
     let caret = i64::from(caret);
     let index = i64::from(index);
     let length = i64::from(length);
@@ -270,145 +233,132 @@ fn panel_navigation_key(sym: Keysym, modifiers: u32) -> bool {
         )
 }
 
-impl Dispatch<Input, ()> for State {
-    fn event(
-        state: &mut Self,
-        input: &Input,
-        event: Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let Some(device) = state
-            .devices
-            .iter_mut()
-            .find(|d| d.ime.legacy.input.as_ref() == Some(input))
-        else {
-            return;
-        };
-        let ime = &mut device.ime;
-        if let Event::ModifiersMap { map } = event {
-            ime.legacy.modifiers = map
-                .split(|&byte| byte == 0)
-                .take(32)
-                .map(|name| match name {
-                    b"Shift" => Modifiers::SHIFT,
-                    b"Control" => Modifiers::CONTROL,
-                    b"Mod1" => Modifiers::ALT,
-                    b"Mod4" => Modifiers::META,
-                    _ => Modifiers::empty(),
-                })
-                .collect();
-            return;
-        }
-        let Some(window) = device
-            .ime_target
-            .and_then(|key| state.windows.get_mut(&key))
-        else {
-            return;
-        };
-        let mut events = window.input_from(device.id);
-        match event {
-            Event::Enter { surface } => {
-                if ime.legacy.surface.as_ref() == Some(&surface) {
-                    ime.legacy.awaiting_enter = false;
-                    ime.entered = true;
-                }
-            }
-            Event::Leave => {
-                ime.entered = false;
-                ime.legacy.edits = Edits::default();
-                if !ime.legacy.awaiting_enter {
-                    ime.legacy.surface = None;
-                    device.ime_target = None;
-                    ime.leave(&mut events);
-                }
-            }
-            _ if !ime.entered || ime.last.is_none() => {}
-            Event::PreeditCursor { index } => ime.legacy.edits.preedit_cursor = Some(index),
-            Event::PreeditStyling {
-                index,
-                length,
-                style,
-            } => ime.legacy.edits.style(index, length, style),
-            Event::CursorPosition { index, anchor } => {
-                ime.legacy.edits.selection = Some(ImeCommitSelection {
-                    anchor,
-                    caret: index,
-                });
-            }
-            Event::DeleteSurroundingText { index, length } => {
-                ime.legacy.edits.delete = Some((index, length))
-            }
-            Event::PreeditString { serial, text, .. } => {
-                let mut events = events.with_ime_session(ime.session);
-                let preedit = ime.legacy.edits.preedit(text);
-                if ime.valid_serial(serial) {
-                    events.push(UiEvent::Ime(preedit));
-                }
-            }
-            Event::CommitString { serial, text } => {
-                let mut events = events.with_ime_session(ime.session);
-                let edits = std::mem::take(&mut ime.legacy.edits);
-                if ime.valid_serial(serial) {
-                    if let Some((index, length)) = edits.delete.filter(|(_, length)| *length != 0) {
-                        let Some(editor) = &ime.last else { return };
-                        let Some((offset, length)) = surrounding_delete(
-                            editor,
-                            index,
-                            length,
-                            &mut ime.legacy.absolute_backspace,
-                        ) else {
-                            return;
-                        };
-                        events.push(UiEvent::Ime(ImeEvent::DeleteRange { offset, length }));
-                    }
-                    if let Some(commit) = edits.commit(text) {
-                        events.push(UiEvent::Ime(commit));
-                    }
-                }
-            }
-            Event::Keysym {
-                serial,
-                sym,
-                state,
-                modifiers,
-                ..
-            } if state <= 1 => {
-                let sym = Keysym::new(sym);
-                // Weston supplies the display serial for its virtual keyboard buttons.
-                // Accept these navigation keys only while this editor has keyboard focus.
-                if !(ime.valid_serial(serial)
-                    || device.ime_target == device.keyboard_target
-                        && panel_navigation_key(sym, modifiers))
-                {
-                    return;
-                }
-                let mut events = events.with_ime_session(ime.session);
-                let modifiers = ime.legacy.modifiers.iter().enumerate().fold(
-                    Modifiers::empty(),
-                    |all, (bit, modifier)| {
-                        if modifiers & (1 << bit) != 0 {
-                            all | *modifier
-                        } else {
-                            all
-                        }
-                    },
-                );
-                events.push(UiEvent::Key(KeyEvent::logical(
-                    if state == 1 {
-                        KeyPhase::Down
-                    } else {
-                        KeyPhase::Up
-                    },
-                    plico_window::keycode::key_name(sym),
-                    modifiers,
-                )));
-            }
-            _ => {}
-        }
+wayland_event!(Input, (), |state, input, event, _, _| {
+    let Some(device) = state
+        .devices
+        .iter_mut()
+        .find(|d| d.ime.legacy.input.as_ref() == Some(input))
+    else {
+        return;
+    };
+    let ime = &mut device.ime;
+    if let Event::ModifiersMap { map } = event {
+        ime.legacy.modifiers = map
+            .split(|&byte| byte == 0)
+            .take(32)
+            .map(|name| match name {
+                b"Shift" => Modifiers::SHIFT,
+                b"Control" => Modifiers::CONTROL,
+                b"Mod1" => Modifiers::ALT,
+                b"Mod4" => Modifiers::META,
+                _ => Modifiers::empty(),
+            })
+            .collect();
+        return;
     }
-}
+    let Some(window) = device
+        .ime_target
+        .and_then(|key| state.windows.get_mut(&key))
+    else {
+        return;
+    };
+    let mut events = window.input_from(device.id);
+    match event {
+        Event::Enter { surface } => {
+            if ime.legacy.surface.as_ref() == Some(&surface) {
+                ime.legacy.awaiting_enter = false;
+                ime.entered = true;
+            }
+        }
+        Event::Leave => {
+            ime.entered = false;
+            ime.legacy.edits = Edits::default();
+            if !ime.legacy.awaiting_enter {
+                ime.legacy.surface = None;
+                device.ime_target = None;
+                ime.leave(&mut events);
+            }
+        }
+        _ if !ime.entered || ime.last.is_none() => {}
+        Event::PreeditCursor { index } => ime.legacy.edits.preedit_cursor = Some(index),
+        Event::PreeditStyling {
+            index,
+            length,
+            style,
+        } => ime.legacy.edits.style(index, length, style),
+        Event::CursorPosition { index, anchor } => {
+            ime.legacy.edits.selection = Some(ImeCommitSelection {
+                anchor,
+                caret: index,
+            });
+        }
+        Event::DeleteSurroundingText { index, length } => {
+            ime.legacy.edits.delete = Some((index, length))
+        }
+        Event::PreeditString { serial, text, .. } => {
+            let mut events = events.with_ime_session(ime.session);
+            let preedit = ime.legacy.edits.preedit(text);
+            if ime.valid_serial(serial) {
+                events.push(UiEvent::Ime(preedit));
+            }
+        }
+        Event::CommitString { serial, text } => {
+            let mut events = events.with_ime_session(ime.session);
+            let edits = std::mem::take(&mut ime.legacy.edits);
+            if ime.valid_serial(serial) {
+                if let Some((index, length)) = edits.delete.filter(|(_, length)| *length != 0) {
+                    let Some(editor) = &ime.last else { return };
+                    let Some((offset, length)) = surrounding_delete(
+                        editor,
+                        index,
+                        length,
+                        &mut ime.legacy.absolute_backspace,
+                    ) else {
+                        return;
+                    };
+                    events.push(UiEvent::Ime(ImeEvent::DeleteRange { offset, length }));
+                }
+                if let Some(commit) = edits.commit(text) {
+                    events.push(UiEvent::Ime(commit));
+                }
+            }
+        }
+        Event::Keysym {
+            serial,
+            sym,
+            state,
+            modifiers,
+            ..
+        } if state <= 1 => {
+            let sym = Keysym::new(sym);
+            // Weston supplies the display serial for its virtual keyboard buttons.
+            // Accept these navigation keys only while this editor has keyboard focus.
+            if !(ime.valid_serial(serial)
+                || device.ime_target == device.keyboard_target
+                    && panel_navigation_key(sym, modifiers))
+            {
+                return;
+            }
+            let mut events = events.with_ime_session(ime.session);
+            let modifiers = ime.legacy.modifiers.iter().enumerate().fold(
+                Modifiers::empty(),
+                |all, (bit, modifier)| {
+                    if modifiers & (1 << bit) != 0 {
+                        all | *modifier
+                    } else {
+                        all
+                    }
+                },
+            );
+            events.push(UiEvent::Key(KeyEvent::logical(
+                KeyPhase::from_pressed(state == 1),
+                plico_window::keycode::key_name(sym),
+                modifiers,
+            )));
+        }
+        _ => {}
+    }
+});
 
 #[cfg(test)]
 mod tests {
@@ -430,10 +380,7 @@ mod tests {
     #[test]
     fn delete_validates_relative_and_weston_backspace_byte_offsets() {
         let mut editor = ImeState {
-            surrounding_text: "a好".into(),
-            surrounding_cursor: 4,
-            surrounding_anchor: 4,
-            selection_utf16: 2..2,
+            input: plico::TextInputSnapshot::at_end("a好"),
             ..ImeState::new(1, [0.; 4])
         };
         let mut weston = false;
@@ -452,10 +399,10 @@ mod tests {
         assert!(weston);
         assert_eq!(surrounding_delete(&editor, -2, 2, &mut weston), None);
         assert_eq!(surrounding_delete(&editor, 2, 2, &mut weston), None);
-        editor.surrounding_cursor = 1;
-        editor.surrounding_anchor = 0;
+        editor.input.surrounding_cursor = 1;
+        editor.input.surrounding_anchor = 0;
         assert_eq!(surrounding_delete(&editor, 0, 3, &mut weston), Some((0, 3)));
-        editor.purpose = Purpose::Password;
+        editor.input.purpose = Purpose::Password;
         assert_eq!(surrounding_delete(&editor, -1, 1, &mut weston), None);
     }
 
@@ -519,9 +466,6 @@ mod tests {
                 ],
             }
         );
-        assert!(matches!(
-            edits.preedit("新".into()),
-            ImeEvent::Preedit { .. }
-        ));
+        std::assert_matches!(edits.preedit("新".into()), ImeEvent::Preedit { .. });
     }
 }

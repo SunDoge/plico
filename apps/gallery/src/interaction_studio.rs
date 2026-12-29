@@ -20,7 +20,6 @@ mod weather_timing;
 mod writing;
 
 use crate::page::caption;
-use std::time::Duration;
 
 use plico_tree::{prelude::*, widgets::interaction::InteractionCue};
 
@@ -101,12 +100,13 @@ pub struct Studio {
 
 impl Studio {
     #[component]
+    #[rustfmt::skip]
     pub fn show(&mut self, ui: &mut Ui<'_>) {
         let now = ui.now();
         if std::mem::take(&mut self.start_on_mount) {
             self.start_playback(Duration::ZERO);
         }
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let mut phase = None;
         if let Some(started) = self.play_started {
             let elapsed = now.saturating_sub(started);
@@ -127,14 +127,8 @@ impl Studio {
                 let local = (elapsed - Duration::from_millis(at)).as_secs_f32();
                 phase = Some(if at == 35_333 {
                     local + 10.
-                } else if at == 16_050 {
-                    local + 4.
-                } else {
-                    local
-                });
-                let next = SEQUENCE
-                    .get(index + 1)
-                    .map_or(RUN_TIME, |(ms, _)| Duration::from_millis(*ms));
+                } else if at == 16_050 { local + 4. } else { local });
+                let next = SEQUENCE.get(index + 1).map_or(RUN_TIME, |(ms, _)| Duration::from_millis(*ms));
                 ui.request_rebuild_at(started + next);
                 if reduced {
                     ui.request_rebuild_at(now + Duration::from_millis(250));
@@ -144,66 +138,34 @@ impl Studio {
             }
         }
         if self.presentation {
-            component_view(|ui| self.stage(ui, phase, true)).show(ui);
+            self.show_stage(ui, phase, true);
             return;
         }
         column().size_full().gap(12.).show(ui, |ui| {
-            row()
-                .width_full()
-                .align(Align::Center)
-                .gap(8.)
-                .wrap(true)
-                .show(ui, |ui| {
-                    text(TITLES[self.scene])
-                        .font_size(18.)
-                        .weight(650)
-                        .grow(1.)
-                        .show(ui);
-                    if button("Previous").show(ui).clicked() {
-                        self.select((self.scene + TITLES.len() - 1) % TITLES.len(), now);
-                        ui.request_rebuild();
-                    }
-                    if button("Next").show(ui).clicked() {
-                        self.select((self.scene + 1) % TITLES.len(), now);
-                        ui.request_rebuild();
-                    }
-                    if button("Present").show(ui).clicked() {
-                        self.presentation = true;
+            control_row(8.).width_full().wrap(true).show(ui, |ui| {
+                text(TITLES[self.scene]).font_size(18.).weight(650).grow(1.).show(ui);
+                button("Previous").on_click(|| self.select((self.scene + TITLES.len() - 1) % TITLES.len(), now))
+                    .show(ui);
+                button("Next").on_click(|| self.select((self.scene + 1) % TITLES.len(), now)).show(ui);
+                button("Present").on_click(|| {
+                    self.presentation = true;
+                    self.start_playback(now);
+                }).show(ui);
+                let playing = self.play_started.is_some();
+                button(if playing { "Stop" } else { "Play sequence" }).on_click(|| {
+                    if playing {
+                        self.stop_playback();
+                    } else {
                         self.start_playback(now);
-                        ui.request_rebuild();
                     }
-                    let playing = self.play_started.is_some();
-                    if button(if playing { "Stop" } else { "Play sequence" })
-                        .show(ui)
-                        .clicked()
-                    {
-                        if playing {
-                            self.stop_playback();
-                        } else {
-                            self.start_playback(now);
-                        }
-                        ui.request_rebuild();
-                    }
-                });
-            component_view(|ui| self.stage(ui, phase, false)).show(ui);
+                }).show(ui);
+            });
+            self.show_stage(ui, phase, false);
             row().gap(4.).wrap(true).show(ui, |ui| {
                 for (index, name) in TITLES.iter().enumerate() {
-                    if button(*name)
-                        .key(index)
-                        .font_size(11.)
-                        .padding_x(8.)
-                        .height(29.)
-                        .background(if index == self.scene {
-                            Color::Selection
-                        } else {
-                            Color::Panel
-                        })
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.select(index, now);
-                        ui.request_rebuild();
-                    }
+                    button(*name).key(index).font_size(11.).padding_x(8.).height(29.)
+                        .background(if index == self.scene { Color::Selection } else { Color::Panel })
+                        .on_click(|| self.select(index, now)).show(ui);
                 }
             });
         });
@@ -211,7 +173,7 @@ impl Studio {
 
     #[component]
     #[rustfmt::skip]
-    fn stage(&mut self, ui: &mut Ui<'_>, phase: Option<f32>, presentation: bool) {
+    fn show_stage(&mut self, ui: &mut Ui<'_>, phase: Option<f32>, presentation: bool) {
         let background = if self.scene == 15 {
             desk::DESK
         } else if ui.theme().surface == Theme::dark().surface {
@@ -244,7 +206,7 @@ impl Studio {
             0.
         } else if presentation { 18. } else { 24. };
         let padding_top = pinned_top.unwrap_or(if cropped_board { viewport_height * 0.27 } else { padding });
-        scroll().width_full().height(if presentation { viewport_height } else { 0. }).grow(1.)
+        scroll().size(FULL, if presentation { viewport_height } else { 0. }).grow(1.)
             .radius(if presentation { 0. } else { 18. }).background(background).show(ui, |ui| {
                 column().width_full().position(Position::Relative)
                     .min_height(if presentation { viewport_height } else { preview_height }).padding(padding)
@@ -256,14 +218,14 @@ impl Studio {
                             } else if matches!(self.scene, 10 | 15) { 540. } else { 500. }).show(ui, |ui| {
                                 InteractionCue::new(when, duration).show(ui, |ui| {
                                     column().width_full().align(Align::Center).show(ui, |ui| {
-                                        component_view(|ui| self.scene_content(ui, phase)).show(ui);
+                                        self.show_scene_content(ui, phase);
                                     });
                                 });
                             });
                         if presentation
                             && self.scene != 7
                             && let Some(elapsed) = phase
-                            && !ui.display_preferences().reduce_motion
+                            && !ui.reduced_motion()
                         {
                             cursor::pointer(ui, self.scene, elapsed);
                         }
@@ -273,25 +235,25 @@ impl Studio {
 
     #[component]
     #[rustfmt::skip]
-    fn scene_content(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
+    fn show_scene_content(&mut self, ui: &mut Ui<'_>, phase: Option<f32>) {
         let scenes = self.playback_scenes.as_deref_mut().unwrap_or(&mut self.scenes);
         match self.scene {
-            0 => component_view(|ui| scenes.controls.onboarding(ui, phase)).show(ui),
-            1 => component_view(|ui| scenes.verification.show(ui, phase)).show(ui),
-            2 => component_view(|ui| scenes.snippet.show(ui, phase, &mut self.copy)).show(ui),
-            3 | 11 => component_view(|ui| scenes.files.show(ui, phase, self.scene == 11)).show(ui),
-            4 => component_view(|ui| scenes.commute.show(ui, phase)).show(ui),
-            5 => component_view(|ui| scenes.checkout.show(ui, phase)).show(ui),
-            6 => component_view(|ui| scenes.media.show(ui, phase)).show(ui),
-            7 => component_view(|ui| scenes.weather.show(ui, phase, self.presentation)).show(ui),
-            8 => component_view(|ui| scenes.controls.help(ui, phase)).show(ui),
-            9 => component_view(|ui| scenes.controls.plan(ui, phase)).show(ui),
-            10 => component_view(|ui| scenes.board.show(ui, phase, self.presentation)).show(ui),
-            12 => component_view(|ui| scenes.folders.show(ui, phase)).show(ui),
-            13 => component_view(|ui| scenes.documents.chat(ui, phase)).show(ui),
-            14 => component_view(|ui| scenes.credentials.show(ui, phase, &mut self.copy)).show(ui),
-            15 => component_view(|ui| scenes.desk.show(ui, phase)).show(ui),
-            _ => component_view(|ui| scenes.writing.show(ui, phase)).show(ui),
+            0 => scenes.controls.show_onboarding(ui, phase),
+            1 => scenes.verification.show(ui, phase),
+            2 => scenes.snippet.show(ui, phase, &mut self.copy),
+            3 | 11 => scenes.files.show(ui, phase, self.scene == 11),
+            4 => scenes.commute.show(ui, phase),
+            5 => scenes.checkout.show(ui, phase),
+            6 => scenes.media.show(ui, phase),
+            7 => scenes.weather.show(ui, phase, self.presentation),
+            8 => scenes.controls.show_help(ui, phase),
+            9 => scenes.controls.show_plan(ui, phase),
+            10 => scenes.board.show(ui, phase, self.presentation),
+            12 => scenes.folders.show(ui, phase),
+            13 => scenes.documents.show_chat(ui, phase),
+            14 => scenes.credentials.show(ui, phase, &mut self.copy),
+            15 => scenes.desk.show(ui, phase),
+            _ => scenes.writing.show(ui, phase),
         };
     }
 

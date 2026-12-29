@@ -7,7 +7,7 @@ use gallery::component_preview::ComponentPreview;
 use peniko::Brush;
 use plico_renderer::{
     FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
-    WindowMetrics,
+    WindowMetrics, testing::draw_frame,
 };
 use plico_tree::{Theme, TreeSource};
 use std::{
@@ -16,7 +16,7 @@ use std::{
 };
 
 fn video_pixel(scene: &Scene) -> Option<[u8; 3]> {
-    scene.flattened().commands.iter().find_map(|command| {
+    scene.find_command_map(|command| {
         let PaintCommand::Fill {
             brush: Brush::Image(brush),
             ..
@@ -40,10 +40,9 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
         .tree_view(Theme::light());
     let mut source = TreeSource::new(view);
     source.set_semantics_enabled(true);
-    source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
-        reduced_motion: true,
-        ..WindowMetrics::default()
-    }));
+    source.handle_event(UiEvent::WindowMetrics(
+        WindowMetrics::default().with_reduced_motion(true),
+    ));
     let (wake, wakes) = mpsc::sync_channel(1);
     source.set_wake_callback(Arc::new(move || {
         let _ = wake.try_send(());
@@ -54,9 +53,7 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             source.poll_async();
-            source
-                .render_frame(&mut scene, &mut text, (420, 320), 1.)
-                .unwrap();
+            draw_frame(source, &mut scene, &mut text, (420, 320), 1.);
             if video_pixel(&scene).is_some_and(|rgb| rgb[channel] > 150) {
                 return;
             }

@@ -71,13 +71,8 @@ mod tests {
     #[test]
     fn layout_keys_compare_independent_runs_by_value_and_float_bits() {
         let span = TextRun {
-            range: 0..4,
-            font_size: f32::from_bits(0x7fc0_0001),
-            font_weight: 400.,
-            font_italic: false,
             line_height: Some((0., false)),
-            strikethrough: false,
-            color: [64, 96, 128, 255],
+            ..TextRun::new(0..4, f32::from_bits(0x7fc0_0001), [64, 96, 128, 255])
         };
         let key = TextRunsKey(Arc::from([span.clone()]));
         let equivalent = TextRunsKey(Arc::from([span.clone()]));

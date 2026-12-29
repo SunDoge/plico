@@ -238,10 +238,10 @@ impl MultiWindowApp {
             if !handled {
                 context.complete_effect(
                     window_key,
-                    request.reply(crate::EffectResult::Error {
-                        code: crate::EffectErrorCode::Unsupported,
-                        message: format!("unsupported native effect {:?}", request.payload.op()),
-                    }),
+                    request.reply(crate::EffectErrorCode::Unsupported.with_message(format!(
+                        "unsupported native effect {:?}",
+                        request.payload.op()
+                    ))),
                 );
             }
         }
@@ -264,10 +264,8 @@ impl MultiWindowApp {
                     app.source.complete_effect(crate::EffectCompletion {
                         id: request.id,
                         op: request.op,
-                        result: crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::Unsupported,
-                            message: "this host has no window source factory".into(),
-                        },
+                        result: crate::EffectErrorCode::Unsupported
+                            .with_message("this host has no window source factory"),
                     });
                 }
                 continue;
@@ -284,19 +282,14 @@ impl MultiWindowApp {
                         self.startup_errors.push(startup_error);
                         crate::EffectResult::Window(window_key)
                     } else {
-                        crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::PlatformFailure,
-                            message: "native window surface creation failed".into(),
-                        }
+                        crate::EffectErrorCode::PlatformFailure
+                            .with_message("native window surface creation failed")
                     }
                 }
                 Err(error) => {
                     self.release_window_resource(window_key);
                     tracing::error!(window_id = window_key.into_packed(), %error, "failed to create window runtime");
-                    crate::EffectResult::Error {
-                        code: crate::EffectErrorCode::PlatformFailure,
-                        message: error.to_string(),
-                    }
+                    crate::EffectErrorCode::PlatformFailure.with_message(error.to_string())
                 }
             };
             let completion = crate::EffectCompletion {

@@ -18,10 +18,9 @@ fn recorded_viewport_and_edge_pixels_match_mygo_recorder_sizes() {
         let mut comp = Composition::new(w, h, 1, |ui, _| {
             layout = Some(ui.viewport_size());
             column()
-                .width_full()
-                .height_full()
+                .size_full()
                 .background(Color::rgba(255, 0, 0, 255))
-                .show(ui, |_| {});
+                .show_empty(ui);
         })
         .transparent(true)
         .scale(scale);
@@ -67,11 +66,7 @@ fn retained_source_resizes_between_fractional_and_whole_viewports() {
             } else {
                 Color::rgba(255, 0, 0, 255)
             };
-            column()
-                .width_full()
-                .height_full()
-                .background(color)
-                .show(cx, |_| {});
+            column().size_full().background(color).show_empty(cx);
         }
     }
     let mut source = TreeSource::new(Fill);

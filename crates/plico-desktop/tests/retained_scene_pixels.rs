@@ -1,41 +1,42 @@
 #![cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
 
-use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent};
-use plico_tree::prelude::*;
-use plico_tree::testing::TestView;
+use plico_tree::testing::prelude::*;
 
 fn scene_at(view: TestView, width: u32, height: u32, scale: f64) -> Scene {
     let mut scene = Scene::new();
-    TreeSource::with_clock(view, plico::VirtualClock::default())
+    TreeSource::with_clock(view, VirtualClock::default())
         .render_frame(&mut scene, &mut TextContext::new(), (width, height), scale)
         .unwrap();
     scene
 }
 
-const SCROLLPORT: TestView = TestView(|ui| {
-    scroll().size(100., 100.).show(ui, |ui| {
-        box_()
-            .size(100., 1000.)
-            .shrink(0.)
-            .background(Color::Literal(0x000000))
-            .show(ui);
-    });
-});
+#[rustfmt::skip]
+fn scrollport(ui: &mut Ui<'_>) {
+    scroll().square(100.).child(box_().size(100., 1000.).shrink(0.).background(Color::Literal(0x000000))).show(ui);
+}
 
 #[test]
 fn overlay_scrollbar_pixels_scale_once_at_one_and_two_x() {
     let mut thumb_colors = Vec::new();
     for scale in [1, 2] {
-        let mut source = TreeSource::with_clock(SCROLLPORT, plico::VirtualClock::default());
+        let mut source = TreeSource::with_clock(TestView(scrollport), VirtualClock::default());
         let mut scene = Scene::new();
         let mut text = TextContext::new();
-        source
-            .render_frame(&mut scene, &mut text, (100, 100), f64::from(scale))
-            .unwrap();
-        source.handle_event(UiEvent::mouse_move(Point { x: 93., y: 16. }));
-        source
-            .render_frame(&mut scene, &mut text, (100, 100), f64::from(scale))
-            .unwrap();
+        draw_frame(
+            &mut source,
+            &mut scene,
+            &mut text,
+            (100, 100),
+            f64::from(scale),
+        );
+        source.handle_event(UiEvent::mouse_move(Point::new(93., 16.)));
+        draw_frame(
+            &mut source,
+            &mut scene,
+            &mut text,
+            (100, 100),
+            f64::from(scale),
+        );
         let size = 100 * scale;
         let image =
             plico_shell::renderer::render_to_image(&scene, size, size, peniko::Color::BLACK)
@@ -51,37 +52,22 @@ fn overlay_scrollbar_pixels_scale_once_at_one_and_two_x() {
     assert_eq!(thumb_colors[0], thumb_colors[1]);
 }
 
-const OPTIONS: TestView = TestView(|ui| {
+#[rustfmt::skip]
+fn options(ui: &mut Ui<'_>) {
     column().size_full().show(ui, |ui| {
-        column()
-            .absolute(5., 5.)
-            .size(90., 90.)
-            .padding(5.)
-            .clip(true)
-            .show(ui, |ui| {
-                for index in 0..4 {
-                    let background = if index == 1 {
-                        Color::Literal(0x334155)
-                    } else {
-                        Color::Literal(0)
-                    };
-                    row()
-                        .key(index)
-                        .size(80., 20.)
-                        .shrink(0.)
-                        .padding_left(5.)
-                        .background(background)
-                        .show(ui, |ui| {
-                            text("option").color(Color::Literal(0xffffff)).show(ui);
-                        });
-                }
-            });
+        column().absolute(5., 5.).square(90.).padding(5.).clip(true).show(ui, |ui| {
+            for index in 0..4 {
+                let background = if index == 1 { Color::Literal(0x334155) } else { Color::Literal(0) };
+                row().key(index).size(80., 20.).shrink(0.).padding_left(5.).background(background)
+                    .child(text("option").color(Color::Literal(0xffffff))).show(ui);
+            }
+        });
     });
-});
+}
 
 #[test]
 fn cached_text_fragment_does_not_corrupt_the_following_fill() {
-    let scene = scene_at(OPTIONS, 100, 100, 1.);
+    let scene = scene_at(TestView(options), 100, 100, 1.);
     let image = plico_shell::renderer::render_to_image(&scene, 100, 100, peniko::Color::BLACK)
         .expect("offscreen options render");
     // Sample the second option outside its text. Direct outline rendering

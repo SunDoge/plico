@@ -1,29 +1,29 @@
-use kurbo::Rect;
+use crate::widget::prelude::*;
+
 use plico::Color;
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, SemanticNode, SemanticRole, UiEvent};
 
-use crate::{
-    AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Scene,
-    Size, Widget, WidgetSpec, style::resolve_color,
-};
+use crate::Point;
 
-pub(super) trait PanelOrigin: Copy + 'static {
-    fn origin(self, panel: &dyn Widget, viewport: Size, size: Size) -> Point;
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Placement {
+    TopLeft,
+    TopRight,
+    Bottom,
 }
 
-pub(super) struct ModalOverlay<P> {
+pub(super) struct ModalOverlay {
     viewport: Size,
     scrim_alpha: f32,
     no_dismiss: bool,
-    placement: P,
+    placement: Placement,
 }
 
-impl<P> ModalOverlay<P> {
+impl ModalOverlay {
     pub(super) fn new(
         [width, height]: [f32; 2],
         scrim_alpha: f32,
         no_dismiss: bool,
-        placement: P,
+        placement: Placement,
     ) -> Self {
         Self {
             viewport: Size::new(width, height),
@@ -34,13 +34,13 @@ impl<P> ModalOverlay<P> {
     }
 }
 
-pub(super) struct ModalOverlayWidget<P> {
-    spec: ModalOverlay<P>,
+pub(super) struct ModalOverlayWidget {
+    spec: ModalOverlay,
     dismissed: bool,
 }
 
-impl<P: PanelOrigin> WidgetSpec for ModalOverlay<P> {
-    type Widget = ModalOverlayWidget<P>;
+impl WidgetSpec for ModalOverlay {
+    type Widget = ModalOverlayWidget;
     type Response = bool;
 
     fn mount(self) -> (Self::Widget, Self::Response) {
@@ -56,11 +56,13 @@ impl<P: PanelOrigin> WidgetSpec for ModalOverlay<P> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let spec = &mut widget.spec;
         let mut dirty = DirtyFlags::empty();
-        if (spec.viewport.width - self.viewport.width).abs() > 0.5
+        if spec.placement != self.placement
+            || (spec.viewport.width - self.viewport.width).abs() > 0.5
             || (spec.viewport.height - self.viewport.height).abs() > 0.5
         {
             spec.viewport = self.viewport;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            spec.placement = self.placement;
+            dirty |= DirtyFlags::LAYOUT_PAINT;
         }
         if (spec.scrim_alpha - self.scrim_alpha).abs() > 1e-3 {
             spec.scrim_alpha = self.scrim_alpha;
@@ -71,7 +73,7 @@ impl<P: PanelOrigin> WidgetSpec for ModalOverlay<P> {
     }
 }
 
-impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
+impl Widget for ModalOverlayWidget {
     crate::widget::capabilities!(
         is_overlay = true,
         is_modal = true,
@@ -84,9 +86,11 @@ impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
         let constraints = BoxConstraints::loose(viewport);
         for child in cx.children() {
             let size = cx.layout_child(child, constraints);
-            let origin = cx.tree.pod(child).as_widget().map_or(Point::ZERO, |panel| {
-                self.spec.placement.origin(panel, viewport, size)
-            });
+            let origin = match self.spec.placement {
+                Placement::TopLeft => Point::ZERO,
+                Placement::TopRight => Point::new((viewport.width - size.width).max(0.), 0.),
+                Placement::Bottom => Point::new(0., (viewport.height - size.height).max(0.)),
+            };
             cx.tree.set_child_origin(child, origin);
         }
         viewport
@@ -94,17 +98,10 @@ impl<P: PanelOrigin> Widget for ModalOverlayWidget<P> {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let viewport = self.spec.viewport;
-        let scrim = resolve_color(cx.theme(), Color::Literal(0x000000))
+        let scrim = cx
+            .color(Color::Literal(0x000000))
             .multiply_alpha(self.spec.scrim_alpha);
-        scene.fill_shape(
-            scrim,
-            &Rect::new(
-                0.,
-                0.,
-                f64::from(viewport.width),
-                f64::from(viewport.height),
-            ),
-        );
+        scene.fill_shape(scrim, &viewport.to_rect());
         cx.paint_children(scene);
     }
 

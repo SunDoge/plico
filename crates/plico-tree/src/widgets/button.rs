@@ -1,27 +1,11 @@
 //! Owned `button(...)` and `button_base(...)` builders with hover/press/focus/click
 //! and keyboard activation (Enter / Space).
 
-use std::borrow::Cow;
-use std::hash::Hash;
+use crate::widget::prelude::*;
 
-use kurbo::{Affine, Rect};
 use plico::SvgAsset;
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
-    text::brush_for_color,
-};
 
 use super::control_label::{ControlLabel, Fit};
-use crate::{
-    impl_box_style_methods,
-    key::Key,
-    style::{BoxStyle, Color, Edges, resolve_color},
-    ui::Ui,
-    widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, InnerResponse, LayoutCx, PaintCx,
-        Response, Size, Widget, WidgetSpec,
-    },
-};
 
 mod face_motion;
 use face_motion::FaceMotion;
@@ -129,6 +113,47 @@ pub struct ButtonWidget {
 }
 
 impl ButtonWidget {
+    fn handle_key(&mut self, ev: &plico::KeyEvent) -> EventResult {
+        if self.semantics.pressed.is_some()
+            && let Some(key) = ToggleKey::from_key(&ev.key)
+        {
+            // Toggle buttons activate on the matching release, never on repeat.
+            if ev.phase == KeyPhase::Down {
+                if !ev.repeat && !ev.synthetic {
+                    self.armed_toggle_key = Some(key);
+                }
+                return EventResult::HANDLED;
+            }
+            if self.armed_toggle_key != Some(key) {
+                return EventResult::IGNORED;
+            }
+            self.armed_toggle_key = None;
+            return if ev.synthetic {
+                EventResult::HANDLED
+            } else {
+                self.activate()
+            };
+        }
+        if ev.phase != KeyPhase::Down {
+            return EventResult::IGNORED;
+        }
+        if let Some(intent) = self.semantics.navigate(ev) {
+            self.pending_click = Some(Activation::Navigate(intent));
+            return EventResult::REBUILD;
+        }
+        if ev.repeat && self.semantics.suppress_repeat() {
+            return EventResult::IGNORED;
+        }
+        if ev.is_activation_key() || self.semantics.menu_keys() && ev.key == "ArrowDown" {
+            return self.activate();
+        }
+        if self.semantics.menu_keys() && ev.key == "ArrowUp" {
+            self.pending_click = Some(Activation::Keyboard(plico::MenuKeyboardFocus::Last));
+            return EventResult::REBUILD;
+        }
+        EventResult::IGNORED
+    }
+
     pub fn foreground(&self) -> Color {
         self.text_color.unwrap_or(match self.variant {
             ButtonVariant::Primary => Color::OnAccent,
@@ -148,6 +173,24 @@ impl ButtonWidget {
         }
     }
 
+    fn label_layout(
+        &self,
+        text: &mut plico_renderer::TextContext,
+        color: [u8; 4],
+        fit: Fit,
+    ) -> plico_renderer::text::ShapedParagraph {
+        self.paragraph
+            .resolve(text, &self.label, self.font_size, self.weight, color, fit)
+    }
+
+    fn icon_gap(&self, icon: f32) -> f32 {
+        if icon > 0. {
+            self.style.gap.max(0.)
+        } else {
+            0.
+        }
+    }
+
     pub(super) fn paint_label(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let fg = self.foreground();
         let rect = cx.rect();
@@ -155,40 +198,20 @@ impl ButtonWidget {
             let color = cx.theme().resolve(fg);
             (self.resolve_icon?)(&self.icon, &mut cx.tree.svg_cache, source, Some(color))
         });
-        let icon_w = if icon.is_some() {
-            f64::from(self.icon_size)
-        } else {
-            0.
-        };
-        let text_layout = if self.label.is_empty() {
-            None
-        } else {
-            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-            let gap = if icon_w > 0. {
-                f64::from(self.style.gap.max(6.))
-            } else {
-                0.
-            };
+        let icon_width = if icon.is_some() { self.icon_size } else { 0. };
+        let icon_w = f64::from(icon_width);
+        let icon_gap = f64::from(self.icon_gap(icon_width));
+        let text_layout = (!self.label.is_empty()).then(|| {
+            let rgba = cx.theme().resolve_rgba(fg).to_be_bytes();
             let available = (rect.width()
                 - icon_w
-                - gap
+                - icon_gap
                 - f64::from(self.style.padding.left + self.style.padding.right))
             .max(0.);
-            Some(self.paragraph.resolve(
-                cx.text(),
-                &self.label,
-                self.font_size,
-                self.weight,
-                rgba,
-                Fit::Ellipsis(available as f32),
-            ))
-        };
+            self.label_layout(cx.text(), rgba, Fit::Ellipsis(available as f32))
+        });
         let text_w = text_layout.as_ref().map_or(0., |l| f64::from(l.width()));
-        let gap = if icon_w > 0. && text_w > 0. {
-            f64::from(self.style.gap.max(6.))
-        } else {
-            0.
-        };
+        let gap = if text_w > 0. { icon_gap } else { 0. };
         let total = icon_w + gap + text_w;
         let mut cursor_x = rect.x0 + ((rect.width() - total).max(0.) * 0.5);
         if let Some(img) = icon {
@@ -213,7 +236,7 @@ impl ButtonWidget {
     }
 
     pub(crate) fn is_select_option(&self) -> bool {
-        self.semantics.role == Some(plico_renderer::SemanticRole::Option)
+        self.semantics.role == Some(SemanticRole::Option)
     }
 
     pub(super) fn menu_projection(&self) -> Option<(Option<bool>, bool)> {
@@ -273,11 +296,11 @@ impl Widget for ButtonWidget {
             .unwrap_or_else(|| !self.semantics.is_choice() || self.style.selected)
     }
 
-    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
-        (!self.style.disabled).then(|| self.style.cursor.unwrap_or(crate::CursorStyle::Pointer))
+    fn pointer_cursor(&self) -> Option<CursorStyle> {
+        (!self.style.disabled).then(|| self.style.cursor.unwrap_or(CursorStyle::Pointer))
     }
 
-    fn captured_cursor(&self) -> Option<crate::CursorStyle> {
+    fn captured_cursor(&self) -> Option<CursorStyle> {
         self.style.cursor.filter(|_| !self.style.disabled)
     }
 
@@ -303,25 +326,18 @@ impl Widget for ButtonWidget {
         let (text_w, text_h) = if self.label.is_empty() {
             (0., 0.)
         } else {
-            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-            let layout = self.paragraph.resolve(
-                cx.text(),
-                &self.label,
-                self.font_size,
-                self.weight,
-                rgba,
-                Fit::Natural,
-            );
+            let rgba = cx.theme().resolve_rgba(fg).to_be_bytes();
+            let layout = self.label_layout(cx.text(), rgba, Fit::Natural);
             (layout.width().ceil(), layout.height().ceil())
         };
-        let gap = if icon_w > 0. && text_w > 0. {
-            self.style.gap.max(6.)
+        let gap = if text_w > 0. {
+            self.icon_gap(icon_w)
         } else {
             0.
         };
         let fallback_w = icon_w + gap + text_w + self.style.padding.left + self.style.padding.right;
         let min_h = match self.style.min_height {
-            crate::Length::Px(v) => v,
+            Length::Px(v) => v,
             _ => f32::from(cx.theme().metrics.control_height),
         };
         let fallback_h =
@@ -387,52 +403,48 @@ impl Widget for ButtonWidget {
             }
         }
         let dimmed = style.disabled && self.variant != ButtonVariant::CustomBase;
-        if dimmed {
-            scene.push_opacity_layer(0.45);
-        }
-        if let Some(mut glass) = style.material {
-            if style.background == Some(Color::Accent) {
-                glass.tint = Color::AccentPressed;
-                glass.tint_opacity = 1.;
-                glass.fallback = Color::Accent;
-            }
-            if let Some(motion) = &self.glass_motion {
-                motion.paint(glass, style, cx, scene);
+        scene.fade(if dimmed { 0.45 } else { 1. }, None, |scene| {
+            if let Some(mut glass) = style.material {
+                if style.background == Some(Color::Accent) {
+                    glass.tint = Color::AccentPressed;
+                    glass.tint_opacity = 1.;
+                    glass.fallback = Color::Accent;
+                }
+                if let Some(motion) = &self.glass_motion {
+                    motion.paint(glass, style, cx, scene);
+                } else {
+                    style.material = Some(glass);
+                    cx.paint_box(scene, &style);
+                }
             } else {
-                style.material = Some(glass);
                 cx.paint_box(scene, &style);
             }
-        } else {
-            cx.paint_box(scene, &style);
-        }
 
-        let ring_visible =
-            cx.focus_visible() && !style.disabled && !self.semantics.track_menu_hover;
-        let ring_opacity = self
-            .face_motion
-            .as_ref()
-            .map_or(f32::from(ring_visible), |motion| {
-                motion.focus_opacity(cx, ring_visible, style.disabled)
-            });
-        if ring_opacity > 0. {
-            cx.paint_focus_ring(
-                scene,
-                &style,
-                self.focus_ring_offset,
-                self.focus_ring_color,
-                ring_opacity,
-            );
-        }
+            let ring_visible =
+                cx.focus_visible() && !style.disabled && !self.semantics.track_menu_hover;
+            let ring_opacity = self
+                .face_motion
+                .as_ref()
+                .map_or(f32::from(ring_visible), |motion| {
+                    motion.focus_opacity(cx, ring_visible, style.disabled)
+                });
+            if ring_opacity > 0. {
+                cx.paint_focus_ring(
+                    scene,
+                    &style,
+                    self.focus_ring_offset,
+                    self.focus_ring_color,
+                    ring_opacity,
+                );
+            }
 
-        if self.variant == ButtonVariant::CustomBase {
-            cx.paint_box_children(scene, &style);
-        } else {
-            self.paint_label(cx, scene);
-        }
-        cx.rect = rest;
-        if dimmed {
-            scene.pop_layer();
-        }
+            if self.variant == ButtonVariant::CustomBase {
+                cx.paint_box_children(scene, &style);
+            } else {
+                self.paint_label(cx, scene);
+            }
+            cx.rect = rest;
+        });
     }
 
     fn set_expanded(&mut self, expanded: bool) -> EventResult {
@@ -468,11 +480,7 @@ impl Widget for ButtonWidget {
     }
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
-        if !focused && self.armed_toggle_key.take().is_some() {
-            DirtyFlags::PAINT
-        } else {
-            DirtyFlags::empty()
-        }
+        DirtyFlags::PAINT.only_if(!focused && self.armed_toggle_key.take().is_some())
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -491,24 +499,13 @@ impl Widget for ButtonWidget {
                     if let Some(drag) = &mut self.horizontal_drag {
                         drag.start(ev);
                     }
-                    EventResult {
-                        handled: true,
-                        request_rebuild: self.semantics.track_press,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
+                    EventResult::REPAINT.with_rebuild(self.semantics.track_press)
                 }
-                PointerPhase::Move if self.pressed_inside => {
-                    if self
-                        .horizontal_drag
+                PointerPhase::Move if self.pressed_inside => EventResult::REBUILD.only_if(
+                    self.horizontal_drag
                         .as_mut()
-                        .is_some_and(|drag| drag.sample(cx, ev))
-                    {
-                        EventResult::REBUILD
-                    } else {
-                        EventResult::IGNORED
-                    }
-                }
+                        .is_some_and(|drag| drag.sample(cx, ev)),
+                ),
                 PointerPhase::Up
                     if self.pressed_inside && ev.button != Some(PointerButton::Secondary) =>
                 {
@@ -520,19 +517,12 @@ impl Widget for ButtonWidget {
                     {
                         return EventResult::REBUILD;
                     }
-                    let inside = cx
-                        .rect()
-                        .contains(kurbo::Point::new(ev.position.x, ev.position.y));
+                    let inside = cx.rect().contains(ev.position);
                     if inside {
                         self.pending_click = Some(Activation::Pointer);
                         EventResult::REBUILD
                     } else {
-                        EventResult {
-                            handled: true,
-                            request_rebuild: self.semantics.track_press,
-                            request_paint: true,
-                            ..EventResult::IGNORED
-                        }
+                        EventResult::REPAINT.with_rebuild(self.semantics.track_press)
                     }
                 }
                 PointerPhase::Cancel => {
@@ -541,102 +531,17 @@ impl Widget for ButtonWidget {
                         .horizontal_drag
                         .as_mut()
                         .is_some_and(|drag| drag.clear());
-                    EventResult {
-                        handled: false,
-                        request_rebuild: self.semantics.track_press || dragging,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
+                    EventResult::BUBBLE_PAINT.with_rebuild(self.semantics.track_press || dragging)
                 }
                 _ => EventResult::IGNORED,
             },
-            UiEvent::Key(ev)
-                if cx.focused()
-                    && ev.phase == KeyPhase::Down
-                    && self.semantics.group_tab_stop.is_some()
-                    && !ev.repeat
-                    && ((ev.modifiers.is_empty()
-                        && matches!(ev.key.as_str(), "ArrowLeft" | "ArrowRight"))
-                        || (ev.modifiers == plico::Modifiers::ALT
-                            && ev.key == "ArrowDown"
-                            && !self.semantics.menu_keys())) =>
-            {
-                self.pending_click = ChoiceNavigation::from_key(&ev.key).map(Activation::Navigate);
-                EventResult::REBUILD
-            }
-            UiEvent::Key(ev)
-                if cx.focused()
-                    && ev.phase == KeyPhase::Down
-                    && ev.modifiers.is_empty()
-                    && let Some(intent) = ChoiceNavigation::from_key(&ev.key)
-                    && (self.semantics.is_choice()
-                        || (self.semantics.accordion_header
-                            && matches!(
-                                intent,
-                                ChoiceNavigation::Up
-                                    | ChoiceNavigation::Down
-                                    | ChoiceNavigation::First
-                                    | ChoiceNavigation::Last
-                            ))) =>
-            {
-                self.pending_click = Some(Activation::Navigate(intent));
-                EventResult::REBUILD
-            }
-            UiEvent::Key(ev)
-                if cx.focused()
-                    && self.semantics.pressed.is_some()
-                    && let Some(key) = ToggleKey::from_key(&ev.key) =>
-            {
-                match ev.phase {
-                    KeyPhase::Down => {
-                        if !ev.repeat && !ev.synthetic {
-                            self.armed_toggle_key = Some(key);
-                        }
-                        EventResult::HANDLED
-                    }
-                    KeyPhase::Up if self.armed_toggle_key == Some(key) => {
-                        self.armed_toggle_key = None;
-                        if ev.synthetic {
-                            return EventResult::HANDLED;
-                        }
-                        self.pending_click =
-                            Some(Activation::Keyboard(plico::MenuKeyboardFocus::First));
-                        EventResult::REBUILD
-                    }
-                    _ => EventResult::IGNORED,
-                }
-            }
-            UiEvent::Key(ev)
-                if cx.focused()
-                    && ev.phase == KeyPhase::Down
-                    && !(ev.repeat
-                        && (self.semantics.popup.is_some()
-                            || self.semantics.disclosure.is_some()
-                            || matches!(
-                                self.semantics.role,
-                                Some(SemanticRole::Switch | SemanticRole::CheckBox)
-                            )))
-                    && (matches!(ev.key.as_str(), "Enter" | " " | "Space")
-                        || (self.semantics.menu_keys()
-                            && matches!(ev.key.as_str(), "ArrowDown" | "ArrowUp"))) =>
-            {
-                let focus = if ev.key == "ArrowUp" {
-                    plico::MenuKeyboardFocus::Last
-                } else {
-                    plico::MenuKeyboardFocus::First
-                };
-                self.pending_click = Some(Activation::Keyboard(focus));
-                EventResult::REBUILD
-            }
+            UiEvent::Key(ev) if cx.focused() => self.handle_key(ev),
             _ => EventResult::IGNORED,
         }
     }
 
-    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
-        node.role = self
-            .semantics
-            .role
-            .unwrap_or(plico_renderer::SemanticRole::Button);
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.role = self.semantics.role.unwrap_or(SemanticRole::Button);
         if self.semantics.current_page {
             node.states.current = Some(plico_renderer::SemanticCurrent::Page);
         }
@@ -696,8 +601,6 @@ impl Widget for ButtonWidget {
             .or_else(|| (node.role == SemanticRole::RadioButton).then_some(self.style.selected))
             .map(toggle_state);
     }
-
-    crate::impl_widget_any!();
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -720,12 +623,39 @@ struct ButtonSemantics {
     press_feedback: bool,
     track_horizontal_drag: bool,
     secondary_clicks: bool,
-    role: Option<plico_renderer::SemanticRole>,
+    role: Option<SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
     option_set: Option<(usize, usize)>,
 }
 
 impl ButtonSemantics {
+    fn suppress_repeat(&self) -> bool {
+        self.popup.is_some()
+            || self.disclosure.is_some()
+            || matches!(
+                self.role,
+                Some(SemanticRole::Switch | SemanticRole::CheckBox)
+            )
+    }
+
+    fn navigate(&self, ev: &plico::KeyEvent) -> Option<ChoiceNavigation> {
+        use ChoiceNavigation::{Down, Left, Right};
+        let intent = ChoiceNavigation::from_key(&ev.key)?;
+        let horizontal = matches!(intent, Left | Right);
+        let group = self.group_tab_stop.is_some() && !ev.repeat;
+        let allowed = if ev.modifiers.is_empty() {
+            self.is_choice()
+                || if horizontal {
+                    group
+                } else {
+                    self.accordion_header
+                }
+        } else {
+            group && ev.modifiers == Modifiers::ALT && intent == Down && !self.menu_keys()
+        };
+        allowed.then_some(intent)
+    }
+
     fn is_choice(self) -> bool {
         matches!(
             self.role,
@@ -738,63 +668,87 @@ impl ButtonSemantics {
     }
 }
 
+#[derive(Default)]
+struct ButtonTip<'a> {
+    message: Option<Cow<'a, str>>,
+    immediate: bool,
+    bounds: Option<Rect>,
+}
+
 /// Owned button builder.
 #[must_use = "call .show(ui) to render"]
+#[derive(plico::Defaults)]
+#[required(label, variant)]
 pub struct Button<'t> {
     key: Option<Key>,
     label: Cow<'t, str>,
     aria_label: Option<Cow<'t, str>>,
     aria_value: Option<Cow<'t, str>>,
     aria_shortcut: Option<Cow<'t, str>>,
-    tooltip: Option<Cow<'t, str>>,
-    tooltip_immediate: bool,
-    tooltip_bounds: Option<kurbo::Rect>,
+    tooltip: ButtonTip<'t>,
     semantics: ButtonSemantics,
     icon: Option<(&'static str, ResolveIcon)>,
+    #[initial(15.)]
     icon_size: f32,
     variant: ButtonVariant,
+    explicit: crate::style::ExplicitStyle,
     style: BoxStyle,
     glass_program: Option<GlassProgram>,
     style_animation: Option<plico::Animation>,
     font_size: Option<f32>,
     text_color: Option<Color>,
+    #[initial(0.5)]
     focus_ring_offset: f32,
+    #[initial(Color::Focus)]
     focus_ring_color: Color,
+    #[initial(500)]
     weight: u16,
 }
 
 impl<'t> Button<'t> {
+    fn animates_face(&self) -> bool {
+        self.variant != ButtonVariant::CustomBase || self.semantics.press_feedback
+    }
+
     /// Animate compatible layout lengths, padding, gap, and surface paint.
     /// Frames are sampled by the host and run layout only when geometry changes.
     pub fn animate_style(mut self, animation: plico::Animation) -> Self {
-        animation.validate();
-        self.style_animation = Some(plico::Animation {
-            non_motion: false,
-            ..animation
-        });
+        self.style_animation = Some(crate::style::style_animation(animation));
         self
     }
 
-    impl_box_style_methods!(style, glass_program);
+    impl_box_style_methods!(style, glass_program; explicit);
 
     plico::builder_setters! {
-        cursor(cursor: crate::CursorStyle) => style.cursor = Some(cursor);
+        cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
         key(key: impl Hash) => key = Some(Key::of(key));
         icon(asset: &SvgAsset) => icon = Some((asset.source(), super::svg::RetainedSvg::resolve));
         icon_size(size: f32);
         /// Expose the expanded state of content associated with this control.
         aria_expanded(expanded: bool) => semantics.aria_expanded = Some(expanded);
         aria_label(label: impl Into<Cow<'t, str>>) => aria_label = Some(label.into());
+        /// Publish a distinct click when the secondary pointer button is released on this button.
+        secondary_clicks() => semantics.secondary_clicks = true;
+        /// Activate with the pointer without taking focus from an editor.
+        keep_pointer_focus() => semantics.keep_pointer_focus = true;
+        /// Preserve existing keyboard focus and skip this pointer-only control during Tab navigation.
+        keep_focus() => semantics.keep_focus = true;
+        /// Expose the pressed state of a toggle to assistive technology.
+        toggle_state(pressed: bool) => semantics.pressed = Some(pressed);
     }
 
-    pub(super) fn aria_shortcut(mut self, value: impl Into<Cow<'t, str>>) -> Self {
-        self.aria_shortcut = Some(value.into());
-        self
-    }
-
-    pub(super) fn aria_value(mut self, value: impl Into<Cow<'t, str>>) -> Self {
-        self.aria_value = Some(value.into());
-        self
+    plico::builder_setters! {
+        pub(super) {
+            aria_shortcut(value: impl Into<Cow<'t, str>>) => aria_shortcut = Some(value.into());
+            aria_value(value: impl Into<Cow<'t, str>>) => aria_value = Some(value.into());
+            popup(role: plico_renderer::SemanticPopup, expanded: bool) => semantics.popup = Some((role, expanded));
+            choice(role: SemanticRole) => semantics.role = Some(role);
+            navigation_selection() => semantics.navigation_selection = true;
+            current_page(current: bool) => semantics.current_page = current;
+            split_segment(tab_stop: bool) => semantics.group_tab_stop = Some(tab_stop);
+            menu_item() => semantics.role = Some(SemanticRole::MenuItem);
+            track_menu_hover() => semantics.track_menu_hover = true;
+        }
     }
 
     plico::builder_setters! {
@@ -815,56 +769,29 @@ impl<'t> Button<'t> {
         self
     }
 
-    /// Publish a distinct click when the secondary pointer button is released on this button.
-    pub fn secondary_clicks(mut self) -> Self {
-        self.semantics.secondary_clicks = true;
-        self
-    }
-
     /// Attach a delayed, accessible tooltip to this button.
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
-        self.tooltip = Some(message.into());
-        self.tooltip_immediate = false;
-        self.tooltip_bounds = None;
+        self.tooltip = ButtonTip {
+            message: Some(message.into()),
+            ..Default::default()
+        };
         self
     }
 
     /// Attach an immediate (zero-delay) accessible tooltip to this button.
     pub fn tooltip_immediate(mut self, message: impl Into<Cow<'t, str>>) -> Self {
-        self.tooltip = Some(message.into());
-        self.tooltip_immediate = true;
-        self.tooltip_bounds = None;
+        self = self.tooltip(message);
+        self.tooltip.immediate = true;
         self
     }
 
     /// Use the standard tooltip interaction and accessibility with caller-drawn
     /// content. The bounds are relative to the top-left of the laid-out button.
     /// Use [`Ui::tooltip_open`] to drive the contents and [`Ui::tooltip_layer`] to draw them.
-    pub fn custom_tooltip(mut self, message: impl Into<Cow<'t, str>>, bounds: kurbo::Rect) -> Self {
-        self.tooltip = Some(message.into());
-        self.tooltip_immediate = true;
-        self.tooltip_bounds =
+    pub fn custom_tooltip(mut self, message: impl Into<Cow<'t, str>>, bounds: Rect) -> Self {
+        self = self.tooltip_immediate(message);
+        self.tooltip.bounds =
             (bounds.is_finite() && bounds.width() > 0. && bounds.height() > 0.).then_some(bounds);
-        self
-    }
-
-    pub(super) fn popup(mut self, role: plico_renderer::SemanticPopup, expanded: bool) -> Self {
-        self.semantics.popup = Some((role, expanded));
-        self
-    }
-
-    pub(super) fn choice(mut self, role: SemanticRole) -> Self {
-        self.semantics.role = Some(role);
-        self
-    }
-
-    pub(super) fn navigation_selection(mut self) -> Self {
-        self.semantics.navigation_selection = true;
-        self
-    }
-
-    pub(super) fn current_page(mut self, current: bool) -> Self {
-        self.semantics.current_page = current;
         self
     }
 
@@ -874,29 +801,12 @@ impl<'t> Button<'t> {
         self
     }
 
-    pub(super) fn split_segment(mut self, tab_stop: bool) -> Self {
-        self.semantics.group_tab_stop = Some(tab_stop);
-        self
-    }
-
-    /// Activate with the pointer without taking focus from an editor.
-    pub fn keep_pointer_focus(mut self) -> Self {
-        self.semantics.keep_pointer_focus = true;
-        self
-    }
-
     pub(super) fn is_disabled(&self) -> bool {
         self.style.disabled
     }
 
-    /// Preserve existing keyboard focus and skip this pointer-only control during Tab navigation.
-    pub fn keep_focus(mut self) -> Self {
-        self.semantics.keep_focus = true;
-        self
-    }
-
     pub(super) fn select_option(mut self, index: usize, count: usize) -> Self {
-        self.semantics.role = Some(plico_renderer::SemanticRole::Option);
+        self.semantics.role = Some(SemanticRole::Option);
         self.semantics.option_set = Some((index + 1, count));
         self
     }
@@ -908,19 +818,9 @@ impl<'t> Button<'t> {
             .keep_focus()
     }
 
-    pub(super) fn menu_item(mut self) -> Self {
-        self.semantics.role = Some(plico_renderer::SemanticRole::MenuItem);
-        self
-    }
-
     pub(super) fn menu_check(mut self, checked: bool) -> Self {
         self.semantics.role = Some(SemanticRole::MenuItemCheckBox);
         self.semantics.checked = Some(checked);
-        self
-    }
-
-    pub(super) fn track_menu_hover(mut self) -> Self {
-        self.semantics.track_menu_hover = true;
         self
     }
 
@@ -936,12 +836,6 @@ impl<'t> Button<'t> {
             .popup(plico_renderer::SemanticPopup::Menu, open)
     }
 
-    /// Expose the pressed state of a toggle to assistive technology.
-    pub fn toggle_state(mut self, pressed: bool) -> Self {
-        self.semantics.pressed = Some(pressed);
-        self
-    }
-
     plico::builder_setters! {
         primary() => variant = ButtonVariant::Primary;
         ghost() => variant = ButtonVariant::Ghost;
@@ -953,15 +847,18 @@ impl<'t> Button<'t> {
         weight(weight: u16);
     }
 
-    fn apply_toggle_group(&mut self, ui: &Ui<'_>) {
+    fn apply_toggle_group(&mut self, ui: &Ui<'_>) -> bool {
         let Some(group) = super::toggle_group::parent_group(ui) else {
-            return;
+            return false;
         };
         self.style.disabled |= group.disabled;
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
-        self.style.padding = Edges::new(spacing * 1.5, spacing * 3., spacing * 1.5, spacing * 3.);
-        self.style.radius = f32::from(metrics.radius);
+        self.explicit.resolve(
+            &mut self.style,
+            f32::from(metrics.radius),
+            Edges::from([spacing * 1.5, spacing * 3.]),
+        );
         self.style.border_width = 0.;
         self.style.border_color = None;
         if self.variant == ButtonVariant::Standard {
@@ -977,11 +874,12 @@ impl<'t> Button<'t> {
             self.style.elevation = active.then_some(super::selection::selection_shadow(0.12));
         }
         if group.equal {
-            self.style.width = crate::Length::Px(0.);
-            self.style.min_width = crate::Length::Px(0.);
+            self.style.width = Length::Px(0.);
+            self.style.min_width = Length::Px(0.);
             self.style.grow = 1.;
             self.style.clip = true;
         }
+        true
     }
 
     /// Submit a standard label button.
@@ -989,40 +887,35 @@ impl<'t> Button<'t> {
         self.show_id(ui).1
     }
 
-    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, Response) {
-        self.apply_toggle_group(ui);
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> (NodeId, Response) {
         let m = ui.theme().metrics;
-        if self.variant == ButtonVariant::Standard
-            && ui.env::<super::toolbar::ToolbarButtons>().is_some()
-        {
-            self.variant = ButtonVariant::Ghost;
-            if self.style.padding == Edges::all(0.) {
+        if !self.apply_toggle_group(ui) {
+            let padding = if self.variant == ButtonVariant::Standard
+                && ui.env::<super::toolbar::ToolbarButtons>().is_some()
+            {
+                self.variant = ButtonVariant::Ghost;
                 let spacing = f32::from(m.spacing);
-                self.style.padding = Edges::new(
-                    m.control_inset(spacing * 1.5),
-                    spacing * 2.5,
-                    m.control_inset(spacing * 1.5),
-                    spacing * 2.5,
-                );
-            }
+                [m.control_inset(spacing * 1.5), spacing * 2.5]
+            } else {
+                [m.control_inset(6.), 12.]
+            };
+            self.explicit
+                .resolve(&mut self.style, f32::from(m.radius), Edges::from(padding));
+        }
+        if self.icon.is_some() && !self.explicit.gap {
+            self.style.gap = 6.;
         }
         self.font_size.get_or_insert(ui.label_style.font_size);
         if self.variant != ButtonVariant::Primary {
             self.text_color.get_or_insert(ui.label_style.color);
         }
-        if self.style.radius == 0. {
-            self.style.radius = f32::from(m.radius);
-        }
-        if self.style.padding == Edges::all(0.) {
-            self.style.padding = Edges::new(m.control_inset(6.), 12., m.control_inset(6.), 12.);
-        }
-        let tooltip = self.tooltip.take();
-        let immediate = self.tooltip_immediate;
-        let bounds = self.tooltip_bounds;
+        let tooltip = std::mem::take(&mut self.tooltip);
         let (id, mut resp) = ui.widget(self);
-        finish_button(ui, id, &mut resp, tooltip.as_deref(), immediate, bounds);
+        finish_button(ui, id, &mut resp, tooltip);
         (id, resp)
     }
+
+    child_component!(show_children => InnerResponse<C::Response>);
 
     /// Submit a custom-content button container (`button_base`).
     pub fn show_children<R>(
@@ -1037,7 +930,7 @@ impl<'t> Button<'t> {
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
-    ) -> (crate::NodeId, InnerResponse<R>) {
+    ) -> (NodeId, InnerResponse<R>) {
         let mut labels = ui.label_style;
         labels.font_size = self.font_size.unwrap_or(labels.font_size);
         if self.variant == ButtonVariant::Primary {
@@ -1053,39 +946,29 @@ impl<'t> Button<'t> {
         labels.color = self.text_color.unwrap_or(labels.color);
         self.variant = ButtonVariant::CustomBase;
         self.apply_toggle_group(ui);
-        let tooltip = self.tooltip.take();
-        let immediate = self.tooltip_immediate;
-        let bounds = self.tooltip_bounds;
+        let tooltip = std::mem::take(&mut self.tooltip);
         let (id, mut response, inner) =
             ui.container(self, |ui| ui.with_label_style(labels, children));
-        finish_button(ui, id, &mut response, tooltip.as_deref(), immediate, bounds);
+        finish_button(ui, id, &mut response, tooltip);
         (id, InnerResponse { inner, response })
     }
 }
 
-fn finish_button(
-    ui: &mut Ui<'_>,
-    id: crate::NodeId,
-    response: &mut Response,
-    tooltip: Option<&str>,
-    immediate: bool,
-    bounds: Option<kurbo::Rect>,
-) {
+leaf_component!(Button<'_> => Response);
+
+fn finish_button(ui: &mut Ui<'_>, id: NodeId, response: &mut Response, tooltip: ButtonTip<'_>) {
     // The handler can change state already read by an earlier sibling.
-    if response.clicked() {
-        ui.request_rebuild();
-    }
+    ui.request_rebuild_if(response.clicked());
     if !response.enabled && ui.is_focused(id) {
         ui.tree.set_focus(None);
     }
     ui.tree.tooltips.set_surface(
         id,
-        tooltip,
-        immediate,
-        bounds.map(crate::tooltip::TooltipPlacement::Fixed),
+        tooltip.message.as_deref(),
+        tooltip.immediate,
+        tooltip.bounds.map(crate::tooltip::TooltipPlacement::Fixed),
     );
-    response.hovered = ui.is_hovered(id);
-    response.focused = ui.is_focused(id);
+    response.sync_interaction(ui, id);
 }
 
 impl WidgetSpec for Button<'_> {
@@ -1097,11 +980,11 @@ impl WidgetSpec for Button<'_> {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let (icon_source, resolve_icon) = self.icon.unzip();
-        let s = self.label.into_owned();
+        let face_motion = self.animates_face().then(Box::default);
         let enabled = !self.style.disabled;
         (
             ButtonWidget {
-                label: s,
+                label: self.label.into_owned(),
                 aria_label: self.aria_label.map(Cow::into_owned),
                 aria_value: self.aria_value.map(Cow::into_owned),
                 aria_shortcut: self.aria_shortcut.map(Cow::into_owned),
@@ -1125,68 +1008,52 @@ impl WidgetSpec for Button<'_> {
                 glass_motion: self.glass_program.map(GlassMotion::new),
                 popup_morphing: false,
                 horizontal_drag: self.semantics.track_horizontal_drag.then(Box::default),
-                face_motion: (self.variant != ButtonVariant::CustomBase
-                    || self.semantics.press_feedback)
-                    .then(|| Box::new(FaceMotion::default())),
+                face_motion,
             },
             Response::idle(enabled),
         )
     }
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        dirty.update(
-            &mut widget.semantics,
-            self.semantics,
-            DirtyFlags::PAINT | DirtyFlags::ACCESS,
-        );
+        let animate = self.animates_face();
+        let mut dirty = update_fields!(widget, self, PAINT_ACCESS => semantics);
         if self.semantics.track_horizontal_drag && !self.style.disabled {
             widget.horizontal_drag.get_or_insert_with(Box::default);
         } else {
             widget.horizontal_drag = None;
         }
         widget.style.cursor = self.style.cursor;
-        dirty.update(
-            &mut widget.style.selected,
-            self.style.selected,
-            DirtyFlags::ACCESS,
-        );
-        if self.focus_ring_offset != widget.focus_ring_offset
-            || self.focus_ring_color != widget.focus_ring_color
-        {
-            widget.focus_ring_offset = self.focus_ring_offset;
-            widget.focus_ring_color = self.focus_ring_color;
-            dirty |= DirtyFlags::PAINT;
+        dirty |=
+            update_fields!(widget, self, PAINT => focus_ring_offset, focus_ring_color, text_color);
+        if widget.style.selected != self.style.selected {
+            widget.style.selected = self.style.selected;
+            dirty |= DirtyFlags::ACCESS;
         }
-        dirty.update(&mut widget.text_color, self.text_color, DirtyFlags::PAINT);
         let font_size = self.font_size.unwrap_or(14.);
-        if widget.label.as_str() != self.label.as_ref() {
-            widget.label.clear();
-            widget.label.push_str(&self.label);
+        if dirty.update_text(&mut widget.label, self.label, DirtyFlags::LAYOUT_PAINT) {
             widget.paragraph = ControlLabel::default();
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.aria_shortcut.as_deref() != self.aria_shortcut.as_deref() {
-            widget.aria_shortcut = self.aria_shortcut.map(Cow::into_owned);
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.aria_value.as_deref() != self.aria_value.as_deref() {
-            widget.aria_value = self.aria_value.map(Cow::into_owned);
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if widget.aria_label.as_deref() != self.aria_label.as_deref() {
-            widget.aria_label = self.aria_label.map(Cow::into_owned);
+        for (current, next) in [
+            (&mut widget.aria_label, self.aria_label),
+            (&mut widget.aria_value, self.aria_value),
+            (&mut widget.aria_shortcut, self.aria_shortcut),
+        ] {
+            if current.as_deref() != next.as_deref() {
+                *current = next.map(Cow::into_owned);
+                dirty |= DirtyFlags::ACCESS;
+            }
         }
         let (icon_source, resolve_icon) = self.icon.unzip();
-        if widget.icon_source != icon_source || widget.icon_size != self.icon_size {
-            if widget.icon_source != icon_source {
-                widget.icon = Default::default();
-                widget.icon_source = icon_source;
-                widget.resolve_icon = resolve_icon;
-            }
-            widget.icon_size = self.icon_size;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        if dirty.update(
+            &mut widget.icon_source,
+            icon_source,
+            DirtyFlags::LAYOUT_PAINT,
+        ) {
+            widget.icon = Default::default();
+            widget.resolve_icon = resolve_icon;
         }
+        dirty |= update_fields!(widget, self, LAYOUT_PAINT => icon_size, variant, weight);
+        dirty.update(&mut widget.font_size, font_size, DirtyFlags::LAYOUT_PAINT);
         if widget.style != self.style {
             if let Some(program) = self.glass_program {
                 widget
@@ -1195,30 +1062,10 @@ impl WidgetSpec for Button<'_> {
             } else {
                 widget.glass_motion = None;
             }
-            if widget.style.clip != self.style.clip
-                || widget.style.to_taffy_flex(crate::style::FlexDirection::Row)
-                    != self.style.to_taffy_flex(crate::style::FlexDirection::Row)
-            {
-                dirty |= DirtyFlags::LAYOUT;
-            }
-            if widget.style.disabled != self.style.disabled {
-                dirty |= DirtyFlags::ACCESS;
-            }
-            widget.style = self.style;
-            dirty |= DirtyFlags::PAINT;
+            dirty |= widget.style.update(self.style);
         }
-        let animate = self.variant != ButtonVariant::CustomBase || self.semantics.press_feedback;
         if animate != widget.face_motion.is_some() {
             widget.face_motion = animate.then(Box::default);
-        }
-        if widget.variant != self.variant
-            || widget.font_size != font_size
-            || widget.weight != self.weight
-        {
-            widget.variant = self.variant;
-            widget.font_size = font_size;
-            widget.weight = self.weight;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if self.style.disabled || self.semantics.pressed.is_none() {
             widget.armed_toggle_key = None;
@@ -1252,39 +1099,13 @@ impl WidgetSpec for Button<'_> {
 /// Declare a themed button.
 #[inline]
 pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
-    new_button(label.into(), ButtonVariant::Standard)
+    Button::with_defaults(label.into(), ButtonVariant::Standard)
 }
 
 /// Declare an unstyled button container (render children via `.show_children(ui, |ui| ...)`).
 #[inline]
 pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> {
-    new_button(accessible_label.into(), ButtonVariant::CustomBase)
-}
-
-#[inline]
-fn new_button(label: Cow<'_, str>, variant: ButtonVariant) -> Button<'_> {
-    Button {
-        key: None,
-        label,
-        aria_label: None,
-        aria_value: None,
-        aria_shortcut: None,
-        tooltip: None,
-        tooltip_immediate: false,
-        tooltip_bounds: None,
-        semantics: ButtonSemantics::default(),
-        icon: None,
-        icon_size: 15.,
-        variant,
-        style: BoxStyle::default(),
-        glass_program: None,
-        style_animation: None,
-        font_size: None,
-        text_color: None,
-        focus_ring_offset: 0.5,
-        focus_ring_color: Color::Focus,
-        weight: 500,
-    }
+    Button::with_defaults(accessible_label.into(), ButtonVariant::CustomBase)
 }
 
 /// An unstyled switch with custom content. Update the controlled value when clicked.
@@ -1298,7 +1119,7 @@ pub fn checkbox_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: boo
 }
 
 fn toggle_base(label: Cow<'_, str>, checked: bool, role: SemanticRole) -> Button<'_> {
-    let mut base = new_button(label, ButtonVariant::CustomBase).shrink(0.);
+    let mut base = button_base(label).shrink(0.);
     base.semantics.role = Some(role);
     base.semantics.checked = Some(checked);
     base

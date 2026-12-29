@@ -1,20 +1,21 @@
 //! Pointer drag areas, drag-and-drop task boards, and spring-backed draggable handles.
 
-use std::{cell::RefCell, collections::VecDeque, hash::Hash, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 use crate::native_drag_source::DragTransfer;
+use crate::widget::prelude::*;
 use plico::{
     Animation, CursorStyle, DragBounds, Modifiers, NativeDragOptions, NativeDragResponse,
     ValueChannel, transfer::Data,
 };
-use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
-};
 
-use crate::{
-    AccessCx, DirtyFlags, EventCx, EventResult, Key, NodeId, PaintCx, Ui, Widget, WidgetSpec,
-    style::BoxStyle,
-};
+fn drag_cursor(dragging: bool) -> CursorStyle {
+    if dragging {
+        CursorStyle::Grabbing
+    } else {
+        CursorStyle::Grab
+    }
+}
 
 fn apply_drag_bounds(bounds: DragBounds, raw: f32, [lo, hi]: [f32; 2]) -> f32 {
     let clamped = raw.clamp(lo, hi);
@@ -31,6 +32,7 @@ fn apply_drag_bounds(bounds: DragBounds, raw: f32, [lo, hi]: [f32; 2]) -> f32 {
 // 1. Simple bounded drag area
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
 pub struct DragAreaWidget {
     label: String,
     pointer: Option<plico_renderer::PointerId>,
@@ -60,7 +62,7 @@ impl DragAreaWidget {
 }
 
 impl Widget for DragAreaWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
+    crate::widget::impl_taffy_box_style!(Column);
 
     fn clips_children(&self) -> bool {
         self.style.clip
@@ -70,7 +72,7 @@ impl Widget for DragAreaWidget {
         let mut style = self.style;
         if self.focusable() && cx.focus_visible() {
             style.border_width = style.border_width.max(1.);
-            style.border_color = Some(crate::Color::Focus);
+            style.border_color = Some(Color::Focus);
         }
         cx.paint_box(scene, &style);
         cx.paint_box_children(scene, &style);
@@ -93,19 +95,14 @@ impl Widget for DragAreaWidget {
     }
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
-        Some(if self.pointer.is_some() {
-            CursorStyle::Grabbing
-        } else {
-            CursorStyle::Grab
-        })
+        Some(drag_cursor(self.pointer.is_some()))
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(ev) = event else {
             if let UiEvent::Key(key) = event
                 && cx.focused()
-                && key.phase == KeyPhase::Down
-                && key.modifiers.is_empty()
+                && key.is_plain_press()
                 && matches!(key.key.as_str(), "Enter" | " ")
             {
                 return self.activate();
@@ -153,9 +150,9 @@ impl Widget for DragAreaWidget {
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = if let Some(checked) = self.switch_state {
             node.states.checked = Some(if checked {
-                plico_renderer::SemanticToggleState::On
+                SemanticToggleState::On
             } else {
-                plico_renderer::SemanticToggleState::Off
+                SemanticToggleState::Off
             });
             SemanticRole::Switch
         } else if self.activate_on_click {
@@ -166,11 +163,10 @@ impl Widget for DragAreaWidget {
         node.label = Some(self.label.clone());
         node.disabled = self.style.disabled;
     }
-
-    crate::impl_widget_any!();
 }
 
 /// An interactive container that reports pointer drag motion.
+#[derive(Default)]
 pub struct DragArea {
     label: String,
     activate_on_click: bool,
@@ -224,7 +220,7 @@ impl DragArea {
         NativeDragArea(self)
     }
 
-    crate::impl_box_style_methods!(style);
+    impl_box_style_methods!(style);
 
     /// Make this area a focusable button in addition to a drag target.
     pub fn activate_on_click(mut self) -> Self {
@@ -247,8 +243,15 @@ impl DragArea {
         ui.with_parent(id, |ui| children(ui, response));
     }
 
-    pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) -> DragAreaResponse {
-        let (_, response, ()) = ui.container(self, children);
+    child_component!(DragAreaResponse);
+
+    /// Mount the content and return the gesture response. The content result is discarded.
+    pub fn show<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> DragAreaResponse {
+        let (_, response, _) = ui.container(self, children);
         response
     }
 }
@@ -256,10 +259,7 @@ impl DragArea {
 pub fn drag_area(label: impl Into<String>) -> DragArea {
     DragArea {
         label: label.into(),
-        activate_on_click: false,
-        switch_state: None,
-        native: None,
-        style: BoxStyle::default(),
+        ..Default::default()
     }
 }
 
@@ -271,17 +271,11 @@ impl WidgetSpec for DragArea {
         (
             DragAreaWidget {
                 label: self.label,
-                pointer: None,
-                ended: None,
-                started: None,
                 activate_on_click: self.activate_on_click,
                 switch_state: self.switch_state,
-                moved: false,
-                clicked: false,
-                last_pos: (0., 0.),
-                pending_delta: (0., 0.),
                 style: self.style,
                 native: self.native,
+                ..Default::default()
             },
             DragAreaResponse::default(),
         )
@@ -289,12 +283,10 @@ impl WidgetSpec for DragArea {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, ACCESS => label);
         dirty |= widget.style.update(self.style);
         widget.native = self.native;
-        if crate::widget::update_fields!(widget, self, activate_on_click, switch_state) {
-            dirty |= DirtyFlags::ACCESS;
-        }
+        dirty |= update_fields!(widget, self, ACCESS => activate_on_click, switch_state);
         (
             dirty,
             DragAreaResponse {
@@ -309,30 +301,19 @@ impl WidgetSpec for DragArea {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Typed drag-and-drop (drag_drop_scope / drop_target / drag_source)
+// 2. Typed drag-and-drop (drag_drop_scope / drop_target_for / drag_source)
 // ---------------------------------------------------------------------------
 
+#[derive(plico::Defaults)]
 struct DragDropState<T: Copy + 'static> {
     active: Option<(T, (f64, f64))>,
     dropped: Option<(T, (f64, f64))>,
 }
 
-impl<T: Copy + 'static> Default for DragDropState<T> {
-    fn default() -> Self {
-        Self {
-            active: None,
-            dropped: None,
-        }
-    }
-}
+type DragDropScope<T> = Rc<RefCell<DragDropState<T>>>;
 
-#[derive(Clone)]
-struct DragDropScope<T: Copy + 'static> {
-    state: Rc<RefCell<DragDropState<T>>>,
-}
-
-/// Result reported to a [`drop_target`] container.
-#[derive(Clone, Copy, Debug)]
+/// Result reported by [`drop_target_for`] for a mounted node.
+#[derive(Clone, Copy, Debug, plico::Defaults)]
 pub struct DropTargetResponse<T> {
     pub over: Option<T>,
     pub dropped: Option<T>,
@@ -343,56 +324,35 @@ pub fn drag_drop_scope<T: Copy + 'static, R>(
     ui: &mut Ui<'_>,
     body: impl FnOnce(&mut Ui<'_>) -> R,
 ) -> R {
-    ui.local(
-        || Rc::new(RefCell::new(DragDropState::<T>::default())),
-        |state, ui| {
-            let result = ui.provide(
-                DragDropScope {
-                    state: Rc::clone(state),
-                },
-                body,
-            );
-            state.borrow_mut().dropped = None;
-            result
-        },
-    )
+    ui.local(DragDropScope::<T>::default, |scope, ui| {
+        let result = ui.provide(Rc::clone(scope), body);
+        scope.borrow_mut().dropped = None;
+        result
+    })
 }
 
 /// Query whether a dragged `T` is hovering over or dropped onto `node_id`.
 pub fn drop_target_for<T: Copy + 'static>(ui: &Ui<'_>, node_id: NodeId) -> DropTargetResponse<T> {
-    let Some(scope) = ui.env::<DragDropScope<T>>() else {
-        return DropTargetResponse {
-            over: None,
-            dropped: None,
-        };
+    let (Some(scope), Some(rect)) = (ui.env::<DragDropScope<T>>(), ui.rect_of(node_id)) else {
+        return DropTargetResponse::default();
     };
-    let Some(rect) = ui.rect_of(node_id) else {
-        return DropTargetResponse {
-            over: None,
-            dropped: None,
-        };
-    };
-    let s = scope.state.borrow();
-    let over = s
-        .active
-        .and_then(|(payload, (x, y))| rect.contains((x, y)).then_some(payload));
-    let dropped = s
-        .dropped
-        .and_then(|(payload, (x, y))| rect.contains((x, y)).then_some(payload));
-    DropTargetResponse { over, dropped }
+    let state = scope.borrow();
+    let hit = |(payload, point)| rect.contains(point).then_some(payload);
+    DropTargetResponse {
+        over: state.active.and_then(hit),
+        dropped: state.dropped.and_then(hit),
+    }
 }
 
 struct DragSourceWidget<T: Copy + 'static> {
     payload: T,
-    scope: Option<Rc<RefCell<DragDropState<T>>>>,
+    scope: Option<DragDropScope<T>>,
     dragging: bool,
     style: BoxStyle,
 }
 
 impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
-    crate::widget::impl_taffy_box_style!(Row, layout);
-
-    crate::widget::impl_paint_children!(style);
+    crate::widget::impl_taffy_box_style!(Row, paint);
 
     crate::widget::capabilities!(focusable = true, interactive = true);
 
@@ -405,79 +365,53 @@ impl<T: Copy + 'static> Widget for DragSourceWidget<T> {
             return EventResult::IGNORED;
         };
         match event {
-            UiEvent::Pointer(ev) => match ev.phase {
-                PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                    cx.focus_self();
-                    self.dragging = true;
-                    scope.borrow_mut().active =
-                        Some((self.payload, (ev.position.x, ev.position.y)));
-                    EventResult::REBUILD
-                }
-                PointerPhase::Move if self.dragging => {
-                    scope.borrow_mut().active =
-                        Some((self.payload, (ev.position.x, ev.position.y)));
-                    EventResult::REBUILD
-                }
-                PointerPhase::Up if self.dragging => {
-                    self.dragging = false;
-                    let mut s = scope.borrow_mut();
-                    if s.active.take().is_some() {
-                        s.dropped = Some((self.payload, (ev.position.x, ev.position.y)));
+            UiEvent::Pointer(ev) => {
+                let payload = (self.payload, (ev.position.x, ev.position.y));
+                match ev.phase {
+                    PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
+                        cx.focus_self();
+                        self.dragging = true;
                     }
-                    EventResult::REBUILD
+                    PointerPhase::Move if self.dragging => {}
+                    PointerPhase::Up if self.dragging => {
+                        self.dragging = false;
+                        let mut s = scope.borrow_mut();
+                        if s.active.take().is_some() {
+                            s.dropped = Some(payload);
+                        }
+                        return EventResult::REBUILD;
+                    }
+                    PointerPhase::Cancel if self.dragging => self.dragging = false,
+                    _ => return EventResult::IGNORED,
                 }
-                PointerPhase::Cancel if self.dragging => {
-                    self.dragging = false;
-                    scope.borrow_mut().active = None;
-                    EventResult::REBUILD
-                }
-                _ => EventResult::IGNORED,
-            },
+                scope.borrow_mut().active = self.dragging.then_some(payload);
+            }
             UiEvent::Key(ev)
                 if self.dragging && ev.phase == KeyPhase::Down && ev.key == "Escape" =>
             {
                 self.dragging = false;
                 scope.borrow_mut().active = None;
-                EventResult::REBUILD
             }
-            _ => EventResult::IGNORED,
+            _ => return EventResult::IGNORED,
         }
+        EventResult::REBUILD
     }
 }
 
-struct DragSourceSpec<T: Copy + 'static> {
-    key: Option<Key>,
-    payload: T,
-    scope: Option<Rc<RefCell<DragDropState<T>>>>,
-    style: BoxStyle,
-}
+impl<T: Copy + 'static> WidgetSpec for super::Keyed<DragSourceWidget<T>> {
+    mount_keyed!(DragSourceWidget<T>);
 
-impl<T: Copy + 'static> WidgetSpec for DragSourceSpec<T> {
-    crate::widget::keyed_spec!(DragSourceWidget<T> => ());
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            DragSourceWidget {
-                payload: self.payload,
-                scope: self.scope,
-                dragging: false,
-                style: self.style,
-            },
-            (),
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        widget.payload = self.payload;
-        widget.scope = self.scope;
-        dirty |= widget.style.update(self.style);
-        (dirty, ())
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, ()) {
+        widget.payload = self.widget.payload;
+        widget.scope = self.widget.scope;
+        (widget.style.update(self.widget.style), ())
     }
 }
 
 /// Draggable row container emitting a typed `T` payload into the nearest [`drag_drop_scope`].
 #[must_use = "call .show(ui, |ui| { ... }) to render"]
+#[derive(plico::Defaults)]
+#[required(payload)]
 pub struct DragSource<T: Copy + 'static> {
     key: Option<Key>,
     payload: T,
@@ -485,32 +419,34 @@ pub struct DragSource<T: Copy + 'static> {
 }
 
 pub fn drag_source<T: Copy + 'static>(payload: T) -> DragSource<T> {
-    DragSource {
-        key: None,
-        payload,
-        style: BoxStyle::default(),
-    }
+    DragSource::with_defaults(payload)
 }
 
 impl<T: Copy + 'static> DragSource<T> {
-    crate::impl_box_style_methods!(style);
+    impl_box_style_methods!(style);
 
     plico::builder_setters! {
         key(key: impl Hash) => key = Some(Key::of(key));
         cursor(cursor: CursorStyle) => style.cursor = Some(cursor);
     }
 
-    pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) {
-        let scope = ui.env::<DragDropScope<T>>().map(|s| Rc::clone(&s.state));
-        let _ = ui.container(
-            DragSourceSpec {
+    child_component!(C::Response);
+
+    pub fn show<R>(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+        let widget = DragSourceWidget {
+            payload: self.payload,
+            scope: ui.env::<DragDropScope<T>>().cloned(),
+            dragging: false,
+            style: self.style,
+        };
+        ui.container(
+            super::Keyed {
                 key: self.key,
-                payload: self.payload,
-                scope,
-                style: self.style,
+                widget,
             },
             children,
-        );
+        )
+        .2
     }
 }
 
@@ -532,10 +468,10 @@ enum DragRelease {
     Cancel,
 }
 
+#[derive(Default)]
 struct SpringDragWidget {
     label: String,
-    horizontal: bool,
-    vertical: bool,
+    horizontal_only: bool,
     pressed: bool,
     dragged: bool,
     start_pos: [f64; 2],
@@ -574,9 +510,7 @@ impl SpringDragWidget {
 }
 
 impl Widget for SpringDragWidget {
-    crate::widget::impl_taffy_box_style!(Column, layout);
-
-    crate::widget::impl_paint_children!(style);
+    crate::widget::impl_taffy_box_style!(Column, paint);
 
     fn presentation(&self) -> crate::Presentation {
         self.presentation
@@ -585,19 +519,11 @@ impl Widget for SpringDragWidget {
     crate::widget::capabilities!(interactive = true);
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
-        Some(if self.dragged {
-            CursorStyle::Grabbing
-        } else {
-            CursorStyle::Grab
-        })
+        Some(drag_cursor(self.dragged))
     }
 
     fn captured_cursor(&self) -> Option<CursorStyle> {
-        Some(if self.dragged {
-            CursorStyle::Grabbing
-        } else {
-            CursorStyle::Grab
-        })
+        Some(drag_cursor(self.dragged))
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -617,15 +543,11 @@ impl Widget for SpringDragWidget {
                 EventResult::REBUILD
             }
             PointerPhase::Move if self.pressed => {
-                let dx = if self.horizontal {
-                    pos[0] - self.start_pos[0]
-                } else {
+                let dx = pos[0] - self.start_pos[0];
+                let dy = if self.horizontal_only {
                     0.
-                };
-                let dy = if self.vertical {
+                } else {
                     pos[1] - self.start_pos[1]
-                } else {
-                    0.
                 };
                 if !self.dragged && dx.hypot(dy) >= DRAG_THRESHOLD {
                     self.dragged = true;
@@ -661,11 +583,11 @@ impl Widget for SpringDragWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
-        node.label = Some(self.label.clone());
+        node.set_role_and_label(SemanticRole::Group, &self.label);
     }
 }
 
+#[derive(Default)]
 struct SpringDragStatus {
     pressed: bool,
     dragged: bool,
@@ -673,47 +595,20 @@ struct SpringDragStatus {
     release: Option<DragRelease>,
 }
 
-struct SpringDragSpec {
-    label: String,
-    horizontal: bool,
-    vertical: bool,
-    style: BoxStyle,
-    presentation: crate::Presentation,
-}
-
-impl WidgetSpec for SpringDragSpec {
-    type Widget = SpringDragWidget;
+impl WidgetSpec for SpringDragWidget {
+    type Widget = Self;
     type Response = SpringDragStatus;
 
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            SpringDragWidget {
-                label: self.label,
-                horizontal: self.horizontal,
-                vertical: self.vertical,
-                pressed: false,
-                dragged: false,
-                start_pos: [0., 0.],
-                current_delta: [0., 0.],
-                samples: VecDeque::new(),
-                pending_release: None,
-                style: self.style,
-                presentation: self.presentation,
-            },
-            SpringDragStatus {
-                pressed: false,
-                dragged: false,
-                delta: [0., 0.],
-                release: None,
-            },
-        )
+    fn mount(self) -> (Self, SpringDragStatus) {
+        (self, SpringDragStatus::default())
     }
 
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+    fn update(self, widget: &mut Self) -> (DirtyFlags, SpringDragStatus) {
+        widget.horizontal_only = self.horizontal_only;
         let mut dirty = DirtyFlags::empty();
-        dirty.update(&mut widget.label, self.label, DirtyFlags::ACCESS);
+        dirty |= update_fields!(widget, self, ACCESS => label);
         dirty |= widget.style.update(self.style);
-        dirty.update(&mut widget.presentation, self.presentation, DirtyFlags::ALL);
+        dirty |= update_fields!(widget, self, ALL => presentation);
         let status = SpringDragStatus {
             pressed: widget.pressed,
             dragged: widget.dragged,
@@ -725,7 +620,9 @@ impl WidgetSpec for SpringDragSpec {
 }
 
 /// Retained spring-driven drag controller for 1D or 2D handles in `plico-tree`.
+#[derive(plico::Defaults)]
 pub struct SpringDragState {
+    #[initial([ValueChannel::new(0.); 2])]
     channels: [ValueChannel; 2],
     shown: [f32; 2],
     press_origin: Option<[f32; 2]>,
@@ -733,28 +630,11 @@ pub struct SpringDragState {
     initialized: bool,
 }
 
-impl Default for SpringDragState {
-    fn default() -> Self {
-        Self {
-            channels: [
-                ValueChannel::new(0., Duration::ZERO),
-                ValueChannel::new(0., Duration::ZERO),
-            ],
-            shown: [0., 0.],
-            press_origin: None,
-            was_dragged: false,
-            initialized: false,
-        }
-    }
-}
-
 impl SpringDragState {
-    pub fn shown(&self) -> [f32; 2] {
-        self.shown
-    }
-
-    pub fn dragging(&self) -> bool {
-        self.was_dragged
+    plico::field_getters! {
+        (&self);
+        shown: [f32; 2],
+        dragging: bool => self.was_dragged,
     }
 }
 
@@ -763,8 +643,7 @@ impl SpringDragState {
 #[must_use = "call .show(...) to render"]
 pub struct DraggableBox {
     label: String,
-    horizontal: bool,
-    vertical: bool,
+    horizontal_only: bool,
     animation: Animation,
     limits: [[f32; 2]; 2],
     bounds: [DragBounds; 2],
@@ -775,8 +654,7 @@ pub struct DraggableBox {
 pub fn draggable_box(label: impl Into<String>) -> DraggableBox {
     DraggableBox {
         label: label.into(),
-        horizontal: true,
-        vertical: true,
+        horizontal_only: false,
         animation: Animation::SMOOTH,
         limits: [[0., 0.], [0., 0.]],
         bounds: [DragBounds::Rigid, DragBounds::Rigid],
@@ -786,15 +664,10 @@ pub fn draggable_box(label: impl Into<String>) -> DraggableBox {
 }
 
 impl DraggableBox {
-    crate::impl_box_style_methods!(style);
-
-    pub fn horizontal_only(mut self) -> Self {
-        self.horizontal = true;
-        self.vertical = false;
-        self
-    }
+    impl_box_style_methods!(style);
 
     plico::builder_setters! {
+        horizontal_only() => horizontal_only = true;
         animation(animation: Animation);
         limits(x: [f32; 2], y: [f32; 2]) => limits = [x, y];
         bounds(x: DragBounds, y: DragBounds) => bounds = [x, y];
@@ -810,7 +683,7 @@ impl DraggableBox {
         children: impl FnOnce(&mut Ui<'_>),
     ) {
         let now = ui.now();
-        let reduced = ui.display_preferences().reduce_motion;
+        let reduced = ui.reduced_motion();
         let clamp = |p: [f32; 2]| {
             [
                 p[0].clamp(self.limits[0][0], self.limits[0][1]),
@@ -824,17 +697,17 @@ impl DraggableBox {
         };
         if !state.initialized {
             state.shown = clamp(*target);
-            state.channels = state.shown.map(|value| ValueChannel::new(value, now));
+            state.channels = state.shown.map(ValueChannel::new);
             state.initialized = true;
         }
 
         let (node_id, status, ()) = ui.container(
-            SpringDragSpec {
+            SpringDragWidget {
                 label: self.label,
-                horizontal: self.horizontal,
-                vertical: self.vertical,
+                horizontal_only: self.horizontal_only,
                 style: self.style,
                 presentation: presentation(state.shown),
+                ..Default::default()
             },
             children,
         );
@@ -853,7 +726,7 @@ impl DraggableBox {
                     update_spring_drag_presentation(ui, node_id, presentation(state.shown));
                 }
             }
-            state.channels = state.shown.map(|value| ValueChannel::new(value, now));
+            state.channels = state.shown.map(ValueChannel::new);
             return;
         }
 
@@ -862,27 +735,26 @@ impl DraggableBox {
             let origin = state.press_origin.take().unwrap_or(state.shown);
             let was_dragged = std::mem::replace(&mut state.was_dragged, false);
             if was_dragged {
-                match release {
+                let released = match release {
                     DragRelease::Up { velocity: v } => {
                         velocity = v;
-                        let projected = clamp([
-                            state.shown[0] + 0.499 * velocity[0],
-                            state.shown[1] + 0.499 * velocity[1],
-                        ]);
-                        *target = if let Some(snap_fn) = snap {
-                            snap_fn(projected)
-                        } else {
-                            clamp(state.shown)
-                        };
+                        if self.horizontal_only {
+                            velocity[1] = 0.;
+                        }
+                        snap.map_or(state.shown, |snap| {
+                            let projected =
+                                std::array::from_fn(|i| state.shown[i] + 0.499 * velocity[i]);
+                            snap(clamp(projected))
+                        })
                     }
-                    DragRelease::Cancel => {
-                        *target = if let Some(snap_fn) = snap {
-                            snap_fn(clamp(origin))
-                        } else {
-                            clamp(origin)
-                        };
-                    }
-                }
+                    DragRelease::Cancel => snap.map_or(origin, |snap| snap(clamp(origin))),
+                };
+                // Keep the perpendicular coordinate even when a 2D snap callback changes it.
+                *target = if self.horizontal_only {
+                    [released[0], state.shown[1]]
+                } else {
+                    released
+                };
             }
         } else {
             state.press_origin = None;
@@ -908,15 +780,13 @@ impl DraggableBox {
         if state.shown != prev_shown {
             update_spring_drag_presentation(ui, node_id, presentation(state.shown));
         }
-        if moving {
-            ui.request_animation_frame();
-        }
+        ui.request_animation_frame_if(moving);
     }
 }
 
 fn update_spring_drag_presentation(
     ui: &mut Ui<'_>,
-    node_id: crate::NodeId,
+    node_id: NodeId,
     presentation: crate::Presentation,
 ) {
     let pod = ui.tree.pod_mut(node_id);
