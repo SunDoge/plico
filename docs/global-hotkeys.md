@@ -51,7 +51,11 @@ not be `Clone` or `Send`, and no UI closures or application state cross the modu
 ABI. Shutdown/drop unregisters keys. This small host callback is not a widget
 callback retained by the UI engine.
 
-Runnable hide/show example (a plain test window, not a gallery UI):
+The example toggles a window with Ctrl/Cmd+Shift+K and logs its state with
+Ctrl/Cmd+Shift+L. On Wayland, install a `plico-hotkeys.desktop` entry in
+`$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`) with
+`Name=Plico Hotkeys` and `Exec` pointing at the built example. The isolated
+KWin test below creates this entry in a temporary home.
 
 ```sh
 cargo run -p plico-shell --features global-hotkeys --example global_hotkeys
@@ -63,6 +67,11 @@ For another window host, construct `plico_native::hotkeys::GlobalShortcuts<A>`
 on its native event-loop thread, passing a wake callback. Use
 `register(id, accelerator, description, action)`, `is_registered(id)`, `status(id)`,
 `action(id)`, `try_next()`, `unregister(id)` and `unregister_all()`.
+
+Use one manager for the application's shortcuts. Register actions together
+during initialization. If the executable is called `editor` and the desktop
+entry is `org.example.Editor.desktop`, use
+`GlobalShortcuts::new_with_app_id(wake, "org.example.Editor")`.
 
 IDs identify application actions and should remain stable across runs. Equivalent
 accelerators and duplicate IDs in a manager are rejected without replacing the
@@ -83,20 +92,36 @@ returned trigger label instead of claiming the requested chord is active.
 After failure, unregister the ID before retrying. Desktop shortcut-label changes
 and session loss also generate events.
 
-The current adapter uses one cancellable portal session per action, which makes
-individual unregister possible without rebinding unrelated actions. Many actions
-can therefore produce multiple authorization interactions; grouped/batched
-registration is a future improvement. Calls run on a dedicated async worker;
-unregister/drop cancels and closes sessions asynchronously. No UI thread waits
-for desktop permission. Portal creation is bounded, and close attempts are bounded
-so an unavailable desktop cannot hold shutdown indefinitely.
+The host registers its desktop ID via the [portal Registry](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html)
+on a dedicated D-Bus connection before creating the shortcuts proxy. The shell
+uses the primary window's `WindowOptions::app_id`. Without an explicit ID the
+manager uses the GIO desktop entry for this process or the executable name.
+Flatpak and Snap use the sandbox identity. If the host registry rejects the ID,
+the manager reports a failure and stops before creating an anonymous session.
+Check that the desktop entry is installed and the portal supports Registry.
+
+One worker owns one live [GlobalShortcuts session](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)
+per manager. It collects registrations during session setup, reuses saved
+shortcuts when their IDs and descriptions match, and otherwise binds the set
+in one request. The portal allows one bind per session. Adding or removing
+actions later closes the previous session before opening one for the remaining
+actions. Removing the last action or dropping the manager closes the session.
+Setup and close have time limits. Desktop authorization runs off the UI thread.
+
+On Plasma 6.3, restoring a session can replace the display name with the raw
+ID. Plico preserves the previous name for an existing, approved action and
+checks for conflicts where KDE reports a preferred shortcut without assigning
+it. Plico leaves existing shortcut groups and custom key assignments intact.
+When upgrading from anonymous groups, quit the old app and remove only its
+obsolete `token_ashpd_*` groups in **System Settings → Keyboard → Shortcuts**
+before the first launch. If the new group already exists with empty bindings,
+assign the desired keys there.
 
 The desktop host supplies an exported parent to the authorization dialog,
 preferring a focused window and otherwise the first available toplevel.
 Registration can proceed without a parent if the compositor cannot provide
 its handle.
 
-An installed desktop entry/application identity may be necessary for the portal.
 Unsupported desktops return an asynchronous error. Pass the portal's optional
 `activation_token` to `show_window_with_token`. The native Wayland driver
 uses it once for the target surface, deferring activation until presentation
@@ -107,8 +132,8 @@ keyboard focus. Approval and focus behavior still depend on the target desktop.
 
 ## Validation and X11 provenance
 
-Headless unit tests cover alias conflicts, action preservation, status transitions,
-stale deliveries, failures and portal trigger conversion. Local Linux/Xvfb tests
+Headless unit tests cover alias conflicts, grouped registrations, partial
+approvals, trigger changes, stale deliveries and per-action press tracking. Local Linux/Xvfb tests
 exercise real unfocused key delivery, conflicts, unregister, Drop and missing
 DISPLAY handling:
 
@@ -117,14 +142,16 @@ cargo test -p plico-native --features global-hotkeys --lib
 xvfb-run -a env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
   cargo test -p plico-native --features global-hotkeys --test global_hotkeys \
   -- --ignored --test-threads=1
+# Requires fakeland, KWin, the KDE portal and dbus-monitor.
+bash scripts/wayland-hotkeys-smoke.sh
 ```
 
 These OS tests are opt-in locally; normal CI does not run desktop automation.
 Linux Clippy and Windows compilation include the optional API. Linux/X11 has
-been exercised locally. Wayland portal code is compiled but has not yet been
-validated against a real authorization/activation session; Windows (`x86_64-pc-windows-gnu`) and macOS (`aarch64-apple-darwin`) native
-services pass cross-compilation, but runtime behavior still needs those native
-environments.
+been exercised locally. The KWin test launches the same application twice,
+checks both shortcuts in one named group, and verifies that the second launch
+restores its bindings without another bind request. Windows and macOS pass
+cross-compilation. Native runtime behavior still needs those environments.
 
 The [X11 adapter](../crates/plico-native/src/hotkeys/native/x11.rs) derives from
 `global-hotkey` 0.9.0, revision `b4185ab2f37b62e4d1bd2b8410fcf93e338f55fc`.

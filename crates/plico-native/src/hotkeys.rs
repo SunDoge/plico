@@ -147,14 +147,30 @@ pub struct GlobalShortcuts<A> {
 }
 impl<A> GlobalShortcuts<A> {
     /// Create native resources and retain a callback that wakes an idle host.
+    /// On Wayland the desktop entry defaults to the executable name. Use
+    /// [`Self::new_with_app_id`] if the installed desktop entry differs.
     pub fn new(wake: Wake) -> Result<Self, Error> {
+        Self::create(wake, None)
+    }
+
+    /// Associate this manager with a Wayland desktop file ID (for example
+    /// `org.example.Editor` for `org.example.Editor.desktop`). Native grabs
+    /// on Windows, macOS and X11 do not use this identifier.
+    pub fn new_with_app_id(wake: Wake, app_id: &str) -> Result<Self, Error> {
+        Self::create(wake, Some(app_id))
+    }
+
+    fn create(
+        wake: Wake,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] app_id: Option<&str>,
+    ) -> Result<Self, Error> {
         let (tx, receiver) = mpsc::channel();
         let sender = Sender { tx, wake };
         #[cfg(target_os = "linux")]
         let backend = if std::env::var_os("WAYLAND_DISPLAY").is_some()
             || std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
         {
-            Backend::Portal(portal::Portal::new(sender.clone())?)
+            Backend::Portal(portal::Portal::new(sender.clone(), app_id)?)
         } else {
             Backend::Native(native::Native::new()?)
         };
@@ -277,7 +293,12 @@ impl<A> GlobalShortcuts<A> {
             Backend::Fake => {}
             Backend::Native(native) => native.unregister(&entry.binding)?,
             #[cfg(target_os = "linux")]
-            Backend::Portal(portal) => portal.unregister(id)?,
+            Backend::Portal(portal) => {
+                // Failed IDs are already absent from the worker's action set.
+                if !matches!(entry.status, RegistrationStatus::Failed { .. }) {
+                    portal.unregister(id)?;
+                }
+            }
         }
         self.entries.remove(id);
         Ok(())

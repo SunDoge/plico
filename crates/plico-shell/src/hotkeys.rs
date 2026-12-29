@@ -37,9 +37,14 @@ impl<A, F> GlobalHotkeyExtension<A, F> {
     fn initialize_bindings(
         &mut self,
         wake: WakeCallback,
-        parent: impl Fn() -> Option<PortalParent>,
+        app_id: Option<&str>,
+        mut parent: Option<PortalParent>,
     ) -> Result<(), String> {
-        let mut manager = GlobalShortcuts::new(wake).map_err(|e| e.to_string())?;
+        let mut manager = match app_id {
+            Some(id) => GlobalShortcuts::new_with_app_id(wake, id),
+            None => GlobalShortcuts::new(wake),
+        }
+        .map_err(|e| e.to_string())?;
         for binding in self.bindings.drain(..) {
             manager
                 .register_with_wayland_parent(
@@ -47,7 +52,7 @@ impl<A, F> GlobalHotkeyExtension<A, F> {
                     &binding.accelerator,
                     &binding.description,
                     binding.action,
-                    parent(),
+                    parent.take(),
                 )
                 .map_err(|e| e.to_string())?;
         }
@@ -60,7 +65,7 @@ where
     F: FnMut(&HotkeyEvent, &A, &mut ExtensionContext<'_>),
 {
     fn initialize(&mut self, wake: WakeCallback) -> Result<(), String> {
-        self.initialize_bindings(wake, || None)
+        self.initialize_bindings(wake, None, None)
     }
 
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
@@ -69,13 +74,10 @@ where
         wake: WakeCallback,
         context: &mut ExtensionContext<'_>,
     ) -> Result<(), String> {
-        let parent = context.wayland_dialog_parent();
-        self.initialize_bindings(wake, || {
-            parent.clone().map(|parent| {
-                let handle: PortalParent = Box::pin(async move { parent.handle().await });
-                handle
-            })
-        })
+        let (app_id, parent) = context.wayland_hotkey_context();
+        let parent =
+            parent.map(|parent| -> PortalParent { Box::pin(async move { parent.handle().await }) });
+        self.initialize_bindings(wake, app_id, parent)
     }
 
     fn poll(&mut self, context: &mut ExtensionContext<'_>) {

@@ -84,7 +84,7 @@ Wayland 的连续轴滚动也使用像素模式，例如按住鼠标键滚动。
 `bun run test:rust -p plico-window-wayland --lib` 用进程内合成器验证数位笔压力、倾角、侧键、光标、设备移除、双席位触点隔离和双键盘跨窗口焦点。
 合成器缺少 cursor-shape 协议时，鼠标和数位笔使用系统 Xcursor 主题的共享内存缓冲区。 主题光标带有多帧时，即使指针静止也按主题延时播放，无需重绘窗口内容。主题也不可用时，回退到内置箭头。常规库测试覆盖这些路径的缩放、隐藏和恢复。
 合成器改变鼠标光标的缓冲区缩放比例时，内容区和自绘装饰区都会立即重载当前光标。测试覆盖鼠标静止时从 1 倍切到 2 倍。
-`bash scripts/wayland-hotkeys-smoke.sh` 在独立的 KWin、用户目录和会话总线上验证 KDE 全局快捷键注册和连续四轮隐藏、恢复。桌面门户发出的按下和松开信号按到达顺序处理。
+`bash scripts/wayland-hotkeys-smoke.sh` 在隔离的 KWin、用户目录和会话总线上连续启动两次示例，验证同一应用的两条快捷键共用一个 Portal 会话、重启后复用已保存的绑定和应用名，并检查窗口隐藏、恢复及键盘焦点。按下和松开信号按到达顺序处理。
 用 `bash scripts/wayland-counter-smoke.sh 1.75` 检查分数缩放、输入、窗口调整和跨屏热插拔。
 收到首个有效的分数缩放值前，窗口按合成器给出的整数缩放绘制。无 viewporter 时使用精确尺寸的整倍缓冲区，旧版合成器从输出事件读取整数缩放。
 窗口只在逻辑尺寸、像素裁剪或缓冲区缩放变化时更新对应的 Wayland 属性。进程内测试核对重复呈现仍请求帧回调，并分别验证仅缩放和调整尺寸时发送的协议请求。
@@ -324,7 +324,7 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 - 宿主直接绘制 retained 状态，干净帧和纯表现帧不必导出全量节点。
 - 普通 main.rs + lib.rs、静态编译重启、JSON 场景离屏截图与宿主服务桥。
 - [窗口内快捷键](shortcuts.md)：`TreeView` 和 `TreeServiceApp` 支持完整键盘事件、显式作用域 action 表和冲突检查。
-- [可选系统全局热键](global-hotkeys.md)：plico-native 管理注册与状态，shell extension 负责唤醒和注销。X11 后台触发/冲突/释放已实测，Windows/macOS 通过交叉编译；Wayland portal 已接入并编译，但真实桌面授权与 activation token 聚焦尚未验收。
+- [可选系统全局热键](global-hotkeys.md)由 plico-native 管理注册与状态，shell extension 负责唤醒和注销。已实测 X11 后台触发、冲突和释放，以及 KDE Wayland 的应用身份与快捷键分组。Windows 和 macOS 通过交叉编译。其他桌面环境的授权交互和 activation token 聚焦仍需分别验证。
 - usage-rs CLI、plico fmt、应用目录选择与 dev/run 分离。
 - plico icons add/check：应用拥有选择集合、生成 Rust、清单和许可证，核心仅内置四个控件图标。
 - launcher、terminal、services-demo；编辑器和 WASM 入口保留。
