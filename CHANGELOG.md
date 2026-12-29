@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/SunDoge/plico/compare/v0.12.0...v0.13.0) - 2026-12-29
+
+### Added
+
+- *(website)* add Nova gallery variants and state-preserving theme previews
+
+### Fixed
+
+- *(wayland)* group global shortcuts under a stable portal app ID
+- *(windows)* restore hotkey, surface and Bevy builds
+- *(text)* preserve fractional advances and uniform line heights on Linux
+- *(shell)* compile and exercise desktop integration tests
+- *(tree)* retain the numeric text fade with reduced motion
+- *(ci)* pass Rust 1.101 checks and unblock Cargo dependency updates
+- *(tree)* select the full password on double-click even when revealed
+
+### Other
+
+- [**breaking**] compose widget APIs and consolidate shared backends
+- share atlas lifecycle, mobile gesture handling and IME queries
+- *(renderer)* accelerate SVG shadows and blurs using alpha coverage
+- *(renderer)* share spatial index for damage expansion and opaque occlusion
+- merge main into feat/plico-ui for Plico 0.12.0
+- *(wgpu)* preserve Vulkan swapchain images by default on Linux
+- *(tree)* retain keyed grid cells across reflow and scrolling
+- *(tree)* virtualize collections, narrow invalidation and reuse image decodes
+- *(ui)* enforce Rust UI contracts and add virtual list CPU budgets
+- *(tree)* group component inputs in borrowed props and keep local state explicit
+- *(wgpu)* share window presentation strategy and reuse DXGI and Metal targets
+- *(wgpu)* reuse X11 Vulkan images and adapt redraws to disjoint damage
+- *(wgpu)* draw directly to Vulkan BGRA surfaces and cull opaque image coverage
+- *(wgpu)* clip partially occluded draws to visible regions
+- run native checks with mise and orchestrate website builds with Anvix
+
 ## [0.12.0](https://github.com/SunDoge/plico/compare/v0.11.0...v0.12.0) - 2026-12-28
 
 ### Fixed
