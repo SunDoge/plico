@@ -57,7 +57,7 @@ impl ComponentPreview {
     pub fn theme(self, base: Theme) -> Theme {
         let slug = self.slug();
         if slug == "nova" || slug.starts_with("nova--") {
-            plico_ui::nova::theme(base.is_dark())
+            plico_shadcn::theme(base.is_dark())
         } else {
             base
         }

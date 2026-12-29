@@ -3768,6 +3768,7 @@ dependencies = [
  "plico-renderer",
  "plico-sakuga",
  "plico-sf-symbols",
+ "plico-shadcn",
  "plico-shell",
  "plico-test",
  "plico-tree",
@@ -7823,6 +7824,15 @@ dependencies = [
  "plico-tree",
  "plist",
  "taffy",
+]
+
+[[package]]
+name = "plico-shadcn"
+version = "0.12.0"
+dependencies = [
+ "plico",
+ "plico-tree",
+ "plico-ui",
 ]
 
 [[package]]

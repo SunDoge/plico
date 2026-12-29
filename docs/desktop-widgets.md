@@ -26,7 +26,7 @@ fn page(ui: &mut Ui<'_>, messages: &mut ToastHost) {
 - 默认卡片通过透明度和 16 个逻辑像素的位移入场和退场。时长取主题的 `interaction_ms`，可用 `.interaction_ms(0)` 关闭。系统开启减弱动态效果时直接落位。
 - 悬停卡片、操作按钮或关闭按钮会暂停倒计时。移出后继续剩余时间。静止时只安排到期唤醒，常驻消息无需持续出帧。
 - `len()` 和 `is_empty()` 只统计有效通知。`.show(ui)` 返回是否仍有卡片可见，包含退场动画。
-- 自定义外观用 `.show_with(ui, |ui, cards, announcements| …)`。每帧按 `card.key()` 复用卡片，把悬停或键盘焦点写入 `held`，操作和关闭分别写入 `activated`、`dismissed`。视口统一提交事件、处理减弱动态效果和安排下一帧。可参考 [Nova 实现](../crates/plico-ui/src/nova/toast.rs)。
+- 自定义外观用 `.show_with(ui, |ui, cards, announcements| …)`。每帧按 `card.key()` 复用卡片，把悬停或键盘焦点写入 `held`，操作和关闭分别写入 `activated`、`dismissed`。视口统一提交事件、处理减弱动态效果和安排下一帧。可参考 [Nova 实现](../crates/plico-shadcn/src/toast.rs)。
 
 可重现的离屏入场预览：
 

@@ -3,7 +3,7 @@
 
 ## Rust UI 的四项设计原则
 
-1. **开发体验**。调用方用普通 Rust 表达分支和组合。复杂组件推荐用具名的 `Props<'a>` 封装当次输入，用类型化返回值表达交给调用方处理的操作。按生命周期选择 `ui.local` 或调用方持有的普通结构体，参见 [Props 与组件状态](tree.md#component-props-and-state)。组件工厂返回 `impl Component<Response = …>`，在调用处 `.show(ui)`。在接收 `&mut Ui` 的声明函数上标注 `#[component]`，列表和重排使用业务 key。参见 [Nova 组合用例](../crates/plico-ui/tests/nova.rs)。Tyle 可以驱动集成测试，普通 Rust 应用不需要脚本引擎。
+1. **开发体验**。调用方用普通 Rust 表达分支和组合。复杂组件推荐用具名的 `Props<'a>` 封装当次输入，用类型化返回值表达交给调用方处理的操作。按生命周期选择 `ui.local` 或调用方持有的普通结构体，参见 [Props 与组件状态](tree.md#component-props-and-state)。组件工厂返回 `impl Component<Response = …>`，在调用处 `.show(ui)`。在接收 `&mut Ui` 的声明函数上标注 `#[component]`，列表和重排使用业务 key。参见 [Nova 组合用例](../crates/plico-shadcn/tests/nova.rs)。Tyle 可以驱动集成测试，普通 Rust 应用不需要脚本引擎。
 2. **运行性能**。即时声明与保留树共同承担更新。仅绘制属性变化时复用布局和未变化的 Scene 片段，静止后不持续请求帧。120 Hz 下每帧约 8.33 ms，常规交互的 CPU P95 目标为 4 ms。另看 P99、连续慢帧、GPU 和实际呈现间隔。虚拟时钟验证工作量和动画连续性，真实窗口验证帧率。
 3. **编译成本**。默认构建只编译所需的依赖。保留有助类型推导的泛型入口，将重型公共算法移入非泛型函数，必要时用函数指针或 trait 对象。分别测量全新目标目录的构建和修改一个组件后的重编，记录工具链、特性、并发数和缓存状态。新增依赖数量是预警指标，实际耗时需查看 Cargo timings。
 4. **产物体积**。构造函数和 setter 绑定需要的实现，共享路径避免强引用整套组件或解码器。桌面服务等重型依赖用 feature 隔离，控件内部能力优先[按需绑定](tree.md#on-demand-binding)。链接器能删掉未使用的机器码，相关 crate 仍可能已经编译。依赖图和独立二进制要分开检查。
@@ -22,9 +22,10 @@
 
 ### 预算与排查
 
-- 在 Linux 宿主上分别运行五次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。当前基线与上限分别为 Linux 的 `plico-ui` 和 `plico-sakuga` 各 165 / 172，`plico-desktop` 的 Linux 351 / 370、Windows MSVC 258 / 273、macOS arm64 241 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
+- 在 Linux 宿主上分别运行六次 `cargo tree --locked --edges normal,build`，按包名和版本去重，排除开发依赖和其他应用的 feature 合并。当前基线与上限分别为 Linux 的 `plico-ui` 和 `plico-sakuga` 各 165 / 172，`plico-shadcn` 为 166 / 173，`plico-desktop` 的 Linux 351 / 370、Windows MSVC 258 / 273、macOS arm64 241 / 255。跨目标依赖解析不代表在目标系统上编译或运行过。即使数量未超限，默认引入 WebView、文件监听、视频或 Tyle 等可选能力也会失败。
 - 依赖变化查 `reports/ui-dependencies.json` 和相同目标下的 `cargo tree -p 包名 --target 目标 -e normal,build -i 依赖名`。用 `cargo build --locked --timings` 配合具体包和构建配置定位耗时。不要把热缓存命中当作冷编译改善。
 - Linux x86-64 的普通控件、容器、分段选择、Nova、纯文字侧栏分组、树叶节点、数据表和固定行高列表探针各限制在 3 MiB，增加 15 个列表调用点最多增长 128 KiB。探针分别链接，覆盖声明和完整 CPU 帧。用 GNU nm 检查 SVG、WebP、列表动画、WGSL 解析、玻璃绘制、行内链接和状态编解码符号，显式启用的对照用例也必须检出。结果写入 `reports/widget-linkage.json`。
+- [plico-shadcn](../crates/plico-shadcn/README.md) 提供 shadcn/ui 的 Nova 预设，单向复用 `plico-ui` 的选中状态、工具栏材质和排版。应用可直接使用 `plico_shadcn::theme(dark)`，也可以只取 `metrics()` 搭配应用配色。仅使用桌面控件的程序不会编译 shadcn。
 - [Sakuga](../crates/plico-sakuga/README.md) 独立于 `plico-ui`。链接检查分别构建默认和启用 `lettering` 的单控件程序，逐个验证 SVG、WebP 解码符号与内嵌资源。只有开关需要动画图集。
 - 启用 `plico-renderer/svg-raster` 的后端通过 `SvgImage::parse` 或 `SvgDocument::new` 自动选择光栅化路径。标准投影 `feDropShadow`、以 `SourceAlpha` 为输入的高斯模糊和部分 sRGB 边缘滤镜可只模糊有效区域的透明度，合成时再着色。识别依据是滤镜操作和输入关系。其他滤镜交给 resvg。运行 `cargo test --locked --release -p plico-renderer --features svg-raster --lib bench_svg_filters -- --ignored --nocapture` 可对比同一已解析文档的 CPU 光栅化耗时。
 - [Kubai](../crates/plico-kubai/README.md) 的 Layered 图标使用通用 SVG 路径。确定不生成滤镜的 Line 和 Duotone 使用 `SvgDocument::unfiltered`，让链接器裁掉上述优化代码。链接检查分别验证各系列只保留被引用的具名图标和所需的光栅化路径。

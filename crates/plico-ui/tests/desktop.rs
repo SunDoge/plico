@@ -146,52 +146,6 @@ fn all_control_sizes_preserve_caret_and_keyboard_navigation() {
     }
 }
 
-#[test]
-fn toolbar_material_is_scoped_and_respects_accessibility() {
-    use plico_ui::SurfaceRole::{self, Content, OverGlass, Toolbar};
-    #[component]
-    fn show(roles: &mut Vec<SurfaceRole>, ui: &mut Ui<'_>) {
-        roles.clear();
-        row().show(ui, |ui| {
-            plico_ui::toolbar_surface(LiquidGlass::window()).show(ui, |ui| {
-                plico_ui::nova::toolbar_button(ui, "Back").show(ui);
-                plico_ui::nova::toolbar_button(ui, "Next").show(ui);
-                roles.push(SurfaceRole::current(ui));
-                Content.show(ui, |ui| roles.push(SurfaceRole::current(ui)));
-                roles.push(SurfaceRole::current(ui));
-            });
-        });
-        roles.push(SurfaceRole::current(ui));
-    }
-    let mut tree = TreeTester::new(TestState::new(Default::default(), show));
-    assert_ne!(
-        tree.node(SemanticRole::Button, "Back").bounds,
-        tree.node(SemanticRole::Button, "Next").bounds
-    );
-    assert_eq!(tree.view().model, [OverGlass, Content, OverGlass, Content]);
-    let glass_faces = |tree: &TreeTester<TestState<Vec<SurfaceRole>>>| {
-        tree.scene.count_commands(|command| {
-            matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
-        })
-    };
-    assert_eq!(glass_faces(&tree), 2);
-    for reduce_transparency in [true, false] {
-        tree.source
-            .tree
-            .set_display_preferences(DisplayPreferences {
-                reduce_transparency,
-                high_contrast: !reduce_transparency,
-                ..Default::default()
-            });
-        tree.frame();
-        assert_eq!(tree.view().model, [Toolbar, Content, Toolbar, Content]);
-        assert_eq!(glass_faces(&tree), 0);
-    }
-    tree.source.tree.set_display_preferences(Default::default());
-    tree.frame();
-    assert_eq!(glass_faces(&tree), 2);
-}
-
 struct Preferences {
     compact: bool,
     language: usize,

@@ -75,10 +75,10 @@ CASES = {
             .show(ui, &[MenuItem::new(1, "Open")]);
     """,
     "glass_menu": 'menu("Actions", &mut true).glass().show(ui, &[MenuItem::new(1, "Open")]);',
-    "toolbar": 'plico_ui::nova::toolbar_button(ui, "Go").show(ui);',
+    "toolbar": 'plico_shadcn::toolbar_button(ui, "Go").show(ui);',
     "glass_toolbar": """
         plico_ui::toolbar_surface(plico::LiquidGlass::window()).show(ui, |ui| {
-            plico_ui::nova::toolbar_button(ui, "Go").show(ui);
+            plico_shadcn::toolbar_button(ui, "Go").show(ui);
         });
     """,
     "shader": "plico_tree::widgets::skeleton(ui, 100., 32., true);",
@@ -91,9 +91,9 @@ CASES = {
         m3::switch("Active", &mut true).show(ui);
     """,
     "nova": """
-        plico_ui::nova::card().show(ui, |ui| {
+        plico_shadcn::card().show(ui, |ui| {
             text("Details").show(ui);
-            plico_ui::nova::button("Save").primary().show(ui);
+            plico_shadcn::button("Save").primary().show(ui);
         });
     """,
     "fixed": 'each(0..1000).item_height(32.).show(ui, |ui, _| { text("Row").show(ui); });',
@@ -180,7 +180,10 @@ def library_flags(*packages):
         for path in map(Path, msg["filenames"]):
             if path.suffix in (".rlib", ".so"):
                 directories.add(path.parent)
-            if name in ("plico", "plico_tree", "plico_material", "plico_ui", "plico_sakuga", "plico_kubai") and path.suffix == ".rlib":
+            if path.suffix == ".rlib" and name in {
+                "plico", "plico_tree", "plico_material", "plico_ui",
+                "plico_shadcn", "plico_sakuga", "plico_kubai",
+            }:
                 paths[name] = path
     flags = []
     for directory in sorted(directories):
@@ -200,8 +203,10 @@ def link(binary, flags, source):
 
 
 def probe(*, lettering):
-    flags = library_flags("-p", "plico-material", "-p", "plico-ui", "-p", "plico-sakuga",
-                          *(["--features", "plico-sakuga/lettering"] if lettering else []))
+    flags = library_flags(
+        "-p", "plico-material", "-p", "plico-ui", "-p", "plico-shadcn", "-p", "plico-sakuga",
+        *(["--features", "plico-sakuga/lettering"] if lettering else []),
+    )
     assets = {p.name: p.read_bytes() for p in (ROOT / "crates/plico-sakuga/assets").iterdir() if p.is_file()}
     results = {}
     with tempfile.TemporaryDirectory() as directory:

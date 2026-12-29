@@ -1,23 +1,23 @@
 //! Open a confirmation dialog. Cancel, press Escape or confirm the change.
 
+use plico_shadcn::{self as shadcn, TextRole};
 use plico_tree::prelude::*;
-use plico_ui::nova::{self, TextRole};
 
 #[component]
 #[rustfmt::skip]
 pub(super) fn preview(ui: &mut Ui<'_>) {
     ui.local_value((false, false), |(open, archived), ui| {
         if *archived {
-            nova::button("Restore project").on_click(|| *archived = false).show(ui);
+            shadcn::button("Restore project").on_click(|| *archived = false).show(ui);
         } else {
-            nova::button("Archive project").primary().on_click(|| *open = true).show(ui);
+            shadcn::button("Archive project").primary().on_click(|| *open = true).show(ui);
         }
-        let result = nova::dialog("Archive project", *open).width(320.).show(ui, |ui| {
+        let result = shadcn::dialog("Archive project", *open).width(320.).show(ui, |ui| {
             TextRole::Headline.text("Archive this project?").show(ui);
             TextRole::Body.text("You can restore it later.").color(Color::Muted).show(ui);
             row().width_full().justify(Justify::End).gap(8.).show(ui, |ui| {
-                let cancel = nova::button("Cancel").show(ui).clicked();
-                let confirm = nova::button("Archive").primary().show(ui).clicked();
+                let cancel = shadcn::button("Cancel").show(ui).clicked();
+                let confirm = shadcn::button("Archive").primary().show(ui).clicked();
                 if cancel || confirm {
                     *archived = confirm;
                     *open = false;

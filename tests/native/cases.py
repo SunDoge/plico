@@ -23,7 +23,8 @@ UI = [
     case("plico-renderer", lib=True, args=["svg::raster::"]),
     case("plico-kubai", "icons"),
     case("plico-sakuga", "controls"),
-    case("plico-ui", "desktop", "nova", "nova_motion"),
+    case("plico-ui", "desktop"),
+    case("plico-shadcn", "nova", "nova_motion"),
 ]
 
 DESKTOP_FEATURES = [

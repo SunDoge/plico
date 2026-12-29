@@ -5,7 +5,6 @@ mod actions;
 mod controls;
 mod header_bar;
 mod navigation;
-pub mod nova;
 mod sizing;
 mod surface;
 mod typography;

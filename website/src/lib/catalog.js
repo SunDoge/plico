@@ -4,17 +4,17 @@ const documentedFamilies = [
     components: [
       {
         slug: 'nova', name: 'Nova', defaultName: 'Settings',
-        description: 'Compact desktop controls from plico-ui, styled after shadcn/ui Nova.',
+        description: 'Native controls from plico-shadcn with the compact Nova preset.',
         usage: 'Edit the workspace name or toggle notifications. Save a new baseline, then make another change and reset it. The draft and saved values live only in this example.',
         api: [
-          ['nova::theme(dark)', 'Return this palette from TreeView::theme. Switch between light and dark without replacing the view.'],
-          ['nova::card()', 'Group related controls with a 12 px corner radius and 16 px insets.'],
-          ['nova::field(input)', 'Apply Nova sizing to an existing text input.'],
-          ['nova::button(label)', 'Use a 32 px outline button, or select .primary() or .ghost().'],
-          ['nova::switch(label, &mut value)', 'Toggle a boolean and report whether the user changed it.'],
-          ['nova::dialog(title, open)', 'Keep the dialog mounted during closing so the exit animation can finish.'],
-          ['nova::sidebar_item(label, state, depth)', 'Separate the selected row from the pane’s focus and nesting depth.'],
-          ['nova::toast_region(next, label, icon)', 'Mount one region. Pass Some only when a new notification arrives.'],
+          ['shadcn::theme(dark)', 'Return this palette from TreeView::theme. Switch between light and dark without replacing the view.'],
+          ['shadcn::card()', 'Group related controls with a 12 px corner radius and 16 px insets.'],
+          ['shadcn::field(input)', 'Apply Nova sizing to an existing text input.'],
+          ['shadcn::button(label)', 'Use a 32 px outline button, or select .primary() or .ghost().'],
+          ['shadcn::switch(label, &mut value)', 'Toggle a boolean and report whether the user changed it.'],
+          ['shadcn::dialog(title, open)', 'Keep the dialog mounted during closing so the exit animation can finish.'],
+          ['shadcn::sidebar_item(label, state, depth)', 'Separate the selected row from the pane’s focus and nesting depth.'],
+          ['shadcn::toast_region(next, label, icon)', 'Mount one region. Pass Some only when a new notification arrives.'],
         ],
       },
       {

@@ -1,13 +1,12 @@
-//! Opt-in compact controls based on shadcn/ui b37b8de86,
-//! apps/v4/registry/styles/style-nova.css (MIT, see LICENSE-shadcn.md).
-//! Nova defines geometry independently of color. This preset uses neutral
-//! surfaces and primary actions. Override Theme colors for brand accents.
-use crate::{ControlSize, TypeStyle};
-use plico::Theme;
+#![doc = include_str!("../README.md")]
+
+use plico::{Metrics, Theme};
 use plico_tree::{
     prelude::*,
     widgets::{Button, Flex, TextInput},
 };
+use plico_ui::ControlSize;
+pub use plico_ui::{SelectionState, TypeStyle};
 use std::borrow::Cow;
 
 mod toast;
@@ -20,10 +19,30 @@ pub const RADIUS: f32 = 8.;
 pub const CARD_RADIUS: f32 = 12.;
 pub const INSET: f32 = 16.;
 
+/// Nova geometry and transitions for use with an application's own palette.
+pub fn metrics() -> Metrics {
+    Metrics {
+        desktop_chrome: false,
+        radius: RADIUS as u16,
+        control_height: CONTROL as u16,
+        collection_row_height: CONTROL as u16,
+        font_size: 14,
+        label_size: 12,
+        title_size: 20,
+        interaction_ms: 150,
+        field_focus_ms: 150,
+        overlay_start_scale: 0.95,
+        popup_slide: 8.,
+        focus_ring_width: 3.,
+        focus_ring_offset: 0.,
+        ..Metrics::default()
+    }
+}
+
+/// Neutral Nova palette and metrics for a light or dark window.
 pub fn theme(dark: bool) -> Theme {
-    let base = crate::desktop_theme(dark);
     let color = Theme::color_pair(dark);
-    let mut theme = Theme {
+    Theme {
         foreground: color(0x0a0a0a, 0xfafafa),
         muted: color(0x737373, 0xa3a3a3),
         surface: color(0xfafafa, 0x0a0a0a),
@@ -38,22 +57,9 @@ pub fn theme(dark: bool) -> Theme {
         accent_hover: color(0x454545, 0xbdbdbd),
         accent_pressed: color(0x303030, 0xa3a3a3),
         focus: color(0xa3a3a3, 0x737373),
-        ..base
-    };
-    let m = &mut theme.metrics;
-    m.desktop_chrome = false;
-    m.radius = RADIUS as u16;
-    m.control_height = CONTROL as u16;
-    m.font_size = 14;
-    m.label_size = 12;
-    m.title_size = 20;
-    m.interaction_ms = 150;
-    m.field_focus_ms = 150;
-    m.overlay_start_scale = 0.95;
-    m.popup_slide = 8.;
-    m.focus_ring_width = 3.;
-    m.focus_ring_offset = 0.;
-    theme
+        metrics: metrics(),
+        ..plico_ui::desktop_theme(dark)
+    }
 }
 
 /// Standard outline button. Use the native .primary() and .ghost() variants.
@@ -80,7 +86,7 @@ pub fn field(input: TextInput<'_>) -> TextInput<'_> {
 
 pub fn toolbar_button<'a>(ui: &Ui, label: impl Into<Cow<'a, str>>) -> Button<'a> {
     let size = ControlSize::Large;
-    crate::action_style(ui, crate::toolbar_button(label, size), size)
+    plico_ui::action_style(ui, plico_ui::toolbar_button(label, size), size)
         .press_feedback()
         .height(CONTROL)
         .min_height(CONTROL)
@@ -90,7 +96,7 @@ pub fn toolbar_button<'a>(ui: &Ui, label: impl Into<Cow<'a, str>>) -> Button<'a>
 }
 
 pub fn icon_button<'a>(label: impl Into<Cow<'a, str>>) -> Button<'a> {
-    crate::icon_button(label, ControlSize::Large)
+    plico_ui::icon_button(label, ControlSize::Large)
         .press_feedback()
         .square(CONTROL)
         .min_height(CONTROL)
@@ -102,15 +108,15 @@ pub fn icon_button<'a>(label: impl Into<Cow<'a, str>>) -> Button<'a> {
 
 pub fn sidebar_item<'a>(
     label: impl Into<Cow<'a, str>>,
-    state: crate::SelectionState,
+    state: SelectionState,
     depth: usize,
 ) -> Button<'a> {
-    crate::sidebar_item(label, state, depth)
+    plico_ui::sidebar_item(label, state, depth)
         .height(CONTROL)
         .min_height(CONTROL)
         .max_height(CONTROL)
         .font_size(14.)
-        .weight(if state != crate::SelectionState::Idle {
+        .weight(if state != SelectionState::Idle {
             500
         } else {
             400
@@ -119,8 +125,12 @@ pub fn sidebar_item<'a>(
 }
 
 pub fn card() -> Flex {
-    crate::group().radius(CARD_RADIUS).padding(INSET).gap(INSET)
+    plico_ui::group()
+        .radius(CARD_RADIUS)
+        .padding(INSET)
+        .gap(INSET)
 }
+
 #[derive(Clone, Copy)]
 pub enum TextRole {
     Caption,

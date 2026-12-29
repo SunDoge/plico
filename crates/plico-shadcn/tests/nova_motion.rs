@@ -1,5 +1,5 @@
+use plico_shadcn as shadcn;
 use plico_tree::testing::prelude::*;
-use plico_ui::nova;
 
 #[derive(Default)]
 struct Panel {
@@ -9,17 +9,17 @@ struct Panel {
 
 impl TreeView for Panel {
     fn theme(&self) -> Theme {
-        nova::theme(false)
+        shadcn::theme(false)
     }
 
     #[rustfmt::skip]
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().padding(16.).gap(12.).show(ui, |ui| {
-            nova::button("Open").primary().tooltip_immediate("Show details").show(ui);
-            nova::field(text_input("Name", &mut self.value)).show(ui);
+            shadcn::button("Open").primary().tooltip_immediate("Show details").show(ui);
+            shadcn::field(text_input("Name", &mut self.value)).show(ui);
         });
-        nova::dialog("Example", self.open).width(300.).show(ui, |ui| {
+        shadcn::dialog("Example", self.open).width(300.).show(ui, |ui| {
             text("Details").show(ui);
         });
     }
@@ -144,7 +144,7 @@ fn flipped_popup_enters_from_the_bottom_edge() {
     struct Popup(bool);
     impl TreeView for Popup {
         fn theme(&self) -> Theme {
-            nova::theme(false)
+            shadcn::theme(false)
         }
 
         #[rustfmt::skip]
@@ -152,7 +152,7 @@ fn flipped_popup_enters_from_the_bottom_edge() {
         fn show(&mut self, ui: &mut Ui<'_>) {
             column().size_full().justify(Justify::End).show(ui, |ui| {
                 anchored_popover("Options", &mut self.0).show(ui, |ui| {
-                    nova::button("Choice").primary().show(ui);
+                    shadcn::button("Choice").primary().show(ui);
                 });
             });
         }
