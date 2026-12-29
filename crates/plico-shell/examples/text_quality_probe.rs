@@ -1,9 +1,12 @@
-//! Render shared text-quality cases through the production Parley/Glifo path.
+//! Compare shared text fixtures through native desktop paragraphs or portable outlines.
 
 #[path = "support/artifact_probe.rs"]
 mod artifact_probe;
 #[path = "support/hint_probe.rs"]
 mod hint_probe;
+#[cfg(desktop_gpu)]
+#[path = "support/native_probe.rs"]
+mod native_probe;
 #[path = "support/window_probe.rs"]
 mod window_probe;
 
@@ -25,6 +28,9 @@ struct Options {
     output: PathBuf,
     #[usage(long)]
     cases: PathBuf,
+    /// Use the desktop's native paragraphs and GPU renderer instead of portable outlines.
+    #[usage(long)]
+    native: bool,
     /// Experimental override; never changes the production renderer settings.
     #[usage(long)]
     no_hint: bool,
@@ -64,6 +70,8 @@ struct Cases {
     height: u32,
     background: String,
     foreground: String,
+    #[serde(default)]
+    measure_only: bool,
     font_family: Option<String>,
     scales: Vec<f64>,
     #[serde(default, alias = "font_files")]
@@ -72,12 +80,20 @@ struct Cases {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Row {
     text: String,
     size: f32,
     weight: f32,
     x: f64,
-    baseline: f64,
+    baseline: Option<f64>,
+    top: Option<f64>,
+    line_height: Option<f32>,
+    width: Option<f32>,
+    #[serde(default)]
+    ellipsis: bool,
+    color: Option<String>,
+    alpha: Option<u8>,
 }
 
 fn color(value: &str) -> Color {
@@ -101,9 +117,8 @@ fn main() {
         matches!(options.snap.as_str(), "none" | "y" | "xy"),
         "snap: none/y/xy"
     );
-    let output = options.output;
-    let manifest = options.cases;
-    let cases: Cases = serde_json::from_slice(&fs::read(&manifest).unwrap_or_else(|error| {
+    let manifest = &options.cases;
+    let cases: Cases = serde_json::from_slice(&fs::read(manifest).unwrap_or_else(|error| {
         panic!("read text quality manifest {}: {error}", manifest.display())
     }))
     .expect("parse text quality manifest");
@@ -111,7 +126,30 @@ fn main() {
         !options.window || cases.scales.len() == 1,
         "window probe requires one scale"
     );
-    fs::create_dir_all(&output).expect("create output directory");
+    assert!(
+        !cases.measure_only || (options.native && !options.window),
+        "measurement-only cases require offscreen native layout"
+    );
+    fs::create_dir_all(&options.output).expect("create output directory");
+    if options.native {
+        #[cfg(desktop_gpu)]
+        return native_probe::render(&options, &cases);
+        #[cfg(not(desktop_gpu))]
+        panic!("--native requires a desktop host with wgpu");
+    }
+    assert!(
+        cases.rows.iter().all(|row| {
+            row.baseline.is_some()
+                && row.top.is_none()
+                && row.line_height.is_none()
+                && row.width.is_none()
+                && !row.ellipsis
+                && row.color.is_none()
+                && row.alpha.is_none()
+        }),
+        "portable fixtures require fixed baselines and global colors, use --native for styled rows"
+    );
+    let output = options.output;
 
     let fonts = cases
         .font_files
@@ -218,7 +256,8 @@ fn main() {
                 .expect("text quality row has a line")
                 .metrics()
                 .baseline;
-            paint.draw_text_layout(layout, [row.x, row.baseline - f64::from(layout_baseline)]);
+            let baseline = row.baseline.expect("portable fixtures require a baseline");
+            paint.draw_text_layout(layout, [row.x, baseline - f64::from(layout_baseline)]);
         }
         // PaintContext returns a logical widget fragment. Production appends
         // that fragment under the window's device transform, so reproduce the
@@ -249,7 +288,8 @@ fn main() {
                     let first = glyphs.first().expect("nonempty fixture run");
                     *transform = Affine::translate((
                         row.x * scale,
-                        row.baseline * scale - f64::from(first.y),
+                        row.baseline.expect("portable fixtures require a baseline") * scale
+                            - f64::from(first.y),
                     ));
                     index += 1;
                 }

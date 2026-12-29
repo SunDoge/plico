@@ -128,6 +128,8 @@ Install the browser with `mise run playwright install chromium` if needed.
 | `python3 scripts/check-desktop-services.py` | Standalone Linux desktop consumers with different feature, host service, checkpoint and screenshot configurations |
 | `mise run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
 | `mise run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
+| `mise run text:compare` | Optional [Linux text comparison](text-rendering-investigation.md) with native GPU paragraphs and Chromium DOM at five display scales |
+| `mise run text:compare:all` | Repeat with Chromium, Firefox and WebKit. Includes fixed-position glyphs, color swatches, ellipsized labels, weight mapping and a 71-width wrapping sweep |
 | `mise run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL and Bevy SDKs |
 | `mise run test:recipes` | Type-checked recipe authoring and generation |
 | `mise run test:gallery` | Run the Tyle host to exercise registered previews and parameter matrices |

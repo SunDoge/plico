@@ -230,6 +230,16 @@ run = "bun check --no-script"
 [tasks."generate:recipes"]
 run = "bun tools/recipes/src/generate.ts"
 
+[tasks."text:compare"]
+description = "Compare native Pango/wgpu and Chromium text in physical pixels"
+skip_if = "{{ os() != 'linux' }}"
+run = "bun tests/bun/compare-native-text.ts"
+
+[tasks."text:compare:all"]
+description = "Compare native text with Chromium, Firefox and WebKit"
+skip_if = "{{ os() != 'linux' }}"
+run = "bun tests/bun/compare-native-text.ts --all-browsers"
+
 [tasks."test:browser-gallery"]
 run = [
   "{{vars.browser_build}} -p plico-web-host --features gallery,component-previews",

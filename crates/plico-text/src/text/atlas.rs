@@ -1,10 +1,11 @@
 //! System-shaped glyphs and a fixed-budget, phase-quantized raster atlas.
-use cairo::{
-    Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface, ScaledFont,
-};
+use cairo::{Context, Format, HintStyle, ImageSurface, ScaledFont};
 use pango::prelude::*;
 use pangocairo::prelude::PangoCairoFontExt;
 use std::{cell::RefCell, collections::HashMap, num::NonZeroUsize, rc::Rc};
+
+mod leading;
+use leading::Leading;
 
 #[cfg(test)]
 mod tests;
@@ -46,6 +47,7 @@ pub struct Entry {
 pub struct GlyphLayout {
     raster_id: u64,
     clip: Option<LineClip>,
+    leading: Leading,
     native: pango::Layout,
     source: String,
     glyphs: Vec<Glyph>,
@@ -366,11 +368,16 @@ impl GlyphLayout {
             }
         }
         let (strong, _) = self.native.cursor_pos(byte as i32);
+        let index = match self.leading {
+            Leading::Native => 0,
+            Leading::Fixed { .. } => self.native.index_to_line_x(byte as i32, false).0 as usize,
+        };
+        let [y, height] = self.leading.bounds(index, &strong, self.scale);
         Some([
             strong.x() as f64 / UNIT / self.scale,
-            strong.y() as f64 / UNIT / self.scale,
+            y,
             1. / self.scale,
-            strong.height() as f64 / UNIT / self.scale,
+            height,
         ])
     }
     /// Original UTF-8 range of the visual line nearest a logical y coordinate.
@@ -391,7 +398,8 @@ impl GlyphLayout {
                 let end = start + line.length().max(0) as usize;
                 let end = self.clip.as_ref().map_or(end, |clip| end.min(clip.end));
                 last = Some(start.min(end)..end);
-                if y < f64::from(bounds.y() + bounds.height()) / UNIT / self.scale {
+                let [top, height] = self.leading.bounds(count, &bounds, self.scale);
+                if y < top + height {
                     break;
                 }
             }
@@ -409,7 +417,7 @@ impl GlyphLayout {
         }
         let (_, index, trailing) = self.native.xy_to_index(
             (x * self.scale * UNIT) as i32,
-            (y * self.scale * UNIT) as i32,
+            self.leading.native_y(&self.native, y, self.scale)?,
         );
         let index = index.max(0) as usize;
         let rest = self.source.get(index..)?;
@@ -431,6 +439,7 @@ impl GlyphLayout {
         }
         let mut iter = self.native.iter();
         let mut rects = Vec::new();
+        let mut index = 0;
         loop {
             if let Some(line) = iter.line_readonly() {
                 let start = line.start_index() as usize;
@@ -440,18 +449,20 @@ impl GlyphLayout {
                 let end = start + line.length() as usize;
                 if range.start < end && range.end > start {
                     let (_, bounds) = iter.line_extents();
+                    let [y, height] = self.leading.bounds(index, &bounds, self.scale);
                     let ranges =
                         line.x_ranges(range.start.max(start) as i32, range.end.min(end) as i32);
                     for pair in ranges.as_chunks::<2>().0 {
                         rects.push([
                             pair[0].min(pair[1]) as f64 / UNIT / self.scale,
-                            bounds.y() as f64 / UNIT / self.scale,
+                            y,
                             (pair[1] - pair[0]).abs() as f64 / UNIT / self.scale,
-                            bounds.height() as f64 / UNIT / self.scale,
+                            height,
                         ]);
                     }
                 }
             }
+            index += 1;
             if !iter.next_line() {
                 break;
             }
@@ -525,15 +536,8 @@ impl LayoutContext {
                 reason: "FreeType Pango font map unavailable",
             },
         )?;
-        let context = map.create_context();
-        let mut options = FontOptions::new().map_err(|source| super::Error::Cairo { source })?;
-        options.set_antialias(Antialias::Gray);
-        options.set_hint_style(HintStyle::Medium);
-        options.set_hint_metrics(HintMetrics::On);
-        pangocairo::functions::context_set_font_options(&context, Some(&options));
-        pangocairo::functions::context_set_resolution(&context, 96.);
         Ok(Self {
-            context,
+            context: super::system::layout_context(&map)?,
             fonts: Rc::new(RefCell::new(super::fonts::Fonts::new())),
         })
     }
@@ -629,11 +633,6 @@ impl LayoutContext {
                 (options.letter_spacing * request.scale * UNIT).round() as i32,
             ));
         }
-        if let Some(height) = options.line_height {
-            attrs.insert(pango::AttrInt::new_line_height_absolute(
-                (height * request.scale * UNIT).round() as i32,
-            ));
-        }
         for span in spans {
             if request.text.get(span.range.clone()).is_none()
                 || span.range.end > u32::MAX as usize
@@ -679,6 +678,18 @@ impl LayoutContext {
                 resolved.push(span);
             }
         }
+        let leading = Leading::new(
+            &self.context,
+            &description,
+            request.scale,
+            options.line_height,
+            &resolved,
+        );
+        if let (Leading::Native, Some(height)) = (leading, options.line_height) {
+            attrs.insert(pango::AttrInt::new_line_height_absolute(
+                (height * request.scale * UNIT).round() as i32,
+            ));
+        }
         for span in &resolved {
             let insert = |mut attr: pango::Attribute| {
                 attr.set_start_index(span.range.start as u32);
@@ -702,6 +713,9 @@ impl LayoutContext {
                 .into(),
             );
             insert(pango::AttrInt::new_foreground_alpha(u16::from(span.color[3]) * 257).into());
+            if matches!(leading, Leading::Fixed { .. }) {
+                continue;
+            }
             if let Some(height) = span.line_height.or(options.line_height) {
                 insert(
                     pango::AttrInt::new_line_height_absolute(
@@ -736,6 +750,7 @@ impl LayoutContext {
         let mut clipped_size = [0_f64; 2];
         let mut iter = layout.iter();
         let mut glyphs = Vec::new();
+        let mut line_index = 0;
         loop {
             if let Some(clip) = &mut clip {
                 let line = iter.line_readonly().unwrap();
@@ -744,17 +759,23 @@ impl LayoutContext {
                 }
                 let (_, bounds) = iter.line_extents();
                 clipped_size[0] = clipped_size[0].max(bounds.width() as f64 / UNIT / request.scale);
-                clipped_size[1] = (bounds.y() + bounds.height()) as f64 / UNIT / request.scale;
+                let [y, height] = leading.bounds(line_index, &bounds, request.scale);
+                clipped_size[1] = y + height;
                 clip.caret = [
                     line.index_to_x(clip.end as i32, false) as f64 / UNIT / request.scale,
-                    bounds.y() as f64 / UNIT / request.scale,
+                    y,
                     1. / request.scale,
-                    bounds.height() as f64 / UNIT / request.scale,
+                    height,
                 ];
             }
             if let Some(run) = iter.run_readonly() {
                 let (_, logical) = iter.run_extents();
-                let baseline = iter.baseline() as f64 / UNIT;
+                let baseline = match leading {
+                    Leading::Native => iter.baseline() as f64 / UNIT,
+                    Leading::Fixed { height, baseline } => {
+                        (baseline + line_index as f64 * height) * request.scale
+                    }
+                };
                 let font = run.item().analysis().font();
                 let mut x = logical.x() as f64 / UNIT;
                 let string = run.glyph_string();
@@ -781,6 +802,9 @@ impl LayoutContext {
                     });
                     x += g.width() as f64 / UNIT;
                 }
+            } else {
+                // Pango emits an empty run at the end of every visual line.
+                line_index += 1;
             }
             if !iter.next_run() {
                 break;
@@ -792,7 +816,10 @@ impl LayoutContext {
         } else {
             [
                 width as f64 / UNIT / request.scale,
-                height as f64 / UNIT / request.scale,
+                match leading {
+                    Leading::Native => height as f64 / UNIT / request.scale,
+                    Leading::Fixed { height, .. } => height * line_index as f64,
+                },
             ]
         };
         let ink_bounds = glyphs
@@ -817,13 +844,17 @@ impl LayoutContext {
         Ok(GlyphLayout {
             raster_id: NEXT_RASTER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             clip,
+            leading,
             _fonts: self.fonts.clone(),
             native: layout.clone(),
             source: request.text.into(),
             glyphs,
             ink_bounds,
             logical_size,
-            baseline: layout.baseline() as f64 / UNIT / request.scale,
+            baseline: match leading {
+                Leading::Native => layout.baseline() as f64 / UNIT / request.scale,
+                Leading::Fixed { baseline, .. } => baseline,
+            },
             missing_glyphs: layout.unknown_glyphs_count() as u32,
             scale: request.scale,
         })
@@ -836,12 +867,16 @@ impl GlyphLayout {
         let mut lines = Vec::new();
         loop {
             let (_, r) = iter.line_extents();
+            let [y, height] = self.leading.bounds(lines.len(), &r, self.scale);
             lines.push([
                 r.x() as f64 / UNIT / self.scale,
-                r.y() as f64 / UNIT / self.scale,
+                y,
                 r.width() as f64 / UNIT / self.scale,
-                r.height() as f64 / UNIT / self.scale,
-                iter.baseline() as f64 / UNIT / self.scale,
+                height,
+                match self.leading {
+                    Leading::Native => iter.baseline() as f64 / UNIT / self.scale,
+                    Leading::Fixed { baseline, .. } => baseline + y,
+                },
             ]);
             if self
                 .clip
@@ -889,7 +924,8 @@ pub struct LayoutOptions {
     pub max_lines: usize,
     /// Extra logical pixels between characters.
     pub letter_spacing: f64,
-    /// Absolute logical line-box height. None uses native font metrics.
+    /// Absolute logical line-box height. Uniform heights keep a common primary-font
+    /// baseline across fallback runs. Mixed heights and None use native metrics.
     pub line_height: Option<f64>,
 }
 
@@ -982,6 +1018,28 @@ mod font_tests {
     use super::*;
     const FONT: &[u8] =
         include_bytes!("../../../../backend/examples/web-preview/public/DejaVuSans.ttf");
+
+    #[test]
+    fn small_text_keeps_fractional_advances_across_display_scales() {
+        let mut context = LayoutContext::new().unwrap();
+        let mut request = crate::text::TextRequest::new("01234567890123456789");
+        request.family = "Plico fractional advance test";
+        request.size = 13.;
+        context.register_font(FONT, Some(request.family)).unwrap();
+        let width = context.layout(&request).unwrap().logical_size[0];
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            request.scale = scale;
+            let layout = context.layout(&request).unwrap();
+            assert!((layout.logical_size[0] - width).abs() < 0.05, "{scale}x");
+            assert!(layout.glyphs().iter().any(|glyph| glyph.x.fract() != 0.));
+            for (byte, glyph) in layout.glyphs().iter().enumerate() {
+                let [x, y, _, h] = layout.caret_rect(byte).unwrap();
+                assert!((x * scale - glyph.x).abs() < 0.01);
+                assert_eq!(layout.hit_test(x, y + h / 2.), Some(byte));
+            }
+        }
+    }
+
     #[test]
     #[ignore = "requires system fonts"]
     fn private_memory_font_alias_isolated_and_survives_context_drop() {

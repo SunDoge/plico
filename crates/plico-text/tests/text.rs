@@ -8,6 +8,11 @@ fn cached_layout_metrics_and_pixels_have_one_source_of_truth() {
     assert!(!system.font_families().is_empty());
     let mut request = TextRequest::new("Sphinx ffi 0123456789");
     let a = system.rasterize(&request).unwrap();
+    let shaper = plico_text::text::atlas::LayoutContext::new().unwrap();
+    assert_eq!(
+        shaper.layout(&request).unwrap().logical_size,
+        a.logical_size
+    );
     assert!(Arc::ptr_eq(&a, &system.rasterize(&request).unwrap()));
     assert_eq!(
         a.rgba.len(),
@@ -18,6 +23,10 @@ fn cached_layout_metrics_and_pixels_have_one_source_of_truth() {
     assert_eq!(a.missing_glyphs, 0);
     request.scale = 2.;
     let b = system.rasterize(&request).unwrap();
+    assert_eq!(
+        shaper.layout(&request).unwrap().logical_size,
+        b.logical_size
+    );
     assert!(!Arc::ptr_eq(&a, &b));
     assert!(b.pixels[1] > a.pixels[1]);
     assert!((b.logical_size[1] - a.logical_size[1]).abs() <= 2.);
