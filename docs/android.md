@@ -77,7 +77,7 @@ gallery's animated fluid-dots shader.
 
 ## Regression checks
 
-Run `bun run test:android` from the repository root with both Rust targets, a JDK and the Android 35 platform installed. Set `ANDROID_HOME` to the SDK directory. The suite tests
+Run `mise run test:android` from the repository root with both Rust targets, a JDK and the Android 35 platform installed. Set `ANDROID_HOME` to the SDK directory. The suite tests
 the shared platform contracts, type-checks the app for both ABIs and checks
 the resolved dependency graphs. It also compiles the Java Activity and runs the SDK-specific permission mapping on the JVM. Set `ANDROID_SERIAL` to an unlocked x86_64 test emulator to exercise runtime permission dialogs and Activity teardown. Both the Android app and the standalone `plico-wgpu/surface` renderer build without Winit.
 

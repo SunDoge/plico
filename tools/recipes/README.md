@@ -18,8 +18,7 @@ engine is needed. [Protocol, examples, reports and limits](../../docs/recipes.md
 Run the authoring tests from the Plico repository root.
 
 ```sh
-mise install bun
-bun install --frozen-lockfile
-bun run --cwd tools/recipes check
-bun run test:recipes
+mise run setup:web-tests
+mise run check:recipes
+mise run test:recipes
 ```

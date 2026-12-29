@@ -83,7 +83,7 @@ cargo test --locked -p plico --test materials
 cargo test --locked -p plico-runtime --test component_kit
 cargo test --locked -p plico-runtime --test text_fields focus_chrome
 cargo test --locked -p plico-desktop --no-default-features --features wgpu --test materials -- --ignored
-GALLERY_MODULE=gallery-pages bun run test:gallery
+GALLERY_MODULE=gallery-pages mise run test:gallery
 cargo test --locked -p gallery --test sidebar
 cargo run --locked -p gallery -- --scenario apps/gallery/scenarios/component-kit.json --capture reports/component-kit.png
 cargo run --locked -p gallery -- --scenario apps/gallery/scenarios/component-kit-corners.json --capture reports/corners.png

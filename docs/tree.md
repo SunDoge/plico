@@ -150,8 +150,10 @@ sensitive data. Use `ui.keyed` for multiple instances at one call site.
   Save each executable in its own directory. Run
   `python3 scripts/compare-core-probes.py BEFORE_DIR AFTER_DIR --each`
   for alternating runs on one CPU. Compare median and P95 times for mount,
-  resize, forward and reverse scrolling. The report measures CPU work through
-  Scene construction. GPU submission and display latency are outside the probe.
+  resize, forward and reverse scrolling. The grid alternates between seven and
+  eight columns and scrolls four rows per event. The report measures CPU work
+  through Scene construction. GPU submission and display latency are outside
+  the probe.
 
 ## Component props and state
 

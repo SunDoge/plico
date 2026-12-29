@@ -148,5 +148,5 @@ fn workspace(ui: &mut Ui<'_>) {
 [Grid 用例](../crates/plico-tree/tests/layout/grid.rs) 验证。
 
 ```sh
-bun run test:rust -p plico-tree --test layout
+mise run test:rust -- -p plico-tree --test layout
 ```

@@ -48,7 +48,7 @@ fn actions(ui: &mut Ui<'_>, saved: bool) {
 ## Verify Layered rendering
 
 ```sh
-bun run test:rust -- -p plico-kubai
+mise run test:rust -- -p plico-kubai
 cargo run --locked --release -p plico-kubai --example bench_layered
 cargo test --locked --release -p plico-kubai --test icons compare_layered_catalog -- --ignored --nocapture
 ```

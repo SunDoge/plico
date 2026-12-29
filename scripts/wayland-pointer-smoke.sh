@@ -4,7 +4,7 @@ source scripts/wayland-test-session.sh 1
 mkdir -p reports
 out=$(mktemp -d reports/wayland-pointer.XXXXXXXX)
 echo "$out"
-WAYLAND_DEBUG=client timeout 120 bun run test:rust -p plico-window-wayland --test input -- pointer_lock_and_confine --exact --ignored --nocapture >"$out/client.log" 2>&1 &
+WAYLAND_DEBUG=client timeout 120 mise run test:rust -- -p plico-window-wayland --test input -- pointer_lock_and_confine --exact --ignored --nocapture >"$out/client.log" 2>&1 &
 app=$!
 win=title:LockProbe
 fakeland ctl wait window "$win" --timeout 90s

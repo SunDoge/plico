@@ -7,8 +7,8 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { chromium, firefox, webkit } = require("playwright");
 
-async function main() {
-  const pkg = path.resolve(process.argv[2]);
+async function smoke(directory, selection = "chromium") {
+  const pkg = path.resolve(directory);
   const serve = async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost");
@@ -51,7 +51,6 @@ async function main() {
   await Promise.all([server, origin].map(s => new Promise(resolve => s.listen(0, "127.0.0.1", resolve))));
   let browser, sink;
   try {
-    const selection = process.argv[3] || "chromium";
     const engines = { chromium, firefox, webkit };
     const engine = engines[selection] || chromium;
     if (selection === "webkit" && process.platform === "linux") sink = require("./webkit-audio.cjs").openAudioSink();
@@ -254,4 +253,7 @@ async function main() {
     }
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = smoke;
+if (require.main === module) {
+  smoke(process.argv[2], process.argv[3]).catch(error => { console.error(error); process.exitCode = 1; });
+}

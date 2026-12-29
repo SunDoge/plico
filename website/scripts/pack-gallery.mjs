@@ -7,14 +7,6 @@ const root = new URL('../', import.meta.url);
 const repo = fileURLToPath(new URL('../', root));
 const gallery = resolve(repo, process.env.CARGO_TARGET_DIR || 'target', 'plico-web-host');
 
-async function run(cmd, cwd) {
-  const child = Bun.spawn(cmd, { cwd, stdout: 'inherit', stderr: 'inherit' });
-  const status = await child.exited;
-  if (status !== 0) process.exit(status);
-}
-
-await run(['bash', 'crates/plico-web-host/web/build.sh'], repo);
-
 const bundles = ['pkg', 'previews', 'pkg-gl', 'previews-gl'];
 const bindings = 'plico_web_host.js';
 const wasmName = 'plico_web_host_bg.wasm';
@@ -27,8 +19,6 @@ for (const file of galleryFiles) {
   if (!asset.isFile() || asset.size === 0) throw new Error(`Invalid Gallery asset: ${file}`);
   if (asset.size > 25 * 1024 * 1024) throw new Error(`Gallery asset exceeds the Workers limit: ${file}`);
 }
-
-await run(['bun', 'run', 'vite', 'build'], fileURLToPath(root));
 
 const output = new URL('dist/gallery/', root);
 await cp(gallery, output, {

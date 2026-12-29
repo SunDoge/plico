@@ -6,7 +6,7 @@ libxkbcommon development files installed.
 
 ```sh
 cargo run --locked --release -p plico-window-wayland --example wayland-counter
-bun run test:rust -p plico-window-wayland --lib
+mise run test:rust -- -p plico-window-wayland --lib
 bash scripts/wayland-counter-smoke.sh 1.75
 bash scripts/wayland-windows-smoke.sh
 bash scripts/wayland-sway-smoke.sh

@@ -1,11 +1,11 @@
-// Run via bun run test:browser-gallery, or pass a running Gallery URL.
+// Run via mise run test:browser-gallery, or pass a running Gallery URL.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
-(async () => {
+async function smoke(address, chrome) {
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.argv[3] || process.env.CHROMIUM_PATH,
+    executablePath: chrome || process.env.CHROMIUM_PATH,
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   try {
@@ -21,7 +21,7 @@ const { chromium } = require("playwright");
         return node;
       };
     });
-    const url = new URL(process.argv[2] || process.env.PLICO_WEB_URL || "http://127.0.0.1:8080");
+    const url = new URL(address || process.env.PLICO_WEB_URL || "http://127.0.0.1:8080");
     url.searchParams.set("renderer", "webgl");
     const find = label => page.evaluate(label => window.plico.semantics().find(n => n.label === label), label);
     async function click(label) {
@@ -118,4 +118,9 @@ const { chromium } = require("playwright");
     assert.deepEqual(errors, []);
     console.log("Gallery system video: presented RGB pixels, seek, play, unmount, remount and reduced motion verified.");
   } finally { await browser.close(); }
-})().catch(e => {console.error(e);process.exitCode=1;});
+}
+
+module.exports = smoke;
+if (require.main === module) {
+  smoke(process.argv[2], process.argv[3]).catch(error => { console.error(error); process.exitCode = 1; });
+}

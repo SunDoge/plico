@@ -219,13 +219,13 @@ const pages = [
       },
       {
         title: 'Run Gallery interactions',
-        text: 'From the workspace root, install the pinned Bun dependencies. The Gallery host runs Tyle tests against Rust views. Use GALLERY_MODULE to run one file, or omit it to run the complete interaction suite.',
-        language: 'bash', code: 'mise install bun\nbun install --frozen-lockfile\nGALLERY_MODULE=previews bun run test:gallery',
+        text: 'From the workspace root, run the Tyle Gallery host against Rust views. Use GALLERY_MODULE to run one file, or omit it to run the complete interaction suite.',
+        language: 'bash', code: 'GALLERY_MODULE=previews mise run test:gallery',
       },
       {
         title: 'Check browser rendering',
         text: 'Install Chromium through Playwright, then run the browser test with the WASM toolchain installed. It exercises the WebGL2 canvas, media controls and input routing.',
-        language: 'bash', code: 'bunx playwright install chromium\nbun run test:browser-gallery',
+        language: 'bash', code: 'mise run setup:web-tests\nmise run playwright install chromium\nmise run test:browser-gallery',
         link: ['/docs/web/', 'Build the Web Gallery'],
       },
       {

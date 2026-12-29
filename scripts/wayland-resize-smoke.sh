@@ -13,7 +13,7 @@ export WAYLAND_DISPLAY=plico-nested XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=way
 wayland_test_bus private-home <<'SESSION'
 source scripts/wayland-test-kwin.sh
 env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME \
-    HOME="$BUILD_HOME" WAYLAND_DEBUG=client timeout 90 bun run test:rust -p plico-window-wayland \
+    HOME="$BUILD_HOME" WAYLAND_DEBUG=client timeout 90 mise run test:rust -- -p plico-window-wayland \
     --test input -- resize_outside_content --exact --ignored --nocapture >"$OUT/app.log" 2>&1 &
 app=$!
 for _ in {1..1500}; do

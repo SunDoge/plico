@@ -156,7 +156,7 @@ Gallery 的 [Tyle 测试](../apps/gallery-tyle-tests/tests/motion-continuity.tyl
 退出中的浮层须用 GPU 像素采样验证。减弱动态效果使用同一组件入口单独运行。
 
 ```sh
-bun run test:gallery
-bun run test:gallery:gpu
+mise run test:gallery
+mise run test:gallery:gpu
 cargo test --locked --profile ci -p framebank --lib stillroom::tests
 ```

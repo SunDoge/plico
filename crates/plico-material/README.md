@@ -5,7 +5,7 @@ Opt-in Material 3 components for Plico Tree. This crate depends on Plico and
 
 ```sh
 cargo run --locked -p plico-material --example material_gallery
-bun run test:rust -p plico-material
+mise run test:rust -- -p plico-material
 ```
 
 The example lets you change the seed and appearance. Set
@@ -100,7 +100,7 @@ The host supplies palette roles and registers two native progress primitives
 for drawing and accessibility. The buttons use the standard Plico builder.
 Tyle is a development dependency only.
 
-Run `bun run test:rust -p plico-material --test tyle -- --include-ignored`
+Run `mise run test:rust -- -p plico-material --test tyle -- --include-ignored`
 with a wgpu adapter to compare both themes against the Rust implementation.
 The capture test writes the paired PNGs under `reports/m3/` and checks
 every pixel of the initial frame. The regular tests check semantic bounds

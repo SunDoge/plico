@@ -37,7 +37,7 @@ a second application event loop in the same process.
 ## Verification
 
 ```sh
-bun tests/bun/process.ts -p plico-window-appkit -p plico-window --lib
+mise run test:rust -- -p plico-window-appkit -p plico-window --lib
 cargo check --locked --profile ci -p plico-window-appkit --all-targets \
   --target aarch64-apple-darwin --target x86_64-apple-darwin
 ```

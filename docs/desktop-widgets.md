@@ -34,7 +34,7 @@ fn page(ui: &mut Ui<'_>, messages: &mut ToastHost) {
 cargo run -p gallery -- --scenario apps/gallery/scenarios/toast-motion.json --capture reports/toast-motion.png
 ```
 
-`bun run test:rust -p plico-tree --test overlays toast_viewport` 用虚拟时钟检查落位、悬停、关闭、再次显示和减弱动态效果。
+`mise run test:rust -- -p plico-tree --test overlays toast_viewport` 用虚拟时钟检查落位、悬停、关闭、再次显示和减弱动态效果。
 
 ## Shared application composition
 

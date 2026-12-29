@@ -1,13 +1,9 @@
 import { test } from "bun:test";
 import { join } from "node:path";
-import { buildBrowserWasm, chromePath } from "./browser-wasm";
-import { commandTimeout, runCommand } from "./process";
+import { bindings, chromePath } from "./browser-wasm";
 
 test("Gallery opens component previews and routes media and game input on the WebGL canvas", async () => {
-  const bindings = await buildBrowserWasm(
-    ["-p", "plico-web-host", "--features", "gallery,component-previews"],
-    "plico_web_host.wasm", "browser-gallery-previews",
-  );
+  const modules = bindings("browser-gallery-previews");
   const host = "crates/plico-web-host/web";
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -17,17 +13,14 @@ test("Gallery opens component previews and routes media and game input on the We
       // Serve the production host and its generated modules, including JS snippets.
       const modulePath = path.match(/^\/(?:pkg|previews)(?:-gl)?\/(.+)$/)?.[1];
       const file = modulePath
-        ? Bun.file(join(bindings, modulePath))
+        ? Bun.file(join(modules, modulePath))
         : Bun.file(join(host, path === "/" ? "index.html" : path));
       return await file.exists() ? new Response(file) : new Response(null, { status: 404 });
     },
   });
   try {
-    const chrome = chromePath();
-    await runCommand([
-      "node", "tests/bun/browser-gallery-smoke.cjs", server.url.href, ...(chrome ? [chrome] : []),
-    ], 120_000);
+    await require("./browser-gallery-smoke.cjs")(server.url.href, chromePath());
   } finally {
     server.stop(true);
   }
-}, commandTimeout + 245_000);
+}, 120_000);

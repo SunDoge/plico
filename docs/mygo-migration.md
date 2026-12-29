@@ -12,7 +12,7 @@
 | ui 及 chart、command、editor、golden、markdown/parser、mobile、netimage、richtext、shader、video | [已有组件和差异](mygo-ports.md)。逐族验证布局、输入、焦点、动效、渲染和无障碍；另外核对专项包与主包的集成。 |
 | transfer | 数据模型已有实现和回归，见下节。系统剪贴板与原生拖放尚未全面接入。 |
 | audio 及 aac、flac、mp3、mp4、vorbis | 独立的 `plico-audio` 提供解码、波形分析、有界流与立体声混音。见下方音频实测范围。 |
-| i18n、locales/ja、locales/zh-Hans、locales/zh-Hant | plico-i18n 已随库提供英语、日语、简体及繁体中文的 Plico 控件消息和裁剪后的 ICU 数据。日历预览可切换四种语言，Bun 验证月份导航与星期名。MyGO 编辑器等专用词条、消息格式、地区规则与工具链仍需逐项核对。 |
+| i18n、locales/ja、locales/zh-Hans、locales/zh-Hant | plico-i18n 已随库提供英语、日语、简体及繁体中文的 Plico 控件消息和裁剪后的 ICU 数据。日历预览可切换四种语言，Tyle Gallery 验证月份导航与星期名。MyGO 编辑器等专用词条、消息格式、地区规则与工具链仍需逐项核对。 |
 | ffi、JS bridge/runtime、绑定生成 | 待核对动态库、类型生成、IPC、权限及生命周期。 |
 | cmd/mygo、packages/cli、项目模板、打包与分发 | 待按产物和目标平台核对创建、开发、构建、签名、打包与发布。 |
 | plugins | 按 automation（含 CLI）、background、biometrics、camera、fetch、game（含 gamepad）、glass、imagepicker、loading、location、maps、permissionflow、preferences、purchases、push、render、sensors、sfsymbols、sqlite、terminal、updater（含 native）、videoplayer、watch、websocket 分开验证。已有同类控件的插件仍需核对宿主、权限、事件与清理。 |
@@ -211,7 +211,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Tyle 的 GPU 宿
   MyGO 的画布也保留已定位的位图字形。Plico 对整像素、最近邻采样的定位字形记录位图标识、相对坐标与裁剪，整像素移动时可复用隔离图块。固定 CPU 的 Release ABBA 每组采 120 帧，32 个图块各含 8 次字形绘制，交替移动一像素时 CPU 编码 p50 从强制重绘的 0.0646–0.0682 ms 降到 0.0265–0.0283 ms，热帧图集绘制数从 32 降到 0。Vulkan 回归以独立图层中使用普通纹理的字形为参照，逐像素核对首帧、整数与小数位移及字形替换。[定位字形图块基准与回归](../crates/plico-wgpu/src/renderer/layer_atlas/tests/positioned_glyphs.rs)
   借鉴 MyGO 在运行时复用字形列表缓冲，Plico 用同一块暂存空间构造候选图块的内容描述，单个图块的各段系统文字共用字形数组。热帧命中不为每个图块重新分配描述数组，失效时才把数组移交给新版本。固定 CPU 的 Release ABBA 每组采 120 帧，整像素滚动时，32 张系统文字卡片的 CPU 编码 p50 从 0.0193–0.0211 ms 降到 0.0175–0.0190 ms，32 个定位字形图块从 0.0233–0.0241 ms 降到 0.0222–0.0228 ms，64 个位图卡片的差异不到 0.001 ms。64 个图块全部重画时耗时区间重叠。以上计时只覆盖 CPU 编码。 56 个隔离图层的混合滚动场景像素摘要一致，两版离屏 GPU p50 均为 1.775 ms。
 - 参考 MyGO `e577a4d7` 的 `canvasFor` 与 `rasterizeIcon`，染色 SVG 共用临时 RGBA 工作缓冲，缓存每像素一字节的覆盖率。独立纹理回退也直接上传 R8。固定 CPU 交替运行四轮 Release 对照，64 个同时换角的图标准备耗时 p50 均约 0.34 ms，128 份 CPU 栅格数据从 320,512 降至 80,128 字节。统计只覆盖缓存数据，另有可复用的 RGBA 工作缓冲。96 个染色、旋转和灰度图标与原 RGBA 采样逐像素一致。[基准与 GPU 回归](../crates/plico-wgpu/tests/svg_visibility.rs)
-- SVG 的换色、旋转、图集满载回退、可见性和局部重绘像素检查已加入 CI 的 Mesa 软件 Vulkan 测试组。Windows x64 窗口宿主、Apple Silicon wgpu 窗口后端与 WASM 浏览器宿主通过交叉检查。[GPU 测试组](../tests/bun/gpu.test.ts)
+- SVG 的换色、旋转、图集满载回退、可见性和局部重绘像素检查已加入 CI 的 Mesa 软件 Vulkan 测试组。Windows x64 窗口宿主、Apple Silicon wgpu 窗口后端与 WASM 浏览器宿主通过交叉检查。[GPU 测试组](../tests/native/cases.py)
 - 同一视口剔除覆盖位图。轴对齐位图跳过绘制条目，仿射位图在栅格化遮罩前退出，两条路径均校验视口外的图片来源。192 个位图命令各半使用轴对齐和旋转变换，Release 冷缓存样本中，全部可见和仅 10 个位图可见时分别生成 384 和 20 个绘制条目，含遮罩设置与恢复。40 次准备耗时中位数分别为 37.003 µs 和 23.950 µs。回归把滚动时重新露出的像素与完整视口的对应像素逐行比对。[实测与回归](../crates/plico-wgpu/tests/bitmap_visibility.rs)
 - 同样的视口剔除覆盖普通实体路径、可复用的旋转路径和无虚线实体描边。可见路径继续按原有栅格网格绘制，裁剪时计算描边外扩与抗锯齿余量。96 个独立路径的 Release 冷缓存对照中，完整视口和仅显示 5 个路径的窄视口的 CPU 准备中位数分别是 761.106 µs 和 52.633 µs。GPU 回归逐像素检查滚动中的局部重绘和进入可见区的路径，并验证中心线在裁剪区外的描边仍可绘制。[实测与回归](../crates/plico-wgpu/tests/path_visibility.rs)
 - 渐变和虚线描边在视口外仍校验参数，但跳过遮罩生成和像素采样。可复用的旋转渐变按变换后的遮罩范围判定可见性。包含线性渐变、旋转扫掠渐变和虚线描边的 96 个路径中，完整视口和仅显示 5 个路径的窄视口准备中位数分别是 2.055 ms 和 143.261 µs。像素回归覆盖滚动出入视口，错误回归检查不可见路径的非法渐变和虚线参数。[实测与回归](../crates/plico-wgpu/tests/path_visibility.rs)
@@ -232,7 +232,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Tyle 的 GPU 宿
 - Linux 托盘订阅 D-Bus 的 StatusNotifier watcher 注册和退出事件，替代固定三秒轮询。借鉴 MyGO `79450a1d`，连续请求在下次宿主轮询前合并为一次唤醒。隔离 D-Bus 测试覆盖 watcher 晚上线、托盘宿主变化以及 watcher 交接。[监听器回归](../crates/plico-shell/src/desktop/tray_host/tests.rs)
 - 对照 MyGO `79450a1d` 的主线程投递，Plico 的原生文件监听和单实例启动转发只在队列从空变为非空时唤醒宿主。宿主一次取出整批事件，回调在释放队列锁后执行。四个生产线程并发投递 1,024 个事件，测试观察到一次回调，各生产者的事件顺序及全部事件保留。取空后下一批正常唤醒，直接在唤醒回调中读取队列也能完成。[队列与并发回归](../crates/plico-shell/src/wake_queue.rs)
 - 对照 MyGO 的 `acceptSecondInstances`，Plico 在 Unix 等待本地监听套接字的就绪事件。关闭独立的控制套接字也会中断尚未读完的启动消息。两轮各 500 ms 的 Linux `strace` 交替对照中，旧工作线程每轮尝试 20 次空 accept 并发生 19 次定时唤醒，新路径只有一次持续到关闭的阻塞等待。启动转发、关闭后重新取得实例名、在途读取取消和读取截止时间均有回归。[接收器](../crates/plico-shell/src/single_instance/receiver.rs) · [跟踪用例](../crates/plico-shell/src/single_instance.rs)
-- Windows 的单实例接收沿用同一个命名管道与长度前缀协议，改由 Interprocess 的异步命名管道等待连接，专用的单线程 I/O 运行时在等待读取时也能接收退出信号。空闲时没有固定周期的探测。Windows GNU 交叉编译通过，Wine 10 在独立接收器测试中验证了启动转发、关闭后重新获取管道名和中止在途读取。Windows 原生 CI 的现有测试任务也已纳入这些回归。[接收器](../crates/plico-shell/src/single_instance/receiver.rs) · [Windows 测试入口](../tests/bun/windows.test.ts)
+- Windows 的单实例接收沿用同一个命名管道与长度前缀协议，改由 Interprocess 的异步命名管道等待连接，专用的单线程 I/O 运行时在等待读取时也能接收退出信号。空闲时没有固定周期的探测。Windows GNU 交叉编译通过，Wine 10 在独立接收器测试中验证了启动转发、关闭后重新获取管道名和中止在途读取。Windows 原生 CI 的现有测试任务也已纳入这些回归。[接收器](../crates/plico-shell/src/single_instance/receiver.rs) · [Windows 测试入口](../mise.toml)
 - 对照 MyGO 的独立实例锁，文件系统套接字通过同目录的稳定锁文件协调创建和遗留 socket 的回收。启动时能连接旧版实例仍直接转发。锁持有者才能清理拒绝连接的 socket，退出时先比对创建时的设备号和 inode。Linux 通过真实文件系统套接字验证 12 个并发启动只选出一个主实例，11 个请求都成功转发。额外回归覆盖进程被终止后接管遗留 socket，以及退出时保留普通文件和已被替换的 socket。macOS ARM64 单实例模块通过交叉编译。[实例锁与回归](../crates/plico-shell/src/single_instance/filesystem.rs)
 - 参考 MyGO `79450a1d` 的 Metal 清理计时器，Plico 允许两秒 GPU 空闲清理复用此后 200 ms 内已安排的事件循环唤醒。合并覆盖同一事件循环内的多个窗口，UI、HUD 和弹出窗口的截止时间保持精确。单独的清理仍在原时间唤醒。确定性测试覆盖边界、提早的 UI 截止时间和不同的窗口遍历顺序。[Plico 调度](../crates/plico-shell/src/app/event_translate.rs) · [GPU 空闲回收](../crates/plico-wgpu/src/window.rs)
 - 富文本对照 MyGO `1cda950d`，在段落排版后保存行内附件的位置，绘制时只提交与视口相交的对象。无附件的段落跳过对象扫描。可访问性使用同一组位置，段落内滚动回归验证了视口两端的不同图片。[排版实现](../crates/plico-editor/src/richtext/editor/layout.rs) · [滚动回归](../crates/plico-editor/tests/richtext_view/layout.rs)
@@ -367,7 +367,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Tyle 的 GPU 宿
 
 `plico_game::Camera` 将世界坐标映射到视口，提供指针逆变换、可见世界范围及裁切绘制。`integer_fit` 按物理像素计算画布放大倍数，视口小于画布时保留一倍像素并裁切。在 2× 密度下，通过 wgpu 实际读回验证了移动视角的 96×96 像素色块没有半覆盖边缘，旋转视角保持视口裁切。[摄像机与像素回归](../crates/plico-game/tests/camera.rs)
 
-Gallery 的 `game-view` 展示固定频率模拟和逐显示帧插值。Linux GPU 测试检查两次模拟更新之间的飞船像素；Chromium 使用真实鼠标与键盘事件验证点击开火、持续移动和空格开火。`bun run test:browser-gallery` 复用同一份 WASM 构建运行游戏与视频控件回归。
+Gallery 的 `game-view` 展示固定频率模拟和逐显示帧插值。Linux GPU 测试检查两次模拟更新之间的飞船像素；Chromium 使用真实鼠标与键盘事件验证点击开火、持续移动和空格开火。`mise run test:browser-gallery` 复用同一份 WASM 构建运行游戏与视频控件回归。
 
 ## plugins/permissionflow
 
@@ -449,19 +449,19 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 
 ## ui/access_live
 
-桌面 AccessKit 宿主与 Tyle 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Bun API](testing.md#linux-screen-reader-announcements)
+桌面 AccessKit 宿主与 Tyle 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Tyle API](testing.md#linux-screen-reader-announcements)
 
 延续 MyGO 复用播报状态的做法，Plico 也保留遍历可访问树用的 ID 索引和临时缓冲。取出 ID 时同时标记该节点已访问，重复子链接仍只会读取一次。642 节点页面含一个状态区，Release ABBA 固定逻辑 CPU，每轮处理 2,048 次状态变化，构造播报的 p50 从 26.62–27.05 µs 降到 7.14–7.17 µs。计时不含平台投递或窗口呈现。[遍历实现](../crates/plico-renderer/src/platform/accessibility/live.rs) · [基准与回归](../crates/plico-renderer/src/platform/accessibility/live/tests.rs)
 
 ### SF Symbols
 
-`plico-sf-symbols` 对照 MyGO `2b2ff53d` 的 `plugins/sfsymbols` 实现。应用通过 `names()` 查询本机目录，通过 `image()` 获取共享 RGBA 位图，或直接用 `symbol()` 声明带语义名称的控件。macOS 11 及以上由 AppKit 绘制，支持九档笔画粗细、填充变体和自然比例。其他平台及本机缺少指定符号时使用调用方提供的 SVG，也可保留空白图标位。Gallery 的 Icons → SF Symbols 同时展示三种配置。Linux 可通过 `bun run test:rust -- -p plico-sf-symbols` 验证回退与缓存，macOS 原生笔画、居中及透明度检查已接入 `bun run test:macos`。
+`plico-sf-symbols` 对照 MyGO `2b2ff53d` 的 `plugins/sfsymbols` 实现。应用通过 `names()` 查询本机目录，通过 `image()` 获取共享 RGBA 位图，或直接用 `symbol()` 声明带语义名称的控件。macOS 11 及以上由 AppKit 绘制，支持九档笔画粗细、填充变体和自然比例。其他平台及本机缺少指定符号时使用调用方提供的 SVG，也可保留空白图标位。Gallery 的 Icons → SF Symbols 同时展示三种配置。Linux 可通过 `mise run test:rust -- -p plico-sf-symbols` 验证回退与缓存，macOS 原生笔画、居中及透明度检查已接入 `mise run test:macos`。
 
 ### Gamepad
 
 `plico-gamepad` 对照 MyGO `2b2ff53d` 的 `plugins/game/gamepad`，提供 17 个标准按钮和 4 个摇杆轴。每帧调用 `Gamepads::poll()` 更新连接与快照，保留上一帧的 `State` 可用 `just_pressed` 和 `just_released` 获取边沿。原始轴保留摇杆中心附近的细微运动，`left_stick()` 和 `right_stick()` 应用 0.15 径向死区。断连的 `Pad` 句柄会回到中性状态，再次连接会产生新句柄。
 
-桌面后端使用 gilrs 的 evdev、XInput 和 macOS IOKit。Linux 构建需要 libudev 开发文件，读取控制器需要当前会话的输入设备访问权限。浏览器使用 W3C Gamepad API，按浏览器暴露的槽位与硬件名称管理身份。安全上下文、用户交互和浏览器权限会影响可见设备。运行 `bun run test:browser-gamepad` 可在 Chromium 验证可控设备快照和断连；Linux 主机具备可写的 `/dev/uinput` 时，用 `bun run test:rust -- -p plico-gamepad --test uinput -- --ignored` 验证真实内核热插拔。
+桌面后端使用 gilrs 的 evdev、XInput 和 macOS IOKit。Linux 构建需要 libudev 开发文件，读取控制器需要当前会话的输入设备访问权限。浏览器使用 W3C Gamepad API，按浏览器暴露的槽位与硬件名称管理身份。安全上下文、用户交互和浏览器权限会影响可见设备。运行 `mise run test:browser-gamepad` 可在 Chromium 验证可控设备快照和断连；Linux 主机具备可写的 `/dev/uinput` 时，用 `mise run test:rust -- -p plico-gamepad --test uinput -- --ignored` 验证真实内核热插拔。
 
 ## Nex 终端输出与 Linux 字形准备
 

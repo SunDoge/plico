@@ -3,7 +3,7 @@ set -euo pipefail
 source scripts/wayland-test-session.sh 1.25
 unset DISPLAY
 peer() {
-    timeout 120 bun run test:rust -p plico-shell --test wayland_clipboard -- --ignored --exact "$1" --nocapture
+    timeout 120 mise run test:rust -- -p plico-shell --test wayland_clipboard -- --ignored --exact "$1" --nocapture
 }
 check_key() {
     fakeland ctl key "$1"

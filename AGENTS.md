@@ -21,7 +21,7 @@
 - CLI 参数解析统一使用 usage-rs，不引入 Clap 或自行维护完整参数解析器。错误处理使用 Snafu。
 
 - 布局通过 `.show(ui, |ui| { ... })` 挂载。使用 `#[component]` 生成调用点身份，使用 `plico fmt` 格式化嵌套布局。
-- 从仓库根目录使用 Bun 运行测试。首次运行通过 `mise install bun` 安装仓库锁定的版本，再执行 `bun install --frozen-lockfile`，完整命令见 [测试文档](docs/testing.md)。新增控件交互、参数组合、虚拟时钟和截图用例优先放入 Tyle Gallery 套件。Rust 私有契约和原生平台断言继续由 Bun 调用 Rust 测试执行。
+- 在仓库根目录使用 mise 运行测试，命令见[测试文档](docs/testing.md)。控件交互、参数组合、虚拟时钟和截图用例优先放入 Tyle Gallery 套件，通过 `mise run test:gallery` 执行。Rust 私有契约和原生平台断言使用 `mise run test:rust -- -p <crate>` 或对应平台任务。仅浏览器和配方的 TypeScript 测试需要 Bun。
 - 开发中按改动 package 或文件运行 `plico fmt`；准备 commit／push 时，必须在最后一次源码修改之后运行与 CI 完全相同的 `cargo run --locked --profile ci -p plico-cli -- fmt --check`。这条检查之后若又修改 Rust／WGSL，检查结果立即作废，提交前必须重跑；不得把远程 CI 当作格式检查器。
 
 - 应用实现 `TreeView`，运行时使用 `TreeSource`。类型化宿主服务通过 `TreeServiceApp` 和 `TreeServiceView` 接入。

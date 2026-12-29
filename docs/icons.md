@@ -67,9 +67,17 @@ plico icons add lucide:save --source /path/to/lucide
 框架的目录元数据位于 crates/plico/assets/lucide/SOURCE.json；原始 SVG 只作本地
 缓存，不提交。应用生成的 Rust、选择清单和许可证才是构建输入。
 
-`scripts/icons.ts --fetch SHA` 是框架维护者的上游获取工具，会更新目录元数据和缓存；
-随后委托 Rust CLI 生成核心的四个控件图标。`--check` 委托 CLI 校验该集合。
-更换上游 pin 是显式迁移，旧选择清单不会被新 CLI 静默升级。旧 Python 入口只转发到该脚本。
+框架维护者从仓库根目录执行以下任务。生成和校验直接使用 Rust CLI。
+只有下载上游目录需要 Bun 和网络。更换上游 pin 需要显式迁移已有清单。
+
+```sh
+mise run icons:check
+mise run icons:generate
+mise run icons:fetch 02eb9161b57917ccaa262f1bf070507cddde3b08
+```
+
+`icons:fetch` 使用完整提交 SHA 下载目录、更新来源元数据和缓存，然后调用
+`icons:generate`。旧 Python 入口将原有参数转发给相同的 mise 任务。
 
 ## 验证边界
 

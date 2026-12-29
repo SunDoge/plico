@@ -135,7 +135,7 @@ if [[ ${WAYLAND_DIALOG_NO_FILE_PORTAL:-} == 1 ]]; then
     mkdir "$ns/picker"
     touch "$ns/picker/selected #1.txt"
 fi
-G_DEBUG=fatal-criticals WAYLAND_DEBUG=client timeout 90 bun run test:rust -p plico-shell "${features[@]}" --test wayland_dialog -- --ignored --nocapture "$test_name" >"$out/app.log" 2>&1 &
+G_DEBUG=fatal-criticals WAYLAND_DEBUG=client timeout 90 mise run test:rust -- -p plico-shell "${features[@]}" --test wayland_dialog -- --ignored --nocapture "$test_name" >"$out/app.log" 2>&1 &
 app=$!
 answer_dialog() {
     local count=$1 key=$2

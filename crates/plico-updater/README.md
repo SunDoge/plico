@@ -130,14 +130,14 @@ openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY" -in "$message" -out "$manifes
 ## 验证
 
 ```sh
-bun run test:rust -- -p plico-updater --all-features
-bun run test:rust -- -p plico-updater --no-default-features
+mise run test:rust -- -p plico-updater --all-features
+mise run test:rust -- -p plico-updater --no-default-features
 ```
 
 本地可设置 `OLD`、`NEW`（两版程序路径）、`PATCH`、`ARCHIVE` 和 `MEMBER`，可选 `APP_ID`、`RELEASE_TARGET`、`BASE_VERSION` 和 `NEW_VERSION`。测试压缩包差分时额外指定 `OLD_PACKAGE`。补丁必须小于完整包才能覆盖差分路径。测试使用临时签名，模拟主源断流，从备用源获取真实包，在临时目录分别走差分和完整更新，逐字节比较新旧文件，不启动输入程序。
 
 ```sh
-bun run test:rust -- -p plico-updater --test updater -- portable::portable_release_pair --ignored --nocapture
+mise run test:rust -- -p plico-updater --test updater -- portable::portable_release_pair --ignored --nocapture
 ```
 
 设计参考了 [MyGO 的应用更新](https://github.com/egoist/mygo/blob/492277accf7678376b04cc5a37d97cc55769c10f/docs/updates.md)和 [NSH 的更新流程](https://github.com/longbridge/nsh/blob/06b6d3befdf516060e279aa1264d5a782131d954/docs/dev/updater.md)。Plico 独立定义签名格式和应用接口，差分还原直接调用 `anvix-delta`。

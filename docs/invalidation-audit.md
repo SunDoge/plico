@@ -7,7 +7,7 @@ event loop or application-specific memo boundaries.
 
 ```sh
 cargo run --locked --profile ci -p plico-tree --example invalidation_audit
-bun run test:rust -p plico-tree --example invalidation_audit
+mise run test:rust -- -p plico-tree --example invalidation_audit
 ```
 
 The example now runs the repaired paths. The original findings below are
