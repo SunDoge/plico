@@ -20,7 +20,7 @@ impl Portal {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|e| Error::new(e.to_string()))?;
+            .map_err(Error::new)?;
         std::thread::Builder::new()
             .name("plico-hotkeys".into())
             .spawn(move || {
@@ -47,7 +47,7 @@ impl Portal {
                     while tasks.join_next().await.is_some() {}
                 })
             })
-            .map_err(|e| Error::new(e.to_string()))?;
+            .map_err(Error::new)?;
         Ok(Self { commands })
     }
     pub fn register(
@@ -87,7 +87,7 @@ fn preferred(hotkey: HotKey) -> Result<String, Error> {
         let name = code
             .strip_prefix("Key")
             .or_else(|| code.strip_prefix("Digit"))
-            .ok_or_else(|| Error::new(format!("no portal trigger mapping for {code}")))?;
+            .ok_or_else(|| Error::new(format_args!("no portal trigger mapping for {code}")))?;
         trigger.push_str(name);
     }
     Ok(trigger)

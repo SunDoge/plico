@@ -22,9 +22,9 @@ pub struct Error {
     message: String,
 }
 impl Error {
-    fn new(message: impl Into<String>) -> Self {
+    fn new(message: impl std::fmt::Display) -> Self {
         Self {
-            message: message.into(),
+            message: message.to_string(),
         }
     }
 }
@@ -202,9 +202,7 @@ impl<A> GlobalShortcuts<A> {
         action: A,
         #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] parent: Option<PortalParent>,
     ) -> Result<(), Error> {
-        let hotkey = accelerator
-            .parse::<HotKey>()
-            .map_err(|e| Error::new(e.to_string()))?;
+        let hotkey = accelerator.parse::<HotKey>().map_err(Error::new)?;
         self.validate(id, hotkey)?;
         self.generation += 1;
         let generation = self.generation;
@@ -249,7 +247,7 @@ impl<A> GlobalShortcuts<A> {
                 .values()
                 .any(|e| e.binding.hotkey.id() == hotkey.id())
         {
-            return Err(Error::new(format!(
+            return Err(Error::new(format_args!(
                 "duplicate action ID or accelerator: {id}"
             )));
         }

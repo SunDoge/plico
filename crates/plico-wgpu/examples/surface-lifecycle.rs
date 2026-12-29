@@ -603,7 +603,7 @@ fn run_native(
             )
             .map_err(error)?;
         driver
-            .surface_parent(key)
+            .surface_host(key)
             .ok_or_else(|| error("missing native surface"))?
     };
     #[cfg(target_os = "linux")]
