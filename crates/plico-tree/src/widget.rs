@@ -375,6 +375,10 @@ impl<'a> LayoutCx<'a> {
 
     /// Physical pixels per logical pixel on this frame's target.
     pub fn device_scale(&self) -> f64 {
+        self.tree
+            .pod(self.node_id)
+            .layout_uses_device_scale
+            .set(true);
         self.tree.device_scale
     }
 

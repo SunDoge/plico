@@ -88,6 +88,18 @@ enum ScrollRequest {
     Reveal { start: f32, end: f32 },
 }
 
+impl ScrollRequest {
+    fn resolve(self, offset: f32, viewport: f32) -> f32 {
+        match self {
+            Self::Offset(target) => target,
+            Self::Delta(delta) => offset + delta,
+            Self::Reveal { start, .. } if start < offset => start,
+            Self::Reveal { end, .. } if end > offset + viewport => end - viewport,
+            Self::Reveal { .. } => offset,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct ZoomedContent {
     aspect_ratio: f32,
@@ -563,16 +575,9 @@ impl Widget for ScrollWidget {
         let previous = self.primary.offset;
         let request = self.pending_scroll.take();
         self.primary.offset = match request {
-            Some(ScrollRequest::Offset(offset)) => offset,
-            Some(ScrollRequest::Delta(delta)) => self.primary.offset + delta,
-            Some(ScrollRequest::Reveal { start, .. }) if start < self.primary.offset => start,
-            Some(ScrollRequest::Reveal { end, .. })
-                if end > self.primary.offset + self.primary.viewport =>
-            {
-                end - self.primary.viewport
-            }
+            Some(request) => request.resolve(previous, viewport.height),
             None if at_end => self.max_scroll(),
-            _ => self.primary.offset,
+            None => previous,
         };
         self.primary.offset = self.primary.offset.clamp(0., self.max_scroll());
         let snap_viewport = self.snap_viewport();
@@ -908,6 +913,7 @@ impl Scroll {
     pub(super) fn show_virtual(
         mut self,
         ui: &mut Ui<'_>,
+        count: usize,
         row_height: f32,
         fill_fallback: Option<f32>,
         children: impl FnOnce(&mut Ui<'_>, usize, f32),
@@ -918,7 +924,18 @@ impl Scroll {
                 .current_widget_mut::<ScrollWidget>()
                 .expect("mounted scroll");
             scroll.variable = None;
-            let first_visible = scroll.first_visible_row(row_height);
+            // A fixed viewport can declare the destination immediately. Waiting for
+            // layout would mount the old window first, losing cells during reflow.
+            let first_visible = if let Length::Px(height) = scroll.style.height {
+                let offset = scroll.offset();
+                let target = scroll
+                    .pending_scroll
+                    .map_or(offset, |r| r.resolve(offset, height));
+                let limit = (count as f32 * row_height - height).max(0.);
+                (target.clamp(0., limit) / row_height).floor() as usize
+            } else {
+                scroll.first_visible_row(row_height)
+            };
             scroll.declared_window = Some(DeclaredWindow::Row {
                 height: row_height,
                 first: first_visible,
