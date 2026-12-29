@@ -44,6 +44,9 @@ fn actions(ui: &mut Ui<'_>, saved: bool) {
 - Line supports `.stroke_width(1.5)` and four styles. Layered supports
   `.variant(layered::Variant::Soft)`, `.semantic_badge()` and `.selected(bool)`
   for toggleable artwork. Set `.badge_color(color)` to override a badge.
+- Duotone, LineDuo and SolidTint composite their secondary ink over the
+  actual surface. Use `.color(Color::OnAccent)` on an accent button, even
+  when the foreground resolves to white. No background hint is required.
 
 ## Verify Layered rendering
 

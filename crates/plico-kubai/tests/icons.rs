@@ -114,6 +114,49 @@ fn duotone_can_be_driven_by_its_parent() {
 }
 
 #[test]
+fn white_ink_keeps_distinct_secondary_layers_on_colored_surfaces() {
+    use resvg::tiny_skia::{Pixmap, Transform};
+
+    fn check(document: SvgDocument, secondary: u8) {
+        let mut image = Pixmap::new(96, 96).unwrap();
+        let scale = image.width() as f32 / document.0.size().width();
+        document.render(Transform::from_scale(scale, scale), &mut image.as_mut());
+        // A flat region, not just a handful of antialiased edge pixels.
+        for alpha in [255, secondary] {
+            let pixels = image
+                .pixels()
+                .iter()
+                .filter(|p| {
+                    p.alpha() == alpha
+                        && p.red() == alpha
+                        && p.green() == alpha
+                        && p.blue() == alpha
+                })
+                .count();
+            assert!(pixels > 80, "only {pixels} pixels at alpha {alpha}");
+        }
+    }
+
+    const WHITE: Color = Color::Literal(0xffffff);
+    let grid = TreeTester::render_with((24., 24.), (), |_, ui| {
+        kubai(duotone::layout_grid()).color(WHITE).show(ui);
+    });
+    check(artwork(&grid), 102);
+    for (variant, alpha) in [
+        (line::Variant::LineDuo, 107),
+        (line::Variant::SolidTint, 51),
+    ] {
+        let folder = TreeTester::render_with((24., 24.), variant, |variant, ui| {
+            kubai(line::folder())
+                .variant(*variant)
+                .color(WHITE)
+                .show(ui);
+        });
+        check(artwork(&folder), alpha);
+    }
+}
+
+#[test]
 fn layered_shadow_is_outside_layout_and_semantic_badge_uses_its_own_tone() {
     let [r, g, b] = layered::folder_plus().tone().expect("colored plus badge");
     let mut t = TreeTester::render_with((31., 31.), None, |badge, ui| {
