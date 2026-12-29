@@ -12,6 +12,7 @@
 | [原生窗口尺寸与缩放边](window-controls.md) | 最小/最大尺寸、单轴约束、自定义边框命中与平台限制 |
 | [Viewport 与缩放](viewport.md) | 宿主尺寸输入、响应式布局、百分比宽度与新桌面 zoom 示例 |
 | [System-wide hotkeys](global-hotkeys.md) | 可选全局热键、平台注册、Wayland portal 与宿主生命周期 |
+| [桌面更新 SDK](../crates/plico-updater/README.md) | 签名清单、备用下载源、Anvix 差分、安装与首启回滚 |
 | [Window-local shortcuts](shortcuts.md) | 完整组合键、作用域 action 表、输入法优先级与热重载事件传递 |
 | [文字选择](text-selection.md) | 按词/段落拖选、Unicode 边界、复制与原生绘制验证 |
 | [TypeScript recipes](recipes.md) | 公共 fixture/flow、交互断言、服务事件、连续截图与失败证据 |
