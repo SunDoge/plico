@@ -6,7 +6,12 @@ export function desktopPackageTests() {
   cargoTest("renderer application", "-p", "plico-render", "--all-targets", "--all-features");
 }
 
-export const desktopFeatures = ["plico-shell/file-watch", "plico-shell/single-instance", "plico-shell/dialogs", "plico-shell/notifications"];
+export const desktopFeatures = [
+  "plico-shell/file-watch",
+  "plico-shell/single-instance",
+  "plico-shell/dialogs",
+  "plico-shell/desktop-integration",
+];
 
 // The focused suite and Desktop CI share both cases and the Cargo invocation.
 export const uiCases: Selection[] = [
@@ -46,6 +51,11 @@ export const desktopCases: Selection[] = [
     targets: [{ test: "presentation" }, { test: "popup_motion" }, { test: "inputs" }, { test: "discrete_controls" }, { test: "tree_keyboard" }, { test: "menu" }, { test: "scroll" }, { test: "source_transaction" }],
   },
   {
+    title: "text editing, password selection, and IME",
+    package: "plico-tree",
+    targets: [{ test: "text_editing" }],
+  },
+  {
     title: "desktop SVG lifetimes, toggles, and native surfaces",
     package: "plico-desktop",
     targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }, { test: "tree_capture" }, { test: "interactive_glass" }, { test: "persisted_state" }],
@@ -66,6 +76,12 @@ export const desktopCases: Selection[] = [
     package: "plico-shell",
     targets: ["lib"],
     args: ["watch::", "single_instance::", "system::tests", "app::clipboard", "app::tests::services", "app::native::menu", "accessibility::tests"],
+  },
+  {
+    title: "desktop tray, notification queue, and wake policy",
+    package: "plico-shell",
+    targets: ["lib"],
+    args: ["desktop::tests::"],
   },
   ...(process.platform === "linux" ? [
     {

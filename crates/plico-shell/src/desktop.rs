@@ -156,6 +156,7 @@ impl Shared {
         self.wake_pending.swap(false, Ordering::AcqRel);
     }
 }
+#[cfg_attr(test, derive(Debug))]
 enum Command {
     Menu(String),
     Open,
