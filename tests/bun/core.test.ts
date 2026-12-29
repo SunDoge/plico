@@ -21,6 +21,7 @@ const core = [
   "plico-permissionflow",
   "plico-sf-symbols",
   "plico-netimage",
+  "plico-updater",
   "plico-app-host",
 ];
 cargoTest(
@@ -31,4 +32,4 @@ cargoTest(
 );
 cargoTest("host-decoded video frames", "-p", "plico-video", "--features", "ui", "--lib", "--tests");
 cargoTest("Tyle UI declarations and identity", "-p", "plico-tyle", "--features", "watch,packages,bytecode");
-cargoTest("core API documentation", "-p", "plico", "--doc");
+cargoTest("core API documentation", "-p", "plico", "-p", "plico-updater", "--doc");

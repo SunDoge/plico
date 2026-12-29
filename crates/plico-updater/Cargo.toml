@@ -1,0 +1,31 @@
+[package]
+name = "plico-updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Signed, staged desktop updates with optional Anvix deltas"
+publish = false
+
+[features]
+default = ["https", "delta", "archives"]
+archives = ["dep:flate2", "dep:tar", "dep:zip"]
+https = ["dep:ureq", "dep:url"]
+delta = ["dep:anvix-delta"]
+
+[dependencies]
+anvix-delta = { git = "https://github.com/SunDoge/anvix.git", rev = "011a0f7c45bfc0167bf39ecc60f5bf12fe2b91b3", default-features = false, optional = true }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"], optional = true }
+hex = "0.4"
+ring = "0.17"
+semver = { version = "1", features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+snafu.workspace = true
+tar = { version = "0.4", default-features = false, optional = true }
+tempfile.workspace = true
+ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+url = { workspace = true, optional = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }

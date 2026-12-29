@@ -18,6 +18,7 @@ BUDGETS = {
 OPTIONAL = {
     "notify", "notify-rust", "libjpeg-turbo-rs", "webview2-com", "webkit2gtk",
     "objc2-web-kit", "objc2-user-notifications", "plico-video", "gstreamer",
+    "plico-updater", "anvix-delta",
     "plico-app-host", "plico-tyle", "tyle", "tyle-compiler", "winit",
 }
 HOST = {"plico-shell", "plico-desktop", "plico-wgpu", "wgpu"}
@@ -91,6 +92,11 @@ def main():
     check(
         "gallery/headless-tests", packages("gallery", LINUX, headless_tests=True),
         denied=HOST | {"pollster", "tracing-subscriber", "usage-rs"},
+    )
+    # Applying an Anvix delta requires neither the generator nor a GUI host.
+    check(
+        f"plico-updater/{LINUX}", packages("plico-updater", LINUX),
+        required={"anvix-delta"}, denied=HOST | {"plico", "plico-tree", "anvix", "zstd", "zstd-sys", "usage-rs"},
     )
     # The desktop example owns the window. Even NV12 playback needs no host.
     check(

@@ -14,6 +14,7 @@ if (process.platform === "win32") {
     "native single-instance forwarding and cancellation",
     "-p", "plico-shell", "--features", "single-instance", "--lib", "--", "single_instance::",
   );
+  cargoTest("portable update swap, rollback and recovery", "-p", "plico-updater", "--test", "updater");
   cargoTest("Win32 frame, pointer and Shell transfer contracts", "-p", "plico-window-win32", "--lib");
   cargoTest("Media Foundation encodes and decodes real MP4 streams", "-p", "plico-render", "--lib", "output::media_foundation::tests::");
   cargoTest("native read-only Windows camera and microphone consent", "-p", "plico-permissionflow", "--test", "system");

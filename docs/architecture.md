@@ -166,6 +166,11 @@ TreeView / TreeServiceApp → Ui + owned builders
 或开启 `plico-desktop` 的 `app-host` feature。`TreeServiceView` 在声明稳定后投递命令，
 可使用普通 Rust 值作为快照和消息。
 
+[桌面更新 SDK](../crates/plico-updater/README.md) 通过独立的 `plico-updater` crate 按需引入。
+Anvix 负责打包、生成和还原差分，SDK 负责校验签名、切换下载源、暂存、安装、重启和回滚。
+应用在宿主工作线程运行更新任务，自行控制提示、检查策略、安装前的业务处理和启动成功确认。
+默认桌面宿主不依赖更新 SDK，SDK 也不依赖窗口或渲染器。
+
 `TreeSource` 提供共用的 `FrameSource` 契约。`plico-renderer` 定义场景和文字接口，
 `plico-wgpu` 执行具体的 GPU 绘制。拆分式 WASM 走 `apps/web-demo` 的独立协议。
 v1 的 `Engine`、`UiContext` 与 `plico-runtime` 仍服务于旧宿主、投影实验和回归测试。
