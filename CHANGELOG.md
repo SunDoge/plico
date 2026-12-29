@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/SunDoge/plico/compare/v0.11.0...v0.12.0) - 2026-12-28
+
+### Fixed
+
+- *(shell)* require zbus 5.19.1 for the D-Bus security backport
+
+### Other
+
+- *(ui)* [**breaking**] retire legacy image and widget APIs and trim dependencies
+- Merge pull request #135 from SunDoge/fix/zbus-audit
+
 ## [0.11.0](https://github.com/SunDoge/plico/compare/v0.10.2...v0.11.0) - 2026-12-24
 
 ### Added
