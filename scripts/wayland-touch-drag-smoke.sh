@@ -32,7 +32,7 @@ RULES
 source scripts/wayland-test-kwin.sh
 peer() {
     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME \
-        HOME="$BUILD_HOME" WAYLAND_DEBUG=client timeout 100 bun run test:rust -p plico-window-wayland \
+        HOME="$BUILD_HOME" WAYLAND_DEBUG=client timeout 100 mise run test:rust -- -p plico-window-wayland \
         --test drag -- --ignored --exact "$1" --nocapture >"$OUT/$1.log" 2>&1 &
     app=$!
     for _ in {1..1500}; do

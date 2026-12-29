@@ -1,14 +1,10 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { buildBrowserWasm, chromePath } from "./browser-wasm";
-import { commandTimeout } from "./process";
+import { bindings, chromePath } from "./browser-wasm";
 
 test("browser controllers preserve analog values, connection order and disconnected handles", async () => {
-  const output = await buildBrowserWasm(
-    ["-p", "plico-gamepad", "--example", "gamepad_probe"],
-    "examples/gamepad_probe.wasm", "browser-gamepad-probe",
-  );
+  const output = bindings("browser-gamepad-probe");
   const browser = await chromium.launch({ executablePath: chromePath() ?? undefined });
   try {
     const page = await browser.newPage();
@@ -54,4 +50,4 @@ test("browser controllers preserve analog values, connection order and disconnec
     expect(result).toEqual({ native: true, count: 1, pressed: [1, 0.375, 0.0625, -0.75], oldest: "First",
       next: "Second", reconnectedCount: 2, stale: [false, 0, 0, 0, 0], remaining: 0 });
   } finally { await browser.close(); }
-}, commandTimeout + 180_000);
+}, 60_000);

@@ -20,9 +20,9 @@ peer() {
         return
     fi
     if [[ "$gtk_peer" == reject-move && "$1" == receiver ]]; then
-        WAYLAND_DEBUG=client timeout 120 bun run test:rust -p plico-window-wayland --test drag -- --ignored --exact "$1" --nocapture >"$log" 2>&1
+        WAYLAND_DEBUG=client timeout 120 mise run test:rust -- -p plico-window-wayland --test drag -- --ignored --exact "$1" --nocapture >"$log" 2>&1
     else
-        timeout 120 bun run test:rust -p plico-window-wayland --test drag -- --ignored --exact "$1" --nocapture
+        timeout 120 mise run test:rust -- -p plico-window-wayland --test drag -- --ignored --exact "$1" --nocapture
     fi
 }
 peer receiver &

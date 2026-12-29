@@ -12,6 +12,7 @@ on:
       - 'crates/plico/**'
       - 'crates/plico-tree/**'
       - 'crates/plico-ui/**'
+      - 'crates/plico-shadcn/**'
       - 'crates/plico-sakuga/**'
       - 'crates/plico-kubai/**'
       - 'crates/plico-material/**'

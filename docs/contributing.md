@@ -14,7 +14,7 @@ mise exec -- hk install --mise
 Tyle 提交。语言开发在独立的 Tyle 仓库进行。Plico 启用集成测试时无需本地源码目录。
 
 升级 Tyle 时，同步更新根 `Cargo.toml` 和独立实验 `experiments/tyle-release/Cargo.toml`
-中的 Git 提交，刷新 `Cargo.lock`，再运行 `bun run test:core` 和 `bun run test:gallery`。
+中的 Git 提交，刷新 `Cargo.lock`，再运行 `mise run test:core` 和 `mise run test:gallery`。
 
 ## Git hooks
 
@@ -108,7 +108,7 @@ Linux 桌面测试、Windows 编译检查和 Windows 原生测试。纯文档与
 GitHub 原生的 `paths-ignore` 跳过。手动触发会执行全部任务。
 
 - Linux 静态任务运行 Plico 格式检查、主线 Clippy 和 X11 剪贴板回归。Bevy 单独检查库。LVGL 和 ESP-IDF 不进入主线矩阵。
-- Linux 桌面任务通过 Bun 共用每套 feature 的原生测试构建，用 Mesa 软件 Vulkan 检查渲染结果，再用 Gallery 的 Tyle 宿主跑像素与交互断言。
+- Linux 桌面任务通过 `mise run test:native-ci` 共用每套 feature 的原生测试构建，用 Mesa 软件 Vulkan 检查渲染结果，再用 Gallery 的 Tyle 宿主跑像素与交互断言。
 - Windows 编译任务检查 MSVC 主线和 Bevy。Windows 原生任务运行单实例、剪贴板、媒体和 Gallery 等行为测试。
 - 浏览器任务检查 WASM Clippy 和宿主互操作，再用 Chromium、Firefox 和 WebKit 检查网页场景。Android 任务检查两个架构和宿主边界，并跑框架边界、核心 Rust、音频和 recipe 测试。
 

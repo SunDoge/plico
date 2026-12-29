@@ -1,11 +1,14 @@
 //! Vertically virtualized grid with keyboard navigation and type-to-select,
-//! following MyGO ui/gridview.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
+//! following MyGO ui/gridview.go at 492277acc (MIT, licenses/MyGo-MIT.txt).
+
+mod layout;
 
 use crate::widget::prelude::*;
 use plico::{KeyEvent, widgets::PrefixSearch};
 
 use super::collection_surface::{CollectionNavigation, CollectionSurface};
-use super::{EachSource, button_base, each, grid};
+use super::{EachSource, button_base};
+use layout::{GridLayout, GridViewport};
 
 enum Navigation {
     Step(isize),
@@ -16,21 +19,23 @@ enum Navigation {
 
 #[derive(Default)]
 struct GridNavState {
-    columns: usize,
+    layout: GridLayout,
+    last_selection: Option<usize>,
     pending: Vec<Navigation>,
     search: PrefixSearch,
 }
 
 impl CollectionNavigation for GridNavState {
     fn key_down(&mut self, event: &KeyEvent, now: Duration) -> bool {
-        if self.columns == 0 {
+        if self.layout.columns == 0 {
             return false;
         }
+        let right = if self.layout.rtl { -1 } else { 1 };
         let command = match event.key.as_str() {
-            "ArrowRight" => Navigation::Step(1),
-            "ArrowLeft" => Navigation::Step(-1),
-            "ArrowDown" => Navigation::Step(self.columns as isize),
-            "ArrowUp" => Navigation::Step(-(self.columns as isize)),
+            "ArrowRight" => Navigation::Step(right),
+            "ArrowLeft" => Navigation::Step(-right),
+            "ArrowDown" => Navigation::Step(self.layout.columns as isize),
+            "ArrowUp" => Navigation::Step(-(self.layout.columns as isize)),
             "Home" => Navigation::Home,
             "End" => Navigation::End,
             _ => match PrefixSearch::character(&event.key) {
@@ -49,11 +54,9 @@ impl GridNavState {
     fn navigate(
         &mut self,
         count: usize,
-        columns: usize,
         mut cursor: Option<usize>,
         label: impl Fn(usize) -> String,
     ) -> Option<usize> {
-        self.columns = if count == 0 { 0 } else { columns };
         if count == 0 {
             self.pending.clear();
             return None;
@@ -75,21 +78,23 @@ impl GridNavState {
     }
 }
 
-/// A selectable, type-searchable grid over the same sources as [each].
+/// A selectable, type-searchable grid over the same sources as [super::each].
 #[must_use = "call .show(ui, |ui, item| { ... }) to render"]
 pub struct VirtualGridView<'a, S, K, L> {
     items: S,
     key: K,
     label: L,
-    min_width: f32,
-    cell_height: f32,
-    width: Length,
-    height: f32,
+    viewport: GridViewport,
     aria_label: String,
     selected: Option<&'a mut Option<usize>>,
 }
 
-/// Labels support accessibility and prefix search. Compute them on demand,
+/// Supply a unique, stable key per item. A mounted item keeps its children,
+/// local state, and focus when a resize or reorder moves it across rows.
+/// Selection is an index into the current source. Changing it reveals the
+/// item once, leaving the user free to scroll away.
+///
+/// Labels support accessibility and prefix search. They are read on demand,
 /// including during keyboard navigation to offscreen items.
 pub fn virtual_grid_view<
     'a,
@@ -106,10 +111,12 @@ pub fn virtual_grid_view<
         items,
         key,
         label,
-        min_width: 96.,
-        cell_height: 48.,
-        width: FULL,
-        height: 240.,
+        viewport: GridViewport {
+            min_width: 96.,
+            cell_height: 48.,
+            width: FULL,
+            height: 240.,
+        },
         aria_label: "Grid".into(),
         selected: None,
     }
@@ -117,21 +124,21 @@ pub fn virtual_grid_view<
 
 impl<'a, S: EachSource, K, L> VirtualGridView<'a, S, K, L> {
     plico::builder_setters! {
-        width(width: impl Into<Length>) => width = width.into();
+        width(width: impl Into<Length>) => viewport.width = width.into();
         aria_label(label: impl Into<String>) => aria_label = label.into();
         select(selected: &'a mut Option<usize>) => selected = Some(selected);
     }
 
     pub fn height(mut self, height: f32) -> Self {
         assert!(height.is_finite() && height > 0.);
-        self.height = height;
+        self.viewport.height = height;
         self
     }
 
     pub fn cell_size(mut self, min_width: f32, height: f32) -> Self {
         assert!(min_width.is_finite() && min_width > 0. && height.is_finite() && height > 0.);
-        self.min_width = min_width;
-        self.cell_height = height;
+        self.viewport.min_width = min_width;
+        self.viewport.cell_height = height;
         self
     }
 
@@ -142,41 +149,38 @@ impl<'a, S: EachSource, K, L> VirtualGridView<'a, S, K, L> {
         L: Fn(S::Item) -> String,
         S::Item: Copy,
     {
-        const GAP: f32 = 8.;
-        let style = BoxStyle::default().size(self.width, self.height);
+        let style = BoxStyle::default().size(self.viewport.width, self.viewport.height);
         let (owner, nav) = ui.widget(CollectionSurface::<GridNavState>::new(
             SemanticRole::List,
             self.aria_label,
             style,
         ));
-        let width = ui.rect_of(owner).map_or(ui.viewport_width(), |r| r.width() as f32);
-        let columns = (((width + GAP) / (self.min_width + GAP)) as usize).max(1);
         let count = self.items.count();
         let cursor = self.selected.as_deref().copied().flatten().filter(|&i| i < count);
-        let next = nav.borrow_mut().navigate(count, columns, cursor, |i| (self.label)(self.items.item(i)));
-        let selected = self.selected.as_ref().and(next);
-        let mut update = selected;
-        ui.with_parent(owner, |ui| {
-            each(0..count.div_ceil(columns)).item_height(self.cell_height + GAP).overscan(2).height(self.height)
-                .reveal(selected.map(|i| i / columns)).show(ui, |ui, row| {
-                grid().size(FULL, self.cell_height).equal_columns(columns).gap(GAP).show(ui, |ui| {
-                    let start = row * columns;
-                    for i in start..start.saturating_add(columns).min(count) {
-                        let item = self.items.item(i);
-                        let active = selected == Some(i);
-                        let response = button_base((self.label)(item)).key((self.key)(item))
-                            .choice(SemanticRole::ListItem).selected(active).size(FULL, self.cell_height)
-                            .radius(8.).align(Align::Center).padding_x(8.)
-                            .background(if active { Color::Selection } else { Color::Panel })
-                            .hover_background(if active { Color::Selection } else { Color::ControlHover })
-                            .border(1., if active { Color::Accent } else { Color::Border })
-                            .show_children(ui, |ui| cell(ui, item));
-                        if response.clicked() {
-                            update = Some(i);
-                        }
-                    }
-                });
+        let update = ui.with_parent(owner, |ui| {
+            let mut state = nav.borrow_mut();
+            let moved = !state.pending.is_empty();
+            let next = state.navigate(count, cursor, |i| (self.label)(self.items.item(i)));
+            let selected = self.selected.as_ref().and(next);
+            let reveal = selected.filter(|_| moved || selected != state.last_selection);
+            state.last_selection = selected;
+            drop(state);
+
+            let mut update = selected;
+            self.viewport.show(ui, nav, count, reveal, &mut |ui, i| {
+                let item = self.items.item(i);
+                let active = selected == Some(i);
+                let response = button_base((self.label)(item)).key((self.key)(item)).choice(SemanticRole::ListItem)
+                    .selected(active).size(FULL, self.viewport.cell_height).radius(8.).align(Align::Center)
+                    .padding_x(8.).background(if active { Color::Selection } else { Color::Panel })
+                    .hover_background(if active { Color::Selection } else { Color::ControlHover })
+                    .border(1., if active { Color::Accent } else { Color::Border })
+                    .show_children(ui, |ui| cell(ui, item));
+                if response.clicked() {
+                    update = Some(i);
+                }
             });
+            update
         });
         if let Some(selection) = self.selected {
             ui.set_if_changed(selection, update);

@@ -90,6 +90,22 @@ fn paging_uses_clipped_viewport_and_skips_headers() -> bool {
 }
 
 #[test]
+fn grid_scroll_does_not_pin_selection() -> bool {
+    if !mount_preview("grid-view") { return false; }
+    resize(460, 320);
+    let first = control("listitem", "Project 1");
+    if !first.selected.unwrap_or(false) { return false; }
+    scroll_at(first.center_x, first.center_y, 0.0, 650.0);
+    settle();
+    if visible("listitem", "Project 1") { return false; }
+    focus("list", "Projects");
+    key("Home");
+    settle();
+    let back = control("listitem", "Project 1");
+    back.selected.unwrap_or(false) && close_to(back.top, first.top)
+}
+
+#[test]
 fn typeahead_timeout_and_cycles() -> bool {
     if !mount_preview("grid-view") { return false; }
     focus("list","Projects");

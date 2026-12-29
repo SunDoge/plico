@@ -16,11 +16,26 @@ pub(crate) struct Pose {
 }
 
 impl Pose {
-    fn tint(&self, mut paint: kubai_icons::Paint) -> kubai_icons::Paint {
-        if let Some([r, g, b]) = self.badge {
-            paint.badge = format!("#{r:02X}{g:02X}{b:02X}");
+    // Kubai mixes the secondary slots into white. Keep its ink percentages
+    // but let SVG composite against the actual surface, including on-accent
+    // buttons where both opaque slots would otherwise resolve to white.
+    fn paint(&self, light_percent: u16) -> kubai_icons::Paint {
+        let [r, g, b] = self.color;
+        let ink = format!("#{r:02X}{g:02X}{b:02X}");
+        let tone = |percent: u16| {
+            let alpha = (percent * 255 + 50) / 100;
+            format!("{ink}{alpha:02X}")
+        };
+        kubai_icons::Paint {
+            light: tone(light_percent),
+            fill: tone(20),
+            badge: match self.badge {
+                Some([r, g, b]) => format!("#{r:02X}{g:02X}{b:02X}"),
+                None => ink.clone(),
+            },
+            ink,
+            ids: String::new(),
         }
-        paint
     }
 }
 
@@ -53,7 +68,7 @@ impl Artwork for line::Icon {
         } else {
             player.hover(look, pose.hover, now);
         }
-        player.frame(look, now, &pose.tint(line::paint(pose.color)))
+        player.frame(look, now, &pose.paint(42))
     }
 }
 
@@ -67,7 +82,7 @@ impl Artwork for duotone::Icon {
         } else {
             player.hover(self, pose.hover, now);
         }
-        player.frame(self, now, &pose.tint(duotone::paint(pose.color)))
+        player.frame(self, now, &pose.paint(40))
     }
 }
 

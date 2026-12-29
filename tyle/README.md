@@ -4,7 +4,7 @@ The [settings example](examples/settings/main.tyl) is a Tyle view and reducer wi
 
 ```sh
 cargo run --locked -p plico-tyle --example radix --features desktop,packages,watch
-bun run test:rust -p plico-tyle --features watch,packages,bytecode
+mise run test:rust -- -p plico-tyle --features watch,packages,bytecode
 ```
 
 With `watch`, edit a page in `tyle/examples/settings` or a component under

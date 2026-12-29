@@ -32,9 +32,20 @@ impl ExtensionContext<'_> {
         }))
     }
     #[cfg(all(target_os = "linux", feature = "wgpu", feature = "global-hotkeys"))]
-    pub(crate) fn wayland_dialog_parent(&self) -> Option<plico_window::DialogParent> {
+    pub(crate) fn wayland_hotkey_context(
+        &self,
+    ) -> (Option<&str>, Option<plico_window::DialogParent>) {
         let d = &self.host;
-        d.apps
+        // The identity stays with the application even when a secondary
+        // window is the best parent for the portal's authorization dialog.
+        let primary = crate::initial_window_resource_key(0);
+        let app_id = d
+            .apps
+            .get(&primary)
+            .or_else(|| d.hidden.get(&primary))
+            .and_then(|app| app.window_options.app_id.as_deref());
+        let parent = d
+            .apps
             .values()
             .filter_map(|app| {
                 let parent = d.driver.dialog_parent(app.window_key)?;
@@ -47,7 +58,8 @@ impl ExtensionContext<'_> {
                 ))
             })
             .min_by_key(|(order, _)| *order)
-            .map(|(_, parent)| parent)
+            .map(|(_, parent)| parent);
+        (app_id, parent)
     }
 
     fn visible_app(&self, window_key: WindowResourceKey) -> Option<&App> {

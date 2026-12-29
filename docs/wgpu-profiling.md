@@ -3103,7 +3103,7 @@ bounds pass. The original opaque stack timing probe is available at commit
 `7d578f9c`. Run current pixel and planning checks with the following command.
 
 ```sh
-bun run test:rust -p plico-wgpu --lib --test renderer_gpu -- \
+mise run test:rust -- -p plico-wgpu --lib --test renderer_gpu -- \
   occlusion:: --include-ignored --skip profile_ --test-threads=1
 ```
 

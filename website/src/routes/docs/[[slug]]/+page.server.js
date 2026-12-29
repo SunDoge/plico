@@ -4,6 +4,7 @@ import { release, repository } from '../../../lib/release.js';
 import counter from '../../../../../examples/counter.rs?raw';
 import material from '../../../../../crates/plico-material/README.md?raw';
 import controls from '../../../../../crates/plico-ui/README.md?raw';
+import shadcn from '../../../../../crates/plico-shadcn/README.md?raw';
 import tree from '../../../../../docs/tree.md?raw';
 import layout from '../../../../../docs/layout-api.md?raw';
 import services from '../../../../../docs/host-services.md?raw';
@@ -99,17 +100,17 @@ const pages = [
   },
   {
     slug: 'design', title: 'Controls and themes',
-    intro: 'Use the Tree controls for foundations, plico-ui for desktop conventions and plico-material for a Material 3 palette.',
+    intro: 'Start with Tree controls and choose plico-ui for desktop conventions, plico-shadcn for Nova or plico-material for Material 3.',
     sections: [
       {
-        title: 'Nova controls',
-        text: 'Return plico_ui::nova::theme(dark) from TreeView::theme for a neutral light or dark palette. Nova uses 32 logical pixels for controls, 14 for body text and 16 for icons. Its field wrapper keeps the text input’s editing behavior.',
-        code: block(controls, 'rust', 'fn preferences'),
+        title: 'shadcn/ui · Nova',
+        text: 'Return plico_shadcn::theme(dark) from TreeView::theme for a neutral light or dark palette. Nova uses 32 logical pixels for controls, 14 for body text and 16 for icons. Its field wrapper keeps the text input’s editing behavior.',
+        code: block(shadcn, 'rust', 'fn preferences'),
         link: ['/components/nova/', 'Edit a Nova settings card'],
       },
       {
         title: 'Dialogs and motion',
-        text: 'Keep nova::dialog mounted while it closes. Changing the open flag lets the dialog reverse mid-animation and return focus to the trigger. The transition lasts 100 ms and respects reduced motion.',
+        text: 'Keep shadcn::dialog mounted while it closes. Changing the open flag lets the dialog reverse mid-animation and return focus to the trigger. The transition lasts 100 ms and respects reduced motion.',
         link: ['/components/nova--dialog/', 'Open a confirmation dialog'],
       },
       {
@@ -214,18 +215,18 @@ const pages = [
       {
         title: 'Test native behavior',
         text: 'TreeTester mounts a Rust view without a window. Use click_button for a named action or click_point for hit testing. Advance the clock to inspect intermediate frames. This suite reverses a Nova dialog during both entry and exit.',
-        language: 'bash', code: 'cargo test --locked --profile ci -p plico-ui --test nova_motion',
+        language: 'bash', code: 'cargo test --locked --profile ci -p plico-shadcn --test nova_motion',
         link: ['/components/nova--dialog/', 'Try the dialog'],
       },
       {
         title: 'Run Gallery interactions',
-        text: 'From the workspace root, install the pinned Bun dependencies. The Gallery host runs Tyle tests against Rust views. Use GALLERY_MODULE to run one file, or omit it to run the complete interaction suite.',
-        language: 'bash', code: 'mise install bun\nbun install --frozen-lockfile\nGALLERY_MODULE=previews bun run test:gallery',
+        text: 'From the workspace root, run the Tyle Gallery host against Rust views. Use GALLERY_MODULE to run one file, or omit it to run the complete interaction suite.',
+        language: 'bash', code: 'GALLERY_MODULE=previews mise run test:gallery',
       },
       {
         title: 'Check browser rendering',
         text: 'Install Chromium through Playwright, then run the browser test with the WASM toolchain installed. It exercises the WebGL2 canvas, media controls and input routing.',
-        language: 'bash', code: 'bunx playwright install chromium\nbun run test:browser-gallery',
+        language: 'bash', code: 'mise run setup:web-tests\nmise run playwright install chromium\nmise run test:browser-gallery',
         link: ['/docs/web/', 'Build the Web Gallery'],
       },
       {

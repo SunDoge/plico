@@ -472,7 +472,7 @@ Linux 原生字形图集固定宽度 2048，首次写入至少分配 128 行，�
 纹理坐标，保留已有字形。用以下测试检查扩容、嵌套图层和图集回收后的像素。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --lib --features window renderer::atlas_tests -- --ignored
+mise run test:rust -- -p plico-wgpu --lib --features window renderer::atlas_tests -- --ignored
 ```
 
 ### Linux Vulkan 的局部呈现
@@ -770,7 +770,7 @@ Intel ARL 核显、Sway XWayland 119.98 Hz、Release，system-monitor 资源页�
 的像素。需要支持 RGBA8 交换链读回的 Vulkan 设备，单独启动进程运行。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --lib --features window wayland_private_swapchains_retire_independently -- --ignored
+mise run test:rust -- -p plico-wgpu --lib --features window wayland_private_swapchains_retire_independently -- --ignored
 ```
 
 ### Wayland 增量呈现
@@ -807,7 +807,7 @@ GPU fence P95 为 1.95–1.99 ms。相对固定 16 点的仪表盘截图，
 并覆盖 8 点和 16 点切换边界。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --features window --test renderer_gpu -- continuous_shadows:: --include-ignored --test-threads=1
+mise run test:rust -- -p plico-wgpu --features window --test renderer_gpu -- continuous_shadows:: --include-ignored --test-threads=1
 ```
 
 ### 连续的全窗口背景
@@ -830,7 +830,7 @@ bun run test:rust -- -p plico-wgpu --features window --test renderer_gpu -- cont
 推断平均功耗明显下降。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --lib --features window damage_fallback_tests -- --ignored
+mise run test:rust -- -p plico-wgpu --lib --features window damage_fallback_tests -- --ignored
 ```
 
 ### 滚动中的细长圆角矩形
@@ -846,7 +846,7 @@ GPU 忙碌率为 15.52–15.63%，GPU fence P95 为 1.31–1.44 ms。前一版�
 像素不同，最大通道差 11/255。解析抗锯齿和原路径采样存在边缘差异。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --lib --features window continuous_boxes_match -- --ignored
+mise run test:rust -- -p plico-wgpu --lib --features window continuous_boxes_match -- --ignored
 ```
 
 ### 文字与纯色填充的混合批次
@@ -861,7 +861,7 @@ bun run test:rust -- -p plico-wgpu --lib --features window continuous_boxes_matc
 0.94–0.98 ms，未观察到 CPU 收益。两轮截图均与对照逐像素相同。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --lib --features window joined_plain_glyph_runs_preserve_pixels_and_order -- --ignored
+mise run test:rust -- -p plico-wgpu --lib --features window joined_plain_glyph_runs_preserve_pixels_and_order -- --ignored
 ```
 
 ### 持续旋转的 SVG
@@ -883,8 +883,8 @@ wgpu 对宽高均不超过 128 物理像素、内容位于画板内的连续旋�
 7.90% 和 7.94%。中间的原版对照为 1.16 ms/帧、8.47%，三轮均为 144 FPS。
 
 ```sh
-bun run test:rust -- -p plico-wgpu --features window --test renderer_gpu -- svg_visibility:: --include-ignored --test-threads=1
-bun run test:rust -- -p plico-tree --test picture_motion
+mise run test:rust -- -p plico-wgpu --features window --test renderer_gpu -- svg_visibility:: --include-ignored --test-threads=1
+mise run test:rust -- -p plico-tree --test picture_motion
 ```
 
 ### 局部动画时的静态绘制指令

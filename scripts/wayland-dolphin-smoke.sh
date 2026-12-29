@@ -8,7 +8,7 @@ dir="$XDG_RUNTIME_DIR/DndSource"
 mkdir "$dir"
 echo 'input' >"$dir/你好 #1.txt"
 export PLICO_TEST_DROP_FILE="$dir/你好 #1.txt"
-timeout 120 bun run test:rust -p plico-window-wayland --test drag -- --ignored --exact file_receiver --nocapture &
+timeout 120 mise run test:rust -- -p plico-window-wayland --test drag -- --ignored --exact file_receiver --nocapture &
 receiver=$!
 fakeland ctl wait window title:DragReceiver --timeout 90s
 fakeland ctl window float 960,100,320,240 --window title:DragReceiver

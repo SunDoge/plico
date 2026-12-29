@@ -10,8 +10,8 @@ The Gallery page suite and the CLI integration suite each link once. Filter by
 module name to run one file's tests from the workspace root.
 
 ```sh
-bun tests/bun/process.ts -p gallery --test pages retained_node_editor::
-bun tests/bun/process.ts -p plico-cli --test cli formatting::
+mise run test:rust -- -p gallery --test pages retained_node_editor::
+mise run test:rust -- -p plico-cli --test cli formatting::
 ```
 
 For a named control, `ui.node_id(role, label)` and `ui.node_bounds(role, label)`
@@ -80,7 +80,7 @@ Use a timestamp-capable GPU and a consistent driver and power profile. Run
 the ignored hardware tests serially to avoid competing submissions.
 
 ```sh
-bun run test:rust -p gallery --test retained_liquid_showcase -- --ignored --nocapture --test-threads=1
+mise run test:rust -- -p gallery --test retained_liquid_showcase -- --ignored --nocapture --test-threads=1
 ```
 
 The Liquid Glass test exercises the Options menu at 1280 × 720, verifies
@@ -98,36 +98,55 @@ A passing GPU budget alone cannot establish a window's refresh rate.
 
 ## Run the test suites
 
-Run these commands from the repository root with mise activated. Local development
-and CI both select Bun from `mise.toml`.
+Run tasks from the repository root. `mise tasks` lists the available checks.
+The Rust, Tyle Gallery, WASM roundtrip and native suites run without Bun.
+The test helpers use the Python 3 standard library.
 
 ```sh
-mise install bun
-bun install --frozen-lockfile
-bun run test
+mise run test:gallery
+mise run test:ui-contracts
+mise run test:rust -- -p plico-tree --test virtual_list -- grid::
 ```
 
-The default suite runs the mainline Cargo workspace, core and desktop CI
-profiles, recipe tests, and Gallery tests. The Bun runner starts Cargo for existing Rust assertions. This keeps
-native library tests, renderer assertions, and build checks in the same entry
-point as Tyle component tests.
+The first `--` passes the remaining arguments to the task. The second separates
+Cargo arguments from libtest filters. A filter that runs zero tests fails the
+task. Inspection commands such as `--no-run` and `--list` remain available.
+
+`mise run test:native` runs core, desktop, workspace and Tyle Gallery.
+The full `mise run test` suite adds TypeScript recipes. Only the recipes and browser fixtures need the
+pinned Bun runtime and JavaScript dependencies. Prepare them once with
+`mise run setup:web-tests`. Browser builds also require Python 3.11+ to read
+`Cargo.lock`, the `wasm32-unknown-unknown` target and Chromium.
+Install the browser with `mise run playwright install chromium` if needed.
 
 | Command | Coverage and requirements |
 | --- | --- |
-| `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
-| `bun run test:ui-contracts` | Focused Rust composition, allocation, virtualization, idle and motion checks shared with desktop CI |
-| `bun run test:ui-cpu` | Release CPU P95 budget for virtual lists on an idle benchmark host. See [UI regression checks](architecture.md#rust-ui-回归检查) |
+| `mise run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
+| `mise run test:ui-contracts` | Focused Rust composition, allocation, virtualization, idle and motion checks shared with desktop CI |
+| `mise run test:ui-cpu` | Release CPU P95 budget for virtual lists and grids on an idle benchmark host. See [UI regression checks](architecture.md#rust-ui-回归检查) |
 | `python3 scripts/check-widget-linkage.py` | Independent release binaries for widget declaration and CPU frames on Linux. Checks opt-in capabilities and size budgets with GNU nm and strip |
 | `python3 scripts/check-desktop-services.py` | Standalone Linux desktop consumers with different feature, host service, checkpoint and screenshot configurations |
-| `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
-| `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
-| `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL and Bevy SDKs |
-| `bun run test:recipes` | Type-checked recipe authoring and generation |
-| `bun run test:gallery` | Run the Tyle host to exercise registered previews and parameter matrices |
-| `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
-| `bun run build:gpu-tests` | Build the native GPU executables and the Tyle Gallery GPU host |
-| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks with cached builds |
-| `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set. Linux also runs the in-process Wayland compositor and window lifetime tests. Set `PLICO_TEST_WESTON=1` to exercise headless Weston with the same test executable |
+| `mise run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
+| `mise run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
+| `mise run text:compare` | Optional [Linux text comparison](text-rendering-investigation.md) with native GPU paragraphs and Chromium DOM at five display scales |
+| `mise run text:compare:all` | Repeat with Chromium, Firefox and WebKit. Includes fixed-position glyphs, color swatches, ellipsized labels, weight mapping and a 71-width wrapping sweep |
+| `mise run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL and Bevy SDKs |
+| `mise run test:recipes` | Type-checked recipe authoring and generation |
+| `mise run test:gallery` | Run the Tyle host to exercise registered previews and parameter matrices |
+| `mise run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
+| `mise run build:gpu-tests` | Build the native GPU executables and the Tyle Gallery GPU host |
+| `mise run test:gpu:quick` | Run prebuilt native GPU tests and the Tyle Gallery GPU host |
+| `mise run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks with cached builds |
+| `mise run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set. Linux also runs the in-process Wayland compositor and window lifetime tests. Set `PLICO_TEST_WESTON=1` to exercise headless Weston with the same test executable |
+| `mise run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
+| `mise run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
+| `mise run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a mise run test:linux` on a headless runner |
+| `mise run test:macos` | Native text, Metal, and live windows; set `PLICO_MACOS_CHECK_MODE=cpu` for the CPU suite |
+| `mise run test:windows` | MSVC build checks on Windows or with `cargo-xwin`, the Windows SDK, and LLVM |
+| `mise run test:x11-clipboard` | Clipboard checks in disposable Xvfb servers |
+| `mise run test:browser-gallery` | Playwright tests of the Gallery WASM canvas |
+| `mise run test:browser-video` | Browser video playback and audio |
+| `mise run test:browser-gamepad` | Browser gamepad input and disconnects |
 
 To verify the current Wayland compositor and GPU, run this test in an unlocked session.
 It briefly opens a small window, renders, resizes, and recreates it. Each step
@@ -135,32 +154,29 @@ requires new presentation feedback and checks the rendered pixels. Set
 `PLICO_TEST_OUTPUT_SCALE` to also assert an expected scale.
 
 ```sh
-bun run test:rust -p plico-window-wayland --lib current_session_presents_after_resize_and_recreation -- --ignored --nocapture
+mise run test:rust -- -p plico-window-wayland --lib current_session_presents_after_resize_and_recreation -- --ignored --nocapture
 ```
-| `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
-| `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
-| `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
-| `bun run test:macos` | Native text, Metal, and live windows; set `PLICO_MACOS_CHECK_MODE=cpu` for the CPU suite |
-| `bun run test:windows` | MSVC build checks on Windows or with `cargo-xwin`, the Windows SDK, and LLVM |
 
 The Linux and macOS native suites save stage logs and summaries under
 `reports/`. CI selects the suites for each runner and installs their native
 dependencies before executing them.
 
-The combined Linux job builds desktop and GPU test executables together and Bun
-runs the selected filters directly. The GStreamer suite uses a separate build
+The combined Linux job builds desktop and GPU test executables together and
+runs the [selected filters](../tests/native/cases.py) directly from Cargo’s
+artifact list. The GStreamer suite uses a separate build
 so the Gallery media component is still tested with its default desktop feature
 disabled. Gallery GPU tests run directly in the Tyle host.
 
-For repeated local runs, use `bun run build:gpu-tests` once and then rerun
-`bun run test:quick` against those binaries. Rebuild after Rust or feature
-changes or after cleaning the target directory.
+For repeated local runs, use `mise run build:gpu-tests` once and then rerun
+`mise run test:gpu:quick`. The native runner reads the executable paths from
+`reports/tests/`. Rebuild after Rust or feature changes or after cleaning the
+target directory. Cargo selects the matching Gallery host for each feature set.
 
 ## Native GPU fixtures
 
 Use `#[plico_test::gpu]` for tests that require a working wgpu adapter.
-It registers a normal Rust test with an ignore reason, so the existing Bun
-GPU selectors and `--ignored` still apply. A signature such as
+It registers a normal Rust test with an ignore reason, so the [GPU selectors](../tests/native/cases.py)
+and `--ignored` still apply. A signature such as
 `fn compare(mut partial: Renderer, mut full: Renderer)` creates a fresh
 renderer for each argument in order. Keep setup in the body when timing,
 device configuration, or the order of resource creation matters. Tests
@@ -169,7 +185,7 @@ that need additional capabilities can give a precise reason, for example
 
 ## Tyle component tests
 
-Run `bun run test:gallery` to build a standalone Rust test host and run
+Run `mise run test:gallery` to build a standalone Rust test host and run
 the [Tyle cases](../apps/gallery-tyle-tests/tests/). The host
 depends directly on TreeTester and Tyle. Each
 `#[test]` gets a fresh VM and UI fixture. Returning false or trapping fails
@@ -198,7 +214,7 @@ nanoseconds) and `settle()` (at most 120 frames). See the
 
 Run the [GPU suite](../apps/gallery-tyle-tests/gpu/) independently with
 `cargo run --locked --profile ci -p gallery-tyle-tests --features gpu-tests`.
-This runs the GPU directory only. The root `test:gallery:gpu` command runs the same suite.
+This runs the GPU directory only. The `mise run test:gallery:gpu` task runs the same suite.
 
 ### Selecting modules and driving input
 
@@ -206,8 +222,8 @@ Set `GALLERY_MODULE` to the filename without its extension. An unmatched
 module fails the run. For example, from the workspace root:
 
 ```sh
-GALLERY_MODULE=collections bun run test:gallery
-GALLERY_MODULE=numeric-text bun run test:gallery:gpu
+GALLERY_MODULE=collections mise run test:gallery
+GALLERY_MODULE=numeric-text mise run test:gallery:gpu
 ```
 
 ```tyle
@@ -386,7 +402,7 @@ The Gallery sidebar test clicks the toggle, checks the content edge every 10 ms
 in both directions, and checks total travel. Run just this contract while editing:
 
 ```sh
-bun run test:rust -- -p gallery --test sidebar sidebar_moves_content
+mise run test:rust -- -p gallery --test sidebar sidebar_moves_content
 ```
 
 The Linux CI job runs the whole sidebar suite, including navigation and
@@ -438,7 +454,7 @@ checkbox rim at fractional scale, rounded clips and Gaussian shadows directly
 from RGBA. To run the same tests on a machine with a Vulkan adapter:
 
 ```sh
-WGPU_BACKEND=vulkan bun run test:gpu
+WGPU_BACKEND=vulkan mise run test:gpu
 ```
 
 OS input translation, swapchain presentation and platform-specific font
@@ -470,7 +486,7 @@ advances, stays fixed after stopping, and advances again after reopening.
 ```sh
 alsa_config=$(mktemp)
 printf 'pcm.!default { type null }\n' > "$alsa_config"
-ALSA_CONFIG_PATH="$alsa_config" bun run test:rust -p plico-audio --features output --test output -- --ignored
+ALSA_CONFIG_PATH="$alsa_config" mise run test:rust -- -p plico-audio --features output --test output -- --ignored
 unlink "$alsa_config"
 ```
 

@@ -5,6 +5,21 @@ use pango::prelude::*;
 use snafu::ResultExt;
 use std::{num::NonZeroUsize, sync::Arc};
 
+/// Keep the bitmap and atlas paths on the same Pango layout policy.
+pub(super) fn layout_context(map: &pango::FontMap) -> Result<pango::Context, Error> {
+    let context = map.create_context();
+    let mut options = FontOptions::new().context(CairoSnafu)?;
+    options.set_antialias(Antialias::Gray);
+    options.set_hint_style(HintStyle::Medium);
+    options.set_hint_metrics(HintMetrics::On);
+    pangocairo::functions::context_set_font_options(&context, Some(&options));
+    pangocairo::functions::context_set_resolution(&context, 96.);
+    // Rounding each advance accumulates error across a line, changing its width
+    // at different display scales. Snap the final raster origins only.
+    context.set_round_glyph_positions(false);
+    Ok(context)
+}
+
 /// A complete raster request. Sizes and wrapping width are in logical pixels.
 #[derive(Clone, Debug)]
 pub struct TextRequest<'a> {
@@ -85,16 +100,8 @@ pub struct SystemText {
 impl SystemText {
     /// A private font map avoids sharing Pango's process-global default map.
     pub fn new(cache_bytes: usize) -> Result<Self, Error> {
-        let map = pangocairo::FontMap::new();
-        let context = map.create_context();
-        let mut options = FontOptions::new().context(CairoSnafu)?;
-        options.set_antialias(Antialias::Gray);
-        options.set_hint_style(HintStyle::Medium);
-        options.set_hint_metrics(HintMetrics::On);
-        pangocairo::functions::context_set_font_options(&context, Some(&options));
-        pangocairo::functions::context_set_resolution(&context, 96.);
         Ok(Self {
-            context,
+            context: layout_context(&pangocairo::FontMap::new())?,
             cache: LruCache::new(NonZeroUsize::new(256).unwrap()),
             retained: 0,
             budget: cache_bytes,

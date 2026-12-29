@@ -11,3 +11,268 @@ release-plz = "0.4.0"
 description = "Build with Rust Forge in a separate development target directory"
 env = { CARGO_TARGET_DIR = "target/forge", RUSTC_WRAPPER = "", RUSTC_WORKSPACE_WRAPPER = "" }
 run = '"${FORGE_HOME:-$HOME/.forge}/bin/forge" build --locked'
+
+# Native checks require only the toolchains used by that task.
+[settings]
+task.run_auto_install = false
+
+[vars]
+icons = "cargo run --quiet --locked --profile ci -p plico-cli -- icons"
+browser_build = "cargo build --locked --profile ci --target wasm32-unknown-unknown"
+python = "{% if os() == 'windows' %}python{% else %}python3{% endif %}"
+windows_check = """cargo {% if os() != 'windows' %}xwin {% endif %}check --locked --profile ci\
+{% if os() != 'windows' or get_env(name='RUNNER_ENVIRONMENT', default='') != 'github-hosted' %} --target x86_64-pc-windows-msvc{% endif %}"""
+
+[tasks.test]
+description = "Run all mainline checks including TypeScript recipes"
+run = [{ task = "test:native" }, { task = "test:recipes" }]
+
+[tasks."test:native"]
+description = "Run the mainline Rust and Tyle Gallery suites without JavaScript"
+run = [
+  { task = "test:core" },
+  { task = "test:desktop" },
+  { task = "test:workspace" },
+  { task = "test:gallery" },
+]
+
+[tasks."test:rust"]
+description = "Run Cargo tests and reject empty filters (pass Cargo arguments after --)"
+run = "{{vars.python}} tests/native/rust.py"
+
+[tasks."test:gallery"]
+description = "Run the headless Tyle Gallery interaction suite"
+alias = "test:gallery:quick"
+run = "cargo run --locked --profile ci -p gallery-tyle-tests"
+
+[tasks."test:gallery:gpu"]
+description = "Run the Tyle Gallery pixel tests"
+alias = "test:gallery:gpu:quick"
+run = "cargo run --locked --profile ci -p gallery-tyle-tests --features gpu-tests"
+
+[tasks."test:ui-cpu"]
+description = "Measure release-mode UI CPU budgets"
+run = "cargo test --locked --release -p plico-tree --features plico-text/system --example bench_each -- --ignored --nocapture"
+
+[tasks."test:ui-contracts"]
+description = "Check component behavior, retained work and allocation budgets"
+run = "{{vars.python}} tests/native/compiled.py ui"
+
+[tasks."check:ui-dependencies"]
+description = "Check default UI dependency budgets on Linux"
+skip_if = "{{ os() != 'linux' }}"
+run = "python3 scripts/check-ui-dependencies.py"
+
+[tasks."test:core"]
+description = "Check framework boundaries and renderer-independent packages"
+run = [
+  { task = "check:ui-dependencies" },
+  "{{vars.python}} scripts/check-widget-boundary.py",
+  "{{vars.python}} scripts/check-legacy-v1.py",
+  "{{vars.python}} scripts/check-renderer-boundary.py",
+  "{{vars.python}} scripts/check-runtime-boundary.py",
+  { task = """test:rust -p plico -p plico-macros -p plico-audio -p plico-cli -p plico-i18n -p plico-platform \
+    -p plico-sqlite -p plico-permissionflow -p plico-sf-symbols -p plico-netimage -p plico-updater -p plico-app-host \
+    --all-targets --all-features""" },
+  { task = "test:rust -p plico-video --features ui --lib --tests" },
+  { task = "test:rust -p plico-tyle --features watch,packages,bytecode" },
+  { task = "test:rust -p plico -p plico-updater --doc" },
+]
+
+[tasks."test:workspace"]
+description = "Run workspace tests without optional backend SDKs"
+run = [
+  { task = """test:rust --workspace --no-fail-fast --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-bevy \
+    --features backend-settings/wgpu,plico-shell/global-hotkeys""" },
+]
+
+[tasks."test:desktop-packages"]
+hide = true
+run = [
+  { task = "test:rust -p plico-markdown --all-targets --all-features" },
+  { task = "test:rust -p plico-render --all-targets --all-features" },
+]
+
+[tasks."test:desktop"]
+description = "Run desktop and native text contracts"
+run = [
+  { task = "test:desktop-packages" },
+  "{{vars.python}} tests/native/compiled.py desktop",
+]
+
+[tasks."test:native-ci"]
+description = "Build the desktop and GPU tests together, then run the Tyle pixel suite"
+run = [
+  { task = "test:desktop-packages" },
+  "{{vars.python}} tests/native/compiled.py native-ci",
+  { task = "test:gallery:gpu" },
+]
+
+[tasks."build:native-gpu-tests"]
+hide = true
+run = "{{vars.python}} tests/native/compiled.py build-gpu"
+
+[tasks."build:gpu-tests"]
+description = "Prepare GPU test executables for test:gpu:quick"
+run = [
+  { task = "build:native-gpu-tests" },
+  "cargo build --locked --profile ci -p gallery-tyle-tests --features gpu-tests",
+]
+
+[tasks."test:gpu:quick"]
+description = "Reuse the GPU executables from build:gpu-tests"
+run = [
+  "{{vars.python}} tests/native/compiled.py gpu",
+  { task = "test:gallery:gpu" },
+]
+
+[tasks."test:gpu"]
+description = "Build and run GPU tests"
+run = [{ task = "build:native-gpu-tests" }, { task = "test:gpu:quick" }]
+
+[tasks."test:quick"]
+description = "Run recipes, Tyle Gallery and prebuilt GPU tests"
+run = [
+  { task = "test:recipes" },
+  { task = "test:gallery" },
+  { task = "test:gpu:quick" },
+]
+
+[tasks."test:linux"]
+description = "Check Linux portals, X11 and live GPU surfaces"
+run = "{{vars.python}} tests/native/surfaces.py linux"
+
+[tasks."test:x11-clipboard"]
+description = "Check clipboard ownership and lazy transfer in isolated X11 servers"
+run = "{{vars.python}} tests/native/surfaces.py clipboard"
+
+[tasks."test:macos"]
+description = "Check CoreText, scheduling and macOS surfaces"
+run = "{{vars.python}} tests/native/surfaces.py macos"
+
+[tasks."test:windows"]
+description = "Check MSVC builds and run native contracts on Windows"
+run = [{ task = "test:windows-build" }, { task = "test:windows-native" }]
+
+[tasks."test:windows-build"]
+description = "Check Windows MSVC workspace and Bevy builds"
+run = [
+  """{{vars.windows_check}} --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-bevy \
+    --features backend-settings/wgpu,plico-shell/global-hotkeys,plico-shell/single-instance,plico-audio/output --all-targets""",
+  "{{vars.windows_check}} -p plico-bevy --lib",
+]
+
+[tasks."test:windows-native"]
+description = "Run native Windows GUI and service contracts"
+skip_if = "{{ os() != 'windows' }}"
+run = [
+  { task = """test:rust -p plico-text --features windows-text --lib -- \
+    windows_paragraph::tests::shared_native_layout_reuses_color_independent_geometry \
+    windows_paragraph::tests::app_font_registration_is_deduplicated_and_survives_cache_trim""" },
+  { task = "test:rust -p plico-shell --features single-instance --lib -- single_instance::" },
+  { task = "test:rust -p plico-updater --test updater" },
+  { task = "test:rust -p plico-window-win32 --lib" },
+  { task = "test:rust -p plico-render --lib output::media_foundation::tests::" },
+  { task = "test:rust -p plico-permissionflow --test system" },
+  { task = "test:rust -p plico-sqlite -p plico-audio --features plico-audio/output" },
+  { task = "test:windows-clipboard" },
+]
+
+# Only a hosted runner owns a disposable Windows clipboard.
+[tasks."test:windows-clipboard"]
+hide = true
+skip_if = "{{ os() != 'windows' or get_env(name='RUNNER_ENVIRONMENT', default='') != 'github-hosted' }}"
+run = [
+  { task = "test:rust -p plico-shell --lib windows_clear_only_relinquishes -- --ignored --test-threads=1" },
+]
+
+[tasks."test:android"]
+description = "Check Android targets, dependency boundaries and permissions"
+run = [
+  { task = "test:rust -p plico-platform" },
+  "{{vars.python}} tests/native/android.py",
+  "bash scripts/test-android-permissions.sh{% if not get_env(name='ANDROID_SERIAL', default='') %} --host-only{% endif %}",
+]
+
+[tasks."test:wasm"]
+description = "Check split WASM and a native-host roundtrip"
+run = [
+  { task = "test:rust -p web-demo --lib" },
+  "cargo build --locked --profile ci -p plico-wasm --example roundtrip --target wasm32-unknown-unknown",
+  """cargo run --locked --profile ci -p plico-wasm --features host --example roundtrip -- \
+    "{{get_env(name='CARGO_TARGET_DIR', default='target')}}/wasm32-unknown-unknown/ci/examples/roundtrip.wasm" """,
+]
+
+[tasks."icons:check"]
+description = "Verify the framework's embedded Lucide selection offline"
+run = "{{vars.icons}} check --output crates/plico/src/icons.rs"
+
+[tasks."icons:generate"]
+description = "Regenerate the framework selection from the local Lucide catalog"
+run = """{{vars.icons}} add lucide:check lucide:chevron-down lucide:chevron-left lucide:chevron-right \
+  lucide:chevrons-left lucide:chevrons-right lucide:info lucide:square-mouse-pointer lucide:x \
+  --output crates/plico/src/icons.rs --rust-crate crate --source crates/plico/assets/lucide"""
+
+[tasks."icons:fetch"]
+description = "Refresh the Lucide catalog and regenerate the framework selection"
+usage = 'arg "<commit>"'
+run = ["bun scripts/icons.ts", { task = "icons:generate" }]
+
+# Bun runs the TypeScript fixtures. Cargo and Playwright are separate steps.
+[tasks."test:recipes"]
+dir = "tools/recipes"
+run = "bun test --check test"
+
+[tasks."check:recipes"]
+dir = "tools/recipes"
+run = "bun check --no-script"
+
+[tasks."generate:recipes"]
+run = "bun tools/recipes/src/generate.ts"
+
+[tasks."text:compare"]
+description = "Compare native Pango/wgpu and Chromium text in physical pixels"
+skip_if = "{{ os() != 'linux' }}"
+run = "bun tests/bun/compare-native-text.ts"
+
+[tasks."text:compare:all"]
+description = "Compare native text with Chromium, Firefox and WebKit"
+skip_if = "{{ os() != 'linux' }}"
+run = "bun tests/bun/compare-native-text.ts --all-browsers"
+
+[tasks."test:browser-gallery"]
+run = [
+  "{{vars.browser_build}} -p plico-web-host --features gallery,component-previews",
+  "{{vars.python}} tests/native/bindgen.py plico_web_host.wasm browser-gallery-previews",
+  "bun test --check ./tests/bun/browser-gallery.test.ts",
+]
+
+[tasks."test:browser-gamepad"]
+run = [
+  "{{vars.browser_build}} -p plico-gamepad --example gamepad_probe",
+  "{{vars.python}} tests/native/bindgen.py examples/gamepad_probe.wasm browser-gamepad-probe",
+  "bun test --check ./tests/bun/browser-gamepad.test.ts",
+]
+
+[tasks."test:browser-video"]
+run = [
+  "{{vars.browser_build}} -p plico-video --example browser_probe",
+  "{{vars.python}} tests/native/bindgen.py examples/browser_probe.wasm browser-video-probe",
+  "bun test --check ./tests/bun/browser-video.test.ts",
+]
+
+[tasks."setup:web-tests"]
+description = "Install dependencies for the browser and recipe tests"
+run = ["mise install bun", "mise exec bun -- bun install --frozen-lockfile"]
+
+[tasks.playwright]
+description = "Use the Playwright CLI pinned by the web tests"
+run = "node node_modules/playwright/cli.js"
+
+[tasks."test:browser-playback"]
+description = "Replay test:browser-video's built fixture with Chromium, Firefox or WebKit"
+run = 'node crates/plico-video/web/smoke.cjs "{{get_env(name="CARGO_TARGET_DIR", default="target")}}/browser-video-probe"'
+
+[tasks."test:browser-smoke"]
+description = "Check an already running Gallery web server"
+run = "node tests/bun/browser-gallery-smoke.cjs"

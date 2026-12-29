@@ -2,7 +2,7 @@
 # Deliver protocol events through the compositor, independently of physical input.
 set -euo pipefail
 source scripts/wayland-test-session.sh 1.75 560x380 no-a11y touch
-timeout 120 bun run test:rust -p plico-window-wayland --test input -- contact_identity_and_gesture_coordinates --exact --ignored --nocapture &
+timeout 120 mise run test:rust -- -p plico-window-wayland --test input -- contact_identity_and_gesture_coordinates --exact --ignored --nocapture &
 app=$!
 fakeland ctl wait window title:InputProbe --timeout 90s
 fakeland ctl wait settled title:InputProbe

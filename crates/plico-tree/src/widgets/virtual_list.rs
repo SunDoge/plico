@@ -16,7 +16,7 @@ use crate::{
 use super::{VirtualListSnap, scroll::reconcile_virtual_snap};
 
 #[rustfmt::skip]
-fn fixed_row_spacer(ui: &mut Ui<'_>, rows: usize, row_height: f32) {
+pub(super) fn fixed_row_spacer(ui: &mut Ui<'_>, rows: usize, row_height: f32) {
     if rows != 0 {
         box_().size(FULL, rows as f32 * row_height).show(ui);
     }
@@ -53,6 +53,14 @@ impl RowWindow<'_> {
         Self {
             height,
             ..Default::default()
+        }
+    }
+
+    pub(super) fn overscanned(height: f32, overscan: usize) -> Self {
+        Self {
+            overscan,
+            reuse: true,
+            ..Self::new(Some(height))
         }
     }
 
@@ -157,6 +165,35 @@ impl RowWindow<'_> {
             scroll.height_full().grow(1.).min_height(0.)
         }
     }
+
+    // Lists and grids share the same scroll coverage, including the retained
+    // overscan margin. Only the grouping of the mounted rows differs.
+    pub(super) fn show_fixed(
+        &self,
+        ui: &mut Ui<'_>,
+        scroll: super::Scroll,
+        count: usize,
+        row_height: f32,
+        render: impl FnOnce(&mut Ui<'_>, Range<usize>),
+    ) -> (crate::NodeId, Range<usize>) {
+        let scroll = self.scroll(scroll, row_height);
+        let fallback = self.height.is_none().then(|| ui.viewport_size()[1]);
+        let mut rendered = 0..0;
+        let id = scroll.show_virtual(ui, count, row_height, fallback, |ui, first, allocated| {
+            let viewport = self.viewport(allocated, fallback);
+            let visible = (viewport.max(row_height) / row_height).ceil() as usize;
+            // A fractional offset can expose one extra row.
+            let padded = visible.saturating_add(self.overscan.saturating_mul(2).max(1));
+            let start = self.start(first, count);
+            rendered = start..start.saturating_add(padded).min(count);
+            let fixed = self.height.is_none().then_some((viewport, row_height));
+            self.retain(ui, rendered.clone(), count, fixed, |index| {
+                index as f32 * row_height
+            });
+            render(ui, rendered.clone());
+        });
+        (id, rendered)
+    }
 }
 
 #[rustfmt::skip]
@@ -170,41 +207,18 @@ pub(super) fn virtual_rows(
     render_row: &mut dyn FnMut(&mut Ui<'_>, usize),
 ) -> (crate::NodeId, Range<usize>) {
     let row_height = row_height.max(1.);
-    let scroll = window.scroll(scroll, row_height);
-    let viewport_height = window.height;
-    // A fractional offset can expose one more row before the next row boundary.
-    let visible_rows = move |height: f32| {
-        let rows = (height.max(row_height) / row_height).ceil() as usize;
-        rows.saturating_add(usize::from(window.overscan == 0))
-    };
-    let fill_fallback = viewport_height.is_none().then(|| ui.viewport_size()[1]);
-    let mut rendered = 0..0;
-    let id = scroll.show_virtual(
-        ui,
-        row_height,
-        fill_fallback,
-        |ui, first_visible, allocated_height| {
-            reconcile_virtual_snap(ui, count, row_key);
-            let viewport = window.viewport(allocated_height, fill_fallback);
-            let window_rows = visible_rows(viewport);
-            let first = window.start(first_visible, count);
-            let padded = window_rows.saturating_add(window.overscan.saturating_mul(2));
-            let range = first..first.saturating_add(padded).min(count);
-            window.retain(ui, range.clone(), count, viewport_height.is_none().then_some((viewport, row_height)),
-                |index| index as f32 * row_height);
-            let mut previous = 0;
-            for index in window.indices(range.clone(), count) {
-                fixed_row_spacer(ui, index - previous, row_height);
-                previous = index + 1;
-                column().with_key(row_key(index)).size(FULL, row_height).show(ui, |ui| {
-                    render_row(ui, index);
-                });
-            }
-            fixed_row_spacer(ui, count - previous, row_height);
-            rendered = range;
-        },
-    );
-    (id, rendered)
+    window.show_fixed(ui, scroll, count, row_height, |ui, range| {
+        reconcile_virtual_snap(ui, count, row_key);
+        let mut previous = 0;
+        for index in window.indices(range, count) {
+            fixed_row_spacer(ui, index - previous, row_height);
+            previous = index + 1;
+            column().with_key(row_key(index)).size(FULL, row_height).show(ui, |ui| {
+                render_row(ui, index);
+            });
+        }
+        fixed_row_spacer(ui, count - previous, row_height);
+    })
 }
 
 #[rustfmt::skip]

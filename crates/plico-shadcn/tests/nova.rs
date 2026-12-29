@@ -1,5 +1,5 @@
+use plico_shadcn::{self as shadcn, SelectionState};
 use plico_tree::testing::prelude::*;
-use plico_ui::{SelectionState, nova};
 
 #[derive(Default)]
 struct Controls {
@@ -10,22 +10,38 @@ struct Controls {
 
 impl TreeView for Controls {
     fn theme(&self) -> Theme {
-        nova::theme(self.dark)
+        shadcn::theme(self.dark)
     }
 
     #[rustfmt::skip]
     #[component]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        nova::card().show(ui, |ui| {
-            nova::sidebar_item("Account", SelectionState::Inactive, 0).show(ui);
-            nova::field(text_input("Name", &mut self.value)).show(ui);
-            nova::switch("Enabled", &mut self.enabled).show(ui);
+        shadcn::card().show(ui, |ui| {
+            shadcn::sidebar_item("Account", SelectionState::Inactive, 0).show(ui);
+            shadcn::field(text_input("Name", &mut self.value)).show(ui);
+            shadcn::switch("Enabled", &mut self.enabled).show(ui);
             row().gap(8.).show(ui, |ui| {
-                nova::button("Save").primary().show(ui);
-                nova::button("Reset").ghost().show(ui);
-                nova::icon_button("More").show_children(ui, |_| {});
+                shadcn::button("Save").primary().show(ui);
+                shadcn::button("Reset").ghost().show(ui);
+                shadcn::icon_button("More").show_children(ui, |_| {});
             });
         });
+    }
+}
+
+#[test]
+fn nova_metrics_can_be_applied_without_replacing_the_palette() {
+    for dark in [false, true] {
+        let mut desktop = plico_ui::desktop_theme(dark);
+        let nova = shadcn::theme(dark);
+        assert_ne!(desktop.accent, nova.accent);
+        desktop.metrics = shadcn::metrics();
+        assert_eq!(desktop.metrics, nova.metrics);
+        assert_eq!(desktop.metrics.collection_row_height, 32);
+        assert_eq!(desktop.metrics.label_size, 12);
+        assert_eq!(desktop.metrics.font_size, 14);
+        assert_eq!(desktop.metrics.focus_ring_width, 3.);
+        assert!(!desktop.metrics.desktop_chrome);
     }
 }
 
@@ -75,7 +91,7 @@ fn render_entry(ui: &mut Ui<'_>, props: Props<'_>) -> Option<Action> {
         if let Some(hint) = props.hint {
             text(hint).show(ui);
         }
-        nova::button(props.label).show(ui).clicked().then_some(Action::Open(props.id))
+        shadcn::button(props.label).show(ui).clicked().then_some(Action::Open(props.id))
     }).inner
 }
 
@@ -90,7 +106,7 @@ fn borrowed_props_and_typed_actions_keep_identity_and_settle_without_polling() {
 
     impl TreeView for Page {
         fn theme(&self) -> Theme {
-            nova::theme(false)
+            shadcn::theme(false)
         }
 
         #[rustfmt::skip]
@@ -130,4 +146,50 @@ fn borrowed_props_and_typed_actions_keep_identity_and_settle_without_polling() {
     ui.advance(Duration::from_secs(1));
     assert_eq!(ui.view().declarations, settled);
     assert!(!ui.frame_pending());
+}
+
+#[test]
+fn toolbar_material_is_scoped_and_respects_accessibility() {
+    use plico_ui::SurfaceRole::{self, Content, OverGlass, Toolbar};
+    #[component]
+    fn show(roles: &mut Vec<SurfaceRole>, ui: &mut Ui<'_>) {
+        roles.clear();
+        row().show(ui, |ui| {
+            plico_ui::toolbar_surface(LiquidGlass::window()).show(ui, |ui| {
+                shadcn::toolbar_button(ui, "Back").show(ui);
+                shadcn::toolbar_button(ui, "Next").show(ui);
+                roles.push(SurfaceRole::current(ui));
+                Content.show(ui, |ui| roles.push(SurfaceRole::current(ui)));
+                roles.push(SurfaceRole::current(ui));
+            });
+        });
+        roles.push(SurfaceRole::current(ui));
+    }
+    let mut tree = TreeTester::new(TestState::new(Default::default(), show));
+    assert_ne!(
+        tree.node(SemanticRole::Button, "Back").bounds,
+        tree.node(SemanticRole::Button, "Next").bounds
+    );
+    assert_eq!(tree.view().model, [OverGlass, Content, OverGlass, Content]);
+    let glass_faces = |tree: &TreeTester<TestState<Vec<SurfaceRole>>>| {
+        tree.scene.count_commands(|command| {
+            matches!(command, PaintCommand::Shader { effect, .. } if effect.reads_backdrop())
+        })
+    };
+    assert_eq!(glass_faces(&tree), 2);
+    for reduce_transparency in [true, false] {
+        tree.source
+            .tree
+            .set_display_preferences(DisplayPreferences {
+                reduce_transparency,
+                high_contrast: !reduce_transparency,
+                ..Default::default()
+            });
+        tree.frame();
+        assert_eq!(tree.view().model, [Toolbar, Content, Toolbar, Content]);
+        assert_eq!(glass_faces(&tree), 0);
+    }
+    tree.source.tree.set_display_preferences(Default::default());
+    tree.frame();
+    assert_eq!(glass_faces(&tree), 2);
 }

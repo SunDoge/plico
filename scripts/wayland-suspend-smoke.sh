@@ -4,7 +4,7 @@ source scripts/wayland-test-session.sh
 log=$(mktemp)
 trap 'rm -f -- "$log"; kill "$server" 2>/dev/null || true; wait "$server" || true' EXIT
 PLICO_WGPU_ASYNC_SURFACE=${PLICO_WGPU_ASYNC_SURFACE:-1} WAYLAND_DEBUG=client \
-    timeout 120 bun run test:rust -p plico-window-wayland --test suspend -- --ignored --nocapture >"$log" 2>&1 ||
+    timeout 120 mise run test:rust -- -p plico-window-wayland --test suspend -- --ignored --nocapture >"$log" 2>&1 ||
     { tail -60 "$log" >&2; exit 1; }
 awk '
     /^idle-phase / { phase = $2 }

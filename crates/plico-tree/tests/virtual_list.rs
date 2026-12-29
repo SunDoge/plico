@@ -1,5 +1,8 @@
 use plico_tree::testing::prelude::*;
 
+#[path = "virtual_list/grid.rs"]
+mod grid;
+
 const ROW_HEIGHT: f32 = 30.;
 const VIEWPORT_HEIGHT: f32 = 180.;
 
@@ -89,6 +92,7 @@ fn input_flush_mounts_the_new_window_before_the_next_pointer_event() {
 #[test]
 fn reveal_and_truncation_recompute_the_window_in_the_same_frame() {
     let mut test = mount(Some(99_999));
+    assert_eq!(test.view().declarations, 1);
     assert_eq!(test.expect("Row 99999").bounds[1], 150.);
     assert!(!test.has_text("Row 0"));
 
@@ -96,10 +100,12 @@ fn reveal_and_truncation_recompute_the_window_in_the_same_frame() {
         list.count = 80;
         list.reveal = None;
     });
+    assert_eq!(test.view().declarations, 2);
     assert_eq!(test.expect("Row 79").bounds[1], 150.);
     assert!(!test.has_text("Row 99999"));
 
     test.update(|list| list.reveal = Some(0));
+    assert_eq!(test.view().declarations, 3);
     assert_eq!(test.expect("Row 0").bounds[1], 0.);
     assert!(!test.has_text("Row 79"));
 }

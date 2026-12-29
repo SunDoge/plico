@@ -424,17 +424,17 @@ a player-owned blob URL.
 The Gallery's Video component plays an embedded WebM on Web. Its desktop
 preview uses clocked bitmap frames in builds without GStreamer.
 Open the Web Gallery with `?component=video`.
-Run `bun run test:browser-gallery` to build the component previews, serve them
+Run `mise run test:browser-gallery` to build the component previews, serve them
 on a temporary loopback port and verify the canvas controls and pixels in Chrome.
 
 The browser probe verifies VP9 color frames, Opus audio samples, seek, rate,
 loop, replay, fallback scheduling, reduced motion and cleanup in Chromium. It
-uses a local 64×48 red/green/blue clip with a 440 Hz tone. With Bun, mise, the
+uses a local 64×48 red/green/blue clip with a 440 Hz tone. With mise, Python 3.11+, the
 Rust `wasm32-unknown-unknown` target and Google Chrome installed, run:
 
 ```sh
-bun install --frozen-lockfile
-bun run test:browser-video
+mise run setup:web-tests
+mise run test:browser-video
 ```
 
 The test selects the wasm-bindgen CLI matching Cargo.lock. Set `CHROMIUM_PATH`
@@ -442,8 +442,8 @@ to use a different Chromium installation, or install Playwright's Chromium.
 The same built module runs under Playwright Firefox and WebKit:
 
 ```sh
-node crates/plico-video/web/smoke.cjs target/browser-video-probe firefox
-node crates/plico-video/web/smoke.cjs target/browser-video-probe webkit
+mise run test:browser-playback firefox
+mise run test:browser-playback webkit
 ```
 
 On Linux the WebKit probe uses GStreamer’s software VP9 decoder for reproducible

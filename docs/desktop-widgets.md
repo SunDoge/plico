@@ -26,7 +26,7 @@ fn page(ui: &mut Ui<'_>, messages: &mut ToastHost) {
 - 默认卡片通过透明度和 16 个逻辑像素的位移入场和退场。时长取主题的 `interaction_ms`，可用 `.interaction_ms(0)` 关闭。系统开启减弱动态效果时直接落位。
 - 悬停卡片、操作按钮或关闭按钮会暂停倒计时。移出后继续剩余时间。静止时只安排到期唤醒，常驻消息无需持续出帧。
 - `len()` 和 `is_empty()` 只统计有效通知。`.show(ui)` 返回是否仍有卡片可见，包含退场动画。
-- 自定义外观用 `.show_with(ui, |ui, cards, announcements| …)`。每帧按 `card.key()` 复用卡片，把悬停或键盘焦点写入 `held`，操作和关闭分别写入 `activated`、`dismissed`。视口统一提交事件、处理减弱动态效果和安排下一帧。可参考 [Nova 实现](../crates/plico-ui/src/nova/toast.rs)。
+- 自定义外观用 `.show_with(ui, |ui, cards, announcements| …)`。每帧按 `card.key()` 复用卡片，把悬停或键盘焦点写入 `held`，操作和关闭分别写入 `activated`、`dismissed`。视口统一提交事件、处理减弱动态效果和安排下一帧。可参考 [Nova 实现](../crates/plico-shadcn/src/toast.rs)。
 
 可重现的离屏入场预览：
 
@@ -34,7 +34,7 @@ fn page(ui: &mut Ui<'_>, messages: &mut ToastHost) {
 cargo run -p gallery -- --scenario apps/gallery/scenarios/toast-motion.json --capture reports/toast-motion.png
 ```
 
-`bun run test:rust -p plico-tree --test overlays toast_viewport` 用虚拟时钟检查落位、悬停、关闭、再次显示和减弱动态效果。
+`mise run test:rust -- -p plico-tree --test overlays toast_viewport` 用虚拟时钟检查落位、悬停、关闭、再次显示和减弱动态效果。
 
 ## Shared application composition
 
@@ -281,17 +281,21 @@ Gallery 的 **Patterns → Pull to refresh** 展示了完整流程。
 
 ### 虚拟网格
 
-`virtual_grid_view(items, key, label).cell_size(min_width, height)` 根据视口宽度确定列数。
-通过 `.select(&mut index).show(ui, |ui, item| { ... })` 启用单选，`index` 的类型是 `Option<usize>`，初始未选中时传 `None`。
-它与 `each` 和数据表共享切片及范围数据源，按行复用可见窗口和滚动定位。
-普通帧只计算窗口内及预留行的名称，按键搜索前缀时才按需读取其他项的名称。
-方向键移动选择，Home 和 End 跳到首尾。少量固定列内容可直接使用
-`grid().equal_columns(count).show(ui, |ui| { ... })`。
+`virtual_grid_view(items, key, label).cell_size(min_width, height)` 根据父容器实际分配的宽度确定列数。
+它与 `each` 共享切片、范围数据源和滚动窗口。普通帧只读取窗口内及预留行的名称，
+按键搜索前缀时才按需读取其他项。少量固定列内容可直接用 `grid().equal_columns(count)`。
+
+`key` 要在整个数据源中唯一且稳定，例如文件 ID。改变列数或跨行排序时，
+仍在挂载窗口内的条目保留原节点、局部状态、编辑草稿和焦点。
+窗口重新分列时，网格尽量将原顶部条目保留在首行。滚出预留范围的条目会卸载，
+需要长期保留的草稿应由应用按 ID 保存。
+
+通过 `.select(&mut index).show(ui, |ui, item| { ... })` 启用单选，`index` 是当前数据源中的
+`Option<usize>`。重排数据后，如需保持选中同一文件，应用应按 ID 更新索引。
+改变选择或使用方向键、Home、End 导航时，网格将目标滚入视口一次。之后可以滚离选中项。
 
 以下是参考实现中的扩展行为，尚未作为 Tree 网格的公开契约。
 多选可用 `.multi_select(&mut cursor, &mut keys)`，Enter 或双击报告提交。
-窗口重新排列列数时，网格保留原视口顶部条目所在的行。
-单元格以业务键保留身份。调整列数或跨行重排时，内联编辑的草稿和焦点跟随条目。
 编辑项移出可见范围时，只额外保留该单元格。
 `.reorderable(true)` 启用鼠标、笔和单指触屏拖拽。触屏轻点仍可选择，
 长按 500 ms 后移动可开始重排，长按生效前先滑动则滚动视口。

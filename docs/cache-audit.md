@@ -48,9 +48,9 @@
 ## 复查命令
 
 ```sh
-bun run test:rust -p plico-tree -p plico-renderer -p plico-cache -p plico-text --features plico-text/linux-text
-bun run test:rust -p plico-wgpu --lib -- --include-ignored --test-threads=1
-bun run test:gallery
+mise run test:rust -- -p plico-tree -p plico-renderer -p plico-cache -p plico-text --features plico-text/linux-text
+mise run test:rust -- -p plico-wgpu --lib -- --include-ignored --test-threads=1
+mise run test:gallery
 ```
 
 第一条适用于 Linux。涉及系统字体、GPU 适配器和时间戳查询的测试要求相应设备能力。独立核对 macOS 和 Windows 的原生字体路径时应在目标系统运行。

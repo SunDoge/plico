@@ -79,6 +79,7 @@ impl PodArena {
             layout_motion: None,
             size: Size::ZERO,
             layout_hidden: false,
+            layout_uses_device_scale: Default::default(),
             style_motion_active: false,
             world_rect: Rect::ZERO,
             world_scale: 1.,

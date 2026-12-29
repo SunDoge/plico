@@ -1,20 +1,13 @@
 #!/usr/bin/env bun
-/**
- * Maintain the pinned Lucide catalog; plico icons generates application selections.
- *
- *   bun scripts/icons.ts --fetch 02eb9161b57917ccaa262f1bf070507cddde3b08
- *   bun scripts/icons.ts            # regenerate constants from local SVGs
- *   bun scripts/icons.ts --check    # offline verification (hashes, license, Rust)
- *
- * SVGs are a generation cache, not a build prerequisite. Rust embeds their
- * exact bytes; LICENSE and SOURCE.json are committed alongside that output.
+/** Fetch the pinned Lucide catalog for `mise run icons:fetch <commit>`.
+ *  The Rust CLI reads the cache to generate the selected control glyphs.
  */
 import { createHash } from "node:crypto";
-import { parseArgs } from "node:util";
+import { fileURLToPath } from "node:url";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VENDOR = join(ROOT, "crates/plico/assets/lucide");
 const ASSETS = join(VENDOR, "icons");
 const SOURCE = join(VENDOR, "SOURCE.json");
@@ -83,13 +76,13 @@ async function readArchive(
 
 async function fetch(commit: string) {
   if (!/^[0-9a-f]{40}$/.test(commit)) {
-    throw new Error("--fetch requires a full 40-character commit SHA");
+    throw new Error("mise run icons:fetch requires a full 40-character commit SHA");
   }
   const url = `https://codeload.github.com/lucide-icons/lucide/tar.gz/${commit}`;
   console.log(`Fetching ${url}`);
-  const archive = Buffer.from(
-    await (await globalThis.fetch(url)).arrayBuffer(),
-  );
+  const response = await globalThis.fetch(url);
+  if (!response.ok) throw new Error(`Lucide download failed (HTTP ${response.status})`);
+  const archive = Buffer.from(await response.arrayBuffer());
   const { files, license } = await readArchive(archive);
   if (files.length === 0 || !license) {
     throw new Error("Archive did not contain Lucide icons and LICENSE");
@@ -127,37 +120,8 @@ async function fetch(commit: string) {
   await writeFile(SOURCE, JSON.stringify(manifest, null, 2) + "\n");
 }
 
-async function generate(check: boolean) {
-  // The Rust CLI is the only generator; the maintenance script fetches the
-  // upstream catalog and delegates the four framework control glyphs to it.
-  const args = ["cargo", "run", "--quiet", "-p", "plico-cli", "--", "icons"];
-  if (check) {
-    args.push("check", "--output", "crates/plico/src/icons.rs");
-  } else {
-    args.push("add", "lucide:check", "lucide:chevron-down", "lucide:chevron-left", "lucide:chevron-right", "lucide:x",
-      "--output", "crates/plico/src/icons.rs", "--rust-crate", "crate", "--source", VENDOR);
-  }
-  const child = Bun.spawn(args, { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
-  if (await child.exited !== 0) throw new Error("plico icons failed");
-}
-
-// Bun may place the script path in argv[1] or omit it; filter flags robustly.
-const argv = process.argv.slice(2).filter(
-  (arg) => !arg.endsWith("scripts/icons.ts") && arg !== "scripts/icons.ts",
-);
-const { values } = parseArgs({
-  args: argv,
-  options: {
-    fetch: { type: "string" },
-    check: { type: "boolean" },
-  },
-});
-if (values.fetch && values.check) {
-  throw new Error("--fetch and --check are mutually exclusive");
-}
 try {
-  if (values.fetch) await fetch(values.fetch);
-  await generate(values.check === true);
+  await fetch(process.env.usage_commit ?? "");
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);

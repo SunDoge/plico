@@ -25,9 +25,11 @@ anvix build //website:build
 anvix run //website:preview -- 8080
 ```
 
+Anvix runs `//website:gallery` for the WebAssembly bundles and `//website:pages` for the static SvelteKit pages. The final `//website:build` step checks the asset sizes, copies the Gallery into `dist/` and fingerprints the WASM files.
+
 Preview serves `website/dist/` at http://127.0.0.1:8080/ using Python 3. The build invokes the [Web Gallery build](../crates/plico-web-host/web/build.sh) from this checkout. Cargo handles incremental compilation. Component pages and the [system monitor](src/routes/showcase/) use the smaller preview bundle. The full Gallery loads separately at `/gallery/`. Each has a WebGPU build and a WebGL2 fallback, all with content-hashed WASM URLs. Previews skip Parley’s optional word-break dictionaries. Use the full Gallery for dictionary-sensitive text checks. The guides under `/docs/` pull examples directly from this checkout.
 
-Run `bun run test:gallery` and `bun run test:browser-gallery` from the repository root to check Gallery interactions and the browser host.
+Run `mise run test:gallery` and `mise run test:browser-gallery` from the repository root to check Gallery interactions and the browser host.
 
 ## Deployment
 

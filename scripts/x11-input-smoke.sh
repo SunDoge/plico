@@ -45,4 +45,4 @@ for _ in {1..100}; do
     sleep .05
 done
 fcitx5-remote -n || { cat "$tmp/fcitx.log" >&2; exit 1; }
-timeout 120 bun run test:rust -p plico-window-x11 --lib -- --include-ignored --test-threads=1
+timeout 120 mise run test:rust -- -p plico-window-x11 --lib -- --include-ignored --test-threads=1

@@ -65,7 +65,7 @@ done
 export WAYLAND_DISPLAY="$nested"
 unset DISPLAY
 if [[ $mode == idle ]]; then
-    WAYLAND_DEBUG=client timeout 45 dbus-run-session -- bun run test:rust -p plico-shell --lib \
+    WAYLAND_DEBUG=client timeout 45 dbus-run-session -- mise run test:rust -- -p plico-shell --lib \
         weston_window_uses_the_idle_portal_across_pause_hide_and_restore -- --ignored --nocapture \
         >"$out/app.log" 2>&1 || { tail -80 "$out/app.log" >&2; exit 1; }
     ! grep -Fq '"zwp_idle_inhibit_manager_v1"' "$out/app.log"

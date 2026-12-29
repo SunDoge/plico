@@ -53,22 +53,19 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
-      - run: bun run test:android
+          install: false
+      - run: mise run test:android
       - name: Install core test dependencies
         run: |
           bash .github/scripts/configure-ubuntu-apt.sh
           timeout --kill-after=5s 180s sudo apt-get update --error-on=any
           timeout --kill-after=5s 180s sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libfontconfig1-dev
-      - name: Run core Rust and recipe tests with Bun
-        run: |
-          bun run test:core
-          bun run test:recipes
+      - name: Run core Rust tests
+        run: mise run test:core
       - name: Exercise native audio callbacks on an ALSA null device
         run: |
           echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
-          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" mise run test:rust -- -p plico-audio --all-features --test output -- --ignored
 
   browser:
     name: Browser media and component previews
@@ -88,11 +85,12 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
-      - run: bun run test:browser-gamepad
-      - run: bun run test:browser-video
-      - run: bun run test:browser-gallery
+          install: false
+      - run: mise run setup:web-tests
+      - run: mise run test:recipes
+      - run: mise run test:browser-gamepad
+      - run: mise run test:browser-video
+      - run: mise run test:browser-gallery
       - name: Restore browser apt archives
         id: browser-apt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -112,7 +110,7 @@ jobs:
           sudo tee /etc/apt/apt.conf.d/99-plico-browser-ci >/dev/null <<EOF
           Dir::Cache::archives "$archive_dir/";
           EOF
-          bunx --no-install playwright install-deps firefox webkit
+          mise run playwright install-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
       - name: Save browser apt archives
@@ -123,16 +121,16 @@ jobs:
           key: ${{ steps.browser-apt-cache.outputs.cache-primary-key }}
       - name: Download Firefox and WebKit
         timeout-minutes: 5
-        run: bunx --no-install playwright install firefox webkit
+        run: mise run playwright install firefox webkit
       - name: Exercise Firefox with the same WASM module
-        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
+        run: timeout --kill-after=10s 120s mise run test:browser-playback firefox
       - name: Exercise WebKit with the same WASM module
-        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
+        run: timeout --kill-after=10s 120s mise run test:browser-playback webkit
 
       - name: Check browser host and split UI with wgpu
         run: cargo clippy --locked --profile ci -p plico-editor -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
       - name: Check native and WASM module interoperability
-        run: bun run test:wasm
+        run: mise run test:wasm
 
   quality:
     name: Lightweight Rust checks
@@ -151,12 +149,11 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
+          install: false
       - uses: ./.github/actions/desktop-deps
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Run desktop integration and software Vulkan tests with Bun
+      - name: Run desktop integration and software Vulkan tests
         env:
           WGPU_BACKEND: vulkan
           PLICO_TEST_WESTON: "1"
@@ -164,9 +161,9 @@ jobs:
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
-          bun run test:native-ci
+          mise run test:native-ci
       - name: Run Gallery interaction tests
-        run: bun run test:gallery
+        run: mise run test:gallery
 
   lint:
     name: Rust formatting, Clippy, and X11 checks
@@ -190,13 +187,12 @@ jobs:
           cargo run --locked --profile ci -p plico-cli -- fmt --check
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
+          install: false
       - uses: ./.github/actions/desktop-deps
         with:
           runtime-tools: false
       - name: Check X11 clipboard ownership and lazy transfer
-        run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
+        run: mise run test:x11-clipboard
       - name: Lint the mainline without optional backend SDKs
         run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR
@@ -221,10 +217,9 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
-      - name: Check Windows MSVC with Bun
-        run: bun test --check ./tests/bun/windows-build.test.ts
+          install: false
+      - name: Check Windows MSVC
+        run: mise run test:windows-build
 
   windows-tests:
     name: Windows native and Gallery tests
@@ -245,9 +240,8 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
-      - name: Check Windows native behavior with Bun
-        run: bun test --check ./tests/bun/windows.test.ts
+          install: false
+      - name: Check Windows native behavior
+        run: mise run test:windows-native
       - name: Run Tyle Gallery tests on Windows
-        run: bun run test:gallery
+        run: mise run test:gallery

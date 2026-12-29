@@ -104,6 +104,7 @@ pub(crate) struct WidgetPod {
     pub(crate) layout_motion: Option<Box<layout_motion::LayoutMotion>>,
     pub(crate) size: Size,
     pub(crate) layout_hidden: bool,
+    pub(crate) layout_uses_device_scale: std::cell::Cell<bool>,
     pub(crate) style_motion_active: bool,
     pub(crate) world_rect: Rect,
     pub(crate) world_scale: f64,
@@ -748,7 +749,9 @@ impl TreeInner {
             };
             widget.layout(&mut cx, constraints)
         };
-        let needs_final_layout = deferred_placements != self.deferred_placements;
+        // Only an intrinsic pass can leave its own placement pending. A final
+        // flex layout may also measure children before placing them in this pass.
+        let needs_final_layout = self.measuring && deferred_placements != self.deferred_placements;
         let pod = self.pod_mut(id);
         pod.restore_widget(widget);
         if pod.size != size {
@@ -1624,6 +1627,18 @@ impl Tree {
     pub(crate) fn set_device_scale(&mut self, scale: f64) {
         if scale.is_finite() && scale > 0. && self.inner.device_scale != scale {
             self.inner.device_scale = scale;
+            // Invalidate geometry only for widgets that read the scale during
+            // layout. Paint-only consumers have no scale-dependent constraints.
+            let affected: Vec<_> = self
+                .inner
+                .arena
+                .iter()
+                .filter(|pod| pod.layout_uses_device_scale.get())
+                .map(|pod| pod.id)
+                .collect();
+            for id in affected {
+                self.inner.mark_dirty(id, DirtyFlags::LAYOUT);
+            }
             self.invalidate_paint();
         }
     }

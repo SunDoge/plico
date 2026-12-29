@@ -45,20 +45,19 @@ jobs:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: bun
-      - run: bun install --frozen-lockfile
+          install: false
       - name: Run native CoreText, Metal and live-window checks
         env:
           PLICO_MACOS_CHECK_MODE: ${{ inputs.mode }}
           PLICO_MACOS_CHECK_REPORT_DIR: reports/macos-native-ci
-        run: bun run test:macos
+        run: mise run test:macos
       - name: Verify AVFoundation video and AAC exports
         if: inputs.mode == 'full'
         run: |
           command -v ffprobe >/dev/null || brew install ffmpeg
-          bun run test:rust -- -p plico-render --test macos_encoder -- --ignored
+          mise run test:rust -- -p plico-render --test macos_encoder -- --ignored
       - name: Run Tyle Gallery tests on macOS
-        run: bun run test:gallery
+        run: mise run test:gallery
       - name: Publish native check summary
         if: always()
         run: |

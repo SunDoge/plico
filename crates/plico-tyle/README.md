@@ -6,7 +6,7 @@ An experimental typed script host for building Plico interfaces.
 cargo run -p plico-tyle --features desktop --example counter
 cargo run -p plico-tyle --features desktop --example animation
 cargo run -p plico-tyle --features desktop,watch --example hybrid
-bun run test:rust -p plico-tyle --features watch
+mise run test:rust -- -p plico-tyle --features watch
 ```
 
 ## Rust and Tyle in the same view

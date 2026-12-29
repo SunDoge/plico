@@ -52,7 +52,7 @@
 
 ```sh
 python3 scripts/check-ui-dependencies.py
-bun run test:rust -p gallery --no-default-features --lib --tests
+mise run test:rust -- -p gallery --no-default-features --lib --tests
 ```
 
 ## Tree 身份迁移的 Release 对照

@@ -342,7 +342,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   `FramePlayer::from_apng(&bytes)` 保留压缩数据，按播放位置解码和混合子帧，跳过独立封面，也支持单帧 PNG。
   [APNG 回归](../crates/plico-video/tests/frame_clock/apng.rs)
   浏览器可以从内存加载编码视频。Chromium 已验证 VP9 画面、Opus 音频、跳转、循环和资源释放，
-  测试入口为 `bun run test:browser-video`。Firefox 已通过同一套回归，Safari 待验收。
+  测试入口为 `mise run test:browser-video`。Firefox 已通过同一套回归，Safari 待验收。
   桌面端用 GStreamer 打开本地文件、网络地址或内存数据，支持暂停、跳转和循环播放。
   [系统播放器用法](video.md)
   [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)

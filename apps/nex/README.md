@@ -69,7 +69,7 @@ Capture mode renders the same fixture and exits.
 cargo run --locked -p nex -- --demo
 cargo run --locked -p nex -- --capture /tmp/nex.png
 cargo run --locked -p nex -- --light --capture /tmp/nex-light.png
-bun run test:rust -p nex -p plico-terminal -p terminal -p plico-tree --lib --bins
+mise run test:rust -- -p nex -p plico-terminal -p terminal -p plico-tree --lib --bins
 ```
 
 The Linux restore test requires Xvfb, xdotool, tmux and an available GPU or

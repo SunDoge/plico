@@ -106,11 +106,11 @@ WebGL2 通过 uniform 获取背景纹理的 mip 上限，避免 GLSL ES 3.00 不
 在已启动上述 HTTP server、安装 Playwright 和浏览器后运行：
 
 ```sh
-bun tests/bun/browser-gallery-smoke.cjs http://127.0.0.1:8080/
+mise run test:browser-smoke http://127.0.0.1:8080/
 ```
 
 可用 CHROMIUM_PATH 指定已有 Chromium。脚本强制 WebGL2，检查画布指针和键盘输入、
-视频播放、跳转和重新挂载。也可从仓库根目录运行 `bun run test:browser-gallery` 自动构建和启动测试服务器。
+视频播放、跳转和重新挂载。也可从仓库根目录运行 `mise run test:browser-gallery` 自动构建和启动测试服务器。
 本机 Chromium 的 WebGL2 软件渲染验证通过，不代表跨浏览器/移动设备的完整兼容证明。
 
 ## 保存 Rust UI 后在原页面查看改动

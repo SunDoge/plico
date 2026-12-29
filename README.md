@@ -64,6 +64,10 @@ New desktop applications implement `plico_tree::TreeView` and launch with
 `plico_desktop::run_tree`. Components are ordinary Rust functions. See
 [authoring](docs/authoring.md) and [call-site identity](docs/identity.md).
 
+Use [plico-ui](crates/plico-ui/README.md) for desktop controls,
+[plico-shadcn](crates/plico-shadcn/README.md) for shadcn/ui's Nova preset,
+or [plico-material](crates/plico-material/README.md) for Material 3.
+
 ## Try it
 
 Try the interactive component gallery in a browser using the [Web Gallery build and preview instructions](docs/web.md#运行-gallery).

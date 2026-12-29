@@ -56,9 +56,9 @@ Windows 可用 `cargo run --locked -p plico-window-win32 --example win32-counter
 
 Windows 应用可以直接使用 `plico_desktop::run_tree`，无需额外 feature。它与 Linux 共用多窗口宿主。默认配置自动注册剪贴板和无障碍服务，WebView2 需启用 `windows-webview`。低层 `plico_desktop::win32::run_source` 只处理单窗口和窗口控制请求。
 
-在交互式 Windows 11 桌面上运行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`，再运行 `bun run test:rust -p plico-shell --test native_windows -- --ignored --test-threads=1`。GNU 工具链需将 x64 WebView2Loader.dll 放在测试程序旁或加入搜索路径。透明弹窗依赖 DirectComposition。
+在交互式 Windows 11 桌面上运行 `mise run test:rust -- -p plico-window-win32 --lib -- --include-ignored --test-threads=1`，再运行 `mise run test:rust -- -p plico-shell --test native_windows -- --ignored --test-threads=1`。GNU 工具链需将 x64 WebView2Loader.dll 放在测试程序旁或加入搜索路径。透明弹窗依赖 DirectComposition。
 
-在带桌面和图形驱动的 Windows 上执行 `bun run test:rust -p plico-window-win32 --lib -- --include-ignored --test-threads=1`。Wine 下的 Vulkan 测试覆盖消息、输入、窗口生命周期和 Tree 呈现，不验证 Windows 11 的 DWM 材质、真实输入法或多屏 DPI 切换。
+在带桌面和图形驱动的 Windows 上执行 `mise run test:rust -- -p plico-window-win32 --lib -- --include-ignored --test-threads=1`。Wine 下的 Vulkan 测试覆盖消息、输入、窗口生命周期和 Tree 呈现，不验证 Windows 11 的 DWM 材质、真实输入法或多屏 DPI 切换。
 
 `bash scripts/wayland-webview-smoke.sh 1.5` 在不设置 DISPLAY 的独立会话验证网页输入、Tab、点击、滚动、隐藏恢复和缩放，需要 Fakeland、WebKitGTK 4.1 和 Tesseract 英文模型。
 网页脚本对话框和文件选择器使用宿主的 Wayland 父窗口标识。隐藏和恢复窗口后，网页保留状态，后续弹窗绑定重新创建的窗口。`bash scripts/wayland-webview-dialog-smoke.sh` 在 KWin 上验证两个弹窗导入宿主标识。
@@ -81,10 +81,10 @@ Wayland 平铺时在 `WindowMetrics::tiled_edges` 中报告贴边方向。无标
 Wayland 的连续轴滚动也使用像素模式，例如按住鼠标键滚动。双指和连续轴滚动沿用手势开始时的坐标，移动指针后仍按原坐标投递。两个轴全部停止才结束一次手势。合成器省略停止事件时，切换到滚轮、移除设备或隐藏窗口会取消旧手势。
 鼠标的前进、后退侧键投递 `BrowserForward`、`BrowserBack` 导航键事件，沿用桌面应用的历史导航。其他标准鼠标按键有独立的状态位，移动时保留，松开或设备移除时清空。
 鼠标松键后短暂保留打开菜单所需的点击序列号；离开内容表面或移除设备时立即清除。鼠标设备移除时，取消事件使用指针离开前的最后位置。
-`bun run test:rust -p plico-window-wayland --lib` 用进程内合成器验证数位笔压力、倾角、侧键、光标、设备移除、双席位触点隔离和双键盘跨窗口焦点。
+`mise run test:rust -- -p plico-window-wayland --lib` 用进程内合成器验证数位笔压力、倾角、侧键、光标、设备移除、双席位触点隔离和双键盘跨窗口焦点。
 合成器缺少 cursor-shape 协议时，鼠标和数位笔使用系统 Xcursor 主题的共享内存缓冲区。 主题光标带有多帧时，即使指针静止也按主题延时播放，无需重绘窗口内容。主题也不可用时，回退到内置箭头。常规库测试覆盖这些路径的缩放、隐藏和恢复。
 合成器改变鼠标光标的缓冲区缩放比例时，内容区和自绘装饰区都会立即重载当前光标。测试覆盖鼠标静止时从 1 倍切到 2 倍。
-`bash scripts/wayland-hotkeys-smoke.sh` 在独立的 KWin、用户目录和会话总线上验证 KDE 全局快捷键注册和连续四轮隐藏、恢复。桌面门户发出的按下和松开信号按到达顺序处理。
+`bash scripts/wayland-hotkeys-smoke.sh` 在隔离的 KWin、用户目录和会话总线上连续启动两次示例，验证同一应用的两条快捷键共用一个 Portal 会话、重启后复用已保存的绑定和应用名，并检查窗口隐藏、恢复及键盘焦点。按下和松开信号按到达顺序处理。
 用 `bash scripts/wayland-counter-smoke.sh 1.75` 检查分数缩放、输入、窗口调整和跨屏热插拔。
 收到首个有效的分数缩放值前，窗口按合成器给出的整数缩放绘制。无 viewporter 时使用精确尺寸的整倍缓冲区，旧版合成器从输出事件读取整数缩放。
 窗口只在逻辑尺寸、像素裁剪或缓冲区缩放变化时更新对应的 Wayland 属性。进程内测试核对重复呈现仍请求帧回调，并分别验证仅缩放和调整尺寸时发送的协议请求。
@@ -100,7 +100,7 @@ Wayland Vulkan 优先使用交换链支持的 Mailbox，缺少支持时使用 FI
 用 `bash scripts/wayland-mutter-smoke.sh presentation-headless` 可在独立的 Mutter 无头会话验证硬件路径。它启动 120 Hz 虚拟显示器、记录 Wayland 协议，并对比 Plico 默认模式、强制 FIFO 和强制 Mailbox。本次用 Mutter 48.7、Mesa 25.0.7 和 Intel ARL，合成器提供 DMA-BUF 和显式同步。默认模式和强制 Mailbox 均通过缩放、表面重建和 120 次连续呈现反馈。强制 FIFO 通过缩放和重建，但连续呈现超时。独立 `vkcube` 的 FIFO 也超时，Mailbox 完成 120 次缓冲区提交。脚本会保留各模式的结果，任一模式失败时返回非零。
 给 Weston 脚本加上 `ime` 参数可用 Weston 自带的虚拟键盘验证预编辑、分段样式、提交、退格、方向键移动光标和 Tab 切换焦点。分段样式通过 ImageMagick 校验实际像素。v1 支持删除与光标不相邻的 UTF‑8 范围，并在删除时调整选区两端。Plico 原生编辑器也支持在提交时直接设置选区。嵌入式 WebView 将分段转为 WebKit 下划线，用 `ime-web` 验证文字未变化时的错误标记。网页里的高亮背景和提交后的显式选区仍待补齐。
 `bash scripts/wayland-suspend-smoke.sh` 验证挂起时停止动画呈现、显式更新和截图仍可用、恢复后继续绘制。
-应用可用 `TreeView::inhibit_display_idle` 或 `TreeServiceApp::inhibit_display_idle` 让可见窗口请求防止屏幕因空闲变暗或关闭。Wayland 优先用合成器的 idle-inhibit 协议，缺少该协议时由桌面宿主调用 XDG Inhibit 门户。暂停播放、窗口挂起或表面释放时撤销请求，恢复后按应用状态重新请求。相同脚本检查协议对象的生命周期，Linux Bun 套件另在私有 D-Bus 上检查门户请求的关闭和取消。
+应用可用 `TreeView::inhibit_display_idle` 或 `TreeServiceApp::inhibit_display_idle` 让可见窗口请求防止屏幕因空闲变暗或关闭。Wayland 优先用合成器的 idle-inhibit 协议，缺少该协议时由桌面宿主调用 XDG Inhibit 门户。暂停播放、窗口挂起或表面释放时撤销请求，恢复后按应用状态重新请求。相同脚本检查协议对象的生命周期，`mise run test:linux`另在私有 D-Bus 上检查门户请求的关闭和取消。
 `bash scripts/wayland-weston-smoke.sh idle` 在不提供 idle-inhibit 协议的 Weston 14 上运行原生窗口，并用私有 D-Bus 门户检查播放、暂停、隐藏期间释放和表面重建后重新申请。
 `bash scripts/wayland-windows-smoke.sh` 与 `bash scripts/x11-windows-smoke.sh` 通过
 Fakeland 和 Xvfb 执行同一套窗口、菜单、装饰切换和截图测试。Wayland 另检查启动和重开时激活令牌只发送一次。
@@ -205,7 +205,7 @@ DWM 是否接受 Acrylic 及客户区扩展请求。开启系统透明效果，�
 测试仅读取窗口上方一条带状区域内的采样点，不保存桌面截图。该检测尚未在 Windows 实机验证。
 
 ```sh
-bun run test:rust -p plico-shell --no-default-features --lib -- native_acrylic_accepts --ignored --test-threads=1
+mise run test:rust -- -p plico-shell --no-default-features --lib -- native_acrylic_accepts --ignored --test-threads=1
 cargo build --locked --profile ci --example window_glass
 cargo test --locked --profile ci -p plico-shell --no-default-features --test window_glass -- --include-ignored --nocapture --test-threads=1
 ```
@@ -324,7 +324,7 @@ reduced motion 直接挂载／卸载，不增加应用侧动画状态。
 - 宿主直接绘制 retained 状态，干净帧和纯表现帧不必导出全量节点。
 - 普通 main.rs + lib.rs、静态编译重启、JSON 场景离屏截图与宿主服务桥。
 - [窗口内快捷键](shortcuts.md)：`TreeView` 和 `TreeServiceApp` 支持完整键盘事件、显式作用域 action 表和冲突检查。
-- [可选系统全局热键](global-hotkeys.md)：plico-native 管理注册与状态，shell extension 负责唤醒和注销。X11 后台触发/冲突/释放已实测，Windows/macOS 通过交叉编译；Wayland portal 已接入并编译，但真实桌面授权与 activation token 聚焦尚未验收。
+- [可选系统全局热键](global-hotkeys.md)由 plico-native 管理注册与状态，shell extension 负责唤醒和注销。已实测 X11 后台触发、冲突和释放，以及 KDE Wayland 的应用身份与快捷键分组。Windows 和 macOS 通过交叉编译。其他桌面环境的授权交互和 activation token 聚焦仍需分别验证。
 - usage-rs CLI、plico fmt、应用目录选择与 dev/run 分离。
 - plico icons add/check：应用拥有选择集合、生成 Rust、清单和许可证，核心仅内置四个控件图标。
 - launcher、terminal、services-demo；编辑器和 WASM 入口保留。

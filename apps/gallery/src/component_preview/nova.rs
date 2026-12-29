@@ -1,8 +1,8 @@
 //! Edit a workspace name, toggle notifications and save the changes in this preview.
 //! @family Controls
 
+use plico_shadcn::{self as shadcn, TextRole};
 use plico_tree::prelude::*;
-use plico_ui::nova::{self, TextRole};
 
 #[derive(Clone)]
 struct Workspace {
@@ -22,14 +22,14 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             (saved.clone(), saved)
         },
         |(draft, saved), ui| {
-            nova::card().max_width(320.).gap(12.).show(ui, |ui| {
+            shadcn::card().max_width(320.).gap(12.).show(ui, |ui| {
                 TextRole::Headline.text("Workspace settings").show(ui);
-                nova::field(text_input("Workspace name", &mut draft.name)).width_full().show(ui);
-                nova::switch("Notifications", &mut draft.notify).show(ui);
+                shadcn::field(text_input("Workspace name", &mut draft.name)).width_full().show(ui);
+                shadcn::switch("Notifications", &mut draft.notify).show(ui);
                 let changed = draft.name != saved.name || draft.notify != saved.notify;
                 row().gap(8.).justify(Justify::End).show(ui, |ui| {
-                    nova::button("Reset").ghost().disabled(!changed).on_click(|| draft.clone_from(saved)).show(ui);
-                    nova::button("Save changes").primary().disabled(draft.name.trim().is_empty())
+                    shadcn::button("Reset").ghost().disabled(!changed).on_click(|| draft.clone_from(saved)).show(ui);
+                    shadcn::button("Save changes").primary().disabled(draft.name.trim().is_empty())
                         .on_click(|| saved.clone_from(draft)).show(ui);
                 });
             });
