@@ -134,6 +134,7 @@ pub enum DesktopError {
     Unavailable,
 }
 struct Shared {
+    session: Arc<session::Status>,
     close: AtomicBool,
     enabled: AtomicBool,
     busy: AtomicBool,
@@ -170,6 +171,21 @@ pub struct DesktopHandle {
     tx: mpsc::Sender<Command>,
 }
 impl DesktopHandle {
+    /// Whether both screen-lock and suspend observers are available.
+    /// This is independent of tray availability and may change during a session.
+    pub fn session_monitored(&self) -> bool {
+        !self.shared.stopped.load(Ordering::Acquire) && self.shared.session.monitored()
+    }
+
+    /// Time since the most recent system input, or None when unknown.
+    /// Linux samples on demand off-thread, so the first call may return None.
+    pub fn system_idle_time(&self) -> Option<std::time::Duration> {
+        if self.shared.stopped.load(Ordering::Acquire) {
+            return None;
+        }
+        self.shared.session.idle()
+    }
+
     /// Update close policy immediately, including while the window is hidden.
     pub fn set_close_to_tray(&self, enabled: bool) {
         if self.shared.close.swap(enabled, Ordering::Relaxed) != enabled {
@@ -248,6 +264,7 @@ pub fn integration(
     let handle = DesktopHandle {
         tx,
         shared: Arc::new(Shared {
+            session: Default::default(),
             close: AtomicBool::new(options.close_to_tray),
             enabled: AtomicBool::new(options.notifications_enabled),
             busy: AtomicBool::new(false),
@@ -432,13 +449,16 @@ impl ShellExtension for DesktopExtension {
         self.owns_callbacks = true;
         let events = self.events.clone();
         let shared = self.client.shared.clone();
-        match session::Monitor::start(Arc::new(move |event| {
-            if !shared.stopped.load(Ordering::Acquire)
-                && events.send(DesktopEvent::Session(event)).is_ok()
-            {
-                shared.wake();
-            }
-        })) {
+        match session::start(
+            self.client.shared.session.clone(),
+            Arc::new(move |event| {
+                if !shared.stopped.load(Ordering::Acquire)
+                    && events.send(DesktopEvent::Session(event)).is_ok()
+                {
+                    shared.wake();
+                }
+            }),
+        ) {
             Ok(monitor) => self.session_monitor = Some(monitor),
             Err(error) => tracing::warn!(%error, "Could not observe desktop session events"),
         }

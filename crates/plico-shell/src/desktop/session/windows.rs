@@ -17,6 +17,24 @@ use windows::{
     core::w,
 };
 
+pub(super) fn idle() -> Option<std::time::Duration> {
+    use windows::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: The initialized structure lives throughout the call. Both tick
+    // counts use the same wrapping 32-bit millisecond clock.
+    unsafe {
+        GetLastInputInfo(&mut info).as_bool().then(|| {
+            std::time::Duration::from_millis(GetTickCount().wrapping_sub(info.dwTime).into())
+        })
+    }
+}
+
 pub(in crate::desktop) struct Monitor {
     window: HWND,
     // The native subclass holds a pointer into this stable allocation.

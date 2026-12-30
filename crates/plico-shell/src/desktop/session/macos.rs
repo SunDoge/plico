@@ -32,6 +32,15 @@ define_class!(
     }
 );
 
+pub(super) fn idle() -> Option<std::time::Duration> {
+    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+    let seconds = CGEventSource::seconds_since_last_event_type(
+        CGEventSourceStateID::CombinedSessionState,
+        CGEventType(u32::MAX),
+    );
+    std::time::Duration::try_from_secs_f64(seconds).ok()
+}
+
 pub(in crate::desktop) struct Monitor {
     observer: Retained<Observer>,
     workspace: Retained<NSNotificationCenter>,
