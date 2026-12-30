@@ -25,3 +25,35 @@ mod platform {
 }
 
 pub(super) use platform::Monitor;
+
+#[cfg(target_os = "linux")]
+pub(super) use platform::Status;
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Default)]
+pub(super) struct Status(std::sync::atomic::AtomicBool);
+
+#[cfg(not(target_os = "linux"))]
+impl Status {
+    pub(super) fn monitored(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(super) fn idle(&self) -> Option<std::time::Duration> {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        return platform::idle();
+        #[cfg(not(desktop_target))]
+        None
+    }
+}
+
+pub(super) fn start(status: Arc<Status>, emit: Emit) -> Result<Monitor, String> {
+    #[cfg(target_os = "linux")]
+    return Monitor::start(status, emit);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let monitor = Monitor::start(emit)?;
+        status.0.store(true, std::sync::atomic::Ordering::Release);
+        Ok(monitor)
+    }
+}
