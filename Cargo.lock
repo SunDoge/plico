@@ -7529,6 +7529,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-ffi"
+version = "0.13.0"
+dependencies = [
+ "arboard",
+ "kurbo",
+ "peniko",
+ "plico",
+ "plico-renderer",
+ "plico-text",
+ "plico-wgpu",
+ "plico-window",
+ "plico-window-appkit",
+ "plico-window-wayland",
+ "plico-window-win32",
+ "plico-window-x11",
+ "pollster 1.0.1",
+ "snafu",
+ "taffy",
+ "wgpu 31.0.1",
+]
+
+[[package]]
 name = "plico-game"
 version = "0.13.0"
 dependencies = [
@@ -10125,6 +10147,7 @@ version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "53d148f24fdaab91dc43a46c92c0f7e5723ed36d5a6b1f3c7bda93203420a574"
 dependencies = [
+ "rustc-hash 2.1.3",
  "serde",
  "slotmap",
  "smallvec",

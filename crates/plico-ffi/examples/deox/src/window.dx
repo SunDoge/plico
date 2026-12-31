@@ -1,0 +1,69 @@
+// Click to change the color, resize to reflow, press any key to close.
+import plico as p;
+import std::core;
+import std::ffi;
+import std::io;
+
+#[repr(C)]
+struct State { layout: u64, active: bool }
+type Frame = extern "C" fn(*mut (), *const p::PlicoFrame, *mut u32) -> i32;
+type Event = extern "C" fn(*mut (), *const p::PlicoEvent) -> u32;
+
+fn node(w: p::PlicoLength, h: p::PlicoLength) -> p::PlicoNode {
+    let auto = p::PlicoLength(0.0, 0);
+    let edges = p::PlicoEdges(0.0, 0.0, 0.0, 0.0);
+    p::PlicoNode(0, 0, 0, u32(p::PLICO_ALIGN_CENTER()), u32(p::PLICO_JUSTIFY_CENTER()),
+        0, 0, 0, w, h, auto, auto, auto, auto, auto,
+        0.0, 0.0, 12.0, 0.0, 0.0, 0.0, edges, edges, 0)
+}
+
+fn bar(bounds: p::PlicoRect, color: u32) -> p::PlicoDraw {
+    p::PlicoDraw(u32(p::PLICO_FILL()), color, bounds, 12.0, 0.0, 0, core::Option::None(), 0)
+}
+
+fn main() -> i32 {
+    assert(p::plico_abi_version() >= p::PLICO_ABI_V1());
+    let mut gpu: u64 = 0;
+    let mut state = State(0, false);
+    assert(p::plico_gpu_create_v1(ffi::as_mut_ptr(&mut gpu)) == 0);
+    assert(p::plico_layout_create_v1(ffi::as_mut_ptr(&mut state.layout)) == 0);
+
+    let frame: Frame = [] |user, f, delay| {
+        let s = ffi::cast::<State>(user);
+        let full = p::PlicoLength(1.0, u32(p::PLICO_FRACTION()));
+        let small = p::PlicoLength(24.0, u32(p::PLICO_PX()));
+        let wide = p::PlicoLength(96.0, u32(p::PLICO_PX()));
+        let nodes = [node(full, full), node(wide, small), node(small, small)];
+        let mut rects = [p::PlicoRect(0.0, 0.0, 0.0, 0.0); 3];
+        let err = p::plico_layout_compute_v1((*s).layout, ffi::as_ptr(&nodes[0..3]), 3,
+            (*f).size.width, (*f).size.height, core::Option::None(), core::Option::None(),
+            ffi::as_mut_ptr(&mut rects[0..3]), 3);
+        if err != 0 { return err; }
+        let color: u32 = if (*s).active { 0xff8362ff } else { 0x9377ffff };
+        let draws = [bar(rects[1], color), bar(rects[2], 0x64cfffff)];
+        p::plico_gpu_submit_v1((*f).gpu, ffi::as_ptr(&draws[0..2]), 2, (*f).scale, 0x181825ff)
+    };
+    let event: Event = [] |user, e| {
+        if (*e).kind == u32(p::PLICO_DOWN()) {
+            let s = ffi::cast::<State>(user);
+            (*s).active = !(*s).active;
+            return u32(p::PLICO_REDRAW());
+        }
+        if (*e).kind == u32(p::PLICO_KEY_DOWN()) {
+            p::plico_window_command_v1((*e).window, u32(p::PLICO_CLOSE()), core::Option::None(), 0);
+        }
+        0
+    };
+    let title = "Deox and Plico";
+    let options = p::PlicoWindowOptions(
+        p::PlicoBytes(core::Option::Some(ffi::as_ptr(title)), title.len()),
+        p::PlicoBytes(core::Option::None(), 0), 420, 200, 180, 80, 0, 0,
+        core::Option::Some(frame), core::Option::Some(event),
+        core::Option::Some(ffi::cast::<()>(ffi::as_mut_ptr(&mut state)))
+    );
+    let result = p::plico_window_run_v1(gpu, ffi::as_ptr(&options));
+    assert(p::plico_layout_destroy_v1(state.layout) == 0);
+    assert(p::plico_gpu_destroy_v1(gpu) == 0);
+    io::println("Window returned {}", result);
+    result
+}

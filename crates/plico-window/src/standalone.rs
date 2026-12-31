@@ -1,4 +1,4 @@
-use super::{Driver, FrameSource, Host, UiEvent, Whatever, WindowCommand, WindowOptions};
+use super::{Driver, FrameSource, Host, Key, UiEvent, Whatever, WindowCommand, WindowOptions};
 use plico_renderer::platform::{
     EffectCompletion, EffectErrorCode, EffectPayload, EffectResult, initial_window_resource_key,
 };
@@ -45,12 +45,29 @@ pub fn run_single(
     options: WindowOptions,
     platform: &'static str,
 ) -> Result<(), Whatever> {
-    let mut driver = driver;
+    run_single_with(driver, |_, _| source, options, platform)
+}
+
+/// Initialize a source after the window exists so it can bind display-owned
+/// services (e.g. the clipboard for the Wayland seat that received an event).
+pub fn run_single_with<S: FrameSource>(
+    mut driver: impl Driver,
+    make_source: impl FnOnce(&dyn Driver, Key) -> S,
+    options: WindowOptions,
+    platform: &'static str,
+) -> Result<(), Whatever> {
     let key = initial_window_resource_key(0);
     driver.open(key, options)?;
+    let source = make_source(&driver, key);
     let mut host = Single { source, platform };
     host.set_wake(driver.wake());
-    while !driver.tick(key, &mut host)? {
+    loop {
+        if driver.tick(key, &mut host)? {
+            if !host.source.close_requested() {
+                break;
+            }
+            driver.request_redraw(key);
+        }
         for event in driver.application_events() {
             if matches!(event, UiEvent::Reopen { visible: false }) {
                 driver.command(key, WindowCommand::Show);

@@ -1,0 +1,23 @@
+import plico;
+import std::core;
+import std::ffi;
+import std::io;
+
+fn main() -> i32 {
+    assert(plico::plico_abi_version() >= plico::PLICO_ABI_V1());
+    let mut gpu: u64 = 0;
+    assert(plico::plico_gpu_create_v1(ffi::as_mut_ptr(&mut gpu)) == 0);
+    let rect = plico::PlicoRect(0.0, 0.0, 4.0, 8.0);
+    let draw = plico::PlicoDraw(
+        u32(plico::PLICO_FILL()), 0x8040ffff, rect, 0.0, 0.0, 0, core::Option::None(), 0
+    );
+    assert(plico::plico_gpu_submit_v1(gpu, ffi::as_ptr(&draw), 1, 1.0, 0x000000ff) == 0);
+    let mut pixels = [0u8; 256];
+    let dst = ffi::as_mut_ptr(&mut pixels[0..256]);
+    assert(plico::plico_gpu_read_rgba_v1(gpu, 8, 8, dst, pixels.len()) == 0);
+    assert(plico::plico_gpu_destroy_v1(gpu) == 0);
+    assert(pixels[0] == 128 && pixels[1] == 64 && pixels[2] == 255);
+    assert(pixels[28] == 0 && pixels[31] == 255);
+    io::println("Deox read back RGBA {} {} {} {}", pixels[0], pixels[1], pixels[2], pixels[3]);
+    0
+}

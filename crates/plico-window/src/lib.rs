@@ -11,7 +11,7 @@ mod standalone;
 #[cfg(target_os = "linux")]
 pub use dialog_parent::DialogParent;
 pub use scheduler::{FrameDemand, FrameGate, WindowScheduler};
-pub use standalone::run_single;
+pub use standalone::{run_single, run_single_with};
 
 /// Seat identity follows input across extension filtering and popup forwarding.
 /// A driver with just one input source can use the default seat (zero).
