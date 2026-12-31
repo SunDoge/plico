@@ -1,0 +1,39 @@
+[package]
+name = "plico-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C API for Taffy layout, Plico's wgpu renderer and native window drivers"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+snafu.workspace = true
+taffy = { workspace = true, features = ["taffy_tree"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+kurbo.workspace = true
+peniko.workspace = true
+plico.workspace = true
+plico-renderer.workspace = true
+plico-text = { workspace = true, features = ["system"] }
+plico-wgpu = { path = "../plico-wgpu" }
+pollster = "1.0"
+wgpu.workspace = true
+plico-window = { path = "../plico-window" }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# Only X11 and Win32 need a fallback. Do not enable image or Wayland data-control support.
+arboard = { version = "3.6.1", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+plico-window-wayland = { path = "../plico-window-wayland", default-features = false }
+plico-window-x11 = { path = "../plico-window-x11" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plico-window-appkit = { path = "../plico-window-appkit" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+plico-window-win32 = { path = "../plico-window-win32" }

@@ -1,0 +1,5 @@
+[dependencies.plico]
+header = "plico.h"
+pkg-config = ["plico-ffi"]
+records = ["PlicoBytes", "PlicoSize", "PlicoEvent", "PlicoFrame", "PlicoConstraints"]
+nullable-arg = ["plico_layout_compute_v1:6", "plico_layout_compute_v1:7", "plico_window_command_v1:3"]

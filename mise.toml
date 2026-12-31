@@ -40,6 +40,14 @@ run = [
 description = "Run Cargo tests and reject empty filters (pass Cargo arguments after --)"
 run = "{{vars.python}} tests/native/rust.py"
 
+[tasks."build:ffi"]
+description = "Build the Linux C SDK with shared and static libraries"
+run = "python3 crates/plico-ffi/scripts/build-linux.py"
+
+[tasks."test:ffi"]
+description = "Verify the Linux C SDK with both link modes and native windows"
+run = "bash crates/plico-ffi/scripts/test-linux.sh"
+
 [tasks."test:gallery"]
 description = "Run the headless Tyle Gallery interaction suite"
 alias = "test:gallery:quick"
