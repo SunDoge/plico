@@ -186,32 +186,51 @@ impl<'a> HeaderBar<'a> {
         }
         let [left, right] = self.insets();
         let mut command = None;
-        row().width_full().shrink(0.).position(Position::Relative).min_height(36. * self.unit).align(Align::Stretch)
-            .padding_left(left).padding_right(right).show(ui, |ui| {
-                column().flex_width().min_width(0.).show(ui, content);
-                match self.layout {
-                    Layout::Windows => {
-                        for (index, action) in [Action::Close, Action::Maximize, Action::Minimize].into_iter()
-                            .enumerate()
-                        {
-                            if self.control(ui, action, index as f32 * 46., false) {
-                                command = Some(action.command());
-                            }
+        let (id, _) = row().width_full().shrink(0.).position(Position::Relative).min_height(36. * self.unit)
+            .align(Align::Stretch).padding_left(left).padding_right(right).show_id(ui, |ui| {
+            column().flex_width().min_width(0.).show(ui, content);
+            match self.layout {
+                Layout::Windows => {
+                    for (index, action) in [Action::Close, Action::Maximize, Action::Minimize].into_iter()
+                        .enumerate()
+                    {
+                        if self.control(ui, action, index as f32 * 46., false) {
+                            command = Some(action.command());
                         }
                     }
-                    Layout::Linux(buttons) => {
-                        let count = buttons.order.iter().flatten().count();
-                        for (index, action) in buttons.order.into_iter().flatten().enumerate() {
-                            let leading = index < buttons.left;
-                            let pos = if leading { index } else { count - 1 - index };
-                            if self.control(ui, action, 6. + pos as f32 * 32., leading) {
-                                command = Some(action.command());
-                            }
-                        }
-                    }
-                    Layout::AppKit | Layout::None => {}
                 }
-            });
+                Layout::Linux(buttons) => {
+                    let count = buttons.order.iter().flatten().count();
+                    for (index, action) in buttons.order.into_iter().flatten().enumerate() {
+                        let leading = index < buttons.left;
+                        let pos = if leading { index } else { count - 1 - index };
+                        if self.control(ui, action, 6. + pos as f32 * 32., leading) {
+                            command = Some(action.command());
+                        }
+                    }
+                }
+                Layout::AppKit | Layout::None => {}
+            }
+        });
+        if matches!(self.layout, Layout::AppKit) && ui.titlebar_overlay() {
+            // Layout is in application units. AppKit already accounts for Retina scale.
+            ui.local(
+                || (std::rc::Rc::new(std::cell::Cell::new(0_u32)), 0),
+                |(measured, sent), ui| {
+                    let height = measured.get();
+                    if height != *sent {
+                        *sent = height;
+                        command = Some(WindowCommand::SetTitlebarHeight(height));
+                    }
+                    let measured = measured.clone();
+                    ui.observe_layout(move |rect| {
+                        let Some(bounds) = rect(id) else { return false };
+                        let points = (bounds.height() / f64::from(self.unit)).round() as u32;
+                        points > 0 && measured.replace(points) != points
+                    });
+                },
+            );
+        }
         command
     }
 }

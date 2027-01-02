@@ -168,3 +168,26 @@ fn title_drag_preserves_focus_and_never_steals_tools() {
         [WindowCommand::StartDragging, WindowCommand::StartDragging]
     );
 }
+
+#[test]
+fn appkit_reports_measured_height_once_per_change_in_window_points() {
+    let mut ui = preview_height(Layout::AppKit, 1., 50.);
+    assert!(ui.view().commands.is_empty());
+    ui.send_event(UiEvent::WindowMetrics(WindowMetrics {
+        titlebar_overlay: true,
+        ..Default::default()
+    }));
+    assert_eq!(ui.view().commands, [WindowCommand::SetTitlebarHeight(50)]);
+    ui.update(|_| {});
+    ui.update(|demo| demo.bar = demo.bar.zoom(1.5));
+    ui.update(|demo| demo.height = 44.);
+    ui.update(|_| {});
+    assert_eq!(
+        ui.view().commands,
+        [
+            WindowCommand::SetTitlebarHeight(50),
+            WindowCommand::SetTitlebarHeight(75),
+            WindowCommand::SetTitlebarHeight(66),
+        ]
+    );
+}

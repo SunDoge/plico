@@ -174,6 +174,8 @@ fn decoration_commands_update_the_window_contract_before_surface_creation() {
 
     apply_window_command(&mut app, WindowCommand::SetDecorations(false));
 
+    apply_window_command(&mut app, WindowCommand::SetTitlebarHeight(50));
+    assert_eq!(app.window_options.titlebar_height, 50);
     assert!(!app.window_options.decorations);
     assert_eq!(app.window_options.corner_radius, 16);
 }

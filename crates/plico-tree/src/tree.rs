@@ -363,6 +363,7 @@ pub(crate) struct TreeInner {
     pub(crate) display_preferences: DisplayPreferences,
     pub(crate) window_maximized: bool,
     pub(crate) window_fullscreen: bool,
+    pub(crate) titlebar_overlay: bool,
     pub(crate) window_occluded: bool,
     pub(crate) rebuild_inbox: Arc<crate::rebuild::RebuildInbox>,
     pub(crate) safe_area: Edges<f32>,

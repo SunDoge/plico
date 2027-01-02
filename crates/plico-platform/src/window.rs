@@ -152,6 +152,9 @@ pub struct WindowOptions {
     /// window buttons too. Ignored on other platforms.
     #[serde(default)]
     pub titlebar_overlay: bool,
+    /// Custom header height in window points. Zero leaves positioning to AppKit.
+    #[serde(default)]
+    pub titlebar_height: u32,
     /// Client-area corner radius in logical pixels. macOS uses native continuous
     /// content-layer corners. Windows 11 maps any positive value to its system
     /// rounded-corner preference. Linux uses this radius when `linux_csd` is
@@ -199,6 +202,7 @@ impl Default for WindowOptions {
             has_shadow: true,
             linux_csd: false,
             titlebar_overlay: false,
+            titlebar_height: 0,
             corner_radius: 0,
             centered: false,
             background: WindowBackground::Opaque,
@@ -326,6 +330,8 @@ impl WindowOptions {
         /// The app must reserve space for traffic lights and supply drag regions.
         /// Other platforms retain their existing native decorations.
         titlebar_overlay(enabled: bool);
+        /// Initial native control band, updated by the measured custom header.
+        titlebar_height(points: u32);
         /// Place the initial window in the center of the primary monitor when supported.
         centered(centered: bool);
         /// Select the native compositor material behind transparent app content.
@@ -365,6 +371,9 @@ pub enum WindowCommand {
     SetDecorations(bool),
     /// Toggle full-size titlebar content on macOS without removing standard buttons.
     SetTitlebarOverlay(bool),
+    /// Height of the custom header in window points, after application zoom.
+    /// AppKit centers its standard controls in this band. Other hosts ignore it.
+    SetTitlebarHeight(u32),
     /// Request a stacking level, subject to window manager support.
     SetWindowLevel(WindowLevel),
     /// Begin an OS-managed window drag from the current pointer gesture.

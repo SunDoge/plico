@@ -68,3 +68,16 @@ An embedding application with an existing delegate keeps ownership.
 On macOS 14 and newer the frame clock follows the view. Earlier systems share
 a CoreVideo display link per screen. Occlusion parks continuous animation.
 Display reconfiguration and workspace wake invalidate the existing clock.
+
+For full-size titlebars, forward the command returned by
+`plico_ui::HeaderBar::show` and set its zoom to the application zoom.
+The header reports its measured height in window points. AppKit retains
+the native button sizes and spacing. The shell keeps the measured height
+when it recreates a window. Fullscreen and system titlebars use native layout.
+
+Run the main-thread probe to verify native button centers, hit targets,
+resizing and switching back to system decorations on macOS:
+
+```sh
+cargo run --locked -p plico-window-appkit --example appkit-titlebar
+```

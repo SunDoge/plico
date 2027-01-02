@@ -1118,10 +1118,12 @@ impl<V: TreeView, const CHECKPOINTS: bool> FrameSource for TreeSource<V, CHECKPO
             let safe_area = self.tree.set_safe_area(metrics.safe_area);
             let visibility = self.set_window_occluded(metrics.occluded);
             let window_changed = self.tree.inner.window_maximized != metrics.maximized
-                || self.tree.inner.window_fullscreen != metrics.fullscreen;
+                || self.tree.inner.window_fullscreen != metrics.fullscreen
+                || self.tree.inner.titlebar_overlay != metrics.titlebar_overlay;
             if window_changed {
                 self.tree.inner.window_maximized = metrics.maximized;
                 self.tree.inner.window_fullscreen = metrics.fullscreen;
+                self.tree.inner.titlebar_overlay = metrics.titlebar_overlay;
                 self.request_rebuild();
             }
             if preferences || safe_area || effects_changed || visibility || window_changed {

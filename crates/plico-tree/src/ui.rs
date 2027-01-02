@@ -106,6 +106,8 @@ impl<'t> Ui<'t> {
         window_maximized: bool => self.tree.window_maximized,
         /// True while the native window is in full-screen mode.
         window_fullscreen: bool => self.tree.window_fullscreen,
+        /// Whether the host overlays native controls on the custom header.
+        titlebar_overlay: bool => self.tree.titlebar_overlay,
         /// Whether the host has hidden or occluded the current window.
         window_occluded: bool => self.tree.window_occluded,
         /// Logical insets covered by system bars, cutouts, or the keyboard.

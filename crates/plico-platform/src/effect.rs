@@ -636,9 +636,9 @@ impl EffectPayload {
                 WindowCommand::SetTitle(_) | WindowCommand::RestoreTitle => {
                     builtin::WINDOW_SET_TITLE
                 }
-                WindowCommand::SetDecorations(_) | WindowCommand::SetTitlebarOverlay(_) => {
-                    builtin::WINDOW_SET_DECORATIONS
-                }
+                WindowCommand::SetDecorations(_)
+                | WindowCommand::SetTitlebarOverlay(_)
+                | WindowCommand::SetTitlebarHeight(_) => builtin::WINDOW_SET_DECORATIONS,
                 WindowCommand::SetWindowLevel(_) => builtin::WINDOW_SET_LEVEL,
                 WindowCommand::Minimize => builtin::WINDOW_MINIMIZE,
                 WindowCommand::StartDragging => builtin::WINDOW_START_DRAGGING,

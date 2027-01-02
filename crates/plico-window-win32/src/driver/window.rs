@@ -685,7 +685,7 @@ impl Window {
                 RequestAttention => {
                     FlashWindow(h, 1);
                 }
-                SetTitlebarOverlay(_) => {}
+                SetTitlebarOverlay(_) | SetTitlebarHeight(_) => {}
                 SetDecorations(v) => {
                     self.options.decorations = v;
                     self.reframe();

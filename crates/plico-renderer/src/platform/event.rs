@@ -72,6 +72,8 @@ pub struct WindowMetrics {
     pub maximized: bool,
     /// Whether the native window is fullscreen.
     pub fullscreen: bool,
+    /// Native caption buttons overlay application content and need its header height.
+    pub titlebar_overlay: bool,
     /// Edges adjacent to another part of the compositor's tiling layout.
     #[initial(crate::platform::WindowResizeEdges::empty())]
     pub tiled_edges: crate::platform::WindowResizeEdges,

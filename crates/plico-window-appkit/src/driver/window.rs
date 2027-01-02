@@ -1,3 +1,4 @@
+mod titlebar;
 use super::input::View;
 use super::*;
 use dispatch2::MainThreadBound;
@@ -216,6 +217,7 @@ impl Window {
         } else if window.options.centered {
             window.native.center();
         }
+        window.sync_titlebar();
         if window.options.fullscreen {
             window.native.toggleFullScreen(None);
         } else if window.options.maximized && !window.maximized() {
@@ -278,8 +280,20 @@ impl Window {
             || !self.view().ivars().events.borrow().is_empty()
             || !self.events.is_empty()
     }
+    fn sync_titlebar(&self) {
+        if self.options.titlebar_overlay
+            && self.options.decorations
+            && self.options.titlebar_height > 0
+        {
+            titlebar::align(&self.native, self.options.titlebar_height);
+        }
+    }
     pub fn collect(&mut self) {
-        self.view().ivars().changed.set(false);
+        // AppKit can restore the original frames on resize, screen changes
+        // and fullscreen transitions. Avoid touching views on animation ticks.
+        if self.view().ivars().changed.replace(false) {
+            self.sync_titlebar();
+        }
         self.events
             .0
             .append(&mut self.surface.view().ivars().events.borrow_mut().0);
@@ -300,15 +314,22 @@ impl Window {
             RequestAttention => {
                 app.requestUserAttention(NSRequestUserAttentionType::InformationalRequest);
             }
+            SetTitlebarHeight(points) => {
+                self.options.titlebar_height = points;
+                self.sync_titlebar();
+                return;
+            }
             SetTitlebarOverlay(enabled) => {
                 self.options.titlebar_overlay = enabled;
                 w.setStyleMask(mask(&self.options));
                 configure_titlebar(w, &self.options);
+                self.sync_titlebar();
             }
             SetDecorations(value) => {
                 self.options.decorations = value;
                 w.setStyleMask(mask(&self.options));
                 configure_titlebar(w, &self.options);
+                self.sync_titlebar();
             }
             SetWindowLevel(value) => w.setLevel(level(value)),
             StartDragging => {
@@ -357,6 +378,7 @@ impl Window {
             ),
             maximized: self.maximized(),
             fullscreen: self.fullscreen(),
+            titlebar_overlay: self.options.titlebar_overlay && self.options.decorations,
             occluded: self.occluded(),
             outer_x: Some(rect.origin.x.round() as i32),
             outer_y: Some(
