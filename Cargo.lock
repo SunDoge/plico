@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "android-counter"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-android",
@@ -712,7 +712,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "backend-settings"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "examples"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -3574,7 +3574,7 @@ dependencies = [
 
 [[package]]
 name = "framebank"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "directories",
  "image",
@@ -3745,7 +3745,7 @@ dependencies = [
 
 [[package]]
 name = "gallery"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "chrono",
  "directories",
@@ -3789,7 +3789,7 @@ dependencies = [
 
 [[package]]
 name = "gallery-tyle-tests"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "gallery",
  "plico",
@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -5712,7 +5712,7 @@ dependencies = [
 
 [[package]]
 name = "lvgl-esp32p4"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico-lvgl",
  "plico-tree",
@@ -5808,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "material-weather"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-android",
@@ -6106,7 +6106,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nex"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -7363,7 +7363,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plico"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bitflags 2.13.2",
  "chrono",
@@ -7391,7 +7391,7 @@ dependencies = [
 
 [[package]]
 name = "plico-android"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "android-activity",
  "dpi",
@@ -7404,7 +7404,7 @@ dependencies = [
 
 [[package]]
 name = "plico-app-host"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-renderer",
@@ -7416,7 +7416,7 @@ dependencies = [
 
 [[package]]
 name = "plico-audio"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cpal",
  "snafu",
@@ -7425,7 +7425,7 @@ dependencies = [
 
 [[package]]
 name = "plico-bevy"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bevy",
  "kurbo",
@@ -7443,14 +7443,14 @@ dependencies = [
 
 [[package]]
 name = "plico-cache"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "lru 0.19.0",
 ]
 
 [[package]]
 name = "plico-cli"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cargo_metadata",
  "ctrlc",
@@ -7470,7 +7470,7 @@ dependencies = [
 
 [[package]]
 name = "plico-desktop"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "image",
  "kurbo",
@@ -7498,7 +7498,7 @@ dependencies = [
 
 [[package]]
 name = "plico-editor"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "floem-editor-core",
  "html5ever",
@@ -7523,14 +7523,14 @@ dependencies = [
 
 [[package]]
 name = "plico-example-icons"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
 ]
 
 [[package]]
 name = "plico-ffi"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "arboard",
  "kurbo",
@@ -7552,7 +7552,7 @@ dependencies = [
 
 [[package]]
 name = "plico-game"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-render",
@@ -7561,7 +7561,7 @@ dependencies = [
 
 [[package]]
 name = "plico-gamepad"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "evdev",
  "gilrs",
@@ -7572,7 +7572,7 @@ dependencies = [
 
 [[package]]
 name = "plico-i18n"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "fluent-bundle",
  "hashbrown 0.16.1",
@@ -7595,7 +7595,7 @@ dependencies = [
 
 [[package]]
 name = "plico-ios"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dispatch2",
  "dpi",
@@ -7613,7 +7613,7 @@ dependencies = [
 
 [[package]]
 name = "plico-kubai"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "kubai-icons",
  "kurbo",
@@ -7626,7 +7626,7 @@ dependencies = [
 
 [[package]]
 name = "plico-lottie"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "kurbo",
  "peniko",
@@ -7637,7 +7637,7 @@ dependencies = [
 
 [[package]]
 name = "plico-lvgl"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cc",
  "lightvgl-sys",
@@ -7652,7 +7652,7 @@ dependencies = [
 
 [[package]]
 name = "plico-macros"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "heck 0.5.0",
  "proc-macro-crate 3.5.0",
@@ -7663,7 +7663,7 @@ dependencies = [
 
 [[package]]
 name = "plico-markdown"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "percent-encoding",
  "plico",
@@ -7679,7 +7679,7 @@ dependencies = [
 
 [[package]]
 name = "plico-material"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "material-colors",
  "plico",
@@ -7693,7 +7693,7 @@ dependencies = [
 
 [[package]]
 name = "plico-native"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ashpd",
  "futures-util",
@@ -7707,7 +7707,7 @@ dependencies = [
 
 [[package]]
 name = "plico-netimage"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "httpdate",
  "imagesize",
@@ -7721,7 +7721,7 @@ dependencies = [
 
 [[package]]
 name = "plico-node-editor"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-tree",
@@ -7732,7 +7732,7 @@ dependencies = [
 
 [[package]]
 name = "plico-permissionflow"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "android-activity",
  "block2 0.6.2",
@@ -7751,7 +7751,7 @@ dependencies = [
 
 [[package]]
 name = "plico-platform"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bitflags 2.13.2",
  "directories",
@@ -7764,7 +7764,7 @@ dependencies = [
 
 [[package]]
 name = "plico-render"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "block2 0.6.2",
  "crossbeam-channel",
@@ -7794,7 +7794,7 @@ dependencies = [
 
 [[package]]
 name = "plico-renderer"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -7824,7 +7824,7 @@ dependencies = [
 
 [[package]]
 name = "plico-sakuga"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-tree",
@@ -7832,7 +7832,7 @@ dependencies = [
 
 [[package]]
 name = "plico-sf-symbols"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "kurbo",
  "lru 0.19.0",
@@ -7850,7 +7850,7 @@ dependencies = [
 
 [[package]]
 name = "plico-shadcn"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-tree",
@@ -7859,7 +7859,7 @@ dependencies = [
 
 [[package]]
 name = "plico-shell"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "accesskit",
  "accesskit_consumer 0.35.0",
@@ -7935,7 +7935,7 @@ dependencies = [
 
 [[package]]
 name = "plico-sqlite"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "parking_lot",
  "rusqlite",
@@ -7945,7 +7945,7 @@ dependencies = [
 
 [[package]]
 name = "plico-terminal"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "kurbo",
  "libc",
@@ -7966,7 +7966,7 @@ dependencies = [
 
 [[package]]
 name = "plico-test"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7975,7 +7975,7 @@ dependencies = [
 
 [[package]]
 name = "plico-text"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cairo-rs 0.22.9",
  "freetype-rs",
@@ -8002,7 +8002,7 @@ dependencies = [
 
 [[package]]
 name = "plico-text-core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "linebender_resource_handle",
  "rustc-hash 2.1.3",
@@ -8012,7 +8012,7 @@ dependencies = [
 
 [[package]]
 name = "plico-tree"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bitflags 2.13.2",
  "kurbo",
@@ -8035,7 +8035,7 @@ dependencies = [
 
 [[package]]
 name = "plico-tui"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "crossterm",
  "plico",
@@ -8049,7 +8049,7 @@ dependencies = [
 
 [[package]]
 name = "plico-tyle"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bumpalo",
  "notify",
@@ -8068,7 +8068,7 @@ dependencies = [
 
 [[package]]
 name = "plico-ui"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-renderer",
@@ -8077,7 +8077,7 @@ dependencies = [
 
 [[package]]
 name = "plico-updater"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "anvix-delta",
  "flate2",
@@ -8097,7 +8097,7 @@ dependencies = [
 
 [[package]]
 name = "plico-video"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "crc32fast",
  "gif",
@@ -8121,7 +8121,7 @@ dependencies = [
 
 [[package]]
 name = "plico-wasm"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "notify",
  "rkyv",
@@ -8130,7 +8130,7 @@ dependencies = [
 
 [[package]]
 name = "plico-water"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
@@ -8146,7 +8146,7 @@ dependencies = [
 
 [[package]]
 name = "plico-web-host"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "gallery",
  "js-sys",
@@ -8165,7 +8165,7 @@ dependencies = [
 
 [[package]]
 name = "plico-wgpu"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ash",
  "block2 0.6.2",
@@ -8242,7 +8242,7 @@ dependencies = [
 
 [[package]]
 name = "plico-window"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "peniko",
  "plico",
@@ -8255,7 +8255,7 @@ dependencies = [
 
 [[package]]
 name = "plico-window-appkit"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dispatch2",
  "dpi",
@@ -8273,7 +8273,7 @@ dependencies = [
 
 [[package]]
 name = "plico-window-wayland"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dpi",
  "peniko",
@@ -8299,7 +8299,7 @@ dependencies = [
 
 [[package]]
 name = "plico-window-win32"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dpi",
  "plico-renderer",
@@ -8315,7 +8315,7 @@ dependencies = [
 
 [[package]]
 name = "plico-window-x11"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dpi",
  "peniko",
@@ -9423,7 +9423,7 @@ dependencies = [
 
 [[package]]
 name = "services-demo"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico-app-host",
  "plico-desktop",
@@ -9464,7 +9464,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-desk"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-desktop",
@@ -9789,7 +9789,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stillroom"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "framebank",
 ]
@@ -10252,7 +10252,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico-desktop",
  "plico-example-icons",
@@ -11588,7 +11588,7 @@ dependencies = [
 
 [[package]]
 name = "web-demo"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "plico",
  "plico-wasm",
